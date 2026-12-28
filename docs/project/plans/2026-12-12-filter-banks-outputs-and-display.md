@@ -610,7 +610,13 @@ except in these details:
   the window: "Changed at 19:47; the version before is kept to compare. Each
   save replaces Now." After Keep Before: "Playing Before (19:42). The 19:47
   version is on disk: Reload compares it again."
-- A save that leaves the filter the same starts no comparison.
+- A save that leaves the filter the same starts no comparison. Nor does a
+  preset that brings settings, a copy saved by Save Aligned Copy, a filter the
+  track's rate or channels had silenced, or one too large for a project to hold
+  with an offset: each loads as a reload does today.
+- A host's restore of either version brings the comparison back with that one
+  playing, but one from before the save ends it, since Match levels had not
+  turned that version down.
 - With Auto-Reload off, Reload replaces the filter, as before, unless two
   versions are being compared or one was set aside.
 - Pausing Auto-Reload in a blind round comes with blind comparison, and

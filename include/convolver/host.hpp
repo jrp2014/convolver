@@ -766,6 +766,9 @@ struct HostRequest {
     //   processor and the controller did before they paired. Both order
     //   changes between two objects, not requests to one HostFilter.
     std::uint64_t number = 0;
+    // EDGE-4: the number under which the file was read, once an edit of a
+    // comparison has given what plays a later one; 0 until then.
+    std::uint64_t read_as = 0;
     // VST3-11: every file an accepted file's filter was read from (the file
     // itself, then for a .cfg or list the lists and configurations visited
     // and the IRs of each entry kept, but not the IRs of list entries passed
@@ -1268,7 +1271,8 @@ class HostFilter {
     // Why the instance plays silence or rejected its last load (PLUG-8).
     // A failure found at activation comes first; it clears at the next
     // activation that suits the filter. A rejected request's failure stays
-    // until a later request succeeds, also across activations.
+    // until a later request succeeds, also across activations; that of a file
+    // read again outlasts what is done to a comparison it is part of (EDGE-4).
     const std::optional<HostFailure>& failure() const noexcept {
         return start_failure_ ? start_failure_ : load_failure_;
     }
@@ -1560,6 +1564,8 @@ class HostFilter {
     HeldFilter held_;
     std::optional<HeldFilter> partner_;
     HostBankHead comparison_;
+    // Of versions(): Match levels was off at some moment of the comparison.
+    bool unmatched_ = false;
     HostLag lag_; // Empty for one filter alone.
     std::optional<HostPutBack> put_back_;
     std::uint64_t filters_number_ = 0;

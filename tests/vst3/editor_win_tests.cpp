@@ -3607,6 +3607,7 @@ void plot_options(const fs::path& picture) {
     {
         const auto items = reads(L"Plot shows: Effective response, submenu\n"
                                  L"Smoothing: 1/6 octave, submenu\nShow Cursor\n"
+                                 L"Show Difference, checked, unavailable\n"
                                  L"Show Paths, unavailable\n-\nCopy Data\n");
         OpenMenu menu(
             [&](HWND window) {
@@ -3635,6 +3636,7 @@ void plot_options(const fs::path& picture) {
     {
         OpenMenu menu(reads(L"Plot shows: Effective response, submenu\n"
                             L"Smoothing: 1/3 octave, submenu\nShow Cursor\n"
+                            L"Show Difference, checked, unavailable\n"
                             L"Show Paths, unavailable\n-\nCopy Data\n"),
                       {VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN});
         require(view->onKeyDown(u' ', KEY_SPACE, 0) == kResultTrue &&
@@ -3649,6 +3651,7 @@ void plot_options(const fs::path& picture) {
     // changes nothing.
     const std::wstring ticked = L"Plot shows: Effective response, submenu\n"
                                 L"Smoothing: 1/3 octave, submenu\nShow Cursor, checked\n"
+                                L"Show Difference, checked, unavailable\n"
                                 L"Show Paths, unavailable\n-\nCopy Data\n";
     {
         OpenMenu menu(reads(ticked), {VK_ESCAPE});
@@ -3693,7 +3696,8 @@ void plot_options(const fs::path& picture) {
     {
         OpenMenu menu(reads(L"Plot shows: Effective response, submenu, unavailable\n"
                             L"Smoothing: 1/3 octave, submenu, unavailable\n"
-                            L"Show Cursor, checked, unavailable\nShow Paths, unavailable\n-\n"
+                            L"Show Cursor, checked, unavailable\n"
+                            L"Show Difference, checked, unavailable\nShow Paths, unavailable\n-\n"
                             L"Copy Data\n"),
                       {VK_UP, VK_RETURN});
         click(options);

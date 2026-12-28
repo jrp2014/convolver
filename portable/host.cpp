@@ -836,6 +836,10 @@ HostFilter::restored_version(const HostState& state, const std::optional<HostLay
         return std::abs(level.offset_db + level.match_db - offset) < .005;
     };
     if (!as_loud(next->match_levels)) {
+        // Matched ever since they were compared: this state is older than that,
+        // and is played alone rather than Match levels turned off.
+        if (next->match_levels && !unmatched_)
+            return {};
         next->match_levels = !next->match_levels;
         if (!as_loud(next->match_levels))
             return {};
@@ -1560,6 +1564,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     accepted.slot.letter == held_.slot.letter;
         if (ours || request.beside) {
             origin = playing_slot() ? came_from(accepted.slot, true) : HostRequest{};
+            if (!origin.read_as)
+                origin.read_as = origin.number;
             if (!unchanged)
                 origin.number = request.number;
         } else {
@@ -1755,6 +1761,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 origin.files = now.files;
                 origin.stamps = now.stamps;
                 origin.newer = now.changed;
+                origin.read_as = now.read_as ? now.read_as : now.number;
             }
             accepted.slot.letter = comparison.playing = *comparison_.before;
         }
@@ -1871,10 +1878,11 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     if (!unchanged)
         awaiting_ = accepted.chosen.filter && request.kind == HostRequestKind::chosen_file &&
                     check == HostLoadCheck::keep_until_suited;
-    const bool compared_versions = versions();
+    const bool compared_versions = versions(), unmatched = compared_versions && unmatched_;
     held_ = std::move(accepted);
     partner_ = std::move(partner);
     comparison_ = comparison;
+    unmatched_ = versions() && (unmatched || !comparison_.match_levels);
     lag_ = std::move(lag);
     put_back_ = std::move(put_back);
     // Two versions of a file are a comparison the window has not shown.
@@ -1883,7 +1891,11 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     accepted_ = std::move(origin);
     if (offered)
         offered_name_ = std::move(offered);
-    load_failure_ = std::move(saved_failure);
+    // EDGE-4: a file that was refused as it was read again is refused still,
+    // whatever was done to the comparison.
+    if (!(ours && load_failure_ && load_failure_->request.reloaded &&
+          load_failure_->request.path == version_now().path))
+        load_failure_ = std::move(saved_failure);
     start_failure_ = std::move(kept_failure);
     notice_ = std::move(notice);
     // The processor has them already, unless nothing was installed.

@@ -433,7 +433,8 @@ Before the tag, a pull request updates the release notes. It first runs
 `python3 scripts/fold_changes.py`, which folds every
 [change fragment](workflow.md#change-fragments) into the changelog, TODO's
 done list and the decisions log and deletes them, so that the tag carries
-the whole changelog. Just before jrp merges it, it merges `main` and folds
+the whole changelog, and makes the edits to `TODO.md` that the fold lists
+as left by hand. Just before jrp merges it, it merges `main` and folds
 again, so that fragments merged meanwhile are in the tag's changelog too
 and `changes/` holds only its README. Then
 [`packaging/release-notes.md`](../../packaging/release-notes.md), which

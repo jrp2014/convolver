@@ -49,8 +49,8 @@ already on `main`. A pull request with several IDs has one file for each
     changelog's `[Unreleased]`;
   - **Done** holds the item's ticked line for TODO's done list, exactly as
     [recording progress](../docs/develop/workflow.md#recording-progress-in-todo)
-    describes it, while the pull request removes the open item from
-    `TODO.md`;
+    describes it. The pull request leaves the open item in `TODO.md`, and
+    folding removes it;
   - **Decisions:** followed by the name of an existing section of the
     decisions log (Direction, Releases, Plug-in behaviour, Identities and
     file formats, Configuration and sound, Diagnostics, Licences and

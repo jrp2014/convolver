@@ -268,8 +268,9 @@ jobs:
   # CI-108 (jrp, 15 December 2026): the overnight full CI runs the stress
   # programs for far longer than their CTest runs, with a new seed each
   # night, which the job prints with the command that replays it
-  # (docs/develop/testing.md#overnight-soaks). The shipped Linux backend
-  # (PFFFT, AUTO), Debug, as the native sanitizer jobs build.
+  # (docs/develop/testing.md#overnight-soaks). Debug, as the native sanitizer
+  # jobs build, with the plug-ins' Linux backend, PFFFT, named because AUTO
+  # is FFTW in a build without a plug-in (CI-144).
   soak:
     needs: scope
     if: needs.scope.outputs.build == 'true' && github.event_name == 'workflow_dispatch' && inputs.overnight
@@ -284,7 +285,7 @@ jobs:
           # reference: many trials of filters up to 400,000 taps, then three
           # minutes of audio through one engine (engine_stress.cpp).
           - name: Overnight soak, engine (ASan and UBSan)
-            configure: -DCONVOLVER_SANITIZERS=ON
+            configure: -DCONVOLVER_SANITIZERS=ON -DCONVOLVER_FFT_BACKEND=PFFFT
             targets: convolver_engine_stress
             cache: soak-asan-engine-ubuntu-latest
             tsan: false
@@ -294,7 +295,7 @@ jobs:
           # Filter changes while an audio thread plays, under the allocation
           # guard (transition_stress.cpp): 15 minutes instead of 4 seconds.
           - name: Overnight soak, filter changes while playing (ASan and UBSan)
-            configure: -DCONVOLVER_SANITIZERS=ON
+            configure: -DCONVOLVER_SANITIZERS=ON -DCONVOLVER_FFT_BACKEND=PFFFT
             targets: convolver_transition_stress
             cache: soak-asan-transition-ubuntu-latest
             tsan: false
@@ -307,7 +308,7 @@ jobs:
           - name: Overnight soak, filter changes while playing (ThreadSanitizer)
             configure: >-
               -DCMAKE_C_FLAGS=-fsanitize=thread -DCMAKE_CXX_FLAGS=-fsanitize=thread
-              -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread
+              -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread -DCONVOLVER_FFT_BACKEND=PFFFT
             targets: convolver_transition_stress convolver_playing_processor_tests convolver_host_settling_tests
             cache: soak-tsan-ubuntu-latest
             tsan: true

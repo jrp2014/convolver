@@ -1123,7 +1123,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     r.filter_request = accepted.number;
     if (c && accepted.source == HostFilterSource::file) {
         const auto& watched = filter.version_now();
-        r.filter_watched = watched.number;
+        r.filter_watched = watched.read_as ? watched.read_as : watched.number;
         r.filter_path = accepted.path;
         r.filter_files = watched.files;
         r.filter_stamps = watched.stamps;

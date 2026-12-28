@@ -282,9 +282,32 @@ class RepositoryChecks(unittest.TestCase):
             }
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+        # DOC-113: a pull request leaves TODO.md alone, so its fragment may
+        # finish an item that is still open there; folding takes the item out.
+        finishes = SPDX_MD + '# PLUG-2\n\n## Done\n\n- [x] **PLUG-2 — Harness.** Done.\n'
+        # The plan still serves an open item, so it stays where it is.
+        plan = {'docs/project/plans/2026-10-21-formats.md': SPDX_MD + '# Plan\nServes PLUG-2 and LV2-1.\n'}
+        result = self.run_check({'changes/PLUG-2.md': finishes, **plan})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # Once only: a second fragment, a finished item and a parked one are refused.
         self.assertBroken(
-            self.run_check({'changes/PLUG-2.md': SPDX_MD + '## Done\n\n- [x] **PLUG-2 — Harness.** Done.\n'}),
-            'changes/PLUG-2.md: PLUG-2 is already defined in TODO.md',
+            self.run_check({'changes/PLUG-2.md': finishes, 'changes/PLUG-2-again.md': finishes, **plan}),
+            'changes/PLUG-2.md: PLUG-2 is already finished in TODO.md',
+            'a fragment may finish an item that is open in TODO.md, once',
+        )
+        self.assertBroken(
+            self.run_check({'changes/PLUG-1.md': SPDX_MD + '## Done\n\n- [x] **PLUG-1 — FFT.** Done.\n'}),
+            'changes/PLUG-1.md: PLUG-1 is already finished in TODO.md',
+        )
+        self.assertBroken(
+            self.run_check(
+                {
+                    'docs/project/deferred.md': SPDX_MD + '# Deferred\n\n- [ ] **PLUG-7 — Parked.** Later.\n',
+                    'changes/PLUG-7.md': SPDX_MD + '## Done\n\n- [x] **PLUG-7 — Parked.** Done.\n',
+                }
+            ),
+            'changes/PLUG-7.md: PLUG-7 is already finished',
+            'Move a parked item out of docs/project/deferred.md first',
         )
         self.assertBroken(
             self.run_check({'changes/PLUG-4.md': SPDX_MD + '## Done\n\n- [ ] **PLUG-4 — Open.** Open.\n'}),

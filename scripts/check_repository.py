@@ -117,7 +117,10 @@ TODO_ARCHIVE = 'docs/archive/todo/'
 TODO_DEFERRED = 'docs/project/deferred.md'
 # Change fragments (DOC-20): each pull request's entries for the changelog,
 # the done list and the decisions log, until scripts/fold_changes.py folds
-# them in. A ticked line in one counts as defined and done.
+# them in. A ticked line in one counts as defined and done. The item it
+# finishes may still be open in TODO.md, since a pull request leaves that
+# page alone and folding takes the open item out (DOC-113); one fragment
+# may finish it, not two.
 FRAGMENTS = 'changes/'
 # Pages written for people using Convolver, which must name no TODO ID
 # (docs/develop/documentation.md#writing-rules): the user guides, the
@@ -198,6 +201,8 @@ def check_todo_ids(root, files, errors):
         if identifier in defined:
             errors.append(f'TODO.md: {identifier} is defined more than once; IDs must be unique')
         defined[identifier] = done
+    # Open in TODO.md and not yet finished by a fragment (DOC-113).
+    open_in_todo = {identifier for identifier, done in defined.items() if not done}
     if (root / TODO_DEFERRED).exists():
         for match in TODO_DEFINITION.finditer(read(root, TODO_DEFERRED)):
             done, identifier = match.group(1) != ' ', match.group(2)
@@ -235,10 +240,15 @@ def check_todo_ids(root, files, errors):
             identifier = match.group(2)
             if match.group(1) == ' ':
                 errors.append(f'{name}: {identifier} is not ticked; a fragment lists only finished items')
+            elif identifier in open_in_todo:
+                # Folding this fragment removes the open item from TODO.md.
+                open_in_todo.discard(identifier)
+                defined[identifier] = True
             elif identifier in defined:
                 errors.append(
-                    f'{name}: {identifier} is already defined in TODO.md, {TODO_DEFERRED} or {TODO_ARCHIVE}; '
-                    'remove its open item from TODO.md or deferred.md, or give reopened work a new ID'
+                    f'{name}: {identifier} is already finished in TODO.md, {TODO_ARCHIVE} or another fragment, '
+                    f'or parked in {TODO_DEFERRED}; a fragment may finish an item that is open in TODO.md, once. '
+                    f'Move a parked item out of {TODO_DEFERRED} first, and give reopened work a new ID'
                 )
             else:
                 defined[identifier] = True

@@ -136,8 +136,16 @@ save.
 - A save that changes nothing in the filter starts no comparison, and neither
   does one while you compare two different files: the new version then takes the
   place of the old one.
+- A save that cannot be loaded leaves both versions, and the window says why
+  until one that can be loaded is saved.
 - The project saves the version that plays, as loud as you hear it, and not the
-  comparison.
+  comparison. While that is the version **Match levels** turns down, Convolver
+  1.5.0 and earlier cannot open the project's filter, as
+  [below](#names-other-filters-and-projects).
+- Keeping a version changes no level, so with Gain on **Auto** or **Clip-safe**
+  it may set Gain to **Manual** at the level you heard, as removing a filter
+  does.
+- An undo in the host that goes back to before the save ends the comparison.
 - To compare with another file, keep one of the versions first. Choosing another
   file ends the comparison.
 

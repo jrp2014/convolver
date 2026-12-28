@@ -182,6 +182,60 @@ class FoldChanges(unittest.TestCase):
         for text in (changelog, todo, decisions):
             self.assertTrue(text.endswith('\n') and not text.endswith('\n\n'))
 
+    def test_fold_takes_finished_items_out_of_todo_and_says_what_is_left(self):
+        # DOC-113: pull requests leave TODO.md alone, so folding removes the
+        # open item a fragment finished and reports what only a person can edit.
+        self.write(
+            'TODO.md',
+            SPDX_MD
+            + (
+                '# TODO\n\n## Order\n\n| Group | Items |\n| --- | --- |\n| Windows | **PLUG-3**, **PLUG-4** |\n'
+                '| Later | **PLUG-30** |\n\n## Open\n\n'
+                '- [ ] **PLUG-3 — Open.** Open,\n  on two lines.\n'
+                '- [ ] **PLUG-4 — Half.** **Remains:** the window. Follows PLUG-3.\n'
+                '- [ ] **PLUG-30 — Other.** Open.\n\n## Only one\n\n- [ ] **PLUG-5 — Alone.** Open.\n\n'
+                '## Done\n\nItems finished since then are listed here, one line each.\n\n'
+                '- [x] **PLUG-1 — First.** 1 November 2026. Before PLUG-3.\n'
+            ),
+        )
+        self.commit('TODO', '2026-11-19T00:00:00Z')
+        self.write('changes/PLUG-3.md', fragment('PLUG-3', '## Done\n\n- [x] **PLUG-3 — Open.** 20 November 2026.\n'))
+        self.write('changes/PLUG-4-step2.md', fragment('PLUG-4', '## Changed\n\n- The engine half (PLUG-4).\n'))
+        self.write(
+            'changes/PLUG-5.md',
+            fragment('PLUG-5', '## Done\n\n- [x] **PLUG-5 — Alone.** 20 November 2026.\n'),
+        )
+        # An item added and finished by one pull request was never open in TODO.
+        self.write('changes/CI-9.md', fragment('CI-9', '## Done\n\n- [x] **CI-9 — New.** 20 November 2026.\n'))
+        self.commit('Fragments', '2026-11-20T00:00:00Z')
+        result = self.run_fold()
+        todo = self.read('TODO.md')
+        self.assertIn(
+            '## Open\n\n- [ ] **PLUG-4 — Half.** **Remains:** the window. Follows PLUG-3.\n'
+            '- [ ] **PLUG-30 — Other.** Open.\n\n## Only one\n\n## Done\n',
+            todo,
+        )
+        for line in ('- [x] **PLUG-3 — Open.** 20 November', '- [x] **PLUG-5 — Alone.**', '- [x] **CI-9 — New.**'):
+            self.assertIn(line, todo)
+        self.assertNotIn('on two lines', todo)
+        self.assertIn('Left to edit by hand before committing:', result.stdout)
+        # The table row and the other item's text, not PLUG-30 and not the done list.
+        self.assertIn('TODO.md:8 still names PLUG-3, which is finished: rewrite or remove the mention', result.stdout)
+        self.assertIn('TODO.md:13 still names PLUG-3, which is finished', result.stdout)
+        self.assertEqual(result.stdout.count('still names'), 2, result.stdout)
+        self.assertIn(
+            'changes/PLUG-4-step2.md advanced PLUG-4, which stays open: '
+            'check that its Remains in TODO.md says what is left',
+            result.stdout,
+        )
+        self.assertEqual(result.stdout.count('advanced'), 1, result.stdout)
+
+    def test_fold_with_nothing_left_by_hand_says_so_by_omission(self):
+        self.write('changes/CI-9.md', fragment('CI-9', '## Done\n\n- [x] **CI-9 — New.** 20 November 2026.\n'))
+        self.commit('CI-9', '2026-11-20T00:00:00Z')
+        self.assertNotIn('Left to edit by hand', self.run_fold().stdout)
+        self.assertIn('- [ ] **PLUG-3 — Open.** Open.\n', self.read('TODO.md'))
+
     def test_links_inside_inline_code_are_kept_as_written(self):
         self.write(
             'changes/CI-3.md',

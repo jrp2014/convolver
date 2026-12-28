@@ -93,7 +93,9 @@ void versions(Window& w, bool before_plays, std::int64_t before, std::int64_t no
             what + ": " + c.sides[0].title + ", " + c.sides[1].title);
     require(c.changed_at == names.now_time, what + ": when it changed");
     const auto r = w.report();
-    require(r.filter_stamps == stamped(now) && r.filter_watched == w.filter().version_now().number,
+    const auto& watched = w.filter().version_now();
+    require(r.filter_stamps == stamped(now) &&
+                r.filter_watched == (watched.read_as ? watched.read_as : watched.number),
             what + ": the version watched");
     require(decode_report(encode_report(r)) == r, what + ": the report as bytes");
 }
@@ -182,10 +184,59 @@ void one_that_cannot_be_read() {
     for (const bool before : {false, true}) {
         play(*w, before);
         w->settled();
+        const auto watched = w->report().filter_watched;
         require(refused(state(level(1, 44100))), "a version for another rate was taken");
         versions(*w, before, noon, noon + 60, "one refused");
         is(w->settled(), .25, "one refused");
+        // The reason stays, and the window does not read the file again, while
+        // the user goes on comparing, and once one is kept.
+        const auto still = [&](const std::string& what) {
+            const auto r = w->report();
+            require(!r.filter_refused.empty() && w->filter().failure_shown() &&
+                        r.filter_watched == watched && r.filter_stamps == stamped(noon + 60),
+                    what + (before ? ", before" : ", now") +
+                        ": why the newest was refused: " + r.filter_refused + ", " +
+                        std::to_string(r.filter_watched) + " not " + std::to_string(watched));
+        };
+        for (const bool other : {!before, before}) {
+            play(*w, other);
+            still("a switch");
+        }
+        w->does(Do::match_levels, 0, false);
+        w->does(Do::match_levels, 0, true);
+        still("Match levels");
+        keep(*w, before);
+        still("one kept");
+        w->does(Do::put_back);
+        still("put back");
     }
+    // The next one that can be read ends it.
+    follow(*w, state(level(.125f)), noon + 180);
+    require(w->report().filter_refused.empty() && !w->filter().rejection(), "a version was read");
+    versions(*w, true, noon, noon + 180, "one read after it");
+}
+
+// EDGE-1: a list is a version as any filter, with each entry's own level.
+void lists() {
+    Window w;
+    const auto listed = [](float gain) {
+        HostState s;
+        s.list = list_slot(A, gain, "48.cfg").list;
+        return s;
+    };
+    choose(w, listed(.5f), noon);
+    is(w.settled(), .5, "a list");
+    follow(w, listed(.5f), noon + 30);
+    require(!w.filter().partner(), "a list with nothing changed");
+    follow(w, listed(.25f), noon + 60);
+    versions(w, false, noon + 30, noon + 60, "a list read again");
+    is(w.settled(), .25, "its new entry");
+    play(w, true);
+    is(w.settled(), .25, "its old entry, matched");
+    saved_as(w, .25, "the list before");
+    keep(w, true);
+    alone(w, .25, "the list before, kept");
+    require(w.filter().list() && w.filter().list()->size() == 2, "the whole list is kept");
 }
 
 void one_is_kept() {
@@ -335,6 +386,21 @@ void restored() {
             }
 }
 
+// The host's undo of something older than the save: that state holds no
+// comparison, and Match levels is not turned off to fit it in.
+void restored_from_before_the_save() {
+    Window w;
+    choose(w, state(level(.5f)), noon);
+    w.settled();
+    auto s = w.filter().snapshot(w.settings, w.host.inputs);
+    s.settings = w.settings;
+    const auto bytes = encode_host_state(s.view());
+    follow(w, state(level(.25f)), noon + 60);
+    w.settled();
+    w.load(decode_host_state(bytes));
+    alone(w, .5, "the state from before the save");
+}
+
 void timing() {
     Window w;
     choose(w, state(level(.5f, 48000, 480)), noon);
@@ -371,11 +437,13 @@ int main(int argc, char** argv) {
             {"through_several_saves", through_several_saves},
             {"what_does_not_compare", what_does_not_compare},
             {"one_that_cannot_be_read", one_that_cannot_be_read},
+            {"lists", lists},
             {"one_is_kept", one_is_kept},
             {"reload_compares_again", reload_compares_again},
             {"another_file_ends_it", another_file_ends_it},
             {"refused_edits", refused_edits},
             {"restored", restored},
+            {"restored_from_before_the_save", restored_from_before_the_save},
             {"timing", timing},
             {"its_name", its_name},
         },

@@ -1439,7 +1439,9 @@ state from a project, preset or `convolver-preset` brings both, and
   for, with what Match levels takes off it as its own offset, so an adapter
   gives it the settings and the host's inputs. A host that restores either of
   them while they are compared, as an undo of something else does, gets the
-  comparison back with that one playing (`restored_version()`). Each version
+  comparison back with that one playing (`restored_version()`), unless the state
+  has a level that Match levels never gave it, such as one from before the save:
+  it then plays alone, and Match levels is not turned off to fit. Each version
   must fit in the state by itself (`size_error()`).
 
 `snapshot()` writes a bank only for a pair, or for a filter alone whose slot
@@ -1485,7 +1487,9 @@ draws it.
   before.
   - The window follows the version now, whichever plays
     (`HostReport::filter_watched`), so listening to Before does not hide a
-    save.
+    save. A switch, Match levels or a Keep reads nothing again
+    (`HostRequest::read_as`), and leaves the reason a save was refused in place
+    until one is accepted.
   - **Keep Now** and **Keep Before** are the removal of the other. The one kept
     takes the slot both stood for. After Keep Before the file holds a version
     that was set aside: `HostRequest::newer` keeps its time and

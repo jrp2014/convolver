@@ -829,6 +829,9 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
     const FilterResponse other = !other_designed ? FilterResponse{}
                                  : effective     ? as_played(*other_designed, other_playing)
                                                  : *other_designed;
+    std::string undrawn = c.compared ? source.other_failure : std::string();
+    if (undrawn.empty() && c.compared && source.other_response && !other_designed)
+        undrawn = "it was made for " + std::to_string(source.other_response->sample_rate) + " Hz.";
     const ComparedNames about{source.about_playing ? source.playing.name : source.other.name,
                               source.about_playing ? source.other.name : source.playing.name};
     // Why a speaker that would play is not heard; empty when it is.
@@ -857,8 +860,8 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
             (source.matched_db != 0 ? ", with what matches the levels" : "") + ")" +
             (source.matched_ms != 0 ? " and the delay that matches the timing" : "") + ".";
     if (c.compared && c.view != ResponseView::routing)
-        c.caption += " Solid: " + source.playing.title +
-                     ", which plays. Dashed: " + source.other.title + ".";
+        c.caption += " Solid: " + source.playing.title + ", which plays." +
+                     (undrawn.empty() ? " Dashed: " + source.other.title + "." : "");
     // What is heard, where it is not what the plot shows. A Gain mode's
     // figure is pending for a moment only and the Gain row says so, so it
     // brings no words into the first view.
@@ -892,9 +895,9 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
                      " more input and output pairs are not analysed: the window shows the "
                      "first " +
                      std::to_string(shown.pairs.size()) + ".";
-    if (c.compared && !source.other_failure.empty())
-        c.left_out += (c.left_out.empty() ? "" : " ") + source.other.name +
-                      " is not drawn: " + source.other_failure;
+    if (!undrawn.empty())
+        c.left_out +=
+            (c.left_out.empty() ? "" : " ") + source.other.name + " is not drawn: " + undrawn;
     // What is missing from the plot is said beside it.
     if (!c.left_out.empty())
         for (auto* words : {&c.heard, &c.heard_room})

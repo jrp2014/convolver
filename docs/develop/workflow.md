@@ -58,9 +58,12 @@ repository; recording a review's or a host test's results in it is a change.
 
 1. Choose from the [execution priorities](../../TODO.md#execution-priorities).
    Check that the item's dependencies are done.
-2. Check that nobody has claimed it. Search the open pull requests for the ID
-   (for example `PLUG-2`), and read what the item in TODO says remains.
-   If someone has, pick it up (see below) or choose something else.
+2. Check that nobody has claimed it, and that it is not already done. Search
+   the open pull requests and the fragments in `changes/` for the ID (for
+   example `PLUG-2`), and read what the item in TODO says remains: an item
+   stays in `TODO.md` until the next [fold](#change-fragments), so a merged
+   fragment is newer than the page. If someone has claimed it, pick it up
+   (see below) or choose something else.
 3. Read the item, the plan section it links to, the
    [implementation map](architecture.md) and the guide that owns the
    behaviour ([page ownership](documentation.md#one-home-for-each-topic)).
@@ -129,8 +132,11 @@ repository; recording a review's or a host test's results in it is a change.
   done list and the decisions log go in the pull request's own
   [change fragment](#change-fragments), never at the top of those pages, and
   a version step is a label, not an edit to `VERSION`
-  ([source versioning](versioning.md#minor-and-major-versions)). Several
-  streams still edit `TODO.md`'s open items, `CMakeLists.txt`,
+  ([source versioning](versioning.md#minor-and-major-versions)). Leave
+  `TODO.md` alone as well ([recording progress](#recording-progress-in-todo)):
+  almost every pull request used to edit it, so each merge put the others
+  into conflict, and each of those ran its full CI again. Several
+  streams still edit `CMakeLists.txt`,
   `packaging/release-policy.json` and `docs/README.md`.
   Change only the lines your item needs. Merge `main` into your branch only
   when it conflicts, when your change needs something merged since, or when
@@ -201,6 +207,21 @@ full run on the commit you intend to merge, with the runners kept busy.
    regression test is a good reason to group; a shared deadline alone
    isn't. Keep one commit and one [change fragment](#change-fragments) for
    each TODO item, and name every ID in the pull request.
+
+   **The macOS and Windows windows have one pull request a day.** Each of
+   them has one open pull request at a time
+   ([decision](../project/decisions.md#direction), 24 December
+   2026), and a group of window work used to wait for the one before it to
+   merge. Instead (jrp, 28 December 2026, DOC-113) the groups are built in
+   their [order](../../TODO.md#execution-priorities) on one branch, each on
+   top of the last, and the groups finished that day go to jrp as one pull
+   request with one full run. Each group keeps its own commit, fragment and
+   [independent review](#independent-review), and the title names every ID.
+   A group that fails its review or CI is reverted on the branch, so that
+   the rest can merge, and comes back in the next pull request. Once the
+   day's pull request is marked ready, later work goes on a new branch
+   started from its head, and moves onto `main` when it has merged
+   (`git rebase --onto origin/main` with that head).
 4. **Retry the failed job once, on the current commit, for a recognised
    flake:** one whose signature an open TODO item or upstream issue names
    as unfixed. Check the signature first; if it differs or recurs,
@@ -240,8 +261,8 @@ Whenever you stop, even part-way:
    file, a local experiment, another item's fix): keep it uncommitted, or
    give it its own branch.
 2. Replace the handoff note in the pull request description (below).
-3. If a partial merge is useful, rewrite what the TODO item says remains
-   ([recording progress](#recording-progress-in-todo)).
+3. If a partial merge is useful, say in the pull request what the TODO item's
+   **Remains** should then read ([recording progress](#recording-progress-in-todo)).
 
 The pull request description holds one handoff note, kept current. Replace it
 rather than appending, so it always describes the branch as it is now. Once
@@ -319,9 +340,10 @@ checklist says so:
   [change fragment](#change-fragments), not in `CHANGELOG.md` itself.
   Affected product claims and
   their summaries follow the [claims rule](documentation.md#current-claims-and-dated-evidence).
-- **TODO:** the item's open text is removed and its ticked line is in the
-  fragment's **Done** section, or the item says what remains, what would
-  justify it and when it is done. Whatever the change has processed is
+- **TODO:** a finished item's ticked line is in the fragment's **Done**
+  section, or the pull request says what the item's **Remains** should now
+  read; `TODO.md` itself is not edited, but for a new open item
+  ([recording progress](#recording-progress-in-todo)). Whatever the change has processed is
   cleared ([clearing processed records](#clearing-processed-records)): a
   plan that is now fully implemented, or superseded, moves to
   [`archive/plans/`](../archive/plans/README.md)
@@ -480,6 +502,20 @@ approve or merge; jrp does that.
   gh api "repos/jrp2014/convolver/commits/SHA/check-runs?per_page=100" --jq '.check_runs[] | "\(.conclusion) \(.name)"'
   ```
 
+- **jrp merges in rounds,** two or three a day, not as each pull request
+  turns green (jrp, 28 December 2026, DOC-113). Each merge of code starts a
+  full run on `main`, which takes the same five Macs as the pull requests
+  still waiting: on 27 and 28 December 2026 those runs took a median of 33
+  minutes against 13 to 18 for a full run with the runners free. Whoever
+  prepares a round lists each pull request's jobs by name on its head
+  commit, as above, and merges the round's branches together in a scratch
+  worktree; when they change code, the
+  [sanitizer build](build.md#sanitizer-build-for-changes) and CTest run on
+  that result, and the outcome is reported with the list. After jrp has
+  merged the round, cancel the runs on `main` that its earlier merges
+  started and keep the last one, which tests them all together, then
+  [fold](#change-fragments). A pull request that must not wait (a fix for a
+  red `main`, a release's records) is merged alone.
 - CI must be green on the final commit. A workflow that carried an earlier
   commit's passed result forward
   ([CI-53](ci.md#drafts-and-later-pushes)) counts as green: its `scope`
@@ -519,11 +555,24 @@ re-run Lint.
 An open item is a line or
 two: what remains (**Remains**, when part is built), what counts as
 finished (**Done when**) and, when it is not to be done now, what would
-justify it (**Worth doing when**). When a pull request advances an item,
-rewrite those words in place rather than adding a narrative of the work:
+justify it (**Worth doing when**). Those words are rewritten in place
+rather than gaining a narrative of the work:
 the pull request, the plan the item links and the CHANGELOG keep the
 evidence (jrp, 12 November 2026, DOC-14, and 20 November 2026, DOC-19). The items' earlier, longer text is in
 [`docs/archive/todo/`](../archive/todo/README.md).
+
+**A pull request does not edit `TODO.md`** (jrp, 28 December 2026, DOC-113).
+Its [change fragment](#change-fragments) records what it finished, and the
+pull request's description says, under **TODO items**, what the **Remains**
+of an item it only advanced should now read. The next
+[fold](#change-fragments) takes the finished items out of `TODO.md` and
+brings the others up to date, in a pull request that touches nothing else,
+so no two pull requests edit the same lines of the page. There is one
+exception: a new open item, found on the way and left for later, is added
+to `TODO.md` by the pull request that finds it, with its row in the
+[execution priorities](../../TODO.md#execution-priorities), because an ID
+must be defined where it is used; an item added and finished by the same
+pull request needs only its fragment's **Done** line.
 
 The item is the one home for its open work. The
 [status page](../project/status.md) gives only each feature's level and
@@ -540,11 +589,11 @@ installation, routing or recovery instructions.
 
 When the item is complete, move lasting behaviour into the owning guide and
 any owner's decision into the **Decisions:** section of the pull request's
-[change fragment](#change-fragments). Then remove the item from `TODO.md` and
+[change fragment](#change-fragments). Then
 write its one ticked line in the fragment's **Done** section: its ID and
 title, the date, the pull request if there was one, and a link to the page
 that now describes it. Folding puts that line at the top of TODO's
-[done](../../TODO.md#done) list. In the same fragment, add a changelog entry
+[done](../../TODO.md#done) list and removes the open item. In the same fragment, add a changelog entry
 naming the ID, even for work only contributors see, which goes under
 **For contributors**. TODO keeps open work only; the one-line entry keeps the
 ID defined, in the fragment until it is folded, and the
@@ -588,13 +637,22 @@ python3 scripts/fold_changes.py
   `main` and folds again just before it is merged, so the tag it makes
   carries a complete changelog and `changes/` holds only its README
   ([releasing](releasing.md)).
-- Anyone may fold sooner in a pull request that does nothing else, for
-  example after a round of merges. Other pull requests only add fragments,
-  so a fold conflicts with none of them; a fragment merged while it is open
-  waits for the next fold. A fold pull request needs no TODO ID or fragment
-  of its own (title it `Records: fold change fragments`), and its
-  independent review checks only that the diff moves entries unchanged
-  apart from their links.
+- Between releases, fold once a day while pull requests are merging, after
+  a [round of merges](#merging-and-afterwards), in a pull request that does
+  nothing else. Other pull requests only add fragments and leave `TODO.md`
+  alone, so a fold conflicts with none of them; a fragment merged while it
+  is open waits for the next fold. A fold pull request needs no TODO ID or
+  fragment of its own (title it `Records: fold change fragments`).
+- Folding a **Done** line removes that item's open entry from `TODO.md`.
+  The script then lists what is left to edit by hand in the same pull
+  request: each line of `TODO.md` that still names a finished item (its row
+  in the execution priorities, another item's text, the summary at the
+  top), and each open item that a folded fragment advanced, whose
+  **Remains** is rewritten from what its pull request said. Check the
+  result with `python3 scripts/check_repository.py`.
+- A fold pull request's review checks that the entries moved unchanged
+  apart from their links, that each item removed has its **Done** line, and
+  that each rewritten **Remains** says what its pull request said.
 
 Until then, read the open fragments alongside the pages:
 `changes/` holds jrp's newest decisions and the newest finished items. A

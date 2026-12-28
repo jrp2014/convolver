@@ -863,7 +863,12 @@ void compared_with_one_to_come() {
     s = v.source();
     const auto slower = analyse_response(mono(16000, {1}));
     s.other_response = &slower;
-    require(response_content(s, ch).panels[0].curves.size() == 2, "another rate is not drawn");
+    const auto at_another = response_content(s, ch);
+    require(at_another.panels[0].curves.size() == 2 &&
+                at_another.heard == "Before is not drawn: it was made for 16000 Hz." &&
+                at_another.caption.find("Dashed") == std::string::npos &&
+                c.caption.find(" Dashed: ") != std::string::npos,
+            "another rate is not drawn: " + at_another.heard + " / " + at_another.caption);
 }
 
 void compared_views() {

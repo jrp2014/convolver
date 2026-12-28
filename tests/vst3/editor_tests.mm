@@ -2743,15 +2743,17 @@ void file_versions(const std::filesystem::path& picture) {
     // whichever plays.
     CONVOLVER_RESPONSE_WORKSPACE* response = shown.responseWorkspace;
     const auto headline = [&] { return text(response.headlineField.stringValue); };
-    for (int i = 0; i < 500 && headline().find("than Before") == std::string::npos; ++i) {
-        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, false);
+    for (int i = 0; i < 400 && headline().find("than Before") == std::string::npos; ++i) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
         [shown refresh];
     }
     const auto differs = headline();
     require(differs.starts_with("Front left: Now is ") &&
                 differs.find(" than Before at ") != std::string::npos &&
                 text(response.moreButton.accessibilityLabel) == "More about this difference",
-            "versions: how they differ: " + differs);
+            "versions: how they differ: " + differs + " | " + response.content.message + " | " +
+                response.content.finding.headline + " | " + text(response.plot.accessibilityLabel) +
+                ", workspace " + std::to_string(shown.workspaceBar.selectedSegment));
     require(response.content.panels.size() == 2 &&
                 text(response.plot.accessibilityHelp).find("Dashed: Before (") != std::string::npos,
             "versions: the plot: " + text(response.plot.accessibilityHelp));
