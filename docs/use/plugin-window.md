@@ -219,7 +219,8 @@ otherwise it has the current layout. From the top, the window has:
     been chosen since the project was opened
     ([take the alignment to another program](line-up-speakers.md#4-take-the-alignment-to-another-program)).
   - **Compare With Another Filter…** and **Compare With No Filter** add a
-    second filter to switch to. With two, the menu also names, marks and
+    second filter to switch to. With two, the first reads **Add Filter to
+    Compare…** and adds more, up to eight. The menu then also names, marks and
     removes them, **Choose File…** reads **Replace This Filter…**, and after a
     removal **Put Back** undoes it. An item that does not apply is dimmed and
     says why: in its tooltip on macOS, in the item itself on Windows and Linux
@@ -292,11 +293,14 @@ otherwise it has the current layout. From the top, the window has:
   when you hold the pointer over it. They stay in place, dimmed when
   there is nothing to step through: hold the pointer over them for the reason
   ([stepping through a folder](plugin-filters.md#stepping-through-a-folder)).
-- **The filters compared**, only while you compare two: a question, the
+- **The filters compared**, only while you compare: a question, the
   **Match levels** box, and for each filter a button that plays it, or
   **✓ Playing** on the one you hear, with a line under each that says how it is
   matched ([compare two filters by ear](compare-two-filters.md)). The line
   below it then also says what to do first, or why something could not be done.
+  With more than two filters, **Compare with…** under the one that does not play
+  chooses which of the others is there
+  ([compare more than two](compare-two-filters.md#compare-more-than-two)).
   On macOS and Windows, **Start Blind Test** hides which is which
   ([choose without knowing](compare-two-filters.md#3-choose-without-knowing-which-is-which)):
   the names, the levels and Response stay hidden until **Reveal**.

@@ -8,11 +8,10 @@
   automated. In VST3 it is also the program list **Filter Bank**, and in LV2
   the control `filter_slot`. A letter with no filter, or whose filter does not
   suit the track, changes nothing, and Convolver says why. See
-  [switch from the host](../docs/use/compare-two-filters.md#switch-from-the-host-or-among-more-than-two).
+  [switch from the host](../docs/use/compare-two-filters.md#switch-from-the-host).
 - Plug-ins and `convolver-preset` (EDGE-4): a preset or project holds up to
   eight filters to compare, not two. `convolver-preset --bank` takes two to
-  eight `--slot` options. Convolver's window shows two of them, and Filter
-  Slot reaches them all. Two run at a time, so more take memory but no
+  eight `--slot` options. Two run at a time, so more take memory but no
   processor time. Convolver 1.6 and earlier refuse a preset of more than two.
   See [presets](../docs/use/presets.md#two-or-more-filters-in-one-preset).
 

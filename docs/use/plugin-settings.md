@@ -164,7 +164,7 @@ Which settings a host can automate, and how a change sounds:
 | **Bypass** | VST3's Bypass and LV2's `enabled` control, yes; in an Audio Unit, the host's own bypass button | Fades over 1.3 ms; in VST3 at the exact point in the block where the host puts it |
 | **Gain mode** | No: choose it from the menu | Fades like Gain |
 | **Latency** | No, except in LV2 hosts built on JUCE, which automate it anyway | Leaves a short gap ([latency and tail](#latency-and-tail)) |
-| **Filter Slot** | Yes, in every format: which of [several filters](compare-two-filters.md#switch-from-the-host-or-among-more-than-two) plays | Crossfades over 5.3 ms: at once to the filter heard before, otherwise after a short wait, the same in every export |
+| **Filter Slot** | Yes, in every format: which of [several filters](compare-two-filters.md#switch-from-the-host) plays | Crossfades over 5.3 ms: at once to the filter heard before, otherwise after a short wait, the same in every export |
 | **Status** | No: it only reports | None |
 
 The fades last 1.3 ms at every sample rate (64 frames at 48 kHz, 128 at

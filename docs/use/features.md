@@ -33,8 +33,8 @@ host's controls.
    The version before stays beside it, so you can switch between the two,
    equally loud, and see how they differ
    ([compare a file before and after an edit](compare-two-filters.md#compare-a-file-before-and-after-an-edit)).
-   A preset can hold up to eight filters, which the host switches with its own
-   controls or automation ([compare two filters by ear](compare-two-filters.md)).
+   Convolver can hold up to eight filters to compare, which the host switches
+   with its own controls or automation ([compare two filters by ear](compare-two-filters.md)).
    The design program stays the place where you shape the filter;
    Convolver plays it, saves the version you settle on in the project and,
    with `convolver --compare`, checks a host's render against the

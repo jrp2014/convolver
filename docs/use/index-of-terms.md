@@ -31,7 +31,7 @@ of their own.
 | Clipping | [File rendering](command-line.md#file-rendering), [gain](command-line.md#gain-and-attenuation) |
 | Clocks | [Sample rates and clocks](processing.md#sample-rates-and-clocks) |
 | `combine`, filters in series | [Combining filters](command-line.md#combining-filters) |
-| Compare two filters | [Compare two filters by ear](compare-two-filters.md), [two or more in one preset](presets.md#two-or-more-filters-in-one-preset) |
+| Compare filters | [Compare two filters by ear](compare-two-filters.md), [more than two](compare-two-filters.md#compare-more-than-two), [two or more in one preset](presets.md#two-or-more-filters-in-one-preset) |
 | `compare` | [Comparing two files](command-line-checks.md#comparing-two-files) |
 | Configuration list | [Paths and configuration lists](configuration.md#paths-and-configuration-lists), [in a plug-in](plugin-filters.md#configuration-lists) |
 | Convolver log | [The Convolver log](plugin-status.md#the-convolver-log) |
@@ -52,7 +52,7 @@ of their own.
 | FFmpeg | [With FFmpeg](command-line.md#with-ffmpeg) |
 | FFT library | [FFT libraries](processing.md#fft-libraries) |
 | `fft-plan`, `fft-time-limit`, `fft-wisdom` | [FFTW plan tuning](command-line-fft-tuning.md) |
-| Filter Slot | [Switch from the host, or among more than two](compare-two-filters.md#switch-from-the-host-or-among-more-than-two) |
+| Filter Slot | [Switch from the host](compare-two-filters.md#switch-from-the-host) |
 | FLAC and Ogg | [FLAC and Ogg](command-line-formats.md#flac-and-ogg) |
 | Folder of sample rates | [A folder of sample rates](plugin-filters.md#a-folder-of-sample-rates) |
 | Gain, `gain-db` | [Gain and attenuation](command-line.md#gain-and-attenuation), [plug-in settings](plugin-settings.md#settings) |

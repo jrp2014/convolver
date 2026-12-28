@@ -1,0 +1,30 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# EDGE-4, comparing up to eight filters in the window
+
+## Added
+
+- Plug-in window on macOS, Windows and Linux (EDGE-4): compare up to eight
+  filters. **Add Filter to Compare…** adds one beside the filter that plays, and
+  **Compare with…** (on Linux, the Choose Filter menu) chooses which of the
+  others to hear next. **Match levels** makes them all equally loud. See
+  [compare more than two](../docs/use/compare-two-filters.md#compare-more-than-two).
+- Plug-in window on macOS and Windows (EDGE-4): **Before** and **Now** work while
+  you compare several filters, under the letter of the file you saved. See
+  [compare a file before and after an edit](../docs/use/compare-two-filters.md#compare-a-file-before-and-after-an-edit).
+
+## Changed
+
+- Plug-in window (EDGE-4): with two filters held, a file to compare with is added
+  as a third. Before, it took the place of the one that did not play.
+
+## For contributors
+
+- EDGE-4: `ComparisonEdit::Kind::compare` puts another held filter beside the one
+  that plays, and `HostFilter::plays_second()` keeps each filter on its side. In
+  a bank two versions of a file have one letter for the window and the host
+  (`shown_number()`). The report's encoding is 16. See
+  [comparing from the window](../docs/develop/plugin-contract.md#comparing-from-the-window).
+- Tests (EDGE-4): cases of three to eight filters in `native.comparison_edit`,
+  `native.comparison_view` and `native.file_versions`,
+  `comparison_among_eight` in both windows' tests, `compared-among` in the Linux
+  window's, and every edit in `fuzz_host_transitions`.
