@@ -3723,8 +3723,7 @@ void plot_options(const fs::path& picture) {
         const auto back = [&] {
             const auto focused = heard->focused();
             const auto chosen = std::ranges::find(focused, L"Copy Data");
-            return std::find(chosen == focused.end() ? focused.begin() : chosen, focused.end(),
-                             L"Plot options") != focused.end();
+            return std::find(chosen, focused.end(), L"Plot options") != focused.end();
         };
         if (!Heard::wait(back, std::chrono::seconds(30))) {
             const auto focused = heard->focused();

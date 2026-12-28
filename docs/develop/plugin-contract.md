@@ -1874,10 +1874,10 @@ How each adapter meets the contract where its format differs:
   says neither. Copy Data's answer is announced on both. On Windows a
   closed menu gives the focus back without an event from an element of our
   own, so `ScreenReaders::menu_closed()` raises one after every menu
-  (VST3-53). Narrator still drops what any program announces in the second or
-  so after a menu closes, Copy Data's answer and a refusal of a file chosen
-  from the menu included: its limitation, kept without a delay to work round
-  it (jrp, [measured](../archive/reviews/2026-12-28-reaper-size-and-narrator-after-menus.md)).
+  (VST3-53). Narrator still drops Copy Data's answer, and can drop a refusal
+  of a file chosen from the menu, in the second or so after a menu closes, as
+  it did in a program without Convolver's code: recorded as its limitation,
+  without a delay to work round it (jrp, [measured](../archive/reviews/2026-12-28-reaper-size-and-narrator-after-menus.md)).
 - **Audio Unit window in a host** (the evidence is in TODO AU-6); the VST3
   window (VST3-11) follows these too:
   - The host may run the plug-in in a process of its own (GarageBand:
