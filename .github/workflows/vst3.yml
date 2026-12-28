@@ -347,6 +347,21 @@ jobs:
             build-vst3/plugins/vst3/vst3-editor*.png
           retention-days: 14
           if-no-files-found: ignore
+      # Temporary (EDGE-19): the macOS window's new pictures, for a session that
+      # cannot download artifacts. Reverted in the next commit.
+      - name: Show the new pictures
+        if: always() && runner.os != 'Linux'
+        shell: bash
+        run: |
+          cd build-vst3/plugins/vst3
+          for part in step rates several blind blind-revealed; do
+            for f in vst3-editor-$part.png vst3-editor-$part.bmp; do
+              [ -f "$f" ] || continue
+              echo "PICTURE $f"
+              gzip -9 -c "$f" | base64 | tr -d '\r'
+              echo "END $f"
+            done
+          done
       # The newest pluginval beta or release candidate, when one is newer than
       # the release above: what it reports is a warning in the summary, not a
       # failure, since a pre-release only signposts what is coming. The one
