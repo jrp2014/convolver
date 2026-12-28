@@ -45,6 +45,16 @@ class PackagedDocsTests(unittest.TestCase):
         # The VST Compatible logo (PLUG-5): kept relative when its folder ships.
         logo = '<img src="images/logo.png" alt="logo" width="120">'
         self.assertEqual(self.rewrite(logo), logo)
+        # CI-114: every form image_files() reads also comes through unchanged.
+        for text in (
+            '![a](<images/logo.png>)',
+            '![a](<images/a logo.png>)',
+            '![a](images/logo.png "A title")',
+            '![a](images/logo(1).png)',
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.rewrite(text), text)
+        self.assertEqual(self.rewrite('[a](<my page.md>)'), f'[a](<{BASE}/docs/use/my page.md>)')
         for text in (
             '![a](logo.png)',
             '<img src="../images/x.png">',

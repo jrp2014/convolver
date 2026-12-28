@@ -20,7 +20,7 @@ from pathlib import Path, PurePosixPath
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from helpers import image_files
 
-LINK = re.compile(r'\]\(([^)\s]+)\)')
+LINK = re.compile(r'\]\((?:<([^<>\n]+)>|([^)\s]+))\)')
 FENCE_OPEN = re.compile(r'^\s*(?:(`{3,})[^`]*|(~{3,}).*)$')
 DEFAULT_REPOSITORY = 'https://github.com/jrp2014/convolver'
 
@@ -66,7 +66,8 @@ def rewrite(text, page, shipped, base, shipped_dirs=()):
     """page, shipped and shipped_dirs are repository-relative POSIX paths."""
 
     def replace(match):
-        target = match.group(1)
+        bracketed, plain = match.groups()
+        target = bracketed or plain
         if '://' in target or target.startswith(('#', 'mailto:')):
             return match.group(0)
         path, hash_, anchor = target.partition('#')
@@ -75,7 +76,8 @@ def rewrite(text, page, shipped, base, shipped_dirs=()):
             raise ValueError(f'{page}: link leaves the repository: {target}')
         if resolved in shipped or any(resolved.startswith(d.rstrip('/') + '/') for d in shipped_dirs):
             return match.group(0)
-        return f']({base}/{resolved}{hash_}{anchor})'
+        address = f'{base}/{resolved}{hash_}{anchor}'
+        return f'](<{address}>)' if bracketed else f']({address})'
 
     for resolved in images(text, page):
         if not any(resolved.startswith(d.rstrip('/') + '/') for d in shipped_dirs):
