@@ -1807,11 +1807,15 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             hold_others();
         if (host && partner) {
             const auto all = everyone();
-            // A filter held already has its lag: it is not measured again.
+            // A filter held already has its lag, which is not measured again
+            // against a filter that is still there; the lag keeps that one.
             for (const auto* now : all_of(*this))
-                for (auto* next_one : all)
-                    if (now->lag.other == next_one->chosen.filter)
-                        next_one->lag = now->lag;
+                if (std::ranges::any_of(all, [&](const HeldFilter* h) {
+                        return h->chosen.filter == now->lag.first;
+                    }))
+                    for (auto* next_one : all)
+                        if (now->lag.other == next_one->chosen.filter)
+                            next_one->lag = now->lag;
             compare(all, comparison, *host, !kept_failure);
         }
         if (list || partner || !same)
