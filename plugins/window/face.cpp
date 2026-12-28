@@ -2,7 +2,6 @@
 #include "face.hpp"
 #include <algorithm>
 #include <charconv>
-#include <cstring>
 #include <fcntl.h>
 #include <string_view>
 
@@ -299,11 +298,12 @@ void Session::name(const FilterItem& item) {
         answered_ = asks_;
         send(socket_, Kind::press, request(request_, press({Press::What::no, asks_})),
              Wait::for_room);
+        yes_.clear();
+        no_.clear();
     }
     naming_ = item.act;
     naming_request_ = request_;
     ++named_;
-    no_.clear();
     buttons();
 }
 void Session::named(const std::optional<std::string>& text) {

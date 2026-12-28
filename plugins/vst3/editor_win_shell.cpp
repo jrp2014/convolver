@@ -108,23 +108,47 @@ FileDialog::Chosen FileDialog::save(HWND owner, const std::wstring& title,
 
 // Shows the dialog, puts what was chosen in `chosen` and releases it.
 void FileDialog::run(IFileDialog& dialog, HWND owner, Chosen& chosen) {
+    struct Release {
+        IUnknown* object = nullptr;
+        ~Release() {
+            if (object)
+                object->Release();
+        }
+    };
+    struct DialogGuard {
+        IFileDialog*& slot;
+        IFileDialog& dialog;
+        ~DialogGuard() {
+            // A dialog opened meanwhile, after close(), is that one's.
+            if (slot == &dialog)
+                slot = nullptr;
+            dialog.Release();
+        }
+    } guard{dialog_, dialog};
     dialog_ = &dialog;
     chosen.result = dialog.Show(GetAncestor(owner, GA_ROOT));
     const auto take = [&](IShellItem* item) {
+        Release hold{item};
         PWSTR path = nullptr;
         chosen.result = item->GetDisplayName(SIGDN_FILESYSPATH, &path);
         if (SUCCEEDED(chosen.result) && path) {
+            struct Free {
+                PWSTR text;
+                ~Free() {
+                    CoTaskMemFree(text);
+                }
+            } free_path{path};
             chosen.paths.emplace_back(path);
-            CoTaskMemFree(path);
         }
-        item->Release();
     };
     IFileOpenDialog* open = nullptr;
     if (SUCCEEDED(chosen.result) &&
         SUCCEEDED(dialog.QueryInterface(IID_IFileOpenDialog, reinterpret_cast<void**>(&open)))) {
+        Release hold_open{open};
         IShellItemArray* items = nullptr;
         chosen.result = open->GetResults(&items);
         if (SUCCEEDED(chosen.result) && items) {
+            Release hold_items{items};
             DWORD count = 0;
             items->GetCount(&count);
             for (DWORD i = 0; i < count && SUCCEEDED(chosen.result); ++i) {
@@ -133,9 +157,7 @@ void FileDialog::run(IFileDialog& dialog, HWND owner, Chosen& chosen) {
                 if (SUCCEEDED(chosen.result) && item)
                     take(item);
             }
-            items->Release();
         }
-        open->Release();
         // Some of them alone would be another choice.
         if (FAILED(chosen.result))
             chosen.paths.clear();
@@ -145,10 +167,6 @@ void FileDialog::run(IFileDialog& dialog, HWND owner, Chosen& chosen) {
         if (SUCCEEDED(chosen.result) && item)
             take(item);
     }
-    // A dialog opened meanwhile, after close(), is that one's.
-    if (dialog_ == &dialog)
-        dialog_ = nullptr;
-    dialog.Release();
 }
 
 void FileDialog::close() {
@@ -221,32 +239,43 @@ enum TextDialogPart : WORD { question = 10, box, help };
 } // namespace
 
 INT_PTR CALLBACK TextDialog::proc(HWND window, UINT message, WPARAM w, LPARAM l) {
-    if (message == WM_INITDIALOG) {
-        SetWindowLongPtrW(window, DWLP_USER, l);
-        auto& dialog = *reinterpret_cast<TextDialog*>(l);
-        dialog.window_ = window;
-        const Words& words = *dialog.words_;
-        SetWindowTextW(window, words.title.c_str());
-        SetDlgItemTextW(window, question, words.question.c_str());
-        SetDlgItemTextW(window, box, words.text.c_str());
-        SetDlgItemTextW(window, help, words.help.c_str());
-        SetDlgItemTextW(window, IDOK, words.button.c_str());
-        SetDlgItemTextW(window, IDCANCEL, L"Cancel");
-        SendDlgItemMessageW(window, box, EM_SETSEL, 0, -1);
-        return TRUE; // The focus to the first control that takes it, the box.
+    try {
+        if (message == WM_INITDIALOG) {
+            SetWindowLongPtrW(window, DWLP_USER, l);
+            auto* dialog = reinterpret_cast<TextDialog*>(l);
+            if (!dialog || !dialog->words_) {
+                EndDialog(window, IDCANCEL);
+                return TRUE;
+            }
+            dialog->window_ = window;
+            const Words& words = *dialog->words_;
+            SetWindowTextW(window, words.title.c_str());
+            SetDlgItemTextW(window, question, words.question.c_str());
+            SetDlgItemTextW(window, box, words.text.c_str());
+            SetDlgItemTextW(window, help, words.help.c_str());
+            SetDlgItemTextW(window, IDOK, words.button.c_str());
+            SetDlgItemTextW(window, IDCANCEL, L"Cancel");
+            SendDlgItemMessageW(window, box, EM_SETSEL, 0, -1);
+            return TRUE; // The focus to the first control that takes it, the box.
+        }
+        if (message != WM_COMMAND || (LOWORD(w) != IDOK && LOWORD(w) != IDCANCEL))
+            return FALSE;
+        if (LOWORD(w) == IDOK) {
+            auto* dialog = reinterpret_cast<TextDialog*>(GetWindowLongPtrW(window, DWLP_USER));
+            if (dialog) {
+                const HWND edit = GetDlgItem(window, box);
+                std::wstring typed(static_cast<std::size_t>(GetWindowTextLengthW(edit)) + 1, L'\0');
+                typed.resize(static_cast<std::size_t>(
+                    GetWindowTextW(edit, typed.data(), static_cast<int>(typed.size()))));
+                dialog->typed_ = std::move(typed);
+            }
+        }
+        EndDialog(window, LOWORD(w));
+        return TRUE;
+    } catch (...) {
+        EndDialog(window, IDCANCEL);
+        return TRUE;
     }
-    if (message != WM_COMMAND || (LOWORD(w) != IDOK && LOWORD(w) != IDCANCEL))
-        return FALSE;
-    if (LOWORD(w) == IDOK) {
-        auto& dialog = *reinterpret_cast<TextDialog*>(GetWindowLongPtrW(window, DWLP_USER));
-        const HWND edit = GetDlgItem(window, box);
-        std::wstring typed(static_cast<std::size_t>(GetWindowTextLengthW(edit)) + 1, L'\0');
-        typed.resize(static_cast<std::size_t>(
-            GetWindowTextW(edit, typed.data(), static_cast<int>(typed.size()))));
-        dialog.typed_ = std::move(typed);
-    }
-    EndDialog(window, LOWORD(w));
-    return TRUE;
 }
 
 TextDialog::Answer TextDialog::show(HWND owner, const Words& words) {
