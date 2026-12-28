@@ -253,8 +253,12 @@ def preset_of(example):
 class Window:
     """A host's windows through window_tool: pictures, accessibility, keys."""
 
-    def __init__(self, tool, pid, results, folder, prefix):
+    def __init__(self, tool, pid, results, folder, prefix, *, own_dialogs=True):
         self.program, self.pid, self.results, self.folder, self.prefix = tool, pid, results, folder, prefix
+        # Whether a file dialog is a window of the host itself (REAPER), where
+        # it can be seen before a path is typed; a unit hosted in another
+        # process shows its dialog from there.
+        self.own_dialogs = own_dialogs
 
     def tool(self, *arguments, timeout=60):
         return run([self.program, *arguments], timeout=timeout)
@@ -337,6 +341,11 @@ class Window:
             return False
         time.sleep(2.0)
         self.new_pictures(before, f'{key}-dialog')
+        if self.own_dialogs:
+            # Typed without a dialog, the path would go to the host as shortcuts.
+            opened = [number for number in self.numbers() if number not in before]
+            if not self.results.check(f'{self.prefix}.{key}.dialog', bool(opened), f'{len(opened)} new window(s)'):
+                return False
         typed = self.act(f'{key}.path', 'path', self.pid, path)
         time.sleep(3.0)
         left = [
@@ -749,7 +758,7 @@ class Trial:
                 text = output.read_text(encoding='utf-8', errors='replace')
                 if not results.check('au.window-opened', 'READY' in text, text):
                     return
-                window = Window(self.window_tool, host.pid, results, self.folder, 'au')
+                window = Window(self.window_tool, host.pid, results, self.folder, 'au', own_dialogs=False)
                 number = window.largest()
                 if not results.check(
                     'au.window-found', number is not None, f'windows: {list(window.numbers().values())}'

@@ -141,8 +141,9 @@ FAKE_CLI = textwrap.dedent(
 ).lstrip()
 
 # A stand-in window tool: each "windows" call lists one window more than the
-# last, up to FAKE_WINDOWS (2: the host's own and the one it then shows; more
-# look like a dialog that stays open), the tree names the
+# last, up to FAKE_WINDOWS (2: the host's own and the one it then shows), and
+# a dialog from Choose Filter until a path is typed (with FAKE_WINDOWS=99 it
+# stays open, with FAKE_NO_DIALOG none opens); the tree names the
 # list, and the Gain box takes what is typed: Return sets it, where the
 # stand-in REAPER reads it, and Escape drops it.
 FAKE_WINDOW_TOOL = textwrap.dedent(
@@ -159,10 +160,18 @@ FAKE_WINDOW_TOOL = textwrap.dedent(
         open(counter, 'w').write(str(count))
         for number in range(1, count + 1):
             print(f'{number}\\t0\\ton-screen\\t0,0,{600 + number},400\\tConvolver')
+        if os.path.exists(counter + '.dialog'):
+            print('900\\t0\\ton-screen\\t0,0,500,300\\tOpen')
+    elif command == 'choose' and sys.argv[3] == 'Choose Filter':
+        if 'FAKE_NO_DIALOG' not in os.environ:
+            open(os.environ['FAKE_COUNTER'] + '.dialog', 'w').write('open')
+        print('chose Choose File')
     elif command == 'tree':
         print('\\n'.join(['AXWindow title="Convolver"'] + ['  AXStaticText value="echo-48k-repeat-96k.txt"'] * 6))
     elif command == 'path':
         open(os.environ['FAKE_COUNTER'] + '.list', 'w').write(sys.argv[3])
+        if os.environ.get('FAKE_WINDOWS', '2') == '2':
+            os.remove(os.environ['FAKE_COUNTER'] + '.dialog')
     elif command == 'type':
         open(os.environ['FAKE_COUNTER'] + '.typed', 'w').write(sys.argv[3])
     elif command == 'key':
@@ -417,6 +426,19 @@ class Run(unittest.TestCase):
         self.assertEqual(results['list.loaded'][0], 'fail')
         self.assertNotIn('list.48000', results)
         self.assertTrue((self.base / 'out' / 'pictures' / 'window-list.choose-left-open-1.png').exists())
+
+    def test_no_path_is_typed_into_reaper_without_a_dialog(self):
+        with mock.patch.dict(os.environ, {'FAKE_NO_DIALOG': '1'}):
+            status, results = self.run_trial(
+                '--reaper',
+                str(self.reaper),
+                '--window-tool',
+                str(executable(self.base / 'window_tool', FAKE_WINDOW_TOOL)),
+            )
+        self.assertEqual(status, 0)
+        self.assertEqual(results['window.list.choose.dialog'][0], 'fail')
+        self.assertNotIn('window.list.choose.path', results)
+        self.assertEqual(results['list.loaded'][0], 'fail')
 
     def test_the_audio_unit_part_alone(self):
         (self.base / 'Downloads').mkdir()
