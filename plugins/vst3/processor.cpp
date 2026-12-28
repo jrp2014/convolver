@@ -347,13 +347,7 @@ uint32 PLUGIN_API Processor::getTailSamples() {
 void Processor::publish_timing() noexcept {
     const auto* const p = host();
     tail_.store(published_tail(p, core_.filter)); // PLUG-71: as the Audio Unit publishes it.
-    std::size_t delay = 0;
-    try {
-        if (!p && report_filter_delay_.load())
-            delay = core_.filter.delay().reported();
-    } catch (...) { // Out of memory: the next start tells the host.
-    }
-    idle_delay_.store(delay);
+    idle_delay_.store(core_.filter_delay(report_filter_delay_.load()));
     active_latency_.store(p ? p->reported_latency_frames() : inactive);
 }
 HostSettings Processor::settings() const noexcept {

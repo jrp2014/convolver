@@ -374,6 +374,17 @@ class HostInstance {
         return host() && host()->latency_frames() == chosen.latency &&
                host()->set_report_filter_delay(chosen.report_filter_delay);
     }
+    // EDGE-13: what the host is told beside the Latency: what the processor
+    // reports or, with none, the accepted filter's own delay while `on`.
+    std::size_t filter_delay(bool on) const noexcept {
+        if (const auto* p = host())
+            return p->filter_delay_frames();
+        try {
+            return on ? filter.delay().reported() : 0;
+        } catch (...) { // Out of memory: the next start tells the host.
+            return 0;
+        }
+    }
     // EDGE-20: HostFilter's calls of the same names, for the processor that
     // plays; each change is logged, one line for all its outputs.
     Advice set_outputs(std::vector<HostOutputSettings>);

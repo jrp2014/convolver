@@ -1136,6 +1136,14 @@ of the processor that plays. A file, a session or a preset with another delay is
 prepared in a processor of its own (`built_for_delay()`), which is offered once
 the load is accepted; a refused or overtaken one leaves what plays alone.
 
+The **Audio Unit** has them under VST3's IDs, Match loudness and Report filter
+delay as Boolean parameters flagged `kAudioUnitParameterFlag_NonRealTime`. Its
+Latency queue logs a new Match loudness with the Gain mode and applies a new
+Report filter delay as a new Latency. `kAudioUnitProperty_Latency` includes the
+delay (`publish_timing()`), uninitialized too. A project saved without the three
+restores their defaults. The window changes Gain, Match loudness and Gain mode
+together through `manual_level_property`.
+
 ### Gain from the window
 
 PLUG-119 (jrp, 26 December 2026,

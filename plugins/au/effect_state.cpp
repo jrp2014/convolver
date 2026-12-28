@@ -318,7 +318,8 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
                 {.max_frames = GetMaxFramesPerSlice(),
                  .bypassed = bypass_.load(),
                  .host_bypass = true,
-                 .prepare = latency_preparation_for_tests},
+                 .prepare = latency_preparation_for_tests,
+                 .settings = settings()},
                 [this, &latency](std::unique_ptr<HostProcessor> built,
                                  const HostInstance::Installed& accepted) noexcept {
                     if (const auto& applied = accepted.change.settings)
@@ -339,9 +340,9 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
             if (const auto& applied = installed->change.settings) {
                 if (!installed->restarted) // Restarted: stored before the offer.
                     store(*applied);
-                // The restored mode is in place: the "Restored settings"
+                // The restored settings are in place: the "Restored settings"
                 // below say so, not the Latency queue.
-                applied_gain_mode_ = applied->gain_mode;
+                note_applied(*applied);
             }
         }
         if (accepted && installed->too_loud_db) {
@@ -371,7 +372,7 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
         slots_changed(slot);
     if (accepted && settings_unreadable)
         core_.lines.add("The preset's parameter values (its \"data\" entry) could not be read, so "
-                        "Gain, Gain mode, Mix and Latency keep their values.");
+                        "the settings keep their values.");
     core_.write_log();
     notify_status();
     return accepted;
