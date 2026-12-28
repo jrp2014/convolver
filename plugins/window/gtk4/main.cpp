@@ -665,14 +665,17 @@ void match_toggled(GtkCheckButton* button, gpointer data) {
     else
         face.session->match_timing(on);
 }
+GtkWidget* line(bool bold);
 struct Chosen {
     Face* face;
     FilterItem item;
 };
-void item_chosen(GSimpleAction*, GVariant*, gpointer data) {
-    // A copy: what it leads to may make the menu again.
+void item_chosen(GtkButton*, gpointer data) {
+    // A copy: the menu goes with what it leads to.
     const Chosen chosen = *static_cast<Chosen*>(data);
     Face& face = *chosen.face;
+    gtk_menu_button_popdown(GTK_MENU_BUTTON(face.more));
+    gtk_widget_grab_focus(face.more); // From the item, which goes.
     switch (chosen.item.does) {
     case FilterItem::Does::act:
         return face.session->act(chosen.item);
@@ -685,46 +688,41 @@ void item_chosen(GSimpleAction*, GVariant*, gpointer data) {
         return refresh(face);
     }
 }
-// What the filter menu offers now, as it opens.
+// What the filter menu offers now, as it opens. Buttons in a popover, not a
+// GMenu: GTK 4.14 tells a screen reader no name of a GMenu's items.
 void fill_menu(GtkMenuButton* button, gpointer data) {
     auto& face = *static_cast<Face*>(data);
-    GSimpleActionGroup* actions = g_simple_action_group_new();
-    GMenu* menu = g_menu_new();
-    GMenu* section = nullptr;
-    int count = 0;
+    GtkWidget* items = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     for (const FilterItem& item : face.session->shown().filter_menu.items) {
-        if (!section || item.separated) {
-            g_clear_object(&section);
-            section = g_menu_new();
-            g_menu_append_section(menu, nullptr, G_MENU_MODEL(section));
-        }
-        const std::string name = "item" + std::to_string(count++);
-        GSimpleAction* action =
-            item.checked
-                ? g_simple_action_new_stateful(name.c_str(), nullptr, g_variant_new_boolean(TRUE))
-                : g_simple_action_new(name.c_str(), nullptr);
-        g_simple_action_set_enabled(action, item.enabled);
+        if (item.separated)
+            gtk_box_append(GTK_BOX(items), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+        const std::string title = valid(item.title);
+        auto* one = static_cast<GtkWidget*>(g_object_new(
+            GTK_TYPE_BUTTON, "accessible-role",
+            item.checked ? GTK_ACCESSIBLE_ROLE_MENU_ITEM_CHECKBOX : GTK_ACCESSIBLE_ROLE_MENU_ITEM,
+            "has-frame", FALSE, nullptr));
+        GtkWidget* words = line(false);
+        gtk_label_set_text(GTK_LABEL(words), (item.checked ? "✓ " + title : title).c_str());
+        gtk_button_set_child(GTK_BUTTON(one), words);
+        gtk_widget_set_sensitive(one, item.enabled);
+        tell(one, valid(item.help));
+        gtk_accessible_update_property(GTK_ACCESSIBLE(one), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                       title.c_str(), -1);
+        if (item.checked)
+            gtk_accessible_update_state(GTK_ACCESSIBLE(one), GTK_ACCESSIBLE_STATE_CHECKED,
+                                        GTK_ACCESSIBLE_TRISTATE_TRUE, -1);
         g_signal_connect_data(
-            action, "activate", G_CALLBACK(item_chosen), new Chosen{&face, item},
+            one, "clicked", G_CALLBACK(item_chosen), new Chosen{&face, item},
             [](gpointer chosen, GClosure*) { delete static_cast<Chosen*>(chosen); },
             static_cast<GConnectFlags>(0));
-        g_action_map_add_action(G_ACTION_MAP(actions), G_ACTION(action));
-        g_object_unref(action);
-        std::string title;
-        for (const char letter : valid(item.title)) // Not a letter to press.
-            title += letter == '_' ? std::string("__") : std::string(1, letter);
-        g_menu_append(section, title.c_str(), ("filter." + name).c_str());
+        gtk_box_append(GTK_BOX(items), one);
     }
-    g_clear_object(&section);
-    gtk_widget_insert_action_group(GTK_WIDGET(button), "filter", G_ACTION_GROUP(actions));
-    g_object_unref(actions);
-    gtk_menu_button_set_menu_model(button, G_MENU_MODEL(menu));
+    GtkWidget* menu = gtk_popover_new();
+    gtk_popover_set_child(GTK_POPOVER(menu), items);
     // Under the button and to its right, as the menus of the other windows.
-    if (GtkPopover* shows = gtk_menu_button_get_popover(button)) {
-        gtk_popover_set_has_arrow(shows, FALSE);
-        gtk_widget_set_halign(GTK_WIDGET(shows), GTK_ALIGN_START);
-    }
-    g_object_unref(menu);
+    gtk_popover_set_has_arrow(GTK_POPOVER(menu), FALSE);
+    gtk_widget_set_halign(menu, GTK_ALIGN_START);
+    gtk_menu_button_set_popover(button, menu);
 }
 // Escape on one of a question's buttons answers it with no.
 gboolean button_key(GtkEventControllerKey*, guint key, guint, GdkModifierType, gpointer data) {

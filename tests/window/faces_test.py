@@ -10,7 +10,8 @@ screen reader reads (AT-SPI), and with the pointer and the keyboard
 (xdotool). One session, with its steps overlapping as a person's do: what
 the window shows, Bypass, the playback settings (typed, dragged, reset,
 chosen, and set by the host), the speakers' settings with the questions
-before a reset and before unfiltered sound is allowed, the file dialog and its owner, a refused file, a
+before a reset and before unfiltered sound is allowed, two filters compared
+(added, switched, matched, renamed, removed and put back), the file dialog and its owner, a refused file, a
 cancelled dialog, a project restored while the dialog is open, keyboard
 focus, a host that takes the keyboard back after each click, the host
 resizing its window with and without telling the view, a
@@ -62,7 +63,7 @@ from pathlib import Path
 LAUNCHERS = ('/usr/libexec/at-spi-bus-launcher', '/usr/lib/at-spi2-core/at-spi-bus-launcher')
 WAIT = 20.0
 # The window's least size at a desktop scale of 100%, as the programs and the plug-in have it.
-LEAST = (560, 500)
+LEAST = (560, 540)
 # How long after its file dialog closes the window takes the keyboard back
 # (KeyboardWait::apart in plugins/window/embed_x11.hpp), in seconds.
 KEYBOARD_BACK = 0.1
@@ -462,6 +463,7 @@ class Screen:
 CHOOSE = 'Choose Filter…'
 BUTTONS = ('push button', 'button')
 CHECKS = ('check box',)
+MENU_BUTTONS = (*BUTTONS, 'button menu', 'toggle button', 'push button menu', 'combo box')
 LABELS = ('label', 'static', 'text')
 # The least that "<b>" adds to the width of a name as it is drawn, in the
 # pixels of a screen at 100%: each of its three letters is wider than 4.
@@ -668,6 +670,19 @@ def told(program, env, screen):
         payload += text(b'Speakers') + text(said.get('speakers', b'')) + text(b'')
         for part in (b'Room for two lines', b'Reset', b'', b'Never', b'', b'', b''):
             payload += text(part)
+        # Two filters compared (EDGE-4): whether they are, the question,
+        # for each side whether it plays and can be played and five texts,
+        # and two boxes: shown, enabled, ticked, and four texts.
+        second = said.get('second', b'')
+        payload += bytes([bool(second)]) + text(b'Which?')
+        for plays, title in ((1, b'Playing A'), (0, b'Play B, ' + second)):
+            payload += bytes([plays, 1 - plays]) + text(title) + text(b'') + text(title) + text(title) + text(b'act')
+        for name in (b'Match levels', b'Match timing'):
+            payload += bytes([1, 1, 0]) + text(name) + text(b'') + text(b'on') + text(b'off')
+        # The filter menu: eight texts and an item.
+        for part in (b'Filter menu', b'', b'Compare', b'Name:', second, b'', b'Rename', b'Cancel'):
+            payload += text(part)
+        payload += put(1) + bytes([0, 1, 0, 0]) + text(b'Remove ' + second) + text(b'') + text(b'act')
         payload += text(b'') + put(0) + put(0) + put(0, 8)
         return put(2) + payload
 
@@ -688,7 +703,7 @@ def told(program, env, screen):
     ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     process = None
     try:
-        ours.send(put(1) + put(6))  # hello, and the messages' version.
+        ours.send(put(1) + put(7))  # hello, and the messages' version.
         ours.send(summary(1))
         process = subprocess.Popen(
             [program, '--parent', str(parent), '--socket', str(theirs.fileno())],
@@ -737,6 +752,7 @@ def told(program, env, screen):
                 headline=b'Problem: Could not load \xe2\x80\x9c' + odd + b'\xe2\x80\x9d.',
                 reason=b'/tmp/' + odd + b': cannot read this file',
                 speakers=b'Out 1, ' + odd + b': muted',
+                second=odd,
             )
         )
         named = wait_for(
@@ -756,6 +772,7 @@ def told(program, env, screen):
             f'Plays {shown}',
             f'Plays the input, not {shown}',
             f'Out 1, {shown}: muted',
+            f'Play B, {shown}',
         ):
             require(
                 any(words in line for line in said),
@@ -1737,17 +1754,23 @@ def check(args, env, scratch, notes, host_libraries):
         # Choose Filter: the dialog belongs to the host's window and gets
         # the keyboard.
         def dialog_since(before):
-            for window in shown('Choose Filter', program=True) - before:
+            for window in shown('^(Choose Filter|Compare With Another Filter)$', program=True) - before:
                 return int(window)
             return None
 
-        def dialog_for(path):
-            """Opens the file dialog with the pointer and types a path into it. Returns its window."""
+        def dialog_for(path, opens=None):
+            """Opens the file dialog, with the pointer unless `opens` does, and types a path into it.
+
+            Returns its window.
+            """
             before = shown('.')
             # A click carries the time that tells the window manager the
             # dialog is the user's doing, so the dialog must get the
             # keyboard without more ado.
-            click(screen.find(face, BUTTONS, CHOOSE))
+            if opens:
+                opens()
+            else:
+                click(screen.find(face, BUTTONS, CHOOSE))
             window = wait_for(lambda: dialog_since(before), 'the file dialog')
             owner = run(['xprop', '-id', str(window), 'WM_TRANSIENT_FOR'], env).stdout
             require(f'{top:#x}' in owner, f"the file dialog is not the host window's: {owner.strip()}")
@@ -1822,8 +1845,8 @@ def check(args, env, scratch, notes, host_libraries):
             if args.screen_reader:
                 listened(env)
 
-        def choose(path):
-            window = dialog_for(path)
+        def choose(path, opens=None):
+            window = dialog_for(path, opens)
             screen.press(dialog_button('Open'))
             gone(window, 'after Open')
 
@@ -2041,6 +2064,102 @@ def check(args, env, scratch, notes, host_libraries):
         wait_for(lambda: one.state('bypass') == '1', 'Bypass on again')
         require(host.count('host-key') == 0, "the host got the keys of the speakers' controls")
         require((one.count('asked '), fills(area)) == (room_asked, room_size), "the speakers changed the window's size")
+
+        # EDGE-4: a second filter from the filter menu, the two switched with
+        # the pointer and the keyboard, matched, renamed in the window, and
+        # one removed and put back. No row changes the window's size.
+        room_asked = one.count('asked ')
+        half = scratch / 'half.cfg'
+        half.write_text('48000 2 2 0\n0 0\n0 0\nroom.wav\n0\n0.5\n0.0\nroom.wav\n1\n1.5\n1.0\n', encoding='utf-8')
+
+        def from_menu(title, place):
+            """Chooses the item at `place` of the filter menu, opened with the pointer, with the keyboard.
+
+            By its place: Qt tells a screen reader of a menu's items by
+            events and does not list them. GTK opens a menu at its first
+            item.
+            """
+            windows = set(root_children(env))
+            click(wait_for(lambda: screen.find(face, MENU_BUTTONS, 'Filter menu'), "the filter menu's button"))
+            wait_for(lambda: set(root_children(env)) - windows, 'the filter menu on the screen')
+            if args.face == 'gtk4':
+                wait_for(
+                    lambda: screen.find(face, ('menu item',), title),
+                    lambda: f'"{title}" in the filter menu\n{screen.listing(face)}',
+                )
+            time.sleep(0.2)
+            xdo('key', *['Down'] * (place + (args.face == 'qt6')), 'Return')
+
+        def comparing(words):
+            wait_for(
+                lambda: one.last('compared ').strip() == f'compared {words}',
+                lambda: f'"{words}", not "{one.last("compared ")}"\n{screen.listing(face)}',
+            )
+
+        def side(starts):
+            return wait_for(
+                lambda: screen.find(face, (*BUTTONS, *LABELS), starts=starts),
+                lambda: f'"{starts}" in the window\n{screen.listing(face)}',
+            )
+
+        choose(half, lambda: from_menu('Compare With Another Filter…', 1))
+        comparing('A=room.wav B=half.cfg plays=A levels=1 timing=0')
+        side('Playing A · room.wav')
+        play = side('Play B · half.cfg')
+        require('matched' in screen.text(play), f'what was done to its level: {screen.text(play)}')
+        require(side('Click A or B to hear it.'), 'how to use the pair')
+        if args.keep and shutil.which('import') and 'WAYLAND_DISPLAY' not in env:
+            time.sleep(0.3)
+            run(['import', '-window', str(top), str(Path(args.keep) / f'{kept_as}-comparison.png')], env)
+        click(play)
+        comparing('A=room.wav B=half.cfg plays=B levels=1 timing=0')
+        side('Playing B')
+        for letter, plays in (('A', 'A'), ('B', 'B')):
+            # The button that was pressed has gone: the other's has the
+            # keyboard, so Space switches back.
+            wait_for(
+                lambda letter=letter: f'"Play {letter} ' in (with_focus() or ''),
+                lambda letter=letter: f'the keyboard on Play {letter}, not {with_focus()}',
+            )
+            xdo('key', 'space')
+            comparing(f'A=room.wav B=half.cfg plays={plays} levels=1 timing=0')
+        levels = screen.find(face, CHECKS, 'Match levels')
+        require(screen.checked(levels), 'Match levels is on at first')
+        click(levels)
+        comparing('A=room.wav B=half.cfg plays=B levels=0 timing=0')
+
+        def naming():
+            from_menu('Rename B…', 3)
+            box = wait_for(
+                lambda: (found := screen.focused_entry(face)) and screen.typed(found) == 'half.cfg' and found,
+                lambda: f"the box for the filter's name, not {with_focus()}\n{screen.listing(face)}",
+            )
+            require(button('Rename') and button('Cancel'), "the name's buttons")
+            return box
+
+        naming()
+        xdo('key', 'Escape')
+        no_question('at Escape in the box for a name')
+        wait_for(lambda: 'Filter menu' in (with_focus() or ''), lambda: f'the keyboard back, not {with_focus()}')
+        naming()
+        xdo('type', '--delay', '8', '<b>Night')
+        xdo('key', 'Return')
+        no_question('once named')
+        comparing('A=room.wav B=<b>Night plays=B levels=0 timing=0')
+        side('Playing B · <b>Night')
+        from_menu('Remove B · <b>Night', 6)
+        comparing('none')  # Remove B.
+        wait_for(lambda: one.state('filter') == 'room.wav', 'the other filter to play on alone')
+        wait_for(
+            lambda: screen.find(face, BUTTONS, starts='Play ') is None or not screen.enabled(play),
+            lambda: f'the rows to go\n{screen.listing(face)}',
+        )
+        from_menu('Put Back <b>Night', 3)
+        comparing('A=room.wav B=<b>Night plays=B levels=0 timing=0')
+        from_menu('Remove B · <b>Night', 6)
+        comparing('none')
+        require(host.count('host-key') == 0, "the host got the comparison's keys")
+        require((one.count('asked '), fills(area)) == (room_asked, room_size), "two filters changed the window's size")
 
         # Names far longer than the window is wide, loaded and refused: the
         # window stays the size of the host's, with Bypass in it and in

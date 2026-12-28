@@ -114,6 +114,56 @@ std::uint32_t asks = 0;
 // The "settings" line of the last summary read.
 std::string settings_line;
 
+// The comparison and the filter menu of the last summary read, the same as
+// "keep" left them, and the comparison's line in the record.
+struct Filters {
+    Compared compared;
+    FilterMenu menu;
+};
+Filters filters, kept;
+std::string compared_line;
+
+// "compared ✓ Playing A · one.wav (matched −1.6 dB)|Play B · two.wav
+// (matched 0.0 dB) levels=1 timing=-", or "compared none"; and the menu's
+// items, "!" before one that cannot be chosen: "menu Choose File…|…".
+void describe(const Filters& f) {
+    std::string line = "compared none", menu = "menu ";
+    if (const auto& c = f.compared; c.shown) {
+        const auto side = [](const ComparedSide& one) {
+            return one.title + " (" + one.detail + ")" + (one.plays || one.enabled ? "" : "!");
+        };
+        const auto box = [](const ComparedBox& one) {
+            return !one.shown ? "-" : one.ticked ? "1" : "0";
+        };
+        line = "compared " + side(c.sides[0]) + '|' + side(c.sides[1]) +
+               " levels=" + box(c.levels) + " timing=" + box(c.timing);
+    }
+    for (const auto& item : f.menu.items)
+        menu += (menu.size() > 5 ? "|" : "") + std::string(item.enabled ? "" : "!") + item.title;
+    if (line != compared_line)
+        note(line);
+    compared_line = line;
+    note(menu);
+}
+
+// "play 1", "levels off", "timing on" or "item 3 New name", as an act.
+std::optional<Act> act_of(const std::string& words, const Filters& f) {
+    std::istringstream in(words);
+    std::string what, which, text;
+    in >> what >> which;
+    std::getline(in >> std::ws, text);
+    if (what == "levels" || what == "timing") {
+        const auto& box = what == "levels" ? f.compared.levels : f.compared.timing;
+        return Act{which == "on" ? box.tick : box.untick, {}};
+    }
+    const auto at = static_cast<std::size_t>(std::stoul(which));
+    if (what == "play" && at < 2)
+        return Act{f.compared.sides[at].act, {}};
+    if (what == "item" && at < f.menu.items.size())
+        return Act{f.menu.items[at].act, text};
+    return std::nullopt;
+}
+
 // "summary Active|room.wav|Problem: ...|Still playing ...|FIX bypass=0 request=2".
 void describe(const Message& message) {
     std::ostringstream line;
@@ -162,6 +212,10 @@ void describe(const Message& message) {
                  << " ticked=" << s->speakers.ticked << " yes=" << s->speakers.yes
                  << " no=" << s->speakers.no << " asks=" << asks;
         note(speakers.str());
+        filters = {s->compared, s->filter_menu};
+        describe(filters);
+        // The description's place, where the comparison's note stands.
+        note("description " + s->description);
     }
 }
 
@@ -302,7 +356,7 @@ int main(int argc, char** argv) {
                 rest.empty() ? protocol_version : static_cast<std::uint32_t>(std::stoul(rest));
             send(fd, Kind::hello, number(version), Wait::for_room);
         } else if (command == "shown") {
-            Size needs{560, 500};
+            Size needs{560, 540};
             if (!rest.empty())
                 std::istringstream(rest) >> needs.width >> needs.height;
             send(fd, Kind::shown, size(needs), Wait::for_room);
@@ -322,6 +376,19 @@ int main(int argc, char** argv) {
                 send(fd, Kind::press, request(latest, press(*p)), Wait::for_room);
             else
                 note("not a press: " + rest);
+        } else if (command == "beside") {
+            send(fd, Kind::load_beside, request(latest, rest), Wait::for_room);
+        } else if (command == "keep") {
+            kept = filters;
+        } else if (command == "act" || command == "act-kept") {
+            if (const auto a = act_of(rest, command == "act" ? filters : kept))
+                send(fd, Kind::act, request(latest, act(*a)), Wait::for_room);
+            else
+                note("not an act: " + rest);
+        } else if (command == "compared") {
+            while (compared_line.find(rest) == std::string::npos)
+                if (!read_one(message))
+                    return 0;
         } else if (command == "gate") {
             // Until the test opens it, or the plug-in has gone.
             const auto gate = std::filesystem::path(record_path).parent_path() / rest;
