@@ -28,7 +28,6 @@
 # Settings > Privacy & Security, then run the command again (with a FOLDER,
 # name another: the first one exists by then). Terminal keeps both
 # permissions afterwards, until you take them away there.
-# CONVOLVER_TRIAL=script-only leaves the window parts out instead.
 # CONVOLVER_TRIAL_REAPER names REAPER's program when it is not in
 # /Applications, and CONVOLVER_TRIAL_VERSION the release to download when
 # it is not the installed plug-in's. CONVOLVER_TRIAL_ALL_PICTURES=1 is for
@@ -89,6 +88,8 @@ done
 
 WINDOW_TOOL="$TOOLS/window_tool"
 AU_HOST="$TOOLS/au_host"
+# For tests/smoke_trial_tests.py, which has no Swift compiler: without the
+# window tool nothing answers what REAPER asks on a first start on a Mac.
 if [ "${CONVOLVER_TRIAL:-}" = script-only ]; then
   say "CONVOLVER_TRIAL=script-only: the window parts are left out."
   WINDOW_TOOL=""
@@ -97,7 +98,7 @@ else
   if ! run xcrun swiftc -O -o "$WINDOW_TOOL" "$TOOLS/smoke/window_tool.swift" ||
     ! run xcrun swiftc -O -o "$AU_HOST" "$TOOLS/smoke/au_host.swift"; then
     say "The Swift tools did not compile (they need Xcode's command-line tools: xcode-select --install)."
-    say "Nothing was run. To run without the window parts: CONVOLVER_TRIAL=script-only before the command."
+    say "Nothing was run."
     exit 2
   fi
   if ! run "$WINDOW_TOOL" permissions ask; then

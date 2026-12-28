@@ -85,14 +85,17 @@ could remove a folder in Downloads it had not made, put files that were
 not its own in the ZIP when given an existing folder, go on asking a
 REAPER that had stopped answering, and that it ran in REAPER's ordinary
 settings; an independent review of the fixes found that a filter chosen
-in the window changed Convolver's own Recent Filters list. The trial now
+in the window changed Convolver's own Recent Filters list, and a second
+that a file dialog which opened late could be in a picture and that REAPER
+leaves the sound device at the last rate it rendered at. The trial now
 keeps the rules in
 [what it leaves alone](../../develop/host-testing.md#trial-of-an-unattended-run),
 and the unattended run inherits them: a folder of its own making,
 settings of REAPER's own with only the installed plug-in in view,
-Convolver's own lists put back, keys only to the program in front, a stop
-without a further command or key when a host stops answering or a dialog
-stays open, and a ZIP of named files. `tests/smoke_trial_tests.py` has a
+Convolver's own lists and the sound devices' sample rates put back, keys
+only to the program in front, a stop without a further command or key when
+a host stops answering or a file dialog does not open or stays open, no
+picture while a host has another window open, and a ZIP of named files. `tests/smoke_trial_tests.py` has a
 case for each on the trial's side; the rule in `window_tool.swift` that
 decides which program is in front runs only on a Mac. Found on the way:
 REAPER adds its usual plug-in folders to a path it has not yet added them

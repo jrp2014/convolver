@@ -128,6 +128,14 @@ jobs:
           echo mine >"$HOME/Downloads/mine.txt"
           echo /music/mine.cfg >"$HOME/Library/Application Support/Convolver/recent-filters.txt"
           ls -la "$HOME/Documents"
+          # The sound output at another rate than REAPER's projects ask for, to see it put back.
+          RAW=https://raw.githubusercontent.com/jrp2014/convolver/$GITHUB_SHA/scripts/smoke
+          curl -fsSL "$RAW/window_tool.swift" -o "$RUNNER_TEMP/window_tool.swift"
+          xcrun swiftc -O -o "$RUNNER_TEMP/window_tool" "$RUNNER_TEMP/window_tool.swift"
+          "$RUNNER_TEMP/window_tool" sound
+          output=$("$RUNNER_TEMP/window_tool" sound | awk -F '\t' '$1 == "output" {print $2}')
+          "$RUNNER_TEMP/window_tool" sound-rate "$output" 44100 || echo "status $?"
+          "$RUNNER_TEMP/window_tool" sound
           sleep 2
           touch "$RUNNER_TEMP/before-the-trial"
       - name: The trial, by its one command
@@ -152,8 +160,14 @@ jobs:
           done
           echo "== changed in the home folder since the trial began, but for the runner's work and caches"
           find "$HOME" \( -path "$HOME/work" -o -path "$HOME/hostedtoolcache" -o -path "$HOME/Library/Caches" \
-            -o -path "$HOME/Library/Developer" -o -path "$HOME/actions-runner" \) -prune \
+            -o -path "$HOME/Library/Developer" -o -path "$HOME/actions-runner" -o -path "$HOME/Library/Logs" \
+            -o -path "$HOME/Library/Daemon Containers" -o -path "$HOME/Library/DuetExpertCenter" \
+            -o -path "$HOME/Library/Application Scripts" -o -path "$HOME/Library/Trial" \
+            -o -path "$HOME/Library/Biome" -o -path "$HOME/Library/Metadata" -o -path "$HOME/Library/Containers" \
+            -o -path "$HOME/Library/Group Containers" -o -name "com.apple.*" \) -prune \
             -o -newer "$RUNNER_TEMP/before-the-trial" -print 2>/dev/null | cut -c1-200 | sed -n 1,150p || true
+          echo "== macOS's preference file for REAPER"; defaults read com.cockos.reaper | cut -c1-200 || true
+          echo "== the sound devices after the trial"; "$RUNNER_TEMP/window_tool" sound || true
           echo "== Documents"; find "$HOME/Documents" | sed -n 1,30p
           echo "== the home folder"; ls -la "$HOME/Downloads"
           find "$HOME/Library/Application Support" -maxdepth 1 -iname '*reaper*'
@@ -169,76 +183,40 @@ jobs:
           echo "== a key for a program that cannot come to the front (status 4 expected)"
           sleep 30 &
           trial/tools/window_tool key $! escape || echo "status $?"
-      - name: A new REAPER profile and its sound device
+      - name: The Audio Unit part with a window of another program floating above
         if: always() && github.event_name == 'workflow_dispatch'
         run: |
-          TOOL="$RUNNER_TEMP/trial/tools/window_tool"
-          REAPER=/Applications/REAPER.app/Contents/MacOS/REAPER
-          ASKS="You have not yet selected an audio device"
-          # start NAME: REAPER with the settings in bare-NAME and a script that notes its sound device and quits.
-          start() {
-            B="$RUNNER_TEMP/bare-$1"
-            mkdir -p "$B/pictures"
-            touch "$B/reaper.ini"
-            {
-              echo "local f = io.open([[$B/device.txt]], 'w')"
-              echo "for _, k in ipairs({'MODE', 'IDENT_IN', 'IDENT_OUT', 'BSIZE', 'SRATE', 'BPS'}) do"
-              echo "  local ok, v = reaper.GetAudioDeviceInfo(k, '')"
-              echo "  f:write(k, '=', tostring(ok), ' ', tostring(v), string.char(10))"
-              echo "end"
-              echo "f:close()"
-              echo "reaper.Main_OnCommand(40004, 0)"
-            } >"$B/quit.lua"
-            "$REAPER" -cfgfile "$B/reaper.ini" -newinst -nosplash -splashlog "$B/start.log" -ignoreerrors -new \
-              "$B/quit.lua" >"$B/output.txt" 2>&1 &
-            pid=$!
-          }
-          # finish NAME: waits for REAPER to quit, then what the script noted and what REAPER wrote.
-          finish() {
-            for _ in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
-            if kill -0 "$pid" 2>/dev/null; then
-              echo "REAPER ($1) was still running and is stopped"
-              "$TOOL" windows "$pid" || true
-              "$TOOL" tree "$pid" "no window has this title" | cut -c1-300 | sed -n 1,60p || true
-              screencapture -x "$B/pictures/screen-stuck.png" || true
-              kill "$pid" || true
-              sleep 2
-            fi
-            echo "== $1: the device the script saw"; cat "$B/device.txt" || true
-            echo "== $1: the last start-up messages"; tail -4 "$B/start.log" || true
-            echo "== $1: reaper.ini"; cat "$B/reaper.ini" || true
-            echo "== $1: Documents"; find "$HOME/Documents" | sed -n 1,30p || true
-          }
-          # Asked for a sound device, answered No, as the trial does.
-          answer_no() {
-            for _ in $(seq 1 10); do
-              sleep 2
-              kill -0 "$pid" 2>/dev/null || break
-              "$TOOL" answer "$pid" "$ASKS" No || true
-            done
-          }
-          # Whether REAPER makes its REAPER Media folder in Documents again, with and without paths of its own.
-          rmdir "$HOME/Documents/REAPER Media" || true
-          start plain
-          answer_no
-          finish plain
-          rmdir "$HOME/Documents/REAPER Media" || true
-          P="$RUNNER_TEMP/bare-paths"
-          mkdir -p "$P/media"
-          printf '[reaper]\ndefrecpath=%s\ndefsavepath=%s\ndefrenderpath=%s\n' "$P/media" "$P/media" "$P/media" \
-            >"$P/reaper.ini"
-          start paths
-          answer_no
-          finish paths
+          cd "$RUNNER_TEMP"
+          {
+            echo 'import AppKit'
+            echo 'let app = NSApplication.shared'
+            echo 'app.setActivationPolicy(.accessory)'
+            echo 'let panel = NSPanel('
+            echo '    contentRect: NSRect(x: 40, y: 40, width: 320, height: 200),'
+            echo '    styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)'
+            echo 'panel.level = .floating'
+            echo 'panel.title = "In the way"'
+            echo 'panel.orderFrontRegardless()'
+            echo 'app.run()'
+          } >in_the_way.swift
+          xcrun swiftc -O -o in_the_way in_the_way.swift
+          ./in_the_way &
+          panel=$!
+          sleep 3
+          "$RUNNER_TEMP/window_tool" windows "$panel" || true
+          python3 trial/tools/smoke/trial.py --package trial/Convolver-1.5.0-macos-arm64 --folder "$RUNNER_TEMP/above" \
+            --skip-reaper --window-tool trial/tools/window_tool --au-tool trial/tools/au_host ||
+            echo "the trial ended with status $?"
+          kill "$panel" || true
+          echo "== results with the window above"; cat above/trial-results.tsv || true
+          echo "== Recent Filters"; cat "$HOME/Library/Application Support/Convolver/recent-filters.txt" || true
+          ls -la "$HOME/Downloads"
       - name: Pictures
         if: always() && github.event_name == 'workflow_dispatch'
         run: |
           cd "$RUNNER_TEMP"
           mkdir -p all
           cp trial/results/pictures/*.png all/ 2>/dev/null || true
-          for picture in bare-*/pictures/*.png; do
-            cp "$picture" "all/$(basename "$(dirname "$(dirname "$picture")")")-$(basename "$picture")" || true
-          done
           for picture in all/*.png; do sips -Z 1100 "$picture" >/dev/null 2>&1 || true; done
           echo "== pictures begin"
           tar -cJf - all | base64 -b 120

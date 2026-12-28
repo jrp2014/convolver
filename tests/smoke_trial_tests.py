@@ -42,6 +42,8 @@ SPEC.loader.exec_module(trial)
 # answering, FAKE_REAPER=slow takes a minute to and FAKE_REAPER=asks waits
 # until the stand-in window tool has answered its question; FAKE_REAPER_HANGS
 # and FAKE_REAPER_DIES name a command at which it stops answering or exits.
+# With FAKE_REAPER_SETS_RATE a render leaves the sound device at its rate,
+# where the stand-in window tool reads it.
 FAKE_REAPER = textwrap.dedent(
     r"""
     #!/usr/bin/env python3
@@ -125,6 +127,8 @@ FAKE_REAPER = textwrap.dedent(
             if os.path.exists(os.environ.get('FAKE_COUNTER', '') + '.list'):
                 silent = enabled and rate == '44100'  # A list for 48 and 96 kHz was chosen in the window.
             wav(os.path.join(folder, name + '.wav'), int(rate), int(channels), 0 if silent else 8000)
+            if 'FAKE_REAPER_SETS_RATE' in os.environ:
+                open(os.environ['FAKE_COUNTER'] + '.rate', 'w').write(rate)
             answer(number, 'ok', 'yes')
         elif verb == 'save':
             open(arguments[0], 'w').write('project')
@@ -164,7 +168,8 @@ FAKE_CLI = textwrap.dedent(
 ).lstrip()
 
 # A stand-in window tool: each "windows" call lists one window more than the
-# last, up to FAKE_WINDOWS (2: the host's own and the one it then shows), at
+# last, up to FAKE_WINDOWS (2: the host's own and the one it then shows; the
+# stand-in Audio Unit host has the second only), at
 # the level REAPER floats a plug-in's window on a Mac (1, or FAKE_LEVEL), and
 # a dialog from Choose Filter until a path is typed (with FAKE_WINDOWS=99 it
 # stays open, with FAKE_NO_DIALOG none opens, and FAKE_ACCESSIBILITY=no is a
@@ -177,7 +182,8 @@ FAKE_CLI = textwrap.dedent(
 # minute to type. A path typed joins the list in FAKE_RECENT, as a filter
 # chosen in Convolver's window joins Recent Filters. "answer" finds no
 # question (exit 3), but for one with FAKE_REAPER=asks, whose answer it
-# notes in FAKE_COUNTER.answered.
+# notes in FAKE_COUNTER.answered. "sound" names one output device at the
+# rate in FAKE_COUNTER.rate (44100 without it), which "sound-rate" sets.
 FAKE_WINDOW_TOOL = textwrap.dedent(
     """
     #!/usr/bin/env python3
@@ -196,7 +202,8 @@ FAKE_WINDOW_TOOL = textwrap.dedent(
         count = min(count, int(os.environ.get('FAKE_WINDOWS', '2')))
         open(counter, 'w').write(str(count))
         for number in range(1, count + 1):
-            print(f'{number}\\t{os.environ.get("FAKE_LEVEL", "1")}\\ton-screen\\t0,0,{600 + number},400\\tConvolver')
+            shown = 'hidden' if number < count and os.path.exists(counter + '.au') else 'on-screen'
+            print(f'{number}\\t{os.environ.get("FAKE_LEVEL", "1")}\\t{shown}\\t0,0,{600 + number},400\\tConvolver')
         if os.path.exists(counter + '.dialog'):
             print('900\\t0\\ton-screen\\t0,0,500,300\\tOpen')
     elif command == 'choose' and sys.argv[3] == 'Choose Filter':
@@ -229,6 +236,14 @@ FAKE_WINDOW_TOOL = textwrap.dedent(
             sys.exit(3)
         open(answered, 'w').write(sys.argv[3] + ': ' + sys.argv[4])
         print(f'answered "{sys.argv[3]}" with AXButton title="{sys.argv[4]}": 0')
+    elif command in ('sound', 'sound-rate'):
+        rate = os.environ['FAKE_COUNTER'] + '.rate'
+        was = open(rate).read() if os.path.exists(rate) else '44100'
+        if command == 'sound':
+            print(f'output\\t73\\t{was}\\tSpeakers\\t44100,48000,96000')
+        else:
+            open(rate, 'w').write(sys.argv[3])
+            print(f'device {sys.argv[2]}: was {was} Hz, now {sys.argv[3]} Hz (status 0)')
     elif command == 'value':
         for name in ('.typed', '.gain'):
             if os.path.exists(os.environ['FAKE_COUNTER'] + name):
@@ -245,6 +260,7 @@ FAKE_AU_HOST = textwrap.dedent(
     """
     #!/usr/bin/env python3
     import os, time
+    open(os.environ['FAKE_COUNTER'] + '.au', 'w').write('started')
     print('READY pid=' + str(os.getpid()), flush=True)
     time.sleep(60)  # fake-au-host
     """
@@ -699,14 +715,47 @@ class Run(unittest.TestCase):
         self.assertFalse(self.trial_reaper_runs())
         self.assertTrue((self.base / 'out' / 'pictures' / 'window-list.choose-left-open-1.png').exists())
 
-    def test_an_alert_is_not_taken_for_convolvers_window(self):
+    def test_no_picture_or_tree_is_taken_while_the_host_shows_an_alert(self):
         with mock.patch.dict(os.environ, {'FAKE_LEVEL': '8'}):
             status, results = self.run_trial('--reaper', str(self.reaper), *self.mac_tools()[:2])
         self.assertEqual(status, 0)
-        self.assertEqual(results['window.picture.opened'], ('fail', 'the host shows no window to take'))
+        for key in ('window.picture.opened', 'window.tree.opened'):
+            self.assertEqual(results[key][0], 'fail')
+            self.assertIn('not taken: the host has another window open', results[key][1])
+        self.assertFalse((self.base / 'out' / 'pictures').exists())
+        self.assertFalse((self.base / 'out' / 'trees').exists())
 
-    def test_no_path_is_typed_into_reaper_without_a_dialog(self):
-        with mock.patch.dict(os.environ, {'FAKE_NO_DIALOG': '1'}):
+    def test_no_picture_or_tree_is_taken_while_a_dialog_is_open(self):
+        (self.base / 'Downloads').mkdir()
+        # A dialog that is open before anything was chosen, as one that came up late would be.
+        pathlib.Path(os.environ['FAKE_COUNTER'] + '.dialog').write_text('open', encoding='utf-8')
+        status, results = self.run_trial('--skip-reaper', *self.mac_tools())
+        self.assertEqual(status, 0)
+        for key in ('au.picture.opened', 'au.tree.opened'):
+            self.assertEqual(results[key][0], 'fail')
+            self.assertIn("'Open'", results[key][1])
+        self.assertFalse((self.base / 'out' / 'pictures' / 'au-opened.png').exists())
+        self.assertFalse((self.base / 'out' / 'trees' / 'au-opened.txt').exists())
+
+    def test_the_sound_devices_sample_rate_is_put_back(self):
+        rate = pathlib.Path(os.environ['FAKE_COUNTER'] + '.rate')
+        with mock.patch.dict(os.environ, {'FAKE_REAPER_SETS_RATE': '1'}):
+            status, results = self.run_trial('--reaper', str(self.reaper), *self.mac_tools()[:2])
+        self.assertEqual(status, 0)
+        self.assertEqual(results['sound.before'], ('info', 'output "Speakers" at 44100 Hz'))
+        self.assertEqual(results['sound.restored'][0], 'info')
+        self.assertIn('"Speakers" to 44100 Hz (device 73: was 48000 Hz, now 44100 Hz', results['sound.restored'][1])
+        self.assertEqual(rate.read_text(encoding='utf-8'), '44100')
+
+    def test_a_sound_device_left_alone_is_not_set(self):
+        status, results = self.run_trial('--reaper', str(self.reaper), *self.mac_tools()[:2])
+        self.assertEqual(status, 0)
+        self.assertEqual(results['sound.restored'], ('info', 'no rate had changed'))
+        self.assertFalse(pathlib.Path(os.environ['FAKE_COUNTER'] + '.rate').exists())
+
+    def test_without_a_dialog_no_path_is_typed_and_reaper_is_stopped(self):
+        # No dialog in the time allowed: one may yet open, so nothing more is typed, shown or asked.
+        with mock.patch.object(trial, 'DIALOG_WAIT', 1), mock.patch.dict(os.environ, {'FAKE_NO_DIALOG': '1'}):
             status, results = self.run_trial(
                 '--reaper',
                 str(self.reaper),
@@ -716,7 +765,11 @@ class Run(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(results['window.list.choose.dialog'][0], 'fail')
         self.assertNotIn('window.list.choose.path', results)
-        self.assertEqual(results['list.loaded'][0], 'fail')
+        self.assertIn('no dialog was seen within 1 s', results['reaper.stopped'][1])
+        for key in ('window.picture.list-chosen', 'window.tree.list-chosen', 'list.loaded', 'reaper.quit'):
+            self.assertNotIn(key, results)
+        self.assertFalse((self.base / 'out' / 'serve-at-quit.rpp').exists())
+        self.assertFalse(self.trial_reaper_runs())
 
     def test_the_audio_unit_part_alone(self):
         (self.base / 'Downloads').mkdir()
@@ -915,6 +968,19 @@ class Run(unittest.TestCase):
         self.assertEqual(answered, 'You have not yet selected an audio device: No')
         self.assertNotIn('reaper.started', results)
         self.assertEqual(results['reaper.quit'][0], 'pass')
+
+    def test_an_interrupt_while_a_failed_start_is_recorded_leaves_no_reaper(self):
+        wait = trial.Session.wait
+        quick = mock.patch.object(
+            trial.Session,
+            'wait',
+            lambda session, number, timeout, meanwhile=None: wait(session, number, min(timeout, 1.5), meanwhile),
+        )
+        interrupted = mock.patch.object(trial.Trial, 'not_started', side_effect=KeyboardInterrupt('Control-C'))
+        with quick, interrupted, mock.patch.dict(os.environ, {'FAKE_REAPER': 'slow'}):
+            status, _ = self.run_trial('--reaper', str(self.reaper))
+        self.assertEqual(status, 130)
+        self.assertFalse(self.trial_reaper_runs())
 
     def test_no_key_is_pressed_while_another_program_is_in_front(self):
         (self.base / 'Downloads').mkdir()

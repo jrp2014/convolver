@@ -32,19 +32,23 @@ other plug-ins are neither read nor changed. What REAPER asks on a first
 start with new settings (which sound device) is answered by its own
 button. A key is pressed only while
 the host under test is the program in front. When REAPER stops answering,
-or a file dialog stays open after its path was typed, the trial sends it
-nothing more, stops it without asking it to save, and runs no further part
+or a file dialog does not open or stays open after its path was typed, the
+trial sends it nothing more, stops it without asking it to save, and runs no further part
 in it. The one thing written outside FOLDER is a copy of a filter and the
 files it names in a new folder in Downloads, which the Audio Unit part
 removes again, file by file, also when the trial is interrupted.
 Convolver's own Recent Filters list and Response view choices, which a
 filter or a view chosen in the window changes for every host, are put back
-as they were once the hosts have stopped.
+as they were once the hosts have stopped, and so are the sample rates of
+the Mac's default sound output and input, which REAPER sets to the rate of
+what it renders. No picture or accessibility text is taken while a host has
+another window open, since a file dialog shows other folders.
 
     python3 trial.py --package UNZIPPED_PACKAGE --folder NEW_FOLDER [--reaper PROGRAM]
 """
 
 import argparse
+import contextlib
 import math
 import os
 import shutil
@@ -92,6 +96,10 @@ NOT_IN_FRONT = 4
 # The window level of a program's alerts and modal panels on a Mac (its
 # main window is at 0, floating windows at 1 to 3).
 ALERT_LEVEL = 8
+# Seconds a file dialog is waited for, and the size in points from which
+# another window of the host counts as one.
+DIALOG_WAIT = 12
+DIALOG_SIZE = (300, 200)
 # window_tool's exit status when no window asks what `answer` was given.
 NOT_ASKED = 3
 # What REAPER asks on a first start with new settings, by words of the
@@ -139,14 +147,14 @@ class NotInFrontError(Exception):
 
 
 def window_settings_files():
-    """Where Convolver keeps WINDOW_SETTINGS: beside the log, and on macOS
-    (without CONVOLVER_LOG) in Application Support."""
-    folders = [convolver_log().parent]
-    if not os.environ.get('CONVOLVER_LOG'):
-        folders.append(Path.home() / 'Library/Application Support/Convolver')
-        state = os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state'
-        folders.append(Path(state) / 'convolver')
-    return [folder / name for folder in folders for name in WINDOW_SETTINGS]
+    """Where Convolver keeps WINDOW_SETTINGS: beside the log that
+    CONVOLVER_LOG names, and otherwise in Application Support on macOS and
+    in the state folder elsewhere. All of them, since a host that macOS
+    starts for a plug-in (an Audio Unit out of process) does not see this
+    program's CONVOLVER_LOG."""
+    state = os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state'
+    folders = [convolver_log().parent, Path.home() / 'Library/Application Support/Convolver', Path(state) / 'convolver']
+    return [folder / name for folder in dict.fromkeys(folders) for name in WINDOW_SETTINGS]
 
 
 class KeptSettings:
@@ -172,20 +180,63 @@ class KeptSettings:
             return False
 
     def restore(self):
-        """Puts each file back; the names of those that had changed."""
-        changed = []
+        """Puts each file back: (the names of those that had changed, what
+        could not be put back). One that fails does not keep the rest from
+        being put back."""
+        changed, failed = [], []
         for path, before in self.before.items():
             now = self.read(path)
             if now is False or now == before:
                 continue  # Not readable now, so not touched; or as it was.
-            changed.append(str(path))
-            if before is None:
-                path.unlink()
-            else:
-                partial = path.with_name(path.name + '.trial-restore')
-                partial.write_bytes(before)
-                partial.replace(path)
-        return changed
+            partial = path.with_name(path.name + '.trial-restore')
+            try:
+                if before is None:
+                    path.unlink()
+                else:
+                    partial.write_bytes(before)
+                    partial.replace(path)
+                changed.append(str(path))
+            except OSError as error:
+                failed.append(f'{path}: {error}')
+                with contextlib.suppress(OSError):
+                    partial.unlink()
+        return changed, failed
+
+
+class KeptSound:
+    """The sample rates of the Mac's default sound output and input as they
+    were before the trial, to put back after it: REAPER sets its sound
+    device to the rate of the project it plays or renders, and macOS keeps
+    that rate for every program after REAPER has quit. Read and set through
+    window_tool; without it (Linux) there is nothing to keep."""
+
+    def __init__(self, tool):
+        self.tool = tool
+        self.before = self.read()
+
+    def read(self):
+        """{device number: (output or input, rate in Hz, name)}."""
+        devices = {}
+        if self.tool:
+            status, text = run([self.tool, 'sound'], timeout=30)
+            for line in text.splitlines() if status == 0 else ():
+                fields = line.split('\t')
+                if len(fields) >= 4:
+                    devices[fields[1]] = (fields[0], fields[2], fields[3])
+        return devices
+
+    def said(self):
+        return '; '.join(f'{role} "{name}" at {rate} Hz' for role, rate, name in self.before.values()) or 'not read'
+
+    def restore(self):
+        """Puts back each rate that changed: (what was put back, what could not be)."""
+        now, changed, failed = self.read(), [], []
+        for device, (_, rate, name) in self.before.items():
+            if now.get(device, ('', '', ''))[1] == rate:
+                continue
+            status, text = run([self.tool, 'sound-rate', device, rate], timeout=30)
+            (changed if status == 0 else failed).append(f'"{name}" to {rate} Hz ({text.strip()})')
+        return changed, failed
 
 
 def private_profile(folder, settings=()):
@@ -489,8 +540,38 @@ class Window:
                 best, area = number, width * height
         return best
 
+    def others(self):
+        """The windows the host has on screen since `known` besides
+        Convolver's, of a dialog's size or more: a file dialog, which shows
+        other folders, or a question of the host's."""
+        own, found = self.shown(), []
+        for number, fields in self.numbers().items():
+            if number == own or number in self.known or fields[2] != 'on-screen':
+                continue
+            try:
+                width, height = (int(value) for value in fields[3].split(',')[2:4])
+            except ValueError:
+                continue
+            if width >= DIALOG_SIZE[0] and height >= DIALOG_SIZE[1]:
+                found.append(fields)
+        return found
+
+    def alone(self, key):
+        """Whether Convolver's window can be shown: not while the host has
+        another window open over it (unless --all-pictures)."""
+        others = [] if self.all_pictures else self.others()
+        if others:
+            self.results.add(
+                f'{self.prefix}.{key}',
+                'fail',
+                f'not taken: the host has another window open, which may show other folders: {others}',
+            )
+        return not others
+
     def picture(self, name, number=None):
         """A picture of the host's window `number`, by default Convolver's."""
+        if number is None and not self.alone(f'picture.{name}'):
+            return False
         number = number or self.shown()
         if number is None:
             return self.results.add(f'{self.prefix}.picture.{name}', 'fail', 'the host shows no window to take')
@@ -513,6 +594,8 @@ class Window:
             self.picture(f'{name}-{index + 1}', number)
 
     def tree(self, name, title='Convolver'):
+        if title == 'Convolver' and not self.alone(f'tree.{name}'):
+            return ''
         trees = self.folder / 'trees'
         trees.mkdir(exist_ok=True)
         status, text = self.tool('tree', self.pid, title)
@@ -546,14 +629,21 @@ class Window:
         before = self.numbers()
         if not self.act(f'{key}.menu', 'choose', self.pid, 'Choose Filter', 'Choose File…', 'Choose File...'):
             return False
-        time.sleep(2.0)
+        # The dialog can take a while to come up (a first one, network folders).
+        end = time.monotonic() + DIALOG_WAIT
+        opened = []
+        while not opened and time.monotonic() < end:
+            time.sleep(0.5)
+            opened = [number for number in self.numbers() if number not in before]
+        time.sleep(1.5)
         if self.all_pictures:
             self.new_pictures(before, f'{key}-dialog')
-        if self.own_dialogs:
-            # Typed without a dialog, the path would go to the host as shortcuts.
-            opened = [number for number in self.numbers() if number not in before]
-            if not self.results.check(f'{self.prefix}.{key}.dialog', bool(opened), f'{len(opened)} new window(s)'):
-                return False
+        if self.own_dialogs and not self.results.check(
+            f'{self.prefix}.{key}.dialog', bool(opened), f'{len(opened)} new window(s) within {DIALOG_WAIT} s'
+        ):
+            # Typed without a dialog, the path would go to the host as shortcuts; and one may yet
+            # open, over whatever is asked of the host next.
+            raise StoppedError(f'Choose File… was chosen and no dialog was seen within {DIALOG_WAIT} s')
         try:
             typed = self.act(f'{key}.path', 'path', self.pid, path)
         except NotInFrontError as error:
@@ -1161,8 +1251,10 @@ class Trial:
         try:
             self.session.started(meanwhile=self.first_start)
         except (RefusedError, StoppedError) as error:
-            self.part('reaper.not-started', lambda reason=str(error): self.not_started(reason))
-            self.session.close(ask=False)
+            try:
+                self.part('reaper.not-started', lambda reason=str(error): self.not_started(reason))
+            finally:
+                self.session.close(ask=False)
             self.part('profile', lambda: self.profile_facts(profile, bundle))
             return
         except BaseException:
@@ -1218,6 +1310,9 @@ class Trial:
         except OSError:
             start = 0
         kept = KeptSettings()
+        sound = KeptSound(self.window_tool)
+        if self.window_tool:
+            self.results.add('sound.before', 'info', sound.said())
         try:
             if self.reaper:
                 self.part('reaper', self.in_reaper)
@@ -1231,16 +1326,31 @@ class Trial:
             else:
                 self.results.add('au', 'skip', 'needs --au-tool and --window-tool')
         finally:
-            # The hosts are stopped by now: Convolver's own files as they were, also when interrupted.
-            try:
-                changed = kept.restore()
-            except OSError as error:
-                self.results.add('settings.restored', 'fail', f"could not put back Convolver's own lists: {error}")
+            # The hosts this started are stopped by now: Convolver's own files and the sound
+            # devices' rates as they were, also when interrupted.
+            changed, failed = kept.restore()
+            if failed:
+                self.results.add('settings.restored', 'fail', f"could not put back Convolver's own lists: {failed}")
             else:
                 self.results.add(
                     'settings.restored',
                     'info',
                     f'put back as they were before the trial: {changed}' if changed else 'none had changed',
+                )
+            changed, failed = sound.restore()
+            if failed:
+                self.results.add(
+                    'sound.restored',
+                    'fail',
+                    f'could not put a sound device back to its sample rate: {failed}; Audio MIDI Setup sets it',
+                )
+            elif self.window_tool:
+                self.results.add(
+                    'sound.restored',
+                    'info',
+                    f'put back to the sample rate it had before the trial: {changed}'
+                    if changed
+                    else 'no rate had changed',
                 )
         try:
             data = log.read_bytes()
@@ -1316,17 +1426,21 @@ def main(argv=None):
         print(f'trial: could not make {folder}: {error}')
         return 2
 
-    def interrupted(number, _frame):
-        # As Control-C: the parts' own clean-up runs (the hosts stopped, the copy in Downloads removed).
-        raise KeyboardInterrupt(f'signal {number}')
+    signals = [getattr(signal, name) for name in ('SIGINT', 'SIGTERM', 'SIGHUP') if hasattr(signal, name)]
 
-    for name in ('SIGTERM', 'SIGHUP'):
-        if hasattr(signal, name):
-            signal.signal(getattr(signal, name), interrupted)
+    def interrupted(number, _frame):
+        # The parts' own clean-up runs (the hosts stopped, the copy in Downloads removed, the
+        # lists put back), and a second signal, as a closing terminal sends, does not cut it short.
+        for later in signals:
+            signal.signal(later, signal.SIG_IGN)
+        raise KeyboardInterrupt('Control-C' if number == signal.SIGINT else f'signal {number}')
+
+    for number in signals:
+        signal.signal(number, interrupted)
     try:
         return Trial(args).main()
     except KeyboardInterrupt as error:
-        print(f'trial: interrupted ({error or "Control-C"}); what it had found is in {folder}')
+        print(f'trial: interrupted ({error}); what it had found is in {folder}')
         return 130
 
 

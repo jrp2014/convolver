@@ -34,6 +34,11 @@
 //                             (Command-Shift-G), PATH typed, Return twice
 //   resize PID TITLE W H      gives the window whose title contains TITLE
 //                             that size, in points
+//   sound                     the Mac's default sound output and input, one
+//                             a line: ROLE<TAB>DEVICE<TAB>RATE<TAB>NAME<TAB>RATES
+//                             (the sample rate it is at, and those it has)
+//   sound-rate DEVICE RATE    sets that device's sample rate, as Audio MIDI
+//                             Setup does
 // The key commands bring the program to the front first and post real key
 // events, which reach whichever window has the keys, as typing does. So
 // each key is pressed only while the program is the one in front: when
@@ -48,6 +53,7 @@
 
 import AppKit
 import ApplicationServices
+import CoreAudio
 import Foundation
 
 func fail(_ message: String, code: Int32 = 1) -> Never {
@@ -183,12 +189,39 @@ func showsWindow(_ process: pid_t) -> Bool {
 // the program's; the keys can be the helper's.
 let windowHelpers = ["com.apple.appkit.xpc.openAndSavePanelService", "com.apple.audio.", "AUHostingService"]
 
+// A window of another program above the ordinary ones, which could hold
+// the keys while the system names no process with them: a floating panel,
+// a request of the system's, a launcher. The Dock, the menu bar and what
+// sits in it (levels 20 to 25), the system's own drawing, the helpers above
+// and small things do not count.
+func windowAbove(_ pid: pid_t) -> String? {
+    guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
+        return "the windows on screen could not be listed"
+    }
+    for window in list {
+        let owner = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value ?? 0
+        let level = (window[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
+        let bounds = (window[kCGWindowBounds as String] as? [String: Any]) ?? [:]
+        let width = (bounds["Width"] as? NSNumber)?.intValue ?? 0
+        let height = (bounds["Height"] as? NSNumber)?.intValue ?? 0
+        let name = (window[kCGWindowOwnerName as String] as? String) ?? "process \(owner)"
+        let furniture = level <= 0 || (level >= 20 && level <= 25) || name == "Window Server"
+        if owner == pid || furniture || width < 100 || height < 50 { continue }
+        let identifier = NSRunningApplication(processIdentifier: owner)?.bundleIdentifier ?? ""
+        if windowHelpers.contains(where: { identifier.hasPrefix($0) || name.hasPrefix($0) }) { continue }
+        return "a window of \(name) is above the ordinary ones (level \(level), \(width) by \(height))"
+    }
+    return nil
+}
+
 // Whether `pid` is the program in front, and how that was told. The
 // system says which process has the keys. When that is `pid`, it is. When
 // it is another program, or a helper that shows a window of its own (a
 // password or permission request, a launcher), it is not. Only when the
 // system names no process, one of windowHelpers, or a helper with no window
-// of its own does the owner of the frontmost ordinary window decide.
+// of its own does the owner of the frontmost ordinary window decide; and
+// when the system names no process at all, no other program may have a
+// window above the ordinary ones either.
 func inFront(_ pid: pid_t) -> (Bool, String) {
     var focused: pid_t = 0
     var keys = "the system names no process with the keys"
@@ -207,6 +240,7 @@ func inFront(_ pid: pid_t) -> (Bool, String) {
         keys = "the keys are with its helper \(name) (\(identifier))"
     }
     guard let owner = frontWindowOwner() else { return (false, "no window is in front; \(keys)") }
+    if owner == pid && focused == 0, let above = windowAbove(pid) { return (false, "\(above); \(keys)") }
     if owner == pid { return (true, "its window is in front; \(keys)") }
     let name = NSRunningApplication(processIdentifier: owner)?.localizedName ?? "process \(owner)"
     return (false, "a window of \(name) is in front; \(keys)")
@@ -227,6 +261,52 @@ func front(_ pid: pid_t) {
     while !inFront(pid).0 && Date() < end { usleep(100_000) }
     requireFront(pid)
     print("in front: \(inFront(pid).1)")
+}
+
+// The Mac's default sound output or input device.
+func soundDevice(_ selector: AudioObjectPropertySelector) -> AudioDeviceID? {
+    var address = AudioObjectPropertyAddress(
+        mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+    var device = AudioDeviceID(0)
+    var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+    let status = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device)
+    return status == noErr && device != 0 ? device : nil
+}
+
+func soundAddress(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+    AudioObjectPropertyAddress(
+        mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+}
+
+// The sample rate a sound device is at.
+func soundRate(_ device: AudioDeviceID) -> Double? {
+    var address = soundAddress(kAudioDevicePropertyNominalSampleRate)
+    var rate = Float64(0)
+    var size = UInt32(MemoryLayout<Float64>.size)
+    return AudioObjectGetPropertyData(device, &address, 0, nil, &size, &rate) == noErr ? rate : nil
+}
+
+func soundName(_ device: AudioDeviceID) -> String {
+    var address = soundAddress(kAudioObjectPropertyName)
+    var name: Unmanaged<CFString>?
+    var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+    guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &name) == noErr, let found = name else {
+        return "device \(device)"
+    }
+    return found.takeRetainedValue() as String
+}
+
+// The sample rates a sound device has, a range as "LOW-HIGH".
+func soundRates(_ device: AudioDeviceID) -> [String] {
+    var address = soundAddress(kAudioDevicePropertyAvailableNominalSampleRates)
+    var size = UInt32(0)
+    guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr, size > 0 else { return [] }
+    var ranges = [AudioValueRange](repeating: AudioValueRange(), count: Int(size) / MemoryLayout<AudioValueRange>.size)
+    guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &ranges) == noErr else { return [] }
+    return ranges.map { (range: AudioValueRange) -> String in
+        let (low, high) = (Int(range.mMinimum.rounded()), Int(range.mMaximum.rounded()))
+        return low == high ? String(low) : "\(low)-\(high)"
+    }
 }
 
 // Key codes of the keys as an ANSI keyboard has them; the characters this
@@ -412,6 +492,34 @@ case "answer":
         exit(result == .success || result == .cannotComplete ? 0 : 1)
     }
     exit(3)
+
+case "sound":
+    let roles: [(String, AudioObjectPropertySelector)] = [
+        ("output", kAudioHardwarePropertyDefaultOutputDevice), ("input", kAudioHardwarePropertyDefaultInputDevice),
+    ]
+    for (role, selector) in roles {
+        guard let device = soundDevice(selector), let rate = soundRate(device) else { continue }
+        let fields: [String] = [
+            role, String(device), String(Int(rate.rounded())), soundName(device),
+            soundRates(device).joined(separator: ","),
+        ]
+        print(fields.joined(separator: "\t"))
+    }
+
+case "sound-rate":
+    guard let device = AudioDeviceID(argument(1, "a sound device's number")),
+        let wanted = Double(argument(2, "a sample rate"))
+    else { fail("sound-rate takes a device's number and a sample rate", code: 2) }
+    guard let was = soundRate(device) else { fail("device \(device) gives no sample rate") }
+    var address = soundAddress(kAudioDevicePropertyNominalSampleRate)
+    var rate = Float64(wanted)
+    let status = AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<Float64>.size), &rate)
+    // The device takes a moment to change.
+    let end = Date().addingTimeInterval(3)
+    while abs((soundRate(device) ?? 0) - wanted) >= 1 && Date() < end { usleep(100_000) }
+    let now = soundRate(device) ?? 0
+    print("device \(device): was \(Int(was.rounded())) Hz, now \(Int(now.rounded())) Hz (status \(status))")
+    exit(abs(now - wanted) < 1 ? 0 : 1)
 
 case "focus":
     let pid = process()
