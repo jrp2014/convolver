@@ -51,6 +51,15 @@ Contents: [parked platform and format work](#parked-platform-and-format-work) ·
 - [ ] **LV2-6 — Editor report and UI (optional).** The report on the notify
   port, then an LV2 UI reusing the plug-in views. **Worth doing when** Linux
   LV2 users ask for one; the VST3 window (VST3-13) is in 1.5.0.
+- [ ] **EDGE-28 — Response, Speakers and Details in the Linux window.** The
+  workspace between the Linux window's two bars, with the full Outputs panel
+  (step 5 of the
+  [Linux window plan](plans/2026-12-22-linux-plugin-window.md#steps)). Parked
+  by jrp ([decision](decisions.md#direction)): the smaller window stays, with
+  the settings in words, **Reset All Alignment…**, the box that stops
+  unfiltered sound and the comparison of two filters
+  ([the window on Linux](../use/plugin-window.md#on-linux)). **Worth doing
+  when** people who use Linux desktops ask for it.
 - [ ] **REL-42 — Windows code signing and Linux packaging.** Windows signing
   is left parked as complex during beta (jrp, 26 December 2026); releases keep
   shipping unsigned Windows installers and a Linux ZIP

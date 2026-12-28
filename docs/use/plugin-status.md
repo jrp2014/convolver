@@ -131,7 +131,7 @@ hosts that show only their own controls, where Gain's value is not what
 plays. Status holds at most 127 characters: when there is more to say, the
 Latency note goes first, then the pointer to the log, then the gain that
 mode plays, so that a warning such as `The filter plays as silence` stays
-whole. LV2's `status` port keeps its five values (see
+whole. LV2's `status` port has six values (see
 [LV2 ports](plugin-lv2.md#lv2-ports)): Bypassed reads as Active, and while a new Latency
 is applied the filter plays on and the port stays at Active; the host's log says what is happening.
 

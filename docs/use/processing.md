@@ -71,9 +71,9 @@ blocks have the least time to spread their work. A larger Latency (the
 plug-ins' setting, or `--block-size` on the command line) gives each
 block's result longer before it is due, so fewer taps need the direct sum
 and small blocks can be computed whole. Latency 256
-used about 20 to 40% less processor time for room correction and crossovers,
-and up to about 20% less for long reverbs
-([measurements](limits.md#latency-and-processor-time)). The rest of the
+used about a fifth to a third less processor time for room correction and
+crossovers, and up to 18% less for reverbs of 30 seconds and more
+([measurements](supported-workloads.md#latency-and-processor-time)). The rest of the
 trade-off, such as when a delay is heard, is in
 [latency and tail](plugin-settings.md#latency-and-tail).
 
@@ -100,6 +100,9 @@ a double-precision convolution written independently of Convolver:
 - Long stress and soak runs stayed within 4e-6, about −108 dB
   ([testing](../develop/testing.md#native-production-tests)).
 
+To measure it on your computer, [run the null test](null-test.md) with the
+files in the package.
+
 The FFT library and the CPU's instructions change the last bits of a
 sample: two Mac builds with different FFT libraries agreed within 9.5e-7
 of the peak, with a typical (RMS) difference of 8.5e-8, about −141 dB
@@ -110,7 +113,7 @@ of the peak, with a typical (RMS) difference of 8.5e-8, about −141 dB
 | What | Effect on the cost |
 | --- | --- |
 | Filter paths | Each path has its own multiply-adds and inverse transforms, so 8 × 8 matrix routing costs about 64 paths' work |
-| IR length | More taps mean more blocks; doubling a long IR costs less than double, because the extra taps go into the largest blocks (a 60-second stereo reverb measured about 1.6 times a 30-second one: [measurements](limits.md#filter-length-channels-and-processor-load)) |
+| IR length | More taps mean more blocks; doubling a long IR costs less than double, because the extra taps go into the largest blocks (a 60-second stereo reverb measured about 1.5 times a 30-second one: [measurements](supported-workloads.md)) |
 | Sample rate | A filter of the same duration has twice the taps at twice the rate, and twice the samples arrive each second |
 | Input routes | Paths that take exactly the same input routes share one forward transform, so a crossover fed from one input costs less than separate filters |
 | Identical IRs | Paths whose IRs hold the same samples, such as a mono IR on every channel, share one prepared copy, which saves memory and preparation time |
@@ -118,9 +121,9 @@ of the peak, with a typical (RMS) difference of 8.5e-8, about −141 dB
 | Silence | Once the input has been exactly silent for longer than the tail, Convolver writes silence and does almost no work: 93 to 99% less ([measurements](../develop/fft-measurements.md#idle-after-the-tail)) |
 | Tiny numbers | A reverb fading into subnormal numbers, which slow some processors, costs the same whether or not the host flushes them ([measurements](../develop/fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon)) |
 
-The [limits](limits.md#filter-length-channels-and-processor-load) page gives
-the measured share of a core for ten common filters, from stereo room
-correction to a 60-second true-stereo reverb.
+[What one plug-in can handle](supported-workloads.md) gives the measured
+share of a core for twelve common filters, from stereo room correction to a
+60-second true-stereo reverb.
 
 ## Making a setup lighter
 
@@ -138,7 +141,7 @@ correction to a 60-second true-stereo reverb.
    filter, which gives the same output for one path's work.
 5. **Play at the filter's lowest useful rate.** A 96 kHz filter cost two
    to four times as much as the same filter at 48 kHz
-   ([measurements](limits.md#filter-length-channels-and-processor-load)).
+   ([measurements](supported-workloads.md)).
 6. **Cascade nothing.** Convolver has no filter-after-filter routing; to
    play two filters in series, convolve their IRs into one in the program
    that designed them.
