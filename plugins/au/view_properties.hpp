@@ -76,4 +76,10 @@ inline constexpr AudioUnitPropertyID edit_comparison_property = 64011;
 // EDGE-4: write-only, global. load_property for a file to compare with the
 // filter that plays, which plays on (HostRequest::beside).
 inline constexpr AudioUnitPropertyID compare_property = 64012;
+// EDGE-20: global. Writing a CFStringRef, the path (UTF-8) of a new .cfg,
+// saves an aligned copy of the one that plays there (save_aligned_copy()); an
+// empty one only asks whether it could be. An error when it was refused, and
+// reading it then gives why, as a CFStringRef with a line for each part of the
+// Advice: problem, cause, fix.
+inline constexpr AudioUnitPropertyID save_aligned_copy_property = 64013;
 } // namespace convolver::au

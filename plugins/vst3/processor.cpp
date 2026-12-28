@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "processor.hpp"
 #include "advice.hpp"
+#include "aligned_copy.hpp"
 #include "bytes.hpp"
 #include "chosen_file.hpp"
 #include "convolver/io.hpp"
@@ -689,6 +690,13 @@ OutputEdited Processor::edit_outputs(const OutputEdit& edit) {
     core_.write_log();
     return done;
 }
+Advice Processor::save_aligned_copy(const std::string& path) {
+    const auto host = [this] {
+        const Locked lock(*this);
+        return known_layout();
+    }();
+    return convolver::save_aligned_copy(core_, host, path, *files_);
+}
 ComparisonAnswer Processor::edit_comparison(const ComparisonEdit& edit, double gain_db) {
     ComparisonAnswer answer;
     {
@@ -1012,7 +1020,8 @@ bool Processor::install_chosen(const ChosenLoad& load, LoadAnswer& answer) {
                                           now.gain_db = load.gain_db;
                                           return now;
                                       },
-                                      [this] { gain_mode_.store(GainMode::estimate); }};
+                                      [this] { gain_mode_.store(GainMode::estimate); },
+                                      bypass_.load()};
     const auto installed = install(std::move(*chosen.state), chosen.request, loud);
     answer.settings = installed.change.settings;
     answer.turned_down = installed.too_loud_db.has_value();

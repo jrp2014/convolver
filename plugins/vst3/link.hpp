@@ -136,6 +136,9 @@ class ProcessorLink {
     virtual LoadAnswer load_chosen(const ChosenLoad&) = 0;
     // EDGE-20: what the user did to the outputs (HostInstance::edit_outputs()).
     virtual OutputEdited edit_outputs(const OutputEdit&) = 0;
+    // The copy of the .cfg that plays, with them in it, written to `path`; for
+    // an empty one, whether it could be (save_aligned_copy()). Why not, or empty.
+    virtual Advice save_aligned_copy(const std::string& path) = 0;
     // EDGE-4: and to the filters compared (HostInstance::edit_comparison()),
     // with the Gain the window shows, as ChosenLoad has it.
     virtual ComparisonAnswer edit_comparison(const ComparisonEdit&, double gain_db) = 0;

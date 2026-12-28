@@ -111,7 +111,9 @@ unit.pcm
 1
 ```
 
-The same delays work with your own IR files in place of `unit.pcm`.
+The same delays work with your own IR files in place of `unit.pcm`. On macOS
+and Windows the plug-in's window can find the delays by ear or measurement and
+[write them into a copy of your `.cfg`](line-up-speakers.md#4-take-the-alignment-to-another-program).
 
 ## Mix stereo to mono
 

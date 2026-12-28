@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "outputs_view.hpp"
+#include "advice.hpp"
+#include "alignment.hpp"
 #include "decimal_text.hpp"
 #include "utf8.hpp"
 #include <algorithm>
@@ -468,6 +470,37 @@ std::vector<std::string> outputs_line_texts() {
     return texts;
 }
 
+AlignedCopyItem aligned_copy_item(const HostWindowFacts& facts) {
+    // A .cfg is read with its IR files; HostWindowFacts has none for a filter
+    // that came with the project.
+    if (facts.filter_path.empty() || facts.filter_files.size() < 2)
+        return {false, "choose a .cfg first"};
+    const auto plays = alignment_of(facts.speaker_settings, max_host_outputs, facts.sample_rate);
+    if (!convolver::aligns(plays))
+        return {false, "set a trim, delay or polarity in Speakers first"};
+    return {true, "Writes a new .cfg with the trims, delays and polarities set in Speakers, for "
+                  "this and other programs. " +
+                      file_name(facts.filter_path) + " stays as it is."};
+}
+
+AlignedCopyMessage aligned_copy_refused(const Advice& why) {
+    return {"No aligned copy was saved", detail::as_sentence(detail::advice_line(why)), {}};
+}
+
+AlignedCopyMessage aligned_copy_saved(const HostWindowFacts& facts, const std::string& path) {
+    const auto name = file_name(path);
+    AlignedCopyMessage message;
+    message.title = "Use “" + name + "” here now?";
+    message.text = "It is saved beside " + file_name(facts.filter_path) +
+                   ", with the trims, delays and polarities set in Speakers. Used here, it plays "
+                   "as the speakers do now: those settings go back to neutral, as it holds them, "
+                   "and Gain stays as loud as it is, in Manual.";
+    if (const auto muted = muted_words(facts); !muted.empty())
+        message.text += " " + muted + " A .cfg cannot hold a mute, so it is not in the copy.";
+    message.button = "Use the Copy";
+    return message;
+}
+
 const char* const mute_help =
     "Silences this speaker, under Bypass too, and is saved with the project. The host's own "
     "bypass goes round Convolver, so it plays a muted speaker. While a new filter is on its way, "
@@ -488,7 +521,8 @@ const char* const name_help =
 const char* const reset_alignment_help =
     "Removes this speaker's mute, trim, delay and polarity, after asking. Its name stays.";
 const char* const reset_all_help =
-    "Removes every speaker's mute, trim, delay and polarity, after asking. The names stay.";
+    "Removes every speaker's mute, trim, delay and polarity, after asking. The names stay. "
+    "To keep the alignment in a .cfg, choose Save Aligned Copy… from the Choose Filter menu first.";
 const char* const clear_solo_help = "Plays every speaker that is not muted again.";
 const char* const never_unfiltered_help =
     "Bypass plays silence, and Mix below 100% adds nothing unfiltered. Tick it when a speaker "

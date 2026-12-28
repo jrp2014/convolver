@@ -1,0 +1,567 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// EDGE-20: an aligned copy of a .cfg. What is written plays as Speakers'
+// trims, delays and polarities did, nothing that exists is changed, and an
+// instance that takes the copy puts those settings back to neutral without
+// ever playing them twice, louder than before, or beside the filter they were
+// for.
+#include "advice.hpp"
+#include "aligned_copy.hpp"
+#include "audio_thread_allocation.hpp"
+#include "cases.hpp"
+#include "chosen_file.hpp"
+#include "config_parse.hpp"
+#include "convolver/host.hpp"
+#include "convolver/io.hpp"
+#include "host_instance.hpp"
+#include "require.hpp"
+#include "temp_path.hpp"
+#include "utf8.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <iterator>
+#include <memory>
+#include <optional>
+#include <random>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace fs = std::filesystem;
+using namespace convolver;
+namespace {
+using ::convolver::test::require;
+using Outputs = std::vector<HostOutputSettings>;
+constexpr int rate = 48000;
+const HostLayout stereo{rate, 2, 2};
+
+bool has(const std::string& text, std::string_view part) {
+    return text.find(part) != std::string::npos;
+}
+void require_text(const std::string& text, std::string_view part) {
+    require(has(text, part), "missing \"" + std::string(part) + "\" in: " + text);
+}
+void require_refused(const Advice& a, std::string_view part) {
+    require(!a.empty(), "not refused: " + std::string(part));
+    require_text(detail::advice_line(a), part);
+}
+std::string contents(const fs::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(file), {}};
+}
+void write(const fs::path& path, std::string_view text) {
+    std::ofstream(path, std::ios::binary) << text;
+}
+
+// Only the numbers that must change do, whatever surrounds them.
+void only_its_numbers_change() {
+    const std::string text = "\xef\xbb\xbf// Main \xe2\x80\x9cpair\xe2\x80\x9d 0.5\r\n"
+                             "48000 2 3 0\t// header\r\n"
+                             "0 0\r\n"
+                             "\r\n"
+                             "0  1.5\t0 // ms\r\n"
+                             "left ir.wav\r\n"
+                             "0 // 1\r\n"
+                             "0.0\r\n"
+                             "  0.5 1.0   -2.25 // out 0 1 2\r\n"
+                             "right.wav\n"
+                             "1\n"
+                             "1.0\n"
+                             "-0 -1.5 2.0";
+    const std::vector<HostOutputPlay> plays{{.5, 0}, {-1, 48}, {1, 0}};
+    const std::string expected = "\xef\xbb\xbf// Main \xe2\x80\x9cpair\xe2\x80\x9d 0.5\r\n"
+                                 "48000 2 3 0\t// header\r\n"
+                                 "0 0\r\n"
+                                 "\r\n"
+                                 "0  2.5\t0 // ms\r\n"
+                                 "left ir.wav\r\n"
+                                 "0 // 1\r\n"
+                                 "0.0\r\n"
+                                 "  0.25 -1   -2.25 // out 0 1 2\r\n"
+                                 "right.wav\n"
+                                 "1\n"
+                                 "1.0\n"
+                                 "-0.5 1.5 2.0";
+    const auto written = aligned_text(text, "main.cfg", plays);
+    require(written == expected, "the copy: " + written);
+    require(aligned_text(text, "main.cfg", {}) == text, "nothing set changes nothing");
+    try {
+        aligned_text("a.cfg\nb.cfg\n", "list.txt", plays);
+        require(false, "a list was copied");
+    } catch (const std::exception& e) {
+        require_refused(detail::advice_of(e), "is a configuration list");
+    }
+}
+
+double worst_gain = 0; // Relative to the gain wanted.
+// Every rate, output and setting: the delay to the frame, the gain as close
+// as the numbers allow.
+void every_setting_reads_back() {
+    std::mt19937 random(20);
+    std::uniform_real_distribution<double> trim(-24, 0), delay(0, 50), gain(.05, 1);
+    for (const int at : {44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000})
+        for (int turn = 0; turn < 40; ++turn) {
+            constexpr std::size_t channels = 64;
+            std::string text = std::to_string(at) + " 2 64 0\n0 0\n", routes;
+            HostOutputs outputs;
+            outputs.settings.emplace(channels);
+            for (std::size_t c = 0; c < channels; ++c) {
+                text += std::to_string(turn % 2 ? delay(random) : 0) + ' ';
+                routes += (c % 3 ? "" : "-") +
+                          std::to_string(static_cast<double>(c) + (c % 4 ? gain(random) : 0)) + ' ';
+                auto& s = (*outputs.settings)[c];
+                s.trim_db = turn % 5 ? trim(random) : -.05;
+                s.delay_ms = delay(random);
+                s.inverted = c % 2 != 0;
+                s.muted = c % 7 == 0;
+            }
+            text += "\nx.wav\n0\n0\n" + routes + "\n";
+            const auto read = [&](const std::string& t) {
+                auto c = detail::configuration_graph(
+                    detail::parse_configuration_text(t, "x.cfg").configuration);
+                c.paths[0].impulse = {1};
+                return c;
+            };
+            const auto original = read(text);
+            const auto plays = alignment_of(outputs, channels, at);
+            const auto copy = read(aligned_text(text, "x.cfg", plays));
+            require(is_aligned_copy(copy, original, plays), "a copy that does not read back");
+            require(!is_aligned_copy(original, original, plays), "the original is no copy");
+            for (std::size_t r = 0; r < channels; ++r) {
+                const auto& route = original.paths[0].outputs[r];
+                const double wanted = route.gain * plays[route.channel].gain;
+                worst_gain =
+                    std::max(worst_gain, std::abs(copy.paths[0].outputs[r].gain / wanted - 1));
+            }
+        }
+    require(worst_gain <= 1e-3, "a gain further off than a copy may hold");
+    // A gain that would be written as the channel's number alone, full level.
+    std::vector<HostOutputPlay> quiet(64, {.06, 0});
+    try {
+        aligned_text("48000 1 64 0\n0\n" + std::string(127, '0') + "\nx.wav\n0\n0\n63.001\n",
+                     "x.cfg", quiet);
+        require(false, "a number too rough was written");
+    } catch (const std::exception&) {
+    }
+}
+
+// A folder with a stereo .cfg whose routes cross, and what reads it.
+struct Folder {
+    fs::path path = test::create_temp_folder("convolver-aligned");
+    Folder() {
+        for (const auto& [name, tap] :
+             {std::pair{"left.wav", 3}, {"right.wav", 7}, {"long.wav", 4000}}) {
+            AudioWriter writer(path / name, {rate, 1}, {Container::wav, SampleType::float32});
+            std::vector<float> data(static_cast<std::size_t>(tap) + 60);
+            data[0] = .5f;
+            data[static_cast<std::size_t>(tap)] = -.25f;
+            writer.write(data);
+            writer.close();
+        }
+        write(path / "main.cfg", "48000 2 2 0 // mine\n0 0\n0 1\nleft.wav\n0\n0.0\n0.0 1.5\n"
+                                 "right.wav\n0\n1.0\n1.0\n");
+    }
+    ~Folder() {
+        std::error_code ignored;
+        fs::remove_all(path, ignored);
+    }
+    Folder(const Folder&) = delete;
+    Folder& operator=(const Folder&) = delete;
+    std::string at(const std::string& name) const {
+        return detail::utf8_string(path / name);
+    }
+};
+Outputs aligned() {
+    return {{"Left", -6, .5, true, false}, {"", -3, 0, false, false}};
+}
+
+// An instance driven as VST3 and the Audio Unit drive one.
+struct Instance {
+    HostInstance core{16, "Test #1"};
+    HostSettings settings{};
+    bool bypassed = false;
+    explicit Instance(GainMode mode = GainMode::set, double gain_db = 0) {
+        settings.latency = 0;
+        settings.gain_mode = mode;
+        settings.gain_db = gain_db;
+    }
+    void start() {
+        require(core.start(stereo, 1024, settings, bypassed), "the instance did not start");
+        core.host()->set_bypass(bypassed);
+    }
+    // Why it was refused.
+    Advice choose(const std::string& path, bool beside = false, bool knows_settings = true) {
+        auto chosen = read_chosen_request(path, {}, detail::libsndfile_files());
+        require(chosen.state.has_value(),
+                "not read: " + detail::advice_line(chosen.failure.message));
+        chosen.request.beside = beside;
+        const HostInstance::LoudFile loud{[this] { return settings; },
+                                          [this] { settings.gain_mode = GainMode::estimate; },
+                                          bypassed};
+        HostInstance::Restart restart;
+        restart.max_frames = 1024;
+        try {
+            const auto done = knows_settings
+                                  ? core.install(
+                                        std::move(*chosen.state), chosen.request, stereo, restart,
+                                        [&](auto next, const auto&) noexcept {
+                                            core.playing.offer(std::move(next));
+                                        },
+                                        loud)
+                                  : core.install(std::move(*chosen.state), chosen.request, stereo);
+            if (done.change.settings)
+                settings = *done.change.settings;
+            core.log_accepted(done, stereo, HostRequestKind::chosen_file, settings, bypassed);
+            return {};
+        } catch (const std::invalid_argument&) {
+            const auto why = core.filter.rejection();
+            require(why.has_value(), "refused without a reason");
+            return why->message;
+        }
+    }
+    void align() {
+        require(core.set_outputs(aligned()).empty(), "settings refused");
+    }
+    Advice save(const std::string& path) {
+        AlignedCopySource source;
+        if (auto why = aligned_copy_source(core.filter, 2, source); !why.empty())
+            return why;
+        return save_aligned_copy(source, path, detail::libsndfile_files());
+    }
+    std::string log() {
+        std::string all;
+        for (const auto& [line, problem] : core.lines.take())
+            all += line + "\n";
+        return all;
+    }
+};
+using Sound = std::vector<std::vector<float>>;
+Sound noise(std::size_t frames, unsigned seed = 1) {
+    std::mt19937 random(seed);
+    std::uniform_real_distribution<float> sample(-.5f, .5f);
+    Sound v(2, std::vector<float>(frames));
+    for (auto& channel : v)
+        for (auto& x : channel)
+            x = sample(random);
+    return v;
+}
+// From `begin`, in callbacks of `callback` frames.
+Sound play(Instance& i, const Sound& input, std::size_t callback, std::size_t begin = 0,
+           std::size_t end = std::string::npos) {
+    end = std::min(end, input[0].size());
+    Sound output(2, std::vector<float>(end - begin));
+    for (auto at = begin; at < end;) {
+        const auto n = std::min(callback, end - at);
+        const std::vector<const float*> in{input[0].data() + at, input[1].data() + at};
+        const std::vector<float*> out{output[0].data() + (at - begin),
+                                      output[1].data() + (at - begin)};
+        auto* const host = i.core.host();
+        host->set_gain_mode(i.settings.gain_mode);
+        host->set_gain_db(i.settings.gain_db);
+        host->set_mix(i.settings.mix);
+        audio_thread = true;
+        const bool ok = host->process(in, out, n);
+        audio_thread = false;
+        require(ok, "a callback was refused");
+        at += n;
+    }
+    return output;
+}
+
+void what_can_be_saved(const Folder& f) {
+    const auto original = contents(f.path / "main.cfg");
+    Instance i;
+    i.start();
+    require_refused(i.save(""), "No filter is loaded");
+    require(i.choose(f.at("left.wav")).empty(), "a sound file refused");
+    i.align();
+    require_refused(i.save(""), "“left.wav” is not a .cfg");
+    require(i.choose(f.at("main.cfg")).empty(), "the .cfg refused");
+    require(i.core.set_outputs({}).empty(), "settings refused");
+    require_refused(i.save(""), "no trim, delay or inverted polarity");
+    // A mute alone is no alignment, and a copy never holds one.
+    require(i.core.set_outputs({{"", 0, 0, false, true}}).empty(), "a mute refused");
+    require_refused(i.save(""), "no trim, delay or inverted polarity");
+    require(i.core.set_outputs({{}, {}, {"", -3, 0, false, false}}).empty(), "a trim refused");
+    require_refused(i.save(""), "outputs that this filter does not have");
+    i.align();
+    require(i.save("").empty() && !fs::exists(f.path / "main aligned.cfg"),
+            "a check writes nothing");
+    require_refused(i.save(f.at("main.cfg")), "already exists");
+    write(f.path / "taken.cfg", "mine");
+    require_refused(i.save(f.at("taken.cfg")), "already exists");
+    require(contents(f.path / "taken.cfg") == "mine" && contents(f.path / "main.cfg") == original,
+            "a file that exists was changed");
+    const Folder elsewhere;
+    require_refused(i.save(elsewhere.at("copy.cfg")), "same folder as “main.cfg”");
+    require(!fs::exists(elsewhere.path / "copy.cfg"), "a copy that cannot find its files");
+    const auto saved = i.save(named_cfg(f.at("main aligned")));
+    require(saved.empty(), "not saved: " + detail::advice_line(saved));
+    require(contents(f.path / "main.cfg") == original, "the original was changed");
+    require_text(contents(f.path / "main aligned.cfg"), "48000 2 2 0 // mine\n0 0\n0.5 1\n");
+    require(aligned_copy_path(f.at("main.cfg")) == f.at("main aligned 2.cfg") &&
+                aligned_copy_path(f.at("main aligned.cfg")) == f.at("main aligned 2.cfg") &&
+                aligned_copy_path(f.at("other.cfg")) == f.at("other aligned.cfg") &&
+                aligned_copy_path(f.at("two 2.cfg")) == f.at("two 2 aligned.cfg"),
+            "the name offered");
+    // The original changed on disk: the copy would be of another filter.
+    write(f.path / "other.cfg", original);
+    require(i.choose(f.at("other.cfg")).empty(), "another refused");
+    write(f.path / "other.cfg", "48000 2 2 0\n0 0\n0 0\nleft.wav\n0\n0.0\n0.0 1.5\n");
+    require_refused(i.save(f.at("late.cfg")), "“other.cfg” has changed since it was loaded");
+    fs::remove(f.path / "other.cfg");
+    require(!i.save(f.at("late.cfg")).empty() && !fs::exists(f.path / "late.cfg"),
+            "a copy of a file that has gone");
+}
+
+// The copy, chosen: the settings go back to neutral, the gain that played
+// stays, and what is heard is what was heard.
+void takes_over(const Folder& f) {
+    const auto input = noise(24000);
+    for (const auto mode : {GainMode::set, GainMode::estimate, GainMode::no_clipping}) {
+        Instance i(mode, -4);
+        i.start();
+        require(i.choose(f.at("main.cfg")).empty(), "the .cfg refused");
+        auto mine = aligned();
+        mine[1].muted = true;
+        require(i.core.set_outputs(mine).empty() && i.core.set_never_unfiltered(true).empty(),
+                "settings refused");
+        const auto level =
+            i.core.filter.levels(i.settings, 2)[0].total_db().value(); // Found for the original.
+        // Muted for the test of what stays; heard for the test of the sound.
+        i.align();
+        const auto before = play(i, input, 512);
+        require(i.core.set_outputs(mine).empty(), "a mute refused");
+        i.log();
+        require(i.choose(f.at("main aligned.cfg")).empty(), "the copy refused");
+        const auto& o = i.core.filter.outputs();
+        require(o.settings == Outputs{{"Left", 0, 0, false, false}, {"", 0, 0, false, true}} &&
+                    o.never_unfiltered == true,
+                "names, mutes and the protection stay, and the rest is neutral");
+        require(i.settings.gain_mode == GainMode::set && i.settings.gain_db == level,
+                "Manual, at the gain that played");
+        const auto note = i.core.filter.outputs_note(), log = i.log();
+        require_text(note, "The alignment is now in “main aligned.cfg”");
+        require(has(note, "Gain is Manual at") == (mode != GainMode::set), "the gain's note");
+        require_text(log, "The alignment is now in “main aligned.cfg”");
+        require_text(log, "Settings now: ");
+        // A saved project says that the settings are neutral.
+        const auto state = i.core.filter.snapshot();
+        require(state.view().outputs != nullptr, "neutral settings are not recorded");
+        require(i.core.set_outputs({{"Left", 0, 0, false, false}, {}}).empty(), "unmute");
+        play(i, input, 512);
+        const auto after = play(i, input, 512);
+        const auto again = play(i, input, 512); // The same input, warmed alike.
+        double worst = 0;
+        i.core.stop(true);
+        Instance first(mode, -4); // The same call count, never changed.
+        first.start();
+        require(first.choose(f.at("main.cfg")).empty(), "the .cfg refused");
+        first.align();
+        for (int n = 0; n < 2; ++n)
+            play(first, input, 512);
+        const auto unchanged = play(first, input, 512);
+        for (std::size_t c = 0; c < 2; ++c)
+            for (std::size_t t = 0; t < again[c].size(); ++t)
+                worst = std::max(worst, std::abs(double(again[c][t]) - unchanged[c][t]));
+        require(worst < 2e-6,
+                "the copy does not play as the settings did: " + std::to_string(worst));
+        require(before[0].size() == after[0].size(), "both played");
+        // The note goes with the next filter.
+        i.start();
+        require(i.choose(f.at("left.wav")).empty() &&
+                    !has(i.core.filter.outputs_note(), "alignment is now"),
+                "a note that outlives its filter");
+        // Chosen where nothing is adjusted, the copy is a filter as any other.
+        Instance plain(mode, -4);
+        plain.start();
+        require(plain.choose(f.at("main.cfg")).empty() &&
+                    plain.choose(f.at("main aligned.cfg")).empty() &&
+                    !plain.core.filter.accepted().aligned && plain.settings.gain_mode == mode &&
+                    !plain.core.filter.outputs().settings,
+                "an instance with no settings");
+    }
+}
+
+// Each frame of the change is the old filter fading out, silence, or the new
+// one fading in: never both, never either louder than alone, and never the
+// copy with the settings, whatever the callback.
+void check_change(const std::vector<float>& heard, const std::vector<float>& old,
+                  const std::vector<float>& next, std::size_t change) {
+    const auto frames = heard.size();
+    const auto same = [&](const std::vector<float>& s, std::size_t t) {
+        return std::abs(heard[t] - s[t]) < 2e-6f;
+    };
+    auto fades = change;
+    while (fades < frames && same(old, fades))
+        ++fades;
+    auto silent = fades;
+    for (; silent < frames && heard[silent] != 0; ++silent)
+        require(std::abs(heard[silent]) <= std::abs(old[silent]) + 2e-6f &&
+                    heard[silent] * old[silent] >= 0,
+                "the filter before fades out by a share of itself alone");
+    auto starts = silent;
+    while (starts < frames && heard[starts] == 0)
+        ++starts;
+    auto full = starts;
+    for (; full < frames && !same(next, full); ++full)
+        require(std::abs(heard[full]) <= std::abs(next[full]) + 2e-6f &&
+                    heard[full] * next[full] >= 0,
+                "the copy fades in by a share of itself alone");
+    // 256 frames of fading and the longest wait (24 frames), a crossfade of
+    // the delays, then 64 frames up.
+    require(silent - fades <= 256 + 24 && starts - silent >= 256 - 24 && starts - silent < 600 &&
+                full - starts <= 64,
+            "the change took " + std::to_string(silent - fades) + ", " +
+                std::to_string(starts - silent) + " and " + std::to_string(full - starts));
+    for (auto t = full; t < frames; ++t)
+        require(same(next, t), "not the copy alone at frame " + std::to_string(t));
+}
+void never_twice_or_together(const Folder& f) {
+    constexpr std::size_t change = 6000, frames = 16000;
+    const auto input = noise(frames, 2);
+    const auto run = [&](std::size_t callback, bool copy, bool from_start, bool again = false) {
+        Instance i(GainMode::set, 0);
+        i.start();
+        require(i.choose(f.at(from_start ? "main aligned.cfg" : "main.cfg")).empty(), "refused");
+        if (!from_start)
+            i.align();
+        auto heard = play(i, input, callback, 0, change);
+        if (copy)
+            require(i.choose(f.at("main aligned.cfg")).empty(), "the copy refused");
+        const auto add = [&](const Sound& more) {
+            for (std::size_t c = 0; c < 2; ++c)
+                heard[c].insert(heard[c].end(), more[c].begin(), more[c].end());
+        };
+        add(play(i, input, 10, change, change + 10));
+        if (again) // Before the copy is heard: it follows the same filter.
+            require(i.choose(f.at("main aligned.cfg")).empty() && !i.core.filter.accepted().aligned,
+                    "the copy chosen again");
+        add(play(i, input, callback, change + 10));
+        return heard;
+    };
+    const auto old = run(512, false, false), next = run(512, false, true);
+    const auto whole = run(512, true, false);
+    for (const auto& changed : {whole, run(512, true, false, true)})
+        for (std::size_t c = 0; c < 2; ++c)
+            check_change(changed[c], old[c], next[c], change);
+    for (const std::size_t callback : {1u, 37u, 256u, 1000u}) {
+        const auto cut = run(callback, true, false);
+        for (std::size_t c = 0; c < 2; ++c)
+            for (std::size_t t = 0; t < frames; ++t)
+                require(std::abs(cut[c][t] - whole[c][t]) < 2e-6f,
+                        "callbacks of " + std::to_string(callback) + " differ at frame " +
+                            std::to_string(t));
+    }
+}
+
+// What follows at once, at every moment of the change.
+void interrupted(const Folder& f) {
+    const auto input = noise(16000, 3);
+    for (std::size_t at = 0; at < 1200; at += 48) {
+        Instance i;
+        i.start();
+        require(i.choose(f.at("main.cfg")).empty(), "refused");
+        i.align();
+        play(i, input, 512, 0, 4000);
+        require(i.choose(f.at("main aligned.cfg")).empty(), "the copy refused");
+        play(i, input, 48, 4000, 4000 + at);
+        require(i.choose(f.at("long.wav")).empty(), "another refused");
+        // It waits for all it needs to hear while the copy plays, not silence.
+        const auto change = play(i, input, 48, 4000 + at, 10000);
+        std::size_t silent = 0, longest = 0;
+        for (const auto v : change[1]) {
+            silent = v == 0 ? silent + 1 : 0;
+            longest = std::max(longest, silent);
+        }
+        require(longest < 600, "silent for " + std::to_string(longest) + " frames");
+        const auto heard = play(i, input, 512, 10000);
+        Instance alone;
+        alone.start();
+        require(alone.choose(f.at("long.wav")).empty(), "refused");
+        const auto expected = play(alone, input, 512);
+        for (std::size_t c = 0; c < 2; ++c)
+            for (std::size_t t = 0; t < heard[c].size(); ++t)
+                require(std::abs(heard[c][t] - expected[c][10000 + t]) < 2e-6f,
+                        "another filter chosen " + std::to_string(at) + " frames later");
+        // A stop in the middle leaves nothing waiting.
+        require(i.choose(f.at("main.cfg")).empty(), "refused");
+        i.align();
+        play(i, input, 512, 0, 4000);
+        require(i.choose(f.at("main aligned.cfg")).empty(), "the copy refused");
+        play(i, input, 48, 4000, 4000 + at);
+        i.core.host()->reset();
+        const auto first = play(i, input, 48, 0, 480);
+        require(std::ranges::any_of(first[1], [](float v) { return std::abs(v) > .1f; }),
+                "silent after a reset " + std::to_string(at) + " frames later");
+        // And muting it does.
+        i.align();
+        play(i, input, 48, 0, 4000);
+    }
+}
+
+void refuses(const Folder& f) {
+    const auto copy = f.at("main aligned.cfg");
+    const auto ready = [&](Instance& i) {
+        i.start();
+        require(i.choose(f.at("main.cfg")).empty(), "the .cfg refused");
+        i.align();
+    };
+    const auto unchanged = [&](const Instance& i) {
+        require(i.core.filter.outputs().settings == aligned() &&
+                    has(i.core.filter.accepted().path, "main.cfg") &&
+                    i.settings.gain_mode == GainMode::set,
+                "a refusal changed something");
+    };
+    {
+        Instance i;
+        ready(i);
+        require_refused(i.choose(copy, true), "both filters compared");
+        unchanged(i);
+        // LV2, which has no way to give the host its settings back.
+        require_refused(i.choose(copy, false, false), "new instance of Convolver");
+        unchanged(i);
+        require(i.choose(f.at("left.wav"), true).empty(), "one to compare refused");
+        require_refused(i.choose(copy), "Keep one filter alone");
+        unchanged(i);
+    }
+    {
+        Instance i;
+        i.bypassed = true;
+        ready(i);
+        require_refused(i.choose(copy), "Turn Bypass off");
+        i.bypassed = false;
+        i.settings.mix = .5;
+        require_refused(i.choose(copy), "Set Mix to 100% wet");
+        unchanged(i);
+        // With no unfiltered sound to lose the alignment, it is taken.
+        require(i.core.set_never_unfiltered(true).empty() && i.choose(copy).empty(),
+                "refused with the protection on");
+        require(i.settings.mix == .5, "Mix changed");
+    }
+}
+} // namespace
+
+int main() {
+    const auto failed = test::run_cases({
+        {"only_its_numbers_change", only_its_numbers_change},
+        {"every_setting_reads_back", every_setting_reads_back},
+        {"instances",
+         [] {
+             const Folder f;
+             what_can_be_saved(f);
+             takes_over(f);
+             never_twice_or_together(f);
+             interrupted(f);
+             refuses(f);
+         }},
+    });
+    if (failed)
+        return 1;
+    std::cout << "aligned copy passed; worst gain error " << worst_gain << '\n';
+}

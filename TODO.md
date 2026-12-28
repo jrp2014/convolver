@@ -257,8 +257,9 @@ and preserves its
   graphical peak/level bars, and a **Never play unfiltered sound** box, are
   built in the macOS and Windows windows; the Linux window has the settings in
   words, **Reset All Alignment…** and the box
-  ([design](docs/project/plans/2026-12-26-outputs-panel.md)). **Remains:**
-  **Save Aligned Copy…**, an input peak/clip indicator, the full panel in the
+  ([design](docs/project/plans/2026-12-26-outputs-panel.md)). **Save Aligned
+  Copy…** writes the settings into a new `.cfg`, on macOS and Windows.
+  **Remains:** an input peak/clip indicator, the full panel in the
   Linux window (with step 5 of its
   [plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps)), and a saved
   version 7 project in `tests/upgrade/` from the first release that writes one.

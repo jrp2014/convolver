@@ -48,6 +48,9 @@ host's controls.
    a single plug-in instance. The window shows which input feeds which
    output, and a render checks every output against the expected file
    ([check a crossover in a host](check-a-crossover-in-a-host.md)).
+   On macOS and Windows you can
+   [line up the speakers while listening](line-up-speakers.md) and save the
+   result as a `.cfg` for another program.
 
 If you share filters with other people, [publish filters for
 Convolver](publish-filters.md) shows how to package them so that

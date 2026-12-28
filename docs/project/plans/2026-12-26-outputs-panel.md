@@ -474,7 +474,7 @@ the engine's is.
 
 ## Steps
 
-Built so far: steps 0, 1 and 2.
+Built: every step.
 
 **Where the panel differs from this page** as built:
 
@@ -489,6 +489,22 @@ Built so far: steps 0, 1 and 2.
   grey when they have nothing to do, for the same reason.
 - The words while bypassed are at the end of the filter's line: "The alignment
   still applies while bypassed."
+- **Save Aligned Copy…** is in the Choose Filter menu, with what else is done
+  to the filter's file: Speakers' row of buttons has no room for it in the
+  smallest window.
+- A mute is never written into the copy, not even when confirmed: a `.cfg` has
+  no gain of 0 and no mute. The message after saving names what is muted.
+- With two filters loaded, using a copy is refused, with the way on (keep one
+  filter alone), instead of saving a copy of each. So no other filter's gain
+  has to be kept, and **Match levels** is off when it happens.
+- **Use the Copy** is always offered after a save. Where it cannot sound the
+  same, it is refused as any file is, with the reason and the way on.
+- One notice, above the rows, says that the settings went back to neutral and
+  what Gain is now; nothing more is written under Gain.
+- LV2 refuses the copy beside the settings it holds, because its host cannot be
+  given a new Gain. It plays the copy in a new instance.
+- The Linux window has no **Save Aligned Copy…** until it has the panel; a copy
+  chosen there is recognised as elsewhere.
 - The rows' words can no longer be selected; Copy Diagnostics has them.
 
 | Step | What | Depends on |

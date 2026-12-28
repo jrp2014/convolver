@@ -238,6 +238,9 @@ class Effect final : public ausdk::AUBase {
     bool reset_meters();
     // EDGE-20: edit_outputs_property; false when it was refused.
     bool edit_outputs(const OutputEdit&);
+    // save_aligned_copy_property: false when it was refused, and why.
+    bool save_aligned_copy(const std::string& path);
+    Advice copy_refused();
     // EDGE-4: edit_comparison_property; false when it was refused.
     bool edit_comparison(const ComparisonEdit&);
     // EDGE-2 step 7, for the window (response_state_property): the playing
@@ -521,6 +524,7 @@ class Effect final : public ausdk::AUBase {
     // copied by PostConstructor and by ChangeStreamFormat on the host's
     // thread, so that the Latency work and a restore on another thread never
     // read AUBase's while the host sets them.
+    Advice copy_refused_{}; // The last answer of save_aligned_copy().
     HostLayout layout_{};
     // PLUG-10, under the control lock: the Gain mode the queue last applied and
     // logged. The parameter is the mode Render plays, so this record says

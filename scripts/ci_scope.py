@@ -538,6 +538,8 @@ FUZZED = (
     'portable/output_settings.cpp',
     'portable/output_settings.hpp',
     'portable/output_stage.hpp',
+    'portable/alignment.cpp',  # A copy of the filter with those settings in it (EDGE-20).
+    'portable/alignment.hpp',
     'portable/comparison.cpp',  # A pair's loudness and time difference (EDGE-4).
     'portable/comparison.hpp',
     'portable/third_party/ooura/fftsg_double.cpp',

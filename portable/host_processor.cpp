@@ -289,6 +289,7 @@ struct HostProcessor::Impl {
         std::optional<HostSettings> settings;
         bool unknown_settings; // HostPlayback::unknown_settings.
         bool at_once;          // HostPlayback::at_once.
+        bool apart;            // HostPlayback::apart.
         // PLUG-23: the engine has the filter's inputs; when the host has
         // more, process() gives it only the filter's (PERF-56: no widened
         // copy of the configuration).
@@ -299,7 +300,7 @@ struct HostProcessor::Impl {
             : engine(c, block), dry(p.dry), unfiltered(p.unfiltered),
               wait(p.at_once ? 0 : std::min(engine.tail_frames(), longest_wait(c.sample_rate))),
               tail(engine.tail_frames()), plain(p.plain), settings(p.settings),
-              unknown_settings(p.unknown_settings), at_once(p.at_once) {
+              unknown_settings(p.unknown_settings), at_once(p.at_once), apart(p.apart) {
             if (const auto hook = preparing_filter_for_tests)
                 hook();
             detail::EngineAccess::stagger_schedule(engine, instance);
@@ -738,6 +739,11 @@ struct HostProcessor::Impl {
         return static_cast<float>(frames) / static_cast<float>(setting_ramp);
     }
     bool muted = false, previous_muted = false;
+    // EDGE-20: HostPlayback::apart: whether the current filter's level waits
+    // for the one before to go, then `rest` frames more for its delays and
+    // settings, or ramps up. No other filter takes over meanwhile.
+    bool apart = false;
+    std::size_t rest = 0;
     // Here to keep the padding low. EDGE-4: the outgoing filter keeps its
     // settings, or its mix alone (HostPlayback::unknown_settings);
     // the meters start again when the waiting filter is first heard.
@@ -1219,6 +1225,8 @@ struct HostProcessor::Impl {
                 p->left = 0;
             }
         level_frames = muted ? 0 : setting_ramp;
+        apart = false;
+        rest = 0;
         std::ranges::fill(dry, 0.f);
         dry_position = 0;
         fade = 0;
@@ -1264,6 +1272,8 @@ struct HostProcessor::Impl {
     void leave_previous() noexcept {
         if (previous && !stays(previous))
             retire(previous);
+        if (previous && apart)
+            rest = stage->changing();
         previous = nullptr;
         previous_level_frames = setting_ramp;
         previous_muted = false;
@@ -1304,6 +1314,7 @@ struct HostProcessor::Impl {
             mix_target = previous_mix_target;
             mix_step = previous_mix_step;
             mix_ramp = previous_mix_ramp;
+            apart = false;
             leave_previous();
             return;
         }
@@ -1341,7 +1352,8 @@ struct HostProcessor::Impl {
         // takes over; PLUG-7 found the adoption of an earlier publication
         // lifting it).
         muted = next->number < muted_below;
-        level_frames = muted ? 0 : setting_ramp;
+        apart = previous && next->apart;
+        level_frames = muted || apart ? 0 : setting_ramp;
         if (previous) {
             if (nothing_plays())
                 next->left = std::min(next->left, block);
@@ -1487,7 +1499,7 @@ struct HostProcessor::Impl {
         if (const auto asked = choice.load(std::memory_order_acquire);
             !(asked & brought_choice) && number_of(asked) > number_of(chosen))
             chosen = asked;
-        if (!previous || waiting()) {
+        if (previous ? waiting() : !apart) {
             take(last_applied);
             follow(last_applied);
         }
@@ -1520,7 +1532,7 @@ struct HostProcessor::Impl {
         for (std::size_t offset = 0; offset < frames;) {
             // EDGE-4: a request made during a crossfade is followed from the
             // frame after it, whatever the callback's size.
-            if (!previous)
+            if (!previous && !apart)
                 follow(applied);
             // A chunk is heard from the new filter throughout or not at all.
             const bool unheard = waiting();
@@ -1533,6 +1545,8 @@ struct HostProcessor::Impl {
             else if (previous && (stage->used() || (slots[0] && slots[1]) ||
                                   (filtered_only && allowed_after != never)))
                 n = std::min(n, crossfade - fade);
+            if (apart && !previous)
+                n = std::min(n, rest ? rest : setting_ramp - level_frames);
             const bool first_heard = previous && !unheard && !fade;
             // PERF-7: each input checked once, here, in its own type (a
             // finite float is always within float range), and the engine
@@ -1596,7 +1610,7 @@ struct HostProcessor::Impl {
             // a replacement sets it afresh.
             const bool steady = !previous && !gain_ramp && !mix_ramp &&
                                 dry_frames == (bypass ? setting_ramp : 0) &&
-                                unfiltered_frames == (filtered_only ? 0 : setting_ramp) &&
+                                unfiltered_frames == (filtered_only ? 0 : setting_ramp) && !apart &&
                                 (!muted || !level_frames);
             const std::size_t varying = steady ? 1 : n;
             for (std::size_t t = 0; t < varying; ++t) {
@@ -1635,6 +1649,8 @@ struct HostProcessor::Impl {
                     previous_mix = previous_mix_target;
                 if (muted && level_frames)
                     --level_frames;
+                else if (!muted && apart && !previous && !rest)
+                    ++level_frames;
                 if (previous_muted && previous_level_frames)
                     --previous_level_frames;
                 // PLUG-23: each filter mixes with its own dry rule: Mix applies
@@ -1770,6 +1786,10 @@ struct HostProcessor::Impl {
             // callbacks would.
             if (previous && fade == crossfade)
                 leave_previous();
+            else if (rest)
+                rest -= n;
+            else if (apart && !previous)
+                apart = !muted && level_frames < setting_ramp;
             offset += n;
         }
         saving.store(saved_wait(), std::memory_order_relaxed);

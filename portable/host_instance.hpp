@@ -253,6 +253,7 @@ class HostInstance {
     struct LoudFile {
         std::function<HostSettings()> settings;
         std::function<void()> to_estimated;
+        bool bypassed; // EDGE-20: for an aligned copy (HostRequest::bypassed).
     };
     // PERF-72: what install() needs to build a new processor when the
     // request's settings bring another Latency than the processor playing:

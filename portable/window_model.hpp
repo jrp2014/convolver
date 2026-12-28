@@ -409,6 +409,8 @@ extern const char* const choose_button;
 // PLUG-73: the Choose Filter menu's Reload, named for the file it reads
 // again ("Reload room.cfg"), or "Reload" with none.
 std::string reload_title(const std::string& path);
+// A path's file name ("room.cfg"), or the path itself when it has none.
+std::string file_name(const std::string& path);
 
 // PLUG-52, PLUG-76: beside Choose Filter while Auto-Reload While Window Is Open
 // is on for a file: "Reloads when room.cfg changes."; empty otherwise.

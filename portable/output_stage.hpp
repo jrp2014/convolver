@@ -142,6 +142,14 @@ class OutputStage {
         }
         return frames;
     }
+    // Once one filter plays alone: for how many frames at most an output plays
+    // what came before, or changes to what its newest set gives it.
+    std::size_t changing() const noexcept {
+        std::size_t longest = 0;
+        for (const auto& channel : channels_)
+            longest = std::max(longest, channel.held ? channel.wait : 0);
+        return longest + std::max(ramp_, crossfade_);
+    }
     // Whether any set was taken, so that a filter's last frame matters.
     bool used() const noexcept {
         return writing_;

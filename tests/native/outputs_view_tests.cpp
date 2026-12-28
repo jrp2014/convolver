@@ -362,6 +362,43 @@ void adjusted_in_words() {
     require(speakers_named(facts) && !speakers_named({}), "a name of the user's");
 }
 
+// EDGE-20: Save Aligned Copy… in the menu, and what it then says.
+void aligned_copies() {
+    auto facts = crossover();
+    facts.filter_path = "/filters/main.cfg";
+    facts.filter_files = {"/filters/main.cfg", "/filters/one.wav"};
+    auto item = aligned_copy_item(facts);
+    require(item.enabled && item.help.ends_with("main.cfg stays as it is."), item.help);
+    auto message = aligned_copy_saved(facts, "/filters/main aligned.cfg");
+    same(message.title, "Use “main aligned.cfg” here now?", "the question");
+    require(message.button == "Use the Copy" &&
+                message.text.starts_with("It is saved beside main.cfg, with ") &&
+                message.text.ends_with(
+                    "Out 4 is muted. A .cfg cannot hold a mute, so it is not in the copy."),
+            message.text);
+    (*facts.speaker_settings.settings)[3].muted = false;
+    message = aligned_copy_saved(facts, "/filters/main aligned.cfg");
+    require(message.text.ends_with(" in Manual."), "no mute: " + message.text);
+    message = aligned_copy_refused(
+        {"the file already exists", "Convolver never replaces one.", "choose another name."});
+    require(
+        message.button.empty() && message.title == "No aligned copy was saved" &&
+            message.text ==
+                "The file already exists. Cause: Convolver never replaces one. Fix: choose another "
+                "name.",
+        message.text);
+    // Greyed without a file of the .cfg's own, and with nothing to put in it.
+    facts.filter_files.resize(1);
+    require(!aligned_copy_item(facts).enabled, "a sound file");
+    facts = crossover();
+    require(aligned_copy_item(facts).help == "choose a .cfg first", "a filter with no file");
+    facts.filter_path = "/filters/main.cfg";
+    facts.filter_files = {"/filters/main.cfg", "/filters/one.wav"};
+    facts.speaker_settings.settings.emplace(4, HostOutputSettings{"Left", 0, 0, false, true});
+    require(aligned_copy_item(facts).help == "set a trim, delay or polarity in Speakers first",
+            "a mute alone");
+}
+
 void notices() {
     auto facts = crossover();
     require(!outputs_notice(facts), "nothing to say");
@@ -453,6 +490,7 @@ int main(int argc, char** argv) {
                                                        {"typing", typing},
                                                        {"questions", questions},
                                                        {"adjusted_in_words", adjusted_in_words},
+                                                       {"aligned_copies", aligned_copies},
                                                        {"notices", notices}},
                                                       argc, argv);
     if (failed)

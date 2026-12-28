@@ -1952,6 +1952,20 @@ void files() {
     require([second finishChoosing:second_pick URL:url(mono)] &&
                 loaded_path(other) == mono.string(),
             "closing the first window cancelled the second choice");
+    // EDGE-20: Save Aligned Copy… reaches the unit, whose reason comes back.
+    auto why = second.alignedCopy(@"");
+    require(why.problem == "there is no .cfg to copy" && !why.fix.empty(),
+            "a copy of an IR file: " + why.problem);
+    const auto original = folder / "main.cfg", copy = folder / "main aligned.cfg";
+    std::ofstream(original) << "44100 2 2 0\n0 0\n0 0\nagain.wav\n0\n0.0\n0.0\n"
+                               "again.wav\n1\n1.0\n1.0\n";
+    require([second loadFile:@(original.c_str())], "the .cfg to copy was refused");
+    require(second.outputEdit({OutputEdit::Kind::trim, 0, false, -6}).empty(), "a trim");
+    require(second.alignedCopy(@(copy.c_str())).empty() && std::filesystem::exists(copy),
+            "the copy was not saved");
+    why = second.alignedCopy(@(copy.c_str()));
+    require(why.problem.find("already exists") != std::string::npos,
+            "a copy over a file: " + why.problem);
     [other_host close];
     [second removeFromSuperview];
     other.uninitialize();

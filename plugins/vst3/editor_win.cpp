@@ -33,6 +33,7 @@
 
 #include "editor_win.hpp"
 
+#include "aligned_copy.hpp"
 #include "comparison_view.hpp"
 #include "editor.hpp"
 #include "editor_win_access.hpp"
@@ -63,6 +64,7 @@
 #include <cstring>
 #include <cwchar>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <new>
 #include <optional>
@@ -503,7 +505,10 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void ask(const OutputQuestion& question);
     // The system's dialog for either kind of question: whether the answer was
     // yes, and this window still there for it. Held{} must be alive.
-    bool confirm(const std::string& title, const std::string& text, const std::string& yes);
+    // `no`: what declines, instead of Cancel, and `yes` is then the default.
+    // Without `yes` it only says so, with OK.
+    bool confirm(const std::string& title, const std::string& text, const std::string& yes,
+                 const std::string& no = {});
     void stop_asking();
     bool output_command(int id, int code, HWND control);
     // EDGE-4: the two filters compared, from the report and, while one is
@@ -547,6 +552,12 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void apply_typed(std::size_t i);
     bool load(const std::string& path, bool reloaded = false, bool beside = false);
     void choose_filter(bool beside = false); // EDGE-4: one to compare with.
+    // EDGE-20: Save Aligned Copy…, which then asks whether to use it.
+    void save_aligned_copy();
+    // The path chosen in a dialog called `title`, which `show` runs, or none.
+    std::optional<std::string>
+    ask_file(const std::string& title,
+             const std::function<win::FileDialog::Chosen(const std::wstring&)>& show);
     void stop_choosing();
     void filter_menu();
     void examples_menu();
@@ -4570,22 +4581,25 @@ void Editor::ask(const OutputQuestion& question) {
 }
 
 bool Editor::confirm(const std::string& heading, const std::string& words,
-                     const std::string& answer) {
+                     const std::string& answer, const std::string& no) {
     if (!hwnd_)
         return false;
-    const std::wstring title = wide(heading), text = wide(words), yes = wide(answer);
-    const TASKDIALOG_BUTTON button{IDYES, yes.c_str()};
+    const std::wstring title = wide(heading), text = wide(words), yes = wide(answer),
+                       declines = wide(answer.empty() ? words::ok : no);
+    const TASKDIALOG_BUTTON buttons[] = {{IDYES, yes.c_str()}, {IDCANCEL, declines.c_str()}};
+    const bool own = !declines.empty();
     TASKDIALOGCONFIG dialog{};
     dialog.cbSize = sizeof dialog;
     dialog.hwndParent = GetAncestor(hwnd_, GA_ROOT);
     dialog.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
-    dialog.dwCommonButtons = TDCBF_CANCEL_BUTTON;
+    if (!own)
+        dialog.dwCommonButtons = TDCBF_CANCEL_BUTTON;
     dialog.pszWindowTitle = L"Convolver";
     dialog.pszMainInstruction = title.c_str();
     dialog.pszContent = text.c_str();
-    dialog.cButtons = 1;
-    dialog.pButtons = &button;
-    dialog.nDefaultButton = IDCANCEL;
+    dialog.pButtons = yes.empty() ? buttons + 1 : buttons;
+    dialog.cButtons = own && !yes.empty() ? 2 : 1;
+    dialog.nDefaultButton = own && !yes.empty() ? IDYES : IDCANCEL;
     dialog.lpCallbackData = reinterpret_cast<LONG_PTR>(this);
     dialog.pfCallback = [](HWND window, UINT what, WPARAM, LPARAM, LONG_PTR data) -> HRESULT {
         auto& editor = *reinterpret_cast<Editor*>(data);
@@ -5400,23 +5414,16 @@ bool Editor::load(const std::string& path, bool reloaded, bool beside) {
 }
 
 // The system's file dialog, owned by the host's window. Show runs a modal
-// loop in which the host may remove and release this view: the view holds a
+// loop in which the host may remove and release this view: the caller holds a
 // reference meanwhile, removing it closes the dialog, and a file chosen for
-// a window that has gone is not loaded.
-void Editor::choose_filter(bool beside) {
+// a window that has gone is not used.
+std::optional<std::string>
+Editor::ask_file(const std::string& title,
+                 const std::function<win::FileDialog::Chosen(const std::wstring&)>& show) {
     if (!hwnd_)
-        return;
+        return std::nullopt;
     stop_choosing();
     const auto request = choose_requests_.start();
-    struct RefGuard {
-        Editor& editor;
-        explicit RefGuard(Editor& e) : editor(e) {
-            editor.addRef();
-        }
-        ~RefGuard() {
-            editor.release();
-        }
-    } keep{*this};
     win::FileDialog::Chosen chosen;
     {
         struct ModalGuard {
@@ -5428,21 +5435,64 @@ void Editor::choose_filter(bool beside) {
                 --count;
             }
         } modal{modal_};
-        chosen = dialog_.show(hwnd_, wide(beside ? compare_title : words::choose_filter),
-                              wide(choose_button));
+        chosen = show(wide(title));
     }
     if (!chosen.opened) {
-        log("Cannot open Choose Filter. Windows error " + hresult_text(chosen.result));
+        log("Cannot open " + title + ". Windows error " + hresult_text(chosen.result));
         MessageBeep(MB_OK);
-    } else if (choose_requests_.finish(request) && hwnd_ &&
-               chosen.result != HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
-        // Forgotten: the window closed, or a newer request replaced it.
-        if (chosen.path.empty()) {
-            log("Choose Filter returned no file. Windows result " + hresult_text(chosen.result));
-            MessageBeep(MB_OK);
-        } else if (!load(utf8(chosen.path), false, beside))
-            MessageBeep(MB_OK);
+        return std::nullopt;
     }
+    // Forgotten: the window closed, or a newer request replaced it.
+    if (!choose_requests_.finish(request) || !hwnd_ ||
+        chosen.result == HRESULT_FROM_WIN32(ERROR_CANCELLED))
+        return std::nullopt;
+    if (chosen.path.empty()) {
+        log(title + " returned no file. Windows result " + hresult_text(chosen.result));
+        MessageBeep(MB_OK);
+        return std::nullopt;
+    }
+    return utf8(chosen.path);
+}
+
+void Editor::choose_filter(bool beside) {
+    const Held held{*this};
+    const auto path =
+        ask_file(beside ? compare_title : words::choose_filter, [&](const auto& title) {
+            return dialog_.show(hwnd_, title, wide(choose_button));
+        });
+    if (path && !load(*path, false, beside))
+        MessageBeep(MB_OK);
+}
+
+// Whether it can be done comes before the file dialog, and whether to use the
+// copy after it: it is then a filter chosen like any other, which the plug-in
+// recognises.
+void Editor::save_aligned_copy() {
+    const Held held{*this};
+    if (!controller || !hwnd_ || !aligned_copy_item(content_).enabled)
+        return;
+    const auto refused = [&](const Advice& why) {
+        if (why.empty())
+            return false;
+        const auto message = aligned_copy_refused(why);
+        confirm(message.title, message.text, message.button);
+        return true;
+    };
+    if (refused(owner().save_aligned_copy({})))
+        return;
+    const auto offered = detail::utf8_path(aligned_copy_path(content_.filter_path));
+    const auto chosen = ask_file(words::save_aligned_title, [&](const auto& title) {
+        return dialog_.save(hwnd_, title, wide(words::save_button), offered);
+    });
+    if (!chosen)
+        return;
+    const auto path = named_cfg(*chosen);
+    if (refused(owner().save_aligned_copy(path)) || !hwnd_)
+        return;
+    refresh();
+    const auto message = aligned_copy_saved(content_, path);
+    if (confirm(message.title, message.text, message.button, words::not_now) && !load(path))
+        MessageBeep(MB_OK);
 }
 
 void Editor::stop_choosing() {
@@ -5478,6 +5528,12 @@ void Editor::filter_menu() {
     AppendMenuW(menu.handle, MF_STRING | reloadable, win::menu_reload, reload.c_str());
     AppendMenuW(menu.handle, MF_STRING | reloadable | (watching_ ? MF_CHECKED : 0), win::menu_watch,
                 wide(words::auto_reload).c_str());
+    // EDGE-20. A greyed one says why, as the comparison's below do.
+    const auto copy = aligned_copy_item(content_);
+    AppendMenuW(menu.handle, MF_STRING | (copy.enabled ? 0u : MF_GRAYED), win::menu_save_aligned,
+                wide(copy.enabled ? words::save_aligned_copy
+                                  : words::save_aligned_copy + (" \u2014 " + copy.help))
+                    .c_str());
     // EDGE-4: what can be compared with the filter, and done to the two; one
     // that cannot says why, as a menu shows no tooltips.
     const auto compared = comparison_items(content_);
@@ -5625,6 +5681,9 @@ void Editor::menu_command(int id) {
             const WindowContent c = *shown_;
             show(c); // The note beside Choose Filter says so (PLUG-76).
         }
+        return;
+    case win::menu_save_aligned:
+        save_aligned_copy(); // May release this view: nothing after it.
         return;
     case win::menu_clear_recent:
         if (!forget_recent_files())

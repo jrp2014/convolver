@@ -644,7 +644,8 @@ OSStatus Effect::GetPropertyInfo(AudioUnitPropertyID id, AudioUnitScope scope,
         writable = true;
         return noErr;
     }
-    if (id == load_property || id == reload_property || id == compare_property) {
+    if (id == load_property || id == reload_property || id == compare_property ||
+        id == save_aligned_copy_property) {
         size = sizeof(CFStringRef);
         writable = true;
         return noErr;
@@ -688,6 +689,15 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         }
         std::memcpy(data, &t, sizeof t);
         return noErr;
+    }
+    if (id == save_aligned_copy_property) {
+        CFTypeRef value = nullptr;
+        try {
+            const auto why = copy_refused();
+            value = cf_string(why.problem + "\n" + why.cause + "\n" + why.fix).release();
+        } catch (...) { // Out of memory.
+        }
+        return hand_over(value, data);
     }
     if (id == report_property || id == diagnostics_property) {
         CFTypeRef value = nullptr;
@@ -925,13 +935,23 @@ OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
             return kAudioUnitErr_InvalidPropertyValue;
         }
     }
-    if (id == load_property || id == reload_property || id == compare_property) {
+    if (id == load_property || id == reload_property || id == compare_property ||
+        id == save_aligned_copy_property) {
         CFStringRef path = nullptr;
         if (!data || size < sizeof path)
             return kAudioUnitErr_InvalidPropertyValue;
         std::memcpy(&path, data, sizeof path);
         if (!path || CFGetTypeID(path) != CFStringGetTypeID())
             return kAudioUnitErr_InvalidPropertyValue;
+        if (id == save_aligned_copy_property) {
+            try {
+                return save_aligned_copy(file_path(path))
+                           ? noErr
+                           : OSStatus{kAudioUnitErr_InvalidPropertyValue};
+            } catch (...) { // Out of memory.
+                return kAudioUnitErr_InvalidPropertyValue;
+            }
+        }
         try {
             return load_file(file_path(path), id == reload_property, id == compare_property);
         } catch (...) {

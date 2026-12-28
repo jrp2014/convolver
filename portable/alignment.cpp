@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "alignment.hpp"
+#include "decimal_text.hpp"
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace convolver {
+namespace {
+std::size_t delay_at(const std::vector<std::size_t>& delays, std::size_t c) noexcept {
+    return c < delays.size() ? delays[c] : 0;
+}
+HostOutputPlay play_at(std::span<const HostOutputPlay> plays, std::size_t c) noexcept {
+    return c < plays.size() ? plays[c] : HostOutputPlay{};
+}
+// How far the gain of a route to channel `c` may be from the one wanted: a
+// route's number holds the channel too, as a float.
+double route_rounding(std::size_t c) noexcept {
+    return 1e-6 * static_cast<double>(c + 1);
+}
+bool same_routes(const std::vector<Route>& a, const std::vector<Route>& b) noexcept {
+    return std::ranges::equal(a, b, [](const Route& x, const Route& y) {
+        return x.channel == y.channel && x.gain == y.gain;
+    });
+}
+
+} // namespace
+
+std::vector<HostOutputPlay> alignment_of(const HostOutputs& outputs, std::size_t count, int rate) {
+    HostOutputs heard;
+    heard.settings = outputs.settings;
+    if (heard.settings)
+        for (auto& s : *heard.settings)
+            s.muted = false;
+    std::vector<HostOutputPlay> plays;
+    plays.reserve(count);
+    for (std::size_t c = 0; c < count; ++c)
+        plays.push_back(heard.play(c, rate));
+    return plays;
+}
+
+bool aligns(std::span<const HostOutputPlay> plays) noexcept {
+    return std::ranges::any_of(plays, [](const auto& p) { return p != HostOutputPlay{}; });
+}
+
+HostOutputs without_alignment(HostOutputs outputs, std::size_t count) {
+    if (!outputs.settings)
+        outputs.settings.emplace(1);
+    for (std::size_t c = 0; c < std::min(count, outputs.settings->size()); ++c) {
+        auto& s = (*outputs.settings)[c];
+        s.trim_db = s.delay_ms = 0;
+        s.inverted = false;
+    }
+    return outputs;
+}
+
+bool is_aligned_copy(const Configuration& copy, const Configuration& original,
+                     std::span<const HostOutputPlay> plays) noexcept {
+    if (copy.sample_rate != original.sample_rate ||
+        copy.input_channels != original.input_channels ||
+        copy.output_channels != original.output_channels ||
+        copy.channel_mask != original.channel_mask || copy.paths.size() != original.paths.size())
+        return false;
+    for (std::size_t c = 0; c < copy.input_channels; ++c)
+        if (delay_at(copy.input_delays, c) != delay_at(original.input_delays, c))
+            return false;
+    for (std::size_t c = 0; c < copy.output_channels; ++c)
+        if (delay_at(copy.output_delays, c) !=
+            delay_at(original.output_delays, c) + play_at(plays, c).delay)
+            return false;
+    return std::ranges::equal(
+        copy.paths, original.paths, [&](const FilterPath& now, const FilterPath& was) {
+            return same_routes(now.inputs, was.inputs) &&
+                   std::ranges::equal(
+                       now.outputs, was.outputs,
+                       [&](const Route& a, const Route& b) {
+                           const double wanted = b.gain * play_at(plays, b.channel).gain;
+                           return a.channel == b.channel &&
+                                  std::abs(a.gain - wanted) <= route_rounding(b.channel);
+                       }) &&
+                   now.impulse == was.impulse;
+        });
+}
+
+AlignmentTaken take_alignment(const HostFilter& filter, const Configuration& next,
+                              const HostRequest& request, const std::optional<HostLayout>& host) {
+    AlignmentTaken taken;
+    const auto copies = [&](const Configuration* held) {
+        // One output on several channels has no place for the settings of each.
+        if (!held || (held->output_channels == 1 && host && host->outputs > 1))
+            return false;
+        const auto plays = alignment_of(filter.outputs(), held->output_channels, held->sample_rate);
+        return aligns(plays) && is_aligned_copy(next, *held, plays);
+    };
+    taken.copy = copies(filter.filter().get());
+    if (const auto compared = filter.bank(); !taken.copy && compared)
+        taken.copy = std::ranges::any_of(
+            compared->slots, [&](const HostSlot& slot) { return copies(slot.filter.get()); });
+    if (!taken.copy)
+        return taken;
+    const auto refuse = [&](std::string cause, std::string fix) {
+        taken.refused = {.problem = "it is an aligned copy, which holds the trims, delays and "
+                                    "polarities set in Speakers already",
+                         .cause = std::move(cause),
+                         .fix = std::move(fix)};
+        return taken;
+    };
+    if (request.beside || filter.partner())
+        return refuse("Speakers' settings apply to both filters compared, so in this one they "
+                      "would apply twice.",
+                      filter.partner()
+                          ? "Keep one filter alone, then choose the copy with Choose Filter."
+                          : "Choose the copy with Choose Filter, or reset the alignment first.");
+    if (!request.before)
+        return refuse("This plug-in format cannot take the settings back, so they would apply "
+                      "twice.",
+                      "Choose the copy in a new instance of Convolver.");
+    const auto& now = *request.before;
+    if (dry_signal_rule(filter, host) == HostDrySignal::present &&
+        !filter.outputs().never_unfiltered.value_or(false) && (request.bypassed || now.mix < 1))
+        return refuse("Unfiltered sound is playing, and it would lose the alignment.",
+                      request.bypassed ? "Turn Bypass off, then choose the copy again."
+                                       : "Set Mix to 100% wet, then choose the copy again.");
+    // What it plays at now, whatever its Gain mode would work out for the copy.
+    const auto gain =
+        filter.levels(now, host ? host->inputs : filter.filter()->input_channels)[0].total_db();
+    if (!gain || *gain < min_gain_db || *gain > max_gain_db)
+        return refuse(gain ? "The filter plays at a gain that Gain cannot be set to, so the copy "
+                             "would not be as loud."
+                           : "The filter that plays is silent.",
+                      "Reset the alignment, then choose the copy again.");
+    taken.settings = now;
+    taken.settings.gain_db = *gain;
+    taken.settings.gain_mode = GainMode::set;
+    taken.outputs = without_alignment(filter.outputs(), next.output_channels);
+    taken.note = "The alignment is now in “" + filter_file_name(request) +
+                 "”, so Trim, Delay and Polarity are back to neutral here.";
+    if (now.gain_mode != GainMode::set)
+        taken.note += " Gain is Manual at " + detail::signed_text(detail::fixed_text(*gain, 1)) +
+                      " dB, the level you aligned at: " + gain_mode_name(now.gain_mode) +
+                      " would work out another for this filter.";
+    return taken;
+}
+} // namespace convolver

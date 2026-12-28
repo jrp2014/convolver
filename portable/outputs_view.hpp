@@ -190,7 +190,30 @@ OutputsLine outputs_line(const HostWindowFacts&, const OutputsContent&,
                          const std::optional<HostMeters>&, const Advice& refused);
 std::vector<std::string> outputs_line_texts();
 
+// Save Aligned Copy…, in the Choose Filter menu with the other things done to
+// the filter's file. `help`: what it does, or in a few words why it cannot.
+struct AlignedCopyItem {
+    bool enabled = false;
+    std::string help;
+    bool operator==(const AlignedCopyItem&) const = default;
+};
+AlignedCopyItem aligned_copy_item(const HostWindowFacts&);
+// What the window says once it has tried: why no copy was written, with OK
+// alone, or that one was, with `button` to use it and Not Now.
+struct AlignedCopyMessage {
+    std::string title, text;
+    std::string button; // Empty for OK alone.
+    bool operator==(const AlignedCopyMessage&) const = default;
+};
+AlignedCopyMessage aligned_copy_refused(const Advice&);
+// `path`: the copy, as it was saved.
+AlignedCopyMessage aligned_copy_saved(const HostWindowFacts&, const std::string& path);
+
 namespace words {
+inline constexpr const char* save_aligned_copy = "Save Aligned Copy…";
+inline constexpr const char* save_aligned_title = "Save Aligned Copy";
+inline constexpr const char* save_button = "Save";
+inline constexpr const char* not_now = "Not Now";
 inline constexpr const char* mute = "Mute";
 inline constexpr const char* solo = "Solo";
 inline constexpr const char* trim = "Trim";
