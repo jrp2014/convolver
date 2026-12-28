@@ -190,6 +190,14 @@ struct TwoFilters {
         return now.active ? std::string(1, static_cast<char>('A' + (now.sides[0].plays ? 0 : 1)))
                           : std::string();
     }
+    // Another beside the one that plays, `held` samples long.
+    void beside(const std::string& name, int held = 1) {
+        const auto file = one.parent_path() / name;
+        write_impulse_wav(file, 48000, 2, 4800, held);
+        const auto path = file.u8string();
+        require(c.load_file({path.begin(), path.end()}, FileLoad::beside),
+                "filters: " + name + " beside");
+    }
     // one.wav saved again, louder (`held` samples long) and `minutes` from now.
     void save_again(int held, int minutes) const {
         write_impulse_wav(one, 48000, 2, 4800, held);

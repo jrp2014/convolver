@@ -4310,7 +4310,9 @@ struct FilterMenu {
         bool enabled = false, ticked = false;
     };
     std::vector<Item> items;
-    explicit FilterMenu(HWND shown) {
+    // Or that of another button, `id`; `keys` choose from it.
+    explicit FilterMenu(HWND shown, int id = win::choose,
+                        const std::vector<WPARAM>& keys = {VK_ESCAPE}) {
         OpenMenu open(
             [this](HWND menu) {
                 const auto handle = reinterpret_cast<HMENU>(SendMessageW(menu, MN_GETHMENU, 0, 0));
@@ -4324,7 +4326,12 @@ struct FilterMenu {
                                      (state & MF_CHECKED) != 0});
                 }
             },
-            {VK_ESCAPE});
+            keys);
+        if (id != win::choose) {
+            click(item(shown, id));
+            open.check("comparison: a button's menu");
+            return;
+        }
         // As the split button's arrow does.
         NMBCDROPDOWN arrow{};
         arrow.hdr = {item(shown, win::choose), win::choose, BCN_DROPDOWN};
@@ -5085,6 +5092,124 @@ void aligned_copy(const fs::path& picture) {
     view->release();
     DestroyWindow(host);
     fs::remove(convolver::view::response_preferences_path(), ignored);
+    session.close();
+}
+
+// EDGE-4: with three filters or more, Compare with… chooses which is beside the
+// one that plays, up to eight; it plays none, and moves nothing but itself.
+void comparison_among_eight(const fs::path& picture) {
+    TwoFilters session(fs::path("vst3-window-bank"));
+    Controller& c = session.c;
+    session.beside("two.wav", 4);
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue, "bank: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "bank: attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    const auto settle = [&] {
+        play(session.p, .25f, 40, 2);
+        tick(shown, win::refresh_timer);
+    };
+    settle();
+    const std::array<HWND, 2> play_side{item(shown, win::compare_play_first),
+                                        item(shown, win::compare_play_first + 1)};
+    const std::array<HWND, 2> playing{item(shown, win::compare_playing_first),
+                                      item(shown, win::compare_playing_first + 1)};
+    HWND with = item(shown, win::compare_with);
+    const auto line = [&] { return text(item(shown, win::description)); };
+    // The titles of the two sides, the one that plays first.
+    const auto sides = [&] {
+        const std::size_t plays = IsWindowVisible(playing[0]) ? 0 : 1;
+        return utf8(text(playing[plays])) + " | " + utf8(text(play_side[1 - plays]));
+    };
+    const auto shows = [&](const std::string& wanted) {
+        require(sides() == wanted, "bank: \"" + sides() + "\", not \"" + wanted + "\"");
+    };
+    require(!IsWindowVisible(with), "bank: Compare with\u2026 for two filters");
+    const RECT opened = own_rect(shown);
+
+    session.beside("three.wav", 8);
+    settle();
+    shows("\u2713 Playing A \u00B7 one.wav | Play C \u00B7 three.wav");
+    require(IsWindowVisible(with) && IsWindowEnabled(with) &&
+                text(with).starts_with(L"Compare with\u2026") &&
+                same_rect(own_rect(shown), opened) &&
+                line() == L"3 filters are held. Press Compare with\u2026 to choose which to hear "
+                          L"next.",
+            "bank: a third filter: " + utf8(line()));
+    require(tip_text(shown, with).find(L"not heard until you press Play") != std::wstring::npos,
+            "bank: its tooltip");
+    // Under the middle of the side that does not play, clear of its button.
+    const auto under = [&](std::size_t side) {
+        const RECT at = own_rect(with), over = own_rect(play_side[side]),
+                   bar = own_rect(item(shown, win::workspace_first));
+        require(at.top > over.bottom && at.left >= over.left && at.right <= over.right &&
+                    at.bottom < bar.top && needs(with).cx <= at.right - at.left,
+                "bank: where Compare with\u2026 is");
+    };
+    under(1);
+    if (!picture.empty())
+        keep_picture(host, beside(picture, "-comparison-three"));
+
+    // Return opens it from the keyboard; the one there now is ticked.
+    SetFocus(with);
+    {
+        const FilterMenu menu(shown, win::compare_with, {VK_HOME, VK_RETURN});
+        require(menu.items.size() == 2 && menu.items[0].title == L"B \u00B7 two.wav" &&
+                    !menu.items[0].ticked && menu.items[1].title == L"C \u00B7 three.wav" &&
+                    menu.items[1].ticked,
+                "bank: the menu of three");
+    }
+    require(session.held().sides[0].plays && session.held().sides[1].letter == 1,
+            "bank: B was not chosen, or was played");
+    settle();
+    shows("\u2713 Playing A \u00B7 one.wav | Play B \u00B7 two.wav");
+    require(GetFocus() == with, "bank: the focus left Compare with\u2026");
+    // Each keeps its side as B plays, and the menu is under A's.
+    click(play_side[1]);
+    settle();
+    shows("\u2713 Playing B \u00B7 two.wav | Play A \u00B7 one.wav");
+    under(0);
+
+    // The filter menu adds up to eight, and then says why not.
+    for (int i = 4; i <= 8; ++i)
+        session.beside(std::to_string(i) + ".wav");
+    settle();
+    shows("\u2713 Playing B \u00B7 two.wav | Play H \u00B7 8.wav");
+    {
+        const FilterMenu menu(shown);
+        const auto* add = menu.find(L"Add Filter to Compare\u2026");
+        const auto* none = menu.find(L"Compare With No Filter");
+        require(add && !add->enabled && add->title.find(L"Eight filters") != std::wstring::npos &&
+                    none && !none->enabled && menu.find(L"Remove B") && menu.find(L"Remove H") &&
+                    !menu.find(L"Remove A"),
+                "bank: the menu of eight");
+        const FilterMenu among(shown, win::compare_with);
+        require(among.items.size() == 7 && among.items.back().ticked, "bank: seven to choose from");
+    }
+    if (!picture.empty())
+        keep_picture(host, beside(picture, "-comparison-eight"));
+    // As chosen from the menu, by a command.
+    SendMessageW(shown, WM_COMMAND, win::menu_with_first + 2, 0); // A, C, D.
+    settle();
+    shows("\u2713 Playing B \u00B7 two.wav | Play D \u00B7 4.wav");
+
+    // Down to two, it goes, and gives the focus to what is left to press.
+    SetFocus(with);
+    for (int left = 8; left > 2; --left) {
+        const FilterMenu menu(shown);
+        const auto* remove =
+            menu.find(L"Remove " +
+                      std::wstring(1, static_cast<wchar_t>(L'A' + session.held().sides[0].letter)));
+        require(remove && remove->enabled, "bank: no Remove");
+        SendMessageW(shown, WM_COMMAND, static_cast<WPARAM>(remove->id), 0);
+        settle();
+        require(session.held().active && session.held().sides[1].plays, "bank: B went");
+    }
+    require(!IsWindowVisible(with) && GetFocus() == play_side[0], "bank: the focus was lost");
+    require(view->removed() == kResultOk && view->release() == 0, "bank: remove");
+    DestroyWindow(host);
     session.close();
 }
 
@@ -6026,6 +6151,7 @@ int main(int argc, char** argv) {
         step("outputs_panel", [&] { outputs_panel(picture); });
         step("outputs_closed_by_the_host", outputs_closed_by_the_host);
         step("comparison", [&] { comparison(picture); });
+        step("comparison_among_eight", [&] { comparison_among_eight(picture); });
         step("file_versions", [&] { file_versions(picture); });
         step("blind_comparison", [&] { blind_comparison(picture); });
         step("aligned_copy", [&] { aligned_copy(picture); });

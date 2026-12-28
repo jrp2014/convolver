@@ -146,7 +146,8 @@ enum Control : int {
     // its boxes, then for each side its button, the status shown in its place
     // while its filter plays, the line under both and, of two versions of a
     // file, the button that keeps it (+ 0 and + 1); Start Blind Test, and the
-    // row of buttons during one (+ 0 to + 3).
+    // row of buttons during one (+ 0 to + 3); with three filters or more, the
+    // menu button under the side that does not play.
     compare_question = 900,
     match_levels,
     match_timing,
@@ -156,6 +157,7 @@ enum Control : int {
     compare_keep_first = 909,
     compare_blind_start = 911,
     compare_blind_first = 912,
+    compare_with = 916,
     outputs_first = 2000,
 };
 enum OutputPart : int { output_select = 0, output_mute, output_solo };
@@ -168,7 +170,8 @@ inline constexpr int setting_stride = 10;
 // Auto-Reload While Window Is Open (ticked by default), Clear Recent Filters, and the
 // recent files from menu_recent_first in the menu's order. PLUG-45: the
 // Try an Example submenu's examples from menu_example_first, in its order.
-// EDGE-4: what comparison_items() lists, from menu_compare_first in its order.
+// EDGE-4: what comparison_items() lists, from menu_compare_first in its order,
+// and what Compare with… does, from menu_with_first.
 enum MenuCommand : int {
     menu_choose = 990,
     menu_reload,
@@ -181,6 +184,7 @@ enum MenuCommand : int {
     menu_recent_first = 1000,
     menu_example_first = 1100,
     menu_compare_first = 1300, // Under Save Aligned Copy….
+    menu_with_first = 1400,
 };
 
 // PLUG-111: Plot options' menu's commands, which the window also takes as
