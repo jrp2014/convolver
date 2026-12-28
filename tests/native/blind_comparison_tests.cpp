@@ -529,8 +529,17 @@ void trouble() {
             report.status.text + " | " + report.problem);
     does(*w, Do::play, 1); // Both play on.
     require(w->compared().sides[1].plays, "2 does not play");
+    does(*w, Do::blind_prefer);
+    does(*w, Do::blind_again);
+    require(w->report().problem == "A file could not be loaded.", "forgotten in a round");
     does(*w, Do::blind_reveal);
     require(!w->filter().blind(), "Reveal ended it");
+    report = w->report(); // And says why, though it loaded the settings from before.
+    require(!w->filter().comparison().match_timing && !report.filter_refused.empty() &&
+                report.filter_refused.find("broken.wav") != std::string::npos,
+            "what was refused is not told: " + report.filter_refused + " | " + report.problem);
+    w->does(Do::play, w->filter().slot().letter == A ? B : A);
+    require(w->report().filter_refused.empty(), "it stayed");
 
     // The host's rate changes to one neither filter is for.
     const auto other = two();

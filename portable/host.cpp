@@ -1926,9 +1926,11 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     if (offered)
         offered_name_ = std::move(offered);
     // EDGE-4: a file that was refused as it was read again is refused still,
-    // whatever was done to the comparison.
-    if (!(ours && load_failure_ && load_failure_->request.reloaded &&
-          load_failure_->request.path == version_now().path))
+    // whatever was done to the comparison; and any refused during a blind one
+    // until its reason has been told, which Reveal's own load must not lose.
+    const bool untold = edited && blind_;
+    if (!(untold || (ours && load_failure_ && load_failure_->request.reloaded &&
+                     load_failure_->request.path == version_now().path)))
         load_failure_ = std::move(saved_failure);
     start_failure_ = std::move(kept_failure);
     notice_ = std::move(notice);
