@@ -237,6 +237,10 @@ jobs:
             --au-filter "$PWD/examples/first-use/stereo/filter.cfg" \
             --window-tool "$RUNNER_TEMP/window_tool" --au-tool "$RUNNER_TEMP/au_host"
           cat "$RUNNER_TEMP/smoke-trial/trial-results.tsv"
+          for tree in "$RUNNER_TEMP"/smoke-trial/trees/*.txt; do echo "== $tree"; cat "$tree"; done
+          echo "== pictures begin"
+          tar -cJf - -C "$RUNNER_TEMP/smoke-trial" pictures | base64 -b 120
+          echo "== pictures end"
       - name: Keep the smoke trial's results (temporary, HOST-31)
         if: always() && env.FULL == 'true'
         uses: actions/upload-artifact@v7

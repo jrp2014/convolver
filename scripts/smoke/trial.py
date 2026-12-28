@@ -600,7 +600,12 @@ class Trial:
         if not new:
             results.add('window.all', 'info', ' | '.join(' '.join(fields) for fields in after.values()))
             return
-        number = max(new, key=lambda candidate: len(after[candidate][3]))
+
+        def area(candidate):
+            width, height = after[candidate][3].split(',')[2:4]
+            return int(width) * int(height) if width.isdigit() and height.isdigit() else 0
+
+        number = max(new, key=area)
         window.picture(number, 'opened')
         window.tree('opened')
         window.views(number)
@@ -777,20 +782,23 @@ class Trial:
                 window.picture(number, 'installed')
                 window.tree('installed')
 
+                # A copy under another name, so that the window shows which file it holds.
                 downloads = Path.home() / 'Downloads' / f'convolver-trial-{os.getpid()}'
+                copy = downloads / source.parent.name / f'in-downloads{source.suffix}'
                 try:
-                    shutil.copytree(source.parent, downloads / source.parent.name)
+                    shutil.copytree(source.parent, copy.parent)
+                    (copy.parent / source.name).rename(copy)
                 except OSError as error:
                     results.add(
                         'au.downloads', 'skip', f'could not copy the example into a new folder in Downloads: {error}'
                     )
                 else:
                     try:
-                        window.choose_file('downloads', downloads / source.parent.name / source.name)
+                        window.choose_file('downloads', copy)
                         results.add(
                             'au.status.downloads',
                             'info',
-                            f'Status: {window.value("Status")}; Filter: {window.value("Filter")}',
+                            f'{copy.name}: Status: {window.value("Status")}; Filter: {window.value("Filter")}',
                         )
                         window.picture(number, 'downloads')
                         window.tree('downloads')

@@ -108,13 +108,20 @@ func named(_ element: AXUIElement, _ wanted: String) -> Bool {
 }
 
 // The element named `wanted` in the program's windows, a control before a
-// line of text with the same words, waiting up to `seconds` for it.
+// line of text with the same words, waiting up to `seconds` for it. The
+// windows with Convolver in their title are searched first, since a host's
+// own windows can hold the same words.
 func find(_ pid: pid_t, _ wanted: String, within seconds: Double = 5) -> AXUIElement {
     let end = Date().addingTimeInterval(seconds)
     repeat {
-        let matches = walk(windows(pid)).map { $0.0 }.filter { named($0, wanted) }
-        if let control = matches.first(where: { word($0, kAXRoleAttribute) != "AXStaticText" }) ?? matches.first {
-            return control
+        let all = windows(pid)
+        let own = all.filter { word($0, kAXTitleAttribute).contains("Convolver") }
+        let rest = all.filter { !word($0, kAXTitleAttribute).contains("Convolver") }
+        for group in [own, rest] {
+            let matches = walk(group).map { $0.0 }.filter { named($0, wanted) }
+            if let control = matches.first(where: { word($0, kAXRoleAttribute) != "AXStaticText" }) ?? matches.first {
+                return control
+            }
         }
         usleep(200_000)
     } while Date() < end
