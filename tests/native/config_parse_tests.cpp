@@ -233,6 +233,20 @@ int main() {
         require(parse_configuration_text("48000 1 1 0\n0\n0\nir.wav\n0\n0\n0\n", "room.aupreset")
                         .kind == ParsedDocument::Kind::configuration,
                 "a configuration named .aupreset is still a configuration");
+        // A delay written for a .cfg reads back as the same frames, also past 3 s
+        // at 44.1 kHz, where the plain milliseconds of some come out one short.
+        for (const int hz : {44100, 48000, 88200, 96000, 192000})
+            for (std::size_t frames = 0; frames < 500000; frames += frames < 3000 ? 1 : 61) {
+                const auto token = delay_token(frames, hz);
+                const auto delayed =
+                    std::to_string(hz) + " 1 1 0\n0\n" + token + "\nir.wav\n0\n0\n0\n";
+                require(!token.empty() && parse_configuration_text(delayed, "d.cfg")
+                                                  .configuration.output_delays.at(0)
+                                                  .frames == frames,
+                        std::to_string(frames) + " frames at " + std::to_string(hz) +
+                            " Hz: " + token);
+            }
+        require(delay_token(134505, 44100) == "3050.01", "a delay of 3050 ms at 44.1 kHz");
         std::cout << "configuration parser tests passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

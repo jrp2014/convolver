@@ -459,8 +459,9 @@ library. It leaves both PCM streams with the child process and hosts
 the page on 127.0.0.1 on a system-assigned port. Keep the link private.
 The page sends control messages only. It shows the accepted controls,
 active filter, each output's settings, frame count, levels and peak
-holds. Apply together sends every control in one group; when another
-page or client has changed something, the controls show the new settings
+holds. Apply together sends every control in one group. When another
+page or client has changed something that this page has not shown yet, the
+player refuses what the page sends, and the controls show the new settings
 first. With two filters loaded, buttons switch between them, match their
 levels or remove one at once. The source and sink handle transport and device selection.
 
@@ -557,7 +558,13 @@ escapes. Each line gets one reply, in order.
   crossfade. A filter it loads is heard once it has waited
   ([replacement and threads](plugin-contract.md#replacement-and-threads)),
   with the settings of its group; the old filter plays with its own until
-  then. Only one group can wait. A busy channel, bad value, repeated
+  then. Only one group can wait. With several clients, add the `revision`
+  that the settings on show came from, as in
+  `{"gain_db":-6,"revision":4}`: the player refuses the group if another one
+  has been applied since, instead of undoing what it changed. Without it a
+  group applies whatever came before. An accepted group's `queued` number is
+  the revision to send next; after a `remove`, which can change `gain_db`,
+  read the status first. A busy channel, bad value, repeated
   field, unknown field or failed load returns `ok` false and an `error`
   string without queuing any part of the new group.
 - At zero processing latency each block holds the greater of 256 frames
@@ -1138,7 +1145,8 @@ that one by hand, with the SDK, through the script's CMake arguments
   Windows jobs use the image's newest Visual Studio.
 - **Python and Node.js:** `actions/setup-python` with `3.x`, its newest
   stable release, and `actions/setup-node` with `lts/*`, the current LTS
-  release: Node.js only runs markdownlint here, and its other even-numbered
+  release: it runs markdownlint here (`native.stream` runs a page's script with
+  the image's own), and its other even-numbered
   releases become LTS within six months while odd-numbered ones are
   supported for only six. The scripts still run on Python 3.8 (`ruff.toml`'s target), the
   oldest a contributor may have; the
