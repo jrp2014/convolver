@@ -601,7 +601,7 @@ NSTextField* caption(const char* name) {
         _summaryField.toolTip = ns(now.summary);
         _summaryField.textColor = now.over ? warning_colour() : [NSColor labelColor];
         set_text(_inputField, signed_words((now.input_over ? "\u26a0 " : "") + now.input));
-        _inputField.toolTip = now.input.empty() ? nil : ns(now.input_help);
+        _inputField.toolTip = now.input.empty() ? nil : ns(now.input + "\n" + now.input_help);
         _inputField.textColor = now.input_over ? warning_colour() : secondary_text();
         [self enable:_clearSoloButton if:now.soloed];
         [self enable:_resetAllButton if:now.adjusted];

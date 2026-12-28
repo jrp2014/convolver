@@ -2554,6 +2554,16 @@ void speakers_beside(const std::filesystem::path& picture) {
     require(r.content.output == 0 && text(s.adjustField.stringValue) == "Adjust Out 1",
             "beside: an Input chosen: " + text(s.adjustField.stringValue));
     [s.rows[4].selectButton performClick:nil];
+    // An Input chosen while too narrow for both stays as the window widens.
+    resize(700, 760);
+    choose(r.inputMenu, 0);
+    resize(1200, 760);
+    [shown refresh];
+    require(both() && r.content.input == 0 && r.content.output == 0 &&
+                text(s.adjustField.stringValue) == "Adjust Out 1",
+            "beside: an Input chosen while narrow: In " + std::to_string(r.content.input + 1) +
+                ", " + text(s.adjustField.stringValue));
+    [s.rows[4].selectButton performClick:nil];
     session.restore({0, 1, 0, 1, 0, 1});
     after_filter(0);
     [r.legendButtons[1] performClick:nil];

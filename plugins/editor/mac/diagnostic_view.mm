@@ -1644,6 +1644,9 @@ bool buttons_under(const TopMessage& m) {
     [self setColumns];
     if (leaving && _responseStop)
         _responseStop();
+    // EDGE-2: Speakers comes beside what Response shows.
+    if (now.beside && !was.beside && was.workspace != Workspace::speakers)
+        [_responseWorkspace takeOutputShown];
     if (!_responseWorkspace.hidden)
         [self showResponse];
     if (shown_) {
@@ -1695,9 +1698,6 @@ bool buttons_under(const TopMessage& m) {
 - (void)besideToggled:(NSButton*)box {
     _responseWorkspace.speakersBeside = box.state == NSControlStateValueOn;
     const ShownWorkspaces was = showing_;
-    // Speakers comes beside what Response shows.
-    if (_responseWorkspace.speakersBeside && was == ShownWorkspaces{})
-        [self followResponse];
     const BOOL changed = [self updateWorkspaces];
     [self fit];
     if (changed)

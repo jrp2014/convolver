@@ -330,7 +330,7 @@ otherwise it has the current layout. From the top, the window has:
   points, and is called **Outputs beside Response** while no output has a name.
   The bar then offers Response and Details, and Speakers' sign is on Response's
   button. The speaker you choose in one is chosen in the
-  other. When the window gets too narrow, Speakers is a view of its own again
+  other, except one that no input reaches, which has no curve. When the window gets too narrow, Speakers is a view of its own again
   and comes back beside the plot when you widen it. The next window remembers
   the box.
 - **The problems area**, under the Show bar, with a line below it to set it

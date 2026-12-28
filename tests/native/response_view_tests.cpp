@@ -656,6 +656,12 @@ void input_that_reaches() {
                 input_reaching(s, 0, 2) == 0 && input_reaching(s, 1, 3) == 1 &&
                 input_reaching({}, 1, 0) == 1,
             "the input that reaches a speaker");
+    // The other way: the speaker an Input chosen shows, for Speakers to take.
+    require(output_reached(s, 0, 0) == 0 && output_reached(s, 0, 2) == 2 &&
+                output_reached(s, 0, 1) == 0 && output_reached(s, 1, 0) == 1 &&
+                output_reached(s, 0, 3) == 3 && output_reached(s, 5, 1) == 1 &&
+                output_reached({}, 1, 3) == 3,
+            "the speaker an input shows");
 }
 
 // EDGE-20: a speaker that is not heard stays drawn, faint and named so.

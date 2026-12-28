@@ -1414,7 +1414,11 @@ NSString* legend_title(const LegendEntry& e) {
 
 - (void)speakerChosen:(std::size_t)output {
     _output = output;
-    input_ = input_reaching(source_, content_.input, output);
+    input_ = input_reaching(source_, input_, output);
+}
+
+- (void)takeOutputShown {
+    _output = output_reached(source_, input_, _output);
 }
 
 - (void)chooseOutput:(std::size_t)output {

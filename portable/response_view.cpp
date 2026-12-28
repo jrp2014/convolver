@@ -815,6 +815,14 @@ std::size_t input_reaching(const ResponseSource& source, std::size_t input, std:
     return first == pairs.end() ? input : first->input;
 }
 
+std::size_t output_reached(const ResponseSource& source, std::size_t input, std::size_t output) {
+    if (input_reaching(source, input, output) == input) // It reaches it, or none does.
+        return output;
+    const auto& pairs = source.response->pairs;
+    const auto first = std::ranges::find(pairs, input, &PairResponse::input);
+    return first == pairs.end() ? output : first->output;
+}
+
 ResponseContent response_content(const ResponseSource& source, const ResponseChoices& choices) {
     ResponseContent c;
     c.view = choices.view;

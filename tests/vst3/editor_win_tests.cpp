@@ -4460,6 +4460,20 @@ void speakers_beside(const fs::path& picture) {
     resize(700, 760);
     resize(1200, 760);
     after_filter(1);
+    // An Input chosen while too narrow for both stays as the window widens.
+    resize(700, 760);
+    const HWND inputs = item(shown, win::response_input);
+    SendMessageW(inputs, CB_SETCURSEL, 0, 0);
+    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_input, CBN_SELCHANGE),
+                 reinterpret_cast<LPARAM>(inputs));
+    resize(1200, 760);
+    tick(shown, win::refresh_timer);
+    require(both() && SendMessageW(item(shown, win::response_input), CB_GETCURSEL, 0, 0) == 0 &&
+                checked(item(shown, win::response_legend_first)) &&
+                text(item(shown, win::adjust_heading)) == L"Adjust Out 1",
+            "beside: an Input chosen while narrow: " +
+                utf8(text(item(shown, win::adjust_heading))));
+    click(output_part(shown, 4, win::output_select));
     session.restore({0, 1, 0, 1, 0, 1});
     after_filter(0);
     click(item(shown, win::response_legend_first + 1));

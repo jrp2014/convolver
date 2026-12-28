@@ -289,6 +289,10 @@ ResponseContent response_content(const ResponseSource&, const ResponseChoices&);
 // EDGE-2: the Input that shows `output` once its row is chosen in Speakers:
 // `input` where it reaches that output, else the first that does, else `input`.
 std::size_t input_reaching(const ResponseSource&, std::size_t input, std::size_t output);
+// EDGE-2: the speaker for both views as Speakers comes beside Response, which
+// has `input` chosen: `output` where that input reaches it or none does, else
+// the first it reaches, the one Response shows.
+std::size_t output_reached(const ResponseSource&, std::size_t input, std::size_t output);
 // PLUG-119: a pair's decay in one plain sentence ("Fades by 60 dB in 1.9
 // s."): the time from its first arrival to where its Decay curve crosses
 // -60 dB, when a decay time is given and the filter falls that far above

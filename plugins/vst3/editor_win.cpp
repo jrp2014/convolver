@@ -2334,7 +2334,7 @@ void Editor::make_outputs() {
                          [this](std::size_t output) {
                              response_output_ = output;
                              response_input_ =
-                                 input_reaching(response_source_, response_.input, output);
+                                 input_reaching(response_source_, response_input_, output);
                              if (adjust_output_ == output)
                                  forget_refusal();
                              show_outputs();
@@ -4847,7 +4847,7 @@ void Editor::show_outputs() {
         InvalidateRect(o_.summary, nullptr, TRUE);
         set_text(o_.input, (c.input_over ? L"\u26A0 " : L"") + wide(c.input));
         colours_[o_.input] = c.input_over ? warning_colour : grey_;
-        set_tip(o_.input, wide(c.input_help));
+        set_tip(o_.input, wide(c.input + "\n" + c.input_help));
         InvalidateRect(o_.input, nullptr, TRUE);
         set_text(beside_, wide(beside_title(c.named)));
         enable(o_.clear_solo, c.soloed);
@@ -5586,6 +5586,9 @@ void Editor::show_workspaces(bool clicked) {
         // EDGE-2: leaving Response stops an analysis it started.
         if (was.shows(Workspace::response) && !now.shows(Workspace::response) && controller)
             owner().stop_response();
+        // EDGE-2: Speakers comes beside what Response shows.
+        if (now.beside && !was.beside && was.workspace != Workspace::speakers)
+            response_output_ = output_reached(response_source_, response_input_, response_output_);
         size_routing_columns();
         show_response();
         show_outputs();
@@ -5996,9 +5999,6 @@ void Editor::command(int id, int code, HWND control) {
                 preferences_.beside = SendMessageW(beside_, BM_GETCHECK, 0, 0) == BST_CHECKED;
                 if (const auto file = response_preferences_path(); !file.empty())
                     write_response_preferences(file, with_remembered_size(file, preferences_));
-                // Speakers comes beside what Response shows.
-                if (preferences_.beside && showing_ == ShownWorkspaces{})
-                    follow_response();
                 show_workspaces();
             }
             break;
