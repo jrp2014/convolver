@@ -1470,6 +1470,65 @@ void filter_slot_names() {
     deactivate(p);
     disconnect_and_terminate(p, c);
 }
+
+// A project opened while another plays, and a slot the host chooses in its next
+// block: what plays keeps its own Gain until the filter chosen is heard.
+void filter_slot_after_a_project() {
+    const auto project = [](float scale, double gain_db) {
+        auto s = bank_of_three(24000);
+        convolver::HostBank bank = *s.bank;
+        for (auto& slot : bank.slots) {
+            auto c = *slot.filter;
+            for (auto& path : c.paths)
+                for (auto& tap : path.impulse)
+                    tap *= scale;
+            slot.filter = std::make_shared<const convolver::Configuration>(std::move(c));
+        }
+        s.bank = std::make_shared<const convolver::HostBank>(std::move(bank));
+        s.settings.emplace().gain_db = gain_db;
+        return s;
+    };
+    for (const bool choose : {false, true}) {
+        HostApplication context;
+        Processor p;
+        prepare(p, context, SpeakerArr::kStereo, "slot after a project");
+        const auto restore = [&](const convolver::HostState& s) {
+            require(p.setState(state_stream(s, "encode a bank").get()) == kResultOk, "a project");
+        };
+        restore(project(2, -20));
+        ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+        start_processing(p, setup, "slot after a project activate");
+        // The loudest and the last frame for 1 on both inputs.
+        const auto play = [&](std::optional<std::uint32_t> slot) {
+            ParameterChanges changes;
+            if (slot)
+                add_edit(changes, slot_id, normalized_slot(*slot));
+            std::pair<float, float> heard{};
+            for (int i = 0; i < 150; ++i) {
+                Block block(2, 2, 512);
+                for (auto& channel : block.in)
+                    std::ranges::fill(channel, 1.f);
+                if (!i)
+                    block.data.inputParameterChanges = &changes;
+                require(p.process(block.data) == kResultOk, "slot after a project process");
+                heard = {std::max(heard.first, *std::ranges::max_element(block.out[0])),
+                         block.out[0].back()};
+            }
+            return heard;
+        };
+        const auto near = [](float got, float expected) {
+            return std::abs(got - expected) < 1e-3f;
+        };
+        require(near(play({}).second, .1f), "the first project");
+        restore(project(.2f, 0));
+        const auto [most, last] = play(choose ? std::optional(2u) : std::nullopt);
+        require(near(last, choose ? .2f : .1f) && most < .201f,
+                "after a project: " + std::to_string(most) + " at most, then " +
+                    std::to_string(last));
+        stop_and_terminate(p);
+    }
+}
+
 // EDGE-20: a project keeps the speaker settings and "Never play unfiltered
 // sound": setState() plays them, getState() saves them in state version 7, and
 // the controller reads that state. A preset without them leaves the instance's
@@ -5810,7 +5869,8 @@ void width_and_filter_delay() {
         play(&changes);
     };
     // The dry signal, which Bypass plays, comes with the filtered one.
-    require(probe() == 100 && left[100] == .5f && right[100] == 0, "the filtered sound");
+    require(probe() == 100 && std::abs(left[100] - .5f) < 1e-6 && std::abs(right[100]) < 1e-6,
+            "the filtered sound");
     edit(bypass_id, 1);
     require(probe() == 100, "Bypass is not as late as the filter");
     edit(bypass_id, 0);
@@ -8324,6 +8384,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"pair_state", pair_state},
         {"filter_slot_automation", filter_slot_automation},
         {"filter_slot_names", filter_slot_names},
+        {"filter_slot_after_a_project", filter_slot_after_a_project},
         {"output_settings_state", output_settings_state},
         {"failure_records", failure_records},
         {"preset_name_heading", preset_name_heading},

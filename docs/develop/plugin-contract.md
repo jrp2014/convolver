@@ -1526,7 +1526,8 @@ filters come and go.
   are counted.
 - **A choice made while a load is prepared stands** if the new bank has that
   slot and the host may choose it. Otherwise the slot the load says plays, and
-  the choice is refused as below.
+  the choice is refused as below. The load's settings are for whichever of its
+  filters is heard, so what plays keeps its own Gain until then.
 - **The audio thread chooses** (`HostProcessor::host_select()`), and the
   control side follows at the next control call (`HostFilter::follow()`),
   which moves the names, the report, the log and what is saved. A project

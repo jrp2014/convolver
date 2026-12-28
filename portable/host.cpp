@@ -838,7 +838,8 @@ bool HostFilter::follow_slots(std::size_t playing, std::optional<std::size_t> co
         for (auto& other : others_)
             all.push_back(&other);
         if (host)
-            measure_lags(std::span(all).first(2), all, *host, held_.unsuited.empty());
+            measure_lags(std::span(all).first(2), all, *host,
+                         moves ? held_.unsuited.empty() : plays_suiting());
     } catch (...) { // Out of memory: the window shows no lag.
     }
     std::ranges::sort(others_, {}, [](const HeldFilter& h) { return h.slot.letter; });
@@ -1897,6 +1898,11 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             hold_others();
         if (host && partner) {
             const auto all = everyone();
+            // A filter held already has its lag: it is not measured again.
+            for (const auto* now : all_of(*this))
+                for (auto* next_one : all)
+                    if (now->lag.other == next_one->chosen.filter)
+                        next_one->lag = now->lag;
             compare(all, comparison, *host, !kept_failure);
         }
         if (list || partner || !same)

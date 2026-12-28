@@ -315,8 +315,11 @@ struct HostProcessor::Impl {
         // EDGE-4: the settings that came with it (HostPlayback::settings).
         std::optional<HostSettings> settings;
         bool unknown_settings; // HostPlayback::unknown_settings.
-        bool at_once;          // HostPlayback::at_once.
-        bool apart;            // HostPlayback::apart.
+        // They came with a whole playback (Replacement::Data::whole), so they
+        // are for whichever of its filters is to be heard.
+        bool for_all = false;
+        bool at_once; // HostPlayback::at_once.
+        bool apart;   // HostPlayback::apart.
         // EDGE-14: what Match loudness multiplies Gain by in Manual mode.
         std::atomic<float> match_loudness{1};
         // EDGE-26: whether Width acts on it: two inputs, two outputs and a dry
@@ -1317,6 +1320,8 @@ struct HostProcessor::Impl {
         Prepared* kept = nullptr;
         auto** last = &kept;
         std::uint64_t lost = 0;
+        bool settings_of_all = false, lost_unknown = false;
+        std::optional<HostSettings> lost_settings;
         for (auto* p = pending.exchange(nullptr); p;) {
             auto* const next = std::exchange(p->with, nullptr);
             const bool goes = gone >> p->place & 1;
@@ -1329,9 +1334,15 @@ struct HostProcessor::Impl {
                 if ((goes || p->chooses) && !heir->settings && !heir->unknown_settings) {
                     heir->settings = p->settings;
                     heir->unknown_settings = p->unknown_settings;
+                    heir->for_all = p->for_all;
                 }
             }
             if (goes) {
+                if (!heir && p->for_all) {
+                    settings_of_all = true;
+                    lost_settings = p->settings;
+                    lost_unknown = p->unknown_settings;
+                }
                 delete p;
                 ++lost;
             } else {
@@ -1339,6 +1350,12 @@ struct HostProcessor::Impl {
                 last = &p->with;
             }
             p = next;
+        }
+        // A bank's settings are for its other filters too.
+        if (settings_of_all && kept && !kept->settings && !kept->unknown_settings) {
+            kept->settings = lost_settings;
+            kept->unknown_settings = lost_unknown;
+            kept->for_all = true;
         }
         dropped.store(dropped.load(std::memory_order_relaxed) + lost, std::memory_order_release);
         return kept;
@@ -1444,14 +1461,20 @@ struct HostProcessor::Impl {
         if (kept)
             pending.store(kept);
         ++handing;
-        // Two filters both hear everything, so the input kept can go.
-        if (std::popcount(left) < 3 && history_frames.load(std::memory_order_relaxed))
-            try {
-                publish(std::make_unique<History>(inputs, 0));
-            } catch (...) { // Out of memory: it stays.
-            }
+        drop_history();
         watch();
         return true;
+    }
+    // Control side: two filters both hear everything, so with no third that can
+    // play the input kept goes.
+    void drop_history() noexcept {
+        if (std::popcount(playable.load(std::memory_order_relaxed)) > 2 ||
+            !history_frames.load(std::memory_order_relaxed))
+            return;
+        try {
+            publish(std::make_unique<History>(inputs, 0));
+        } catch (...) { // Out of memory: it stays.
+        }
     }
     // PERF-50: a filter retired later, after a crossfade, is freed by the
     // reclaimer; one retired at the first callback is freed here at the next
@@ -1769,6 +1792,9 @@ struct HostProcessor::Impl {
         auto* const target = asked_for();
         const auto heard_place = (previous ? previous : current)->place;
         Prepared* arrives = nullptr;
+        // What brought the settings in use now, if anything: the filter to be
+        // heard, or a bank whose own slot the host left for another.
+        const Prepared* brings = nullptr;
         for (auto* p = given_now; p;) {
             // EDGE-4: less the silence it has missed nothing in, and the
             // Latency alone while nothing plays that could go on. Only what
@@ -1781,19 +1807,23 @@ struct HostProcessor::Impl {
             p->runs = p->engine.has_value();
             if (p == target)
                 arrives = p;
+            if (p->for_all && (!brings || p->number > brings->number))
+                brings = p;
             p = std::exchange(p->with, nullptr);
         }
         turn_to(target, last_applied);
-        if (previous && arrives) {
+        if (arrives && (!brings || arrives->settings || arrives->unknown_settings))
+            brings = arrives;
+        if (previous && brings) {
             at_adoption = applied;
-            if (const auto& with = arrives->settings) {
+            if (const auto& with = brings->settings) {
                 brought = played(*with);
                 previous_holds = true;
             } else if (brings_mode) {
                 brought = previous_played;
                 brought.mode = applied.mode;
                 previous_holds = true;
-            } else if (arrives->unknown_settings) {
+            } else if (brings->unknown_settings) {
                 previous_ceiling = std::min(previous_ceiling, previous_gain_target);
                 previous_mix_holds = true;
             }
@@ -2557,6 +2587,8 @@ void HostProcessor::publish(Replacement&& r) noexcept {
         impl_->publish(std::move(data.history));
         std::uint64_t chooses = 0;
         if (data.whole) {
+            auto& first = *data.prepared.back();
+            first.for_all = first.settings || first.unknown_settings;
             // What the host chose while this was prepared stands.
             const auto since = impl_->chosen_since(data.asked, data.slot_map, data.offered);
             impl_->slot_map.store(data.slot_map, std::memory_order_release);
@@ -2567,8 +2599,10 @@ void HostProcessor::publish(Replacement&& r) noexcept {
                 chooses = impl_->request(*since, Impl::no_place, Impl::brought_choice);
         }
         impl_->publish(data.prepared, chooses);
-        if (data.whole)
+        if (data.whole) {
             impl_->remove(~data.filled, data.plays);
+            impl_->drop_history(); // Also if one is held that can not play.
+        }
     }
     r.data_.reset();
 }
