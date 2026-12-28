@@ -1019,6 +1019,8 @@ bool Processor::install_chosen(const ChosenLoad& load, LoadAnswer& answer) {
     }
     auto chosen = step ? read_step(from, load.how == FileLoad::next, check, *files_)
                        : read_chosen_request(load.path, check, *files_);
+    // A file refused as it is read again is recorded as that too.
+    chosen.request.loaded_as(load.how);
     if (!chosen.state) {
         const auto& why = chosen.failure;
         if (step && why.message.empty()) {
@@ -1029,7 +1031,6 @@ bool Processor::install_chosen(const ChosenLoad& load, LoadAnswer& answer) {
         core_.filter.reject(why.kind, why.message, chosen.request, why.filter(), why.host);
         return false;
     }
-    chosen.request.loaded_as(load.how);
     // PLUG-119: the Gain the window shows, with the mode that plays.
     const HostInstance::LoudFile loud{[this, &load] {
                                           auto now = settings();

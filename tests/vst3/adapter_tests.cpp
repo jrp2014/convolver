@@ -5636,6 +5636,16 @@ void file_versions() {
     require(p.setState(&state) == kResultOk && now().versions && now().sides[0].plays &&
                 std::abs(heard() - matched) < 1e-4f,
             "a restore of the version before");
+    // A save that cannot be read is still told after a change to the comparison.
+    std::ofstream(file, std::ios::binary | std::ios::trunc) << "not a sound file";
+    require(!c.load_file(file.string(), convolver::FileLoad::follow) && p.failure(),
+            "a damaged save");
+    require(c.edit_comparison({.kind = Kind::play,
+                               .letter = static_cast<std::uint32_t>(now().sides[1].letter),
+                               .filters = now().filters})
+                    .empty() &&
+                now().versions && now().sides[1].plays && p.failure(),
+            "a damaged save forgotten at the next edit");
     p.setActive(false);
     // And a project opened again.
     Processor again;
