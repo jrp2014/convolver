@@ -1279,6 +1279,189 @@ void pair_state() {
     require(!saved_state(p, "save one filter").bank, "one filter was saved as a pair");
     stop_and_terminate(p);
 }
+// EDGE-4, VST3-2: a bank of three, of `taps` taps, A at .5, B at .25 and C at 1.
+convolver::HostState bank_of_three(std::size_t taps) {
+    convolver::HostBank bank;
+    bank.playing = 0;
+    bank.partner = 1;
+    std::uint32_t letter = 0;
+    for (const float gain : {.5f, .25f, 1.f}) {
+        convolver::HostSlot s;
+        s.letter = letter++;
+        s.source = std::string(1, static_cast<char>('a' + s.letter)) + ".cfg";
+        std::vector<float> h(taps);
+        h.front() = gain / 2;
+        h.back() += gain / 2;
+        s.filter = std::make_shared<const convolver::Configuration>(convolver::Configuration{
+            48000, 2, 2, 0, {}, {}, {{h, {{0, 1}}, {{0, 1}}}, {h, {{1, 1}}, {{1, 1}}}}});
+        bank.slots.push_back(std::move(s));
+    }
+    convolver::HostState state;
+    state.bank = std::make_shared<const convolver::HostBank>(std::move(bank));
+    return state;
+}
+std::string utf8(const String128 text) {
+    return Steinberg::Vst::StringConvert::convert(text);
+}
+// Filter Slot switches at the sample the host automates it at, the same in
+// every callback size and in a bounce; the filter that plays goes on at its
+// full level until then and while the one chosen hears the input before. What
+// getState() saves is what plays.
+void filter_slot_automation() {
+    constexpr std::size_t frames = 8192, taps = 2000, at = 2500, back = 6000;
+    std::vector<float> first;
+    for (const int32 mode : {int32{kRealtime}, int32{kOffline}})
+        for (const auto callback : {std::size_t{512}, std::size_t{37}, std::size_t{4096}}) {
+            HostApplication context;
+            Processor p;
+            prepare(p, context, SpeakerArr::kStereo, "slot automation");
+            require(p.setState(state_stream(bank_of_three(taps), "encode a bank").get()) ==
+                        kResultOk,
+                    "a bank of three was refused");
+            ProcessSetup setup{mode, kSample32, 4096, 48000};
+            start_processing(p, setup, "slot automation activate");
+            std::vector<float> output;
+            while (output.size() < frames) {
+                const auto n = std::min(callback, frames - output.size());
+                Block block(2, 2, static_cast<int>(n));
+                for (auto& channel : block.in)
+                    std::ranges::fill(channel, 1.f);
+                ParameterChanges changes;
+                for (const auto& [frame, slot] : {std::pair{at, 2u}, std::pair{at + 100, 1u},
+                                                  std::pair{at + 101, 2u}, std::pair{back, 0u}})
+                    if (frame >= output.size() && frame < output.size() + n)
+                        add_edit(changes, slot_id, normalized_slot(slot),
+                                 static_cast<int32>(frame - output.size()));
+                block.data.processMode = mode;
+                block.data.inputParameterChanges = &changes;
+                require(p.process(block.data) == kResultOk, "slot automation process");
+                output.insert(output.end(), block.out[0].begin(), block.out[0].end());
+            }
+            require(saved_state(p, "save slot A").bank->playing == 0, "what plays is not saved");
+            stop_and_terminate(p);
+            if (first.empty())
+                first = output;
+            require(output == first, "a switch depends on the callback size or the render mode");
+        }
+    const auto near = [&](std::size_t frame, float expected) {
+        require(std::abs(first[frame] - expected) < 1e-3f, "slot automation: frame " +
+                                                               std::to_string(frame) + " plays " +
+                                                               std::to_string(first[frame]));
+    };
+    // C, asked for last, hears the 1,999 frames before it at 16 times the speed.
+    const auto heard = at + 101 + 134;
+    near(heard - 1, .5f);
+    near(heard + 255, 1);
+    near(back - 1, 1);
+    near(back + 255, .5f);
+}
+
+// The host's own controls: the parameter's names and the program list's are the
+// filters', change with them, and Filter Slot follows a project, a preset and
+// the window.
+void filter_slot_names() {
+    using Kind = convolver::ComparisonEdit::Kind;
+    HostApplication context;
+    Handler handler;
+    Processor p;
+    Controller c;
+    prepare_connected(context, handler, p, c, SpeakerArr::kStereo, "slot names");
+    ParameterInfo info{};
+    require(c.getParameterInfo(4, info) == kResultOk && info.id == slot_id && info.stepCount == 7 &&
+                info.defaultNormalizedValue == 0 &&
+                info.flags == (ParameterInfo::kCanAutomate | ParameterInfo::kIsList |
+                               ParameterInfo::kIsProgramChange) &&
+                info.unitId == kRootUnitId,
+            "Filter Slot's parameter");
+    FUnknownPtr<IUnitInfo> units(static_cast<IEditController*>(&c));
+    UnitInfo root{};
+    ProgramListInfo list{};
+    require(units && units->getUnitCount() == 1 && units->getUnitInfo(0, root) == kResultTrue &&
+                root.id == kRootUnitId && root.programListId == filter_bank_id &&
+                units->getProgramListCount() == 1 &&
+                units->getProgramListInfo(0, list) == kResultTrue && list.id == filter_bank_id &&
+                list.programCount == 8 && utf8(list.name) == "Filter Bank",
+            "the program list");
+    const auto names = [&](std::uint32_t slot, const std::string& expected) {
+        String128 program{}, value{};
+        ParamValue back = -1;
+        require(units->getProgramName(filter_bank_id, static_cast<int32>(slot), program) ==
+                        kResultTrue &&
+                    c.getParamStringByValue(slot_id, normalized_slot(slot), value) == kResultOk &&
+                    utf8(program) == expected && utf8(value) == expected &&
+                    c.getParamValueByString(slot_id, value, back) == kResultOk &&
+                    filter_slot(back) == slot,
+                "slot " + std::to_string(slot) + " is called " + utf8(program) + " and " +
+                    utf8(value));
+    };
+    names(0, "A · (empty)");
+    String128 none{};
+    require(units->getProgramName(filter_bank_id, 8, none) != kResultTrue &&
+                units->getProgramName(filter_bank_id + 1, 0, none) != kResultTrue,
+            "a program that is not there");
+    const auto shown_slot = [&] { return filter_slot(c.getParamNormalized(slot_id)); };
+    auto project = bank_of_three(1);
+    const auto restore = [&](std::uint32_t playing) {
+        convolver::HostBank bank = *project.bank;
+        bank.playing = playing;
+        bank.partner = playing ? 0 : 1;
+        project.bank = std::make_shared<const convolver::HostBank>(std::move(bank));
+        const auto stream = state_stream(project, "encode a bank");
+        require(p.setState(stream.get()) == kResultOk &&
+                    c.setComponentState(rewound(*stream)) == kResultOk,
+                "restoring a bank");
+    };
+    restore(2);
+    require(shown_slot() == 2, "Filter Slot does not follow the project");
+    names(2, "C · c.cfg");
+    names(3, "D · (empty)");
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    start_processing(p, setup, "slot names activate");
+    const auto play = [&](std::optional<std::uint32_t> slot) {
+        ParameterChanges changes;
+        if (slot) {
+            add_edit(changes, slot_id, normalized_slot(*slot));
+            require(c.setParamNormalized(slot_id, normalized_slot(*slot)) == kResultOk, "a slot");
+        }
+        float last = 0;
+        for (int i = 0; i < 4; ++i) {
+            Block block(2, 2, 512);
+            for (auto& channel : block.in)
+                std::ranges::fill(channel, 1.f);
+            if (!i)
+                block.data.inputParameterChanges = &changes;
+            require(p.process(block.data) == kResultOk, "slot names process");
+            last = block.out[0].back();
+        }
+        return last;
+    };
+    const auto now = [&] { return shown(c.report()); };
+    require(play({}) == 1 && now().comparison.active, "the project's slot plays");
+    require(play(1) == .25f && shown_slot() == 1 && saved_state(p, "save").bank->playing == 1,
+            "the host's slot");
+    // An empty one leaves what plays, and the window says why.
+    require(play(5) == .25f && shown_slot() == 5 &&
+                contains(now().note, "Filter Slot chose F, which is empty; B plays"),
+            "an empty slot: " + now().note);
+    // The window's choice moves the host's control, as one edit.
+    handler.edits.clear();
+    require(
+        c.edit_comparison({.kind = Kind::play, .letter = 0, .filters = now().comparison.filters})
+                .empty() &&
+            shown_slot() == 0 &&
+            std::ranges::any_of(handler.edits,
+                                [](const Handler::Edit& e) {
+                                    return e.id == slot_id && e.kind == 'p' && e.value == 0;
+                                }),
+        "the host is not told of the window's choice");
+    require(play({}) == .5f && !contains(now().note, "Filter Slot"), "the window's slot");
+    // A project opened over it, while it plays.
+    restore(1);
+    require(shown_slot() == 1 && play({}) == .25f && shown_slot() == 1,
+            "a project restored while it plays");
+    deactivate(p);
+    disconnect_and_terminate(p, c);
+}
 // EDGE-20: a project keeps the speaker settings and "Never play unfiltered
 // sound": setState() plays them, getState() saves them in state version 7, and
 // the controller reads that state. A preset without them leaves the instance's
@@ -8124,6 +8307,8 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"chosen_file_kept_until_it_fits", chosen_file_kept_until_it_fits},
         {"failed_first_loads", failed_first_loads},
         {"pair_state", pair_state},
+        {"filter_slot_automation", filter_slot_automation},
+        {"filter_slot_names", filter_slot_names},
         {"output_settings_state", output_settings_state},
         {"failure_records", failure_records},
         {"preset_name_heading", preset_name_heading},

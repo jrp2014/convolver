@@ -1044,15 +1044,14 @@ struct HostSideLevel {
 // What a bank's filters play at, by their order in HostFilter::levels().
 using HostLevels = std::array<HostSideLevel, max_bank_slots>;
 // EDGE-4: whether the host may switch a bank (HostFilter::host_switching()):
-// the sizes that decide, which nothing but its filters and the host's channels
-// change, and why not when it may not.
+// the memory its filters prepared would take, which nothing but them and the
+// host's channels change, and why not when it may not.
 struct HostSwitching {
-    std::uint64_t prepared_bytes = 0, taps = 0; // Of every slot together.
+    std::uint64_t prepared_bytes = 0; // Of every slot together.
     Advice refused{};
     bool on = false;
 };
 inline constexpr std::uint64_t max_switched_bytes = std::uint64_t(256) << 20;
-inline constexpr std::uint64_t max_switched_taps = 6'000'000;
 // EDGE-4: the comparison the user last removed a filter from.
 struct HostPutBack {
     std::shared_ptr<const HostBank> bank;
@@ -1573,9 +1572,8 @@ class HostFilter {
         std::shared_ptr<const Configuration> filter; // filter()
         double peak = 0;                             // filter_peak()
         std::size_t tail = 0;                        // filter_tail()
-        // EDGE-4, for host_switching(): what it takes prepared, and its taps.
-        std::uint64_t bytes = 0, taps = 0;
-        FilterGains gains;                   // gains()
+        std::uint64_t bytes = 0; // EDGE-4: what it takes prepared, for host_switching().
+        FilterGains gains;       // gains()
         std::optional<double> file_level_db; // EDGE-14: FilterGains::level_db.
         FilterDelay delay;                   // EDGE-13
         std::uint64_t identity = 0;          // filter_identity()
@@ -1680,10 +1678,13 @@ class HostFilter {
     // (HostPlayback::held). `all`: they, in its order.
     void mark_held(HostPlayback&, std::span<const HeldFilter* const> all, const HostLayout&) const;
     // Measures what comparing filters needs and no state gave: the loudness of
-    // each, their lags and, for Match timing, their delays. `timed`: all suit
-    // the host.
+    // each, the lags of the first two and, for Match timing, every lag and
+    // delay. `timed`: all suit the host.
     static void compare(std::span<HeldFilter* const> all, HostBankHead&, const HostLayout&,
                         bool timed);
+    // HeldFilter::lag of `which` of a bank's filters, where not known already.
+    static void measure_lags(std::span<HeldFilter* const> which, std::span<HeldFilter* const> all,
+                             const HostLayout&);
     // The loudness of a held filter on `inputs` channels, or none.
     static std::optional<double> level_db(const HeldFilter&, std::size_t inputs) noexcept;
     // EDGE-13: what those held (all_of()) have to report together.

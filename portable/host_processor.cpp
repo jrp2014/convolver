@@ -49,9 +49,18 @@ constexpr std::size_t crossfade_at_reference = 256;
 // its declared tail, at most this long, while the filter before plays on, so
 // that it fades in with the sound it depends on.
 constexpr std::size_t longest_wait_seconds = 3;
-// EDGE-4: a filter of a bank that was idle hears the last of the input this
-// many times faster than real time before it plays (Impl::start()).
-constexpr std::size_t catch_up = 16;
+// EDGE-4: a filter of a bank that was idle hears the last of the input so many
+// times faster than real time before it plays (Impl::start()): fewer for one
+// of many paths, whose cost grows with them, so that a switch fits a short
+// callback. Its filter alone decides, never the machine or the callback.
+constexpr std::size_t catch_up_of(const Configuration& c) noexcept {
+    constexpr std::size_t fastest = 16, slowest = 2, paths_in_all = 128;
+    return std::clamp(paths_in_all / std::max<std::size_t>(c.paths.size(), 1), slowest, fastest);
+}
+// How long it takes to hear `behind` frames that way.
+constexpr std::size_t caught_up_after(std::size_t behind, std::size_t catch_up) noexcept {
+    return (behind + catch_up - 2) / (catch_up - 1);
+}
 // Frames at `rate` lasting as long as `frames` at the reference rate, to the
 // nearest frame and at least 1.
 constexpr std::size_t frames_at(int rate, std::size_t frames) noexcept {
@@ -293,6 +302,7 @@ struct HostProcessor::Impl {
         // replaces what plays, after the Latency block whose output it has not
         // made yet (wait_for()); beside what plays it hears all of `tail`.
         std::size_t wait, tail;
+        const std::size_t catch_up; // catch_up_of() its filter.
         // Audio thread: how much of that is left; how much of what `history`
         // holds it has yet to hear; and whether it is given the input at all.
         std::size_t left = 0, behind = 0;
@@ -320,10 +330,11 @@ struct HostProcessor::Impl {
         // only known.
         Prepared(const Configuration* c, const HostPlayback& p, std::size_t block,
                  std::uint64_t instance)
-            : dry(p.dry), unfiltered(p.unfiltered), wait(0), tail(0), plain(p.plain),
-              settings(p.settings), unknown_settings(p.unknown_settings), at_once(p.at_once),
-              apart(p.apart), widens(c && p.dry && !p.unfiltered && !p.plain &&
-                                     c->input_channels == 2 && c->output_channels == 2) {
+            : dry(p.dry), unfiltered(p.unfiltered), wait(0), tail(0),
+              catch_up(c ? catch_up_of(*c) : 2), plain(p.plain), settings(p.settings),
+              unknown_settings(p.unknown_settings), at_once(p.at_once), apart(p.apart),
+              widens(c && p.dry && !p.unfiltered && !p.plain && c->input_channels == 2 &&
+                     c->output_channels == 2) {
             if (c) {
                 engine.emplace(*c, block);
                 tail = engine->tail_frames();
@@ -438,8 +449,8 @@ struct HostProcessor::Impl {
     // side publishes and removes, and a filter is retired only after one of
     // the two, so these are alive for update_gains().
     std::array<Prepared*, places> latest{};
-    // Their tails, for waiting_frames().
-    std::array<std::atomic<std::size_t>, places> tails{};
+    // Their tails, and how fast each catches up, for waiting_frames().
+    std::array<std::atomic<std::size_t>, places> tails{}, catch_ups{};
     // EDGE-4: with a filter that is idle, the input it will start with. The
     // control side hands over a longer one and frees the one before, which
     // the audio thread gives back once nothing reads it.
@@ -962,6 +973,7 @@ struct HostProcessor::Impl {
         meter_fall = output_meter_fall_db / 20 * std::numbers::ln10 / rate;
         tail.store(prepared->tail);
         tails[place].store(prepared->tail, std::memory_order_relaxed);
+        catch_ups[place].store(prepared->catch_up, std::memory_order_relaxed);
         prepared->place = place;
         prepared->runs = true;
         current = slots[place] = latest[place] = prepared.release();
@@ -1206,9 +1218,10 @@ struct HostProcessor::Impl {
         return lowest(can, plays);
     }
     // Control side: the place that holds the filter of `p`, if HostFilter found
-    // it to be one of those held and it may play on.
+    // it to be one of those held. The caller asks once whether any may play on
+    // (faults_since_clear()), as the audio thread may count a fault meanwhile.
     std::optional<std::size_t> held(const HostPlayback& p) const noexcept {
-        if (!p.held || faults_since_clear())
+        if (!p.held)
             return std::nullopt;
         const auto place = place_for(*p.held % places);
         return latest[place] && latest[place]->engine.has_value() != p.unprepared
@@ -1220,12 +1233,17 @@ struct HostProcessor::Impl {
     bool as_loud(const HostPlayback& p, std::size_t place, bool match_levels) const noexcept {
         return latest[place]->has_level(match_levels ? p.level_db : std::nullopt, p.offset_db);
     }
-    // The same for every filter of `p`, all of them held; one alone changes
-    // nothing for those that go.
-    bool all_as_loud(const HostPlayback& p) const noexcept {
-        return !p.partner || each_of(p, [&](const HostPlayback& one) {
-            return as_loud(one, *held(one), p.match_levels);
-        });
+    // A filter held that a playback names, and its place.
+    struct Kept {
+        const HostPlayback* playback = nullptr;
+        std::size_t place = 0;
+    };
+    // The same for every filter of a playback; one alone changes nothing for
+    // those that go.
+    bool all_as_loud(std::span<const Kept> all, bool match_levels) const noexcept {
+        return all.size() == 1 || std::ranges::all_of(all, [&](const Kept& one) {
+                   return as_loud(*one.playback, one.place, match_levels);
+               });
     }
     // Whether `test` holds for each filter of a whole playback.
     template <class Test> static bool each_of(const HostPlayback& p, const Test& test) {
@@ -1261,13 +1279,6 @@ struct HostProcessor::Impl {
                                               given_mix.load(std::memory_order_relaxed),
                                               given_match_loudness.load(std::memory_order_relaxed),
                                               given_width.load(std::memory_order_relaxed)}));
-    }
-    // Control side: whether another one held may take over from what plays,
-    // for `p`, with nothing changed but which one plays. Anything else would act
-    // on the one that plays, during the crossfade and for as long as the other
-    // still waits.
-    bool only_switches(const HostPlayback& p) const noexcept {
-        return !new_settings(p) && all_as_loud(p);
     }
     // Control side: the figures of the filter `place` holds.
     void update(const HostPlayback& p, std::size_t place, bool match_levels = true) noexcept {
@@ -1350,6 +1361,7 @@ struct HostProcessor::Impl {
             // transitions, and is the longest of those held.
             tail.store(std::max(tail.load(), p->tail));
             tails[p->place].store(p->tail, std::memory_order_relaxed);
+            catch_ups[p->place].store(p->catch_up, std::memory_order_relaxed);
             latest[p->place] = p.get();
         }
         filled.fetch_or(given_to, std::memory_order_release);
@@ -1532,7 +1544,7 @@ struct HostProcessor::Impl {
     }
     // EDGE-4, audio thread: an idle filter runs from here on. Rather than wait
     // for its whole tail, it hears the last of the input, as far as it was
-    // kept, `catch_up` times faster than it goes on: a number of frames that
+    // kept, faster than it goes on (catch_up_of()): a number of frames that
     // depends on the stream alone, never on the callback or the machine. From
     // the end of that wait it plays as if it had always run.
     void start(Prepared& p) noexcept {
@@ -1548,7 +1560,7 @@ struct HostProcessor::Impl {
         const auto needs = std::min(p.tail + block, input_frames);
         p.behind = std::min(needs, history_held);
         // What was not kept has to come and go first.
-        p.left = std::max((p.behind + catch_up - 2) / (catch_up - 1), needs - p.behind);
+        p.left = std::max(caught_up_after(p.behind, p.catch_up), needs - p.behind);
     }
     // EDGE-4, audio thread, after `current` or what is held changed: what runs
     // beside it. The one a request names, or the one heard before, or as it was.
@@ -1836,14 +1848,14 @@ struct HostProcessor::Impl {
         history_at = (history_at + n) % size;
         history_held = std::min(history_held + n, size);
     }
-    // EDGE-4, audio thread: `p`, which starts late, hears up to `catch_up`
+    // EDGE-4, audio thread: `p`, which starts late, hears up to `p.catch_up`
     // times the chunk's `n` frames, the oldest it has not heard first. What it
     // plays into `to` is never heard.
     void catch_it_up(Prepared& p, const std::vector<float*>& to, std::size_t n) noexcept {
         const auto size = history->frames;
         const auto missing = p.behind + n;
         auto at = (history_at + size - missing) % size;
-        const auto hears = std::min(missing, catch_up * n);
+        const auto hears = std::min(missing, p.catch_up * n);
         p.behind = missing - hears;
         for (auto more = hears; more;) {
             const auto part = std::min({more, chunk, size - at});
@@ -2416,6 +2428,11 @@ HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
     if (all.size() > max_bank_slots)
         throw std::invalid_argument("a processor plays eight filters at most");
     std::vector<std::optional<std::size_t>> at(all.size());
+    // Once, as in keep(): after a fault every filter starts afresh.
+    const bool faults = impl_->faults_since_clear();
+    const auto held = [&](const HostPlayback& one) {
+        return faults ? std::nullopt : impl_->held(one);
+    };
     bool others_new = false;
     unsigned taken = 0;
     const auto keep_at = [&](std::size_t i, std::size_t place) {
@@ -2424,14 +2441,14 @@ HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
         data->held.push_back({place, side(*all[i], p.match_levels)});
     };
     for (std::size_t i = 1; i < all.size(); ++i)
-        if (const auto place = impl_->held(*all[i]);
+        if (const auto place = held(*all[i]);
             place && !(taken >> *place & 1) && impl_->as_loud(*all[i], *place, p.match_levels))
             keep_at(i, *place);
         else
             others_new = true;
-    if (const auto place = impl_->held(p); others_new && place == impl_->to_play() &&
-                                           !(taken >> *place & 1) && !waiting_frames() &&
-                                           !(p.settings && impl_->new_settings(p)))
+    if (const auto place = held(p); others_new && place == impl_->to_play() &&
+                                    !(taken >> *place & 1) && !waiting_frames() &&
+                                    !(p.settings && impl_->new_settings(p)))
         keep_at(0, *place);
     // The places of the filters that go, and that of the same slot first.
     std::array<bool, max_bank_slots> named{};
@@ -2650,12 +2667,17 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
     // a fault the audio thread counts between this check and that commit is
     // logged by the next observe() but not shown as Fault, a window of a few
     // instructions on the control side.
+    if (impl_->faults_since_clear())
+        return false;
+    std::array<Impl::Kept, max_bank_slots> found{};
+    std::size_t count = 0;
     unsigned filled = 0, offered = 0;
     auto map = impl_->slot_map.load(std::memory_order_relaxed);
     const bool all = Impl::each_of(p, [&](const HostPlayback& one) {
         const auto place = impl_->held(one);
         if (!place || one.slot >= max_bank_slots || (filled >> *place & 1))
             return false;
+        found[count++] = {&one, *place}; // Places differ, so there is room.
         filled |= 1U << *place;
         offered |= (one.offered ? 1U : 0U) << *place;
         // Whatever place stood for its slot now stands for the one it had.
@@ -2669,9 +2691,9 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
     });
     if (!all || !same_filter_delay(p))
         return false;
-    const auto place = *impl_->held(p);
-    const auto beside =
-        p.partner && !p.partner->unprepared ? *impl_->held(*p.partner) : Impl::no_place;
+    const auto kept = std::span<const Impl::Kept>(found).first(count);
+    const auto place = kept[0].place;
+    const auto beside = p.partner && !p.partner->unprepared ? kept[1].place : Impl::no_place;
     const bool stale = p.asked && requests() != *p.asked;
     const bool switches = place != impl_->to_play() && !stale;
     if (p.left_alone) {
@@ -2682,18 +2704,19 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
         // What plays keeps its settings and level until the filter that waits
         // is heard, and those of that filter would be lost if another took
         // its turn, so only what changes nothing is kept.
-        if (switches || p.settings || p.unknown_settings || !impl_->all_as_loud(p) ||
+        if (switches || p.settings || p.unknown_settings ||
+            !impl_->all_as_loud(kept, p.match_levels) ||
             (p.partner && p.match_levels != impl_->matching.load(std::memory_order_relaxed)))
             return false;
-    } else if (switches && !impl_->only_switches(p)) {
+    } else if (switches && (impl_->new_settings(p) || !impl_->all_as_loud(kept, p.match_levels))) {
+        // Anything changed but which one plays would act on the one that plays,
+        // during the crossfade and for as long as the other still waits.
         return false;
     }
     if (p.partner || !p.left_alone)
         impl_->drop_hold();
-    Impl::each_of(p, [&](const HostPlayback& one) {
-        impl_->update(one, *impl_->held(one), p.match_levels);
-        return true;
-    });
+    for (const auto& one : kept)
+        impl_->update(*one.playback, one.place, p.match_levels);
     if (p.partner)
         set_match_levels(p.match_levels);
     const bool pairs = beside < Impl::places && beside != impl_->to_compare();
@@ -2727,8 +2750,8 @@ std::optional<std::size_t> HostProcessor::waiting_frames() const noexcept {
         if (Impl::beside_of(done) == place)
             return i.partner_wait.load(std::memory_order_relaxed);
         // An idle one: at most, before start() says.
-        return (i.tails[place].load(std::memory_order_relaxed) + i.block + catch_up - 2) /
-               (catch_up - 1);
+        return caught_up_after(i.tails[place].load(std::memory_order_relaxed) + i.block,
+                               i.catch_ups[place].load(std::memory_order_relaxed));
     }
     const auto left = i.wait_left.load(std::memory_order_relaxed);
     return left ? std::optional(left - 1) : std::nullopt;

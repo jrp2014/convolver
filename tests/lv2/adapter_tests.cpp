@@ -386,6 +386,18 @@ void bundle(host::World& world) {
                   uri + ": " + name + " is optional control output " + std::to_string(index) +
                       " with its range");
         }
+        { // EDGE-4: optional, as a port added under an existing URI must be.
+            const auto index = lv2::filter_slot_port(ni, no);
+            LilvScalePoints* slots = lilv_port_get_scale_points(p, port(index));
+            check(symbol(index) == "filter_slot" && lilv_port_is_a(p, port(index), control) &&
+                      lilv_port_is_a(p, port(index), input) &&
+                      range(index) == std::array<double, 3>{0, 0, max_bank_slots} &&
+                      lilv_port_has_property(p, port(index), optional) && slots &&
+                      lilv_scale_points_size(slots) == max_bank_slots + 1,
+                  uri + ": filter_slot is optional control input " + std::to_string(index) +
+                      " with nine choices");
+            lilv_scale_points_free(slots);
+        }
         // EDGE-14, EDGE-26 and EDGE-13: last, and optional for the same reason.
         for (const auto& [index, name, expected, is_choice] :
              {std::tuple{lv2::match_loudness_port(ni, no), "match_loudness",
@@ -1979,6 +1991,69 @@ void pair_state(host::World& world, const fs::path& work) {
           "pair: one filter restored after it");
 }
 
+// EDGE-4: filter_slot. At 0, "As saved", the filter the state says plays; from 1,
+// that slot, whatever was saved, from the start of the run() that brings it.
+void filter_slot(host::World& world) {
+    HostBank bank;
+    bank.playing = 0;
+    bank.partner = 1;
+    for (const float gain : {.5f, .25f, 1.f}) {
+        HostSlot s;
+        s.letter = static_cast<std::uint32_t>(bank.slots.size());
+        s.filter = std::make_shared<const Configuration>(Configuration{
+            48000, 2, 2, 0, {}, {}, {{{gain}, {{0, 1}}, {{0, 1}}}, {{gain}, {{1, 1}}, {{1, 1}}}}});
+        bank.slots.push_back(std::move(s));
+    }
+    const auto encoded = [&](std::uint32_t playing) {
+        bank.playing = playing;
+        bank.partner = playing ? 0 : 1;
+        HostState s;
+        s.bank = std::make_shared<const HostBank>(bank);
+        return encode_host_state(s);
+    };
+    const auto saved = [](host::Plugin& p) {
+        return decode_host_state(p.save().bytes).bank->playing;
+    };
+    const auto p = worker_instance(world, host::Worker::threaded);
+    check(p->restore(encoded(0), chunk(world)) == LV2_STATE_SUCCESS, "slot: restored");
+    p->activate();
+    const auto last = [&] { return play_constant(*p, 2048).back(); };
+    check(near(last(), .5f), "slot: as saved, with nothing connected");
+    p->connect_slot(true);
+    check(near(last(), .5f) && saved(*p) == 0, "slot: as saved");
+    p->filter_slot = 3;
+    const auto change = play_constant(*p, 512);
+    const auto one = change.size() / 512; // Samples a frame.
+    check(change[0] > .5f && change[0] < .503f && near(change[255 * one], 1),
+          "slot: one crossfade from the first frame: " + std::to_string(change[0]) + ", " +
+              std::to_string(change[255 * one]));
+    check(near(last(), 1) && saved(*p) == 2, "slot: C plays and is saved");
+    p->filter_slot = 7;
+    check(near(last(), 1) && saved(*p) == 2, "slot: an empty slot leaves what plays");
+    p->filter_slot = 2;
+    check(near(last(), .25f) && saved(*p) == 1, "slot: B after an empty slot");
+    // The port is a level: a session restored under it plays its slot.
+    check(p->restore(encoded(2), chunk(world)) == LV2_STATE_SUCCESS && near(last(), .25f),
+          "slot: the port decides over the state");
+    p->filter_slot = 0;
+    check(near(last(), .25f), "slot: As saved changes nothing by itself");
+    check(p->restore(encoded(2), chunk(world)) == LV2_STATE_SUCCESS && near(last(), 1),
+          "slot: As saved, and the state decides");
+    for (const float odd : {-1.f, std::numeric_limits<float>::quiet_NaN()}) {
+        p->filter_slot = odd;
+        check(near(last(), 1), "slot: not a slot");
+    }
+    p->filter_slot = 1e9f; // The last slot, empty.
+    check(near(last(), 1), "slot: far past the last");
+    // Before the first run(), and across a restart.
+    p->filter_slot = 1;
+    p->deactivate();
+    p->activate();
+    check(near(play_constant(*p, 1024).back(), .5f) && saved(*p) == 0, "slot: after a restart");
+    p->connect_slot(false);
+    check(near(last(), .5f), "slot: unconnected again");
+}
+
 // EDGE-20: a session keeps the speaker settings and "Never play unfiltered
 // sound" in its state (version 7). No file path is saved beside them: an
 // earlier Convolver refuses the state and would play the file without its
@@ -3068,6 +3143,7 @@ int main(int argc, char** argv) {
             {"refused_first_loads", [&] { refused_first_loads(world, work); }},
             {"preset_name_state", [&] { preset_name_state(world, work); }},
             {"pair_state", [&] { pair_state(world, work); }},
+            {"filter_slot", [&] { filter_slot(world); }},
             {"output_settings_state", [&] { output_settings_state(world, work); }},
             {"restored_list", [&] { restored_list(world, work); }},
             {"mismatch_status", [&] { mismatch_status(world, work); }},

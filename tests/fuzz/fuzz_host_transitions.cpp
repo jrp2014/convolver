@@ -8,7 +8,8 @@
 // with any input (nonfinite and out-of-range samples included), resets,
 // bypass, Gain, Mix and Gain mode, mutes and collections, as adapters make
 // them, and a second filter beside the first (EDGE-4): filled, chosen,
-// matched and removed, by itself, as a project's pair or as a window does it. Checks: what is
+// matched and removed, by itself, as a project's bank of two to eight, which the
+// host switches, or as a window does it. Checks: what is
 // accepted is saved and reopens the same, process() accepts every callback
 // the processor was built for, every output sample is finite, and from a
 // reset (or the start) until input other than zero arrives the output is
@@ -161,24 +162,33 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         // again at every restore (TEST-36).
         last = std::move(reopened);
     };
-    // EDGE-4: a pair as a project holds one: each filter new, or one of those
-    // held now, in any two slots.
-    unsigned measured = 0; // Pairs whose figures the load works out: it takes a while.
-    const auto load_pair = [&](HostRequestKind kind) {
+    // EDGE-4: a bank as a project holds one: each filter new, or one of those
+    // held now, in any slots.
+    unsigned measured = 0; // Banks whose figures the load works out: it takes a while.
+    const auto load_bank = [&](HostRequestKind kind) {
         const auto now = accepted.snapshot();
         const auto what = b.next();
         HostBank bank;
-        bank.slots.resize(2);
         bank.playing = what % 8;
         bank.partner = (bank.playing + 1 + (what >> 3) % 7) % 8;
         bank.match_levels = what & 64;
-        const bool measures = b.next() % 16 == 0 && measured++ < 2;
+        const auto more = b.next();
+        bank.slots.resize(2 + more / 16 % 7);
+        const bool measures = more % 16 == 0 && measured++ < 2;
         bank.match_timing = what & 128;
         bank.delays_known = !measures;
+        std::uint32_t letter = 0;
         for (auto& slot : bank.slots) {
             const auto kept = b.next();
-            const bool first = &slot == &bank.slots.front();
-            slot.letter = first ? bank.playing : *bank.partner;
+            if (&slot == &bank.slots[0]) {
+                slot.letter = bank.playing;
+            } else if (&slot == &bank.slots[1]) {
+                slot.letter = *bank.partner;
+            } else {
+                while (letter == bank.playing || letter == bank.partner)
+                    ++letter;
+                slot.letter = letter++;
+            }
             slot.offset_db = -(kept >> 4);
             if (!measures) {
                 slot.loudness = {{HostLoudness::State::measured, (kept & 12) * 2.0}};
@@ -230,6 +240,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         processor->set_mix(settings.mix);
         processor->set_match_loudness(settings.match_loudness);
         processor->set_width(settings.width);
+    };
+
+    // EDGE-4: the host's Filter Slot, and the control side after it.
+    const auto host_choice = [&](std::uint32_t slot) {
+        const bool chose = processor->host_select(slot);
+        check(!chose || processor->chosen_slot() == slot);
+        accepted.follow(&*processor, host, slot);
+        check(accepted.slot().letter < max_bank_slots);
+        last = decode_host_state(encode_host_state(accepted.snapshot().view()));
     };
 
     // EDGE-4: the slot asked for, whatever has a filter. A load is for slot 0.
@@ -352,11 +371,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             if (last)
                 load(*last);
             break;
-        case 8: // Back to no filter, or to a pair or what a window does to one (EDGE-4).
+        case 8: // Back to no filter, or to a bank or what a window or the host does to one
+                // (EDGE-4).
             if (choice >= 128)
-                load_pair(choice >= 224 ? HostRequestKind::session : HostRequestKind::restore);
+                load_bank(choice >= 224 ? HostRequestKind::session : HostRequestKind::restore);
             else if (choice >= 64)
                 edit();
+            else if (choice >= 32)
+                host_choice(choice % max_bank_slots);
             else
                 load(HostState{});
             break;
