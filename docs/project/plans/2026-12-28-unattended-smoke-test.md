@@ -40,20 +40,32 @@ after signing because of such finds.
    script outside (insert, load, render at a rate, save, reopen, read
    parameters and Status, Undo). Each render is compared with the
    command-line tool's, as `scripts/reaper_check.py` does today.
-2. **The Audio Unit through Apple's hosting.** The installed unit is made
-   out of process and its window asked for as GarageBand does
-   (`tests/au/remote_view.swift`, `scripts/smoke/au_host.swift`), and
-   worked through accessibility.
-3. **Pictures by script.** The run captures the window in each state
-   (opened, each view, a mismatch, small and large) by its window number.
-   Claude reads the pictures and the accessibility text against the last
-   release's and reports differences.
-4. **A look list.** A change that alters what a host shows carries a
+2. **The window worked from inside a host of the run's own.** The
+   installed Audio Unit is made through Apple's hosting in a small host
+   (`scripts/smoke/trial_host.m`), in that host's own process, where its
+   window can be read and worked without any permission: the views, a
+   dropped filter, keys in the Gain box, a list at each rate. The same
+   unit is also made out of process, as GarageBand does
+   (`tests/au/remote_view.swift`), to see its window come up.
+3. **No permission to control other programs.** The run sends no key to
+   another program and presses nothing in one, so it needs neither
+   Accessibility nor, from macOS 27.3, System & App Protection Override,
+   which overrides the system's protections for everything run in
+   Terminal. jrp asked for this when the trial first ran on macOS 27.3.1
+   (28 December 2026). What it gives up is a click on Convolver's window
+   while REAPER or GarageBand hosts it; that stays with the person.
+4. **Pictures by script.** The host draws its own window in each state
+   (opened, each view, a mismatch, small and large), and the window in
+   REAPER is captured by its window number where Terminal may take
+   pictures of other programs. Claude reads the pictures and the
+   accessibility text against the last release's and reports differences.
+5. **A look list.** A change that alters what a host shows carries a
    "Host look" line in its change fragment; the release's list, ten lines
    at most, is all jrp looks at in a host.
-5. **Five minutes for what only a person can do,** when the window
-   changed: dragging a file in, VoiceOver, and listening.
-6. **A rehearsal before the tag,** on `main`'s nightly candidate, so that
+6. **Five minutes for what only a person can do,** when the window
+   changed: a click and Choose File… in a real host, VoiceOver, and
+   listening.
+7. **A rehearsal before the tag,** on `main`'s nightly candidate, so that
    a fault is found before signing.
 
 Project rule 4 stays: every release has jrp's Mac smoke through
@@ -69,13 +81,12 @@ It shows whether each mechanism the design rests on works there:
 
 | What | How the trial tries it |
 | --- | --- |
-| REAPER does a script's commands and renders at a chosen rate | `serve.lua`; in REAPER 7.86 on Linux with the 1.5.0 package its 13 checks pass (28 December 2026) |
-| A picture of Convolver's window alone | `screencapture -l` with the number of the window REAPER gains |
-| Reading and working the window | The system's accessibility: the Show bar, Gain mode, Choose File… and its dialog |
-| Real keys in the Gain box | Key events posted to the front program: Return, Escape, a second Escape |
-| REAPER's Undo after a choice in the window | Read and taken through REAPER's scripting |
-| A configuration list at three rates | Chosen in the window, since only the window keeps a whole list; then rendered at 48, 96 and 44.1 kHz |
-| The Audio Unit as GarageBand hosts it | `au_host.swift`: the window, a file from the installed examples and one from Downloads; on a macOS 26 CI machine its 37 checks pass, and the window refuses the file in Downloads in the words GarageBand's users see (28 December 2026, Audio Unit workflow run 52283536559) |
+| REAPER does a script's commands and renders at a chosen rate | `serve.lua`, with settings of REAPER's own that name the sound devices, so that it asks nothing on a first start |
+| A picture of Convolver's window in REAPER | `screencapture -l` with the number of the window REAPER gains, where Terminal already may take pictures |
+| Reading and working the window | `trial_host.m`, from inside its own process: the Show bar, Gain mode, a filter dropped on the window, and what accessibility says of each state |
+| Keys in the Gain box | Key events through the host's own event queue: Return, then Escape |
+| A configuration list at three rates | Dropped on the window, since only the window keeps a whole list; then the host run at 48, 96 and 44.1 kHz |
+| The Audio Unit as GarageBand hosts it | The same host with the unit out of process: the window comes up and is pictured |
 
 Whether an unsigned nightly candidate installs and loads is left to the
 first rehearsal, so that the trial installs nothing.
@@ -95,16 +106,25 @@ settings of REAPER's own with only the installed plug-in in view,
 Convolver's own lists and the sound devices' sample rates put back, keys
 only to the program in front, a stop without a further command or key when
 a host stops answering or a file dialog does not open or stays open, no
-picture while a host has another window open, and a ZIP of named files. `tests/smoke_trial_tests.py` has a
-case for each on the trial's side; the rule in `window_tool.swift` that
-decides which program is in front runs only on a Mac. Found on the way:
+picture while a host has another window open, and a ZIP of named files.
+
+jrp's first run of that version (28 December 2026, macOS 27.3.1) stopped
+at its permission check, having run nothing: macOS 27.3 no longer offers
+ordinary programs its Accessibility list, and what the trial asked for
+is there called System & App Protection Override. jrp asked for a way
+that does not override the system's protections for Terminal. The trial
+now uses no such permission (design, 2 and 3): the rules about keys and
+file dialogs went with the keys, it writes nothing outside its folder,
+and a host that gives no answer is stopped and sent nothing more.
+`tests/smoke_trial_tests.py` has a case for each rule. Found on the way:
 REAPER adds its usual plug-in folders to a path it has not yet added them
 to, and scans them, unless its `vstfullstate` setting says it has (8192 on
 Linux, 32768 on macOS, seen with REAPER 7.86); with new settings on a Mac
-it asks whether to choose a sound device before it runs a script, plays
-through the default output once that is answered No, and writes nothing
-about sound to its settings; and it floats a plug-in's window one level
-above its main window.
+it asks whether to choose a sound device before it runs a script, unless
+its settings hold a block size and a name for the input and the output
+device (`coreaudiobs`, `coreaudioindevnew`, `coreaudiooutdevnew`, read
+from REAPER 7.86's own program); and it floats a plug-in's window one
+level above its main window.
 
 ## Steps
 
@@ -114,8 +134,8 @@ when the script that replaces them has passed on jrp's Mac.
 1. The trial (this pull request), and its results.
 2. The REAPER scenarios in `mac_smoke.sh` in place of parts D to F and H's
    questions that a script can answer.
-3. The Audio Unit through Apple's hosting and the pictures, with the
-   review of them described in the releasing guide.
+3. The window in the run's own host and the pictures, with the review of
+   them described in the releasing guide.
 4. "Host look" lines in change fragments and the look list.
 5. The production gate, host-testing guide and `evidence.py` brought into
    line; the rehearsal on a nightly candidate.
@@ -127,3 +147,7 @@ when the script that replaces them has passed on jrp's Mac.
   smaller step and over leaving the smoke test as it is: one short trial
   run on his Mac, then the unattended run built in steps, each its own
   pull request.
+- **28 December 2026.** After the trial's first run on macOS 27.3.1 jrp
+  asked for a way that reduces the need to override system protections
+  for Terminal: the trial and the unattended run use no permission to
+  control other programs.

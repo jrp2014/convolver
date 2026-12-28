@@ -1,0 +1,599 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// HOST-31: a host of the trial's own for the installed Convolver Audio
+// Unit, which works the unit's window from inside this program: what a
+// person does with the pointer and the keys, done to the window's own
+// controls and through the application's own event queue. A program may
+// read and work its own windows, so this needs no macOS permission, where
+// working the window of another program (REAPER, GarageBand) would need
+// the one that overrides the system's protections.
+//
+// The unit is made through Apple's hosting stack (AUAudioUnit), in this
+// process by default, its window asked for with requestViewController, and
+// it is started as a host starts one before playing
+// (allocateRenderResources). With --out-of-process the unit and its window
+// run in AUHostingService, as GarageBand hosts them: the window can then
+// be shown and sized, but not read or worked from here.
+//
+// Build: xcrun clang -fobjc-arc -O -o trial_host trial_host.m -framework AppKit
+//            -framework AudioToolbox -framework CoreAudioKit -framework AVFoundation
+// Usage: trial_host CODES [--out-of-process] [--seconds N]
+//   CODES       the unit's type, subtype and manufacturer, as "aufx,Conv,CONV"
+//   --seconds   how long the window stays (default 600)
+// Prints "READY pid=N" once the window is up, then takes commands on
+// standard input, a line each, its fields separated by tabs:
+//   NUMBER <TAB> COMMAND <TAB> ARGUMENT...
+// and answers each with its lines and then "== NUMBER ok" or
+// "== NUMBER failed: REASON". LABEL is a control's accessibility label.
+//   tree                 what accessibility says of the window, a line an element
+//   value LABEL          what the control holds
+//   choose LABEL ITEM... the first ITEM the menu or row of segments has
+//   press LABEL          the button
+//   focus LABEL          puts the keys in the control (a text box's text is selected)
+//   type TEXT            TEXT as key presses (digits, minus, full stop, space)
+//   key NAME             one key: return, escape, tab or space
+//   drop PATH            the file dropped on the window, as from Finder
+//   parameters           the unit's parameters as the host reads them: NAME=VALUE
+//   rate HZ              the unit stopped, given that sample rate, and started again
+//   resize W H           the window's content given that size, in points
+//   picture PATH         the window's content drawn into a PNG file
+//   quit                 ends the program
+// It ends when its time is up, when told to quit, or when its standard
+// input closes (the program that started it has gone). Exits 0 then, and 2
+// when the unit or its window cannot be made.
+
+#import <AVFoundation/AVFoundation.h>
+#import <AppKit/AppKit.h>
+#import <AudioToolbox/AudioToolbox.h>
+#import <CoreAudioKit/CoreAudioKit.h>
+
+static AUAudioUnit* gUnit;
+static NSWindow* gWindow;
+
+static void say(NSString* text) {
+    printf("%s\n", text.UTF8String);
+    fflush(stdout);
+}
+
+static void fail(NSString* message) {
+    fprintf(stderr, "trial_host: %s\n", message.UTF8String);
+    exit(2);
+}
+
+static OSType four_character_code(NSString* text) {
+    OSType code = 0;
+    const char* bytes = text.UTF8String;
+    for (size_t i = 0; bytes[i] != 0; ++i)
+        code = (code << 8) | (unsigned char)bytes[i];
+    return code;
+}
+
+// One line, whatever the text holds.
+static NSString* one_line(NSString* text) {
+    NSString* flat = [text stringByReplacingOccurrencesOfString:@"\r" withString:@" "];
+    flat = [flat stringByReplacingOccurrencesOfString:@"\n" withString:@" / "];
+    flat = [flat stringByReplacingOccurrencesOfString:@"\t" withString:@" "];
+    return flat.length > 400 ? [[flat substringToIndex:400] stringByAppendingString:@"…"] : flat;
+}
+
+// -- the window's views -------------------------------------------------
+
+static void collect(NSView* view, NSMutableArray<NSView*>* found) {
+    [found addObject:view];
+    for (NSView* child in view.subviews)
+        collect(child, found);
+}
+
+static NSArray<NSView*>* all_views(void) {
+    NSMutableArray<NSView*>* found = [NSMutableArray array];
+    if (gWindow.contentView)
+        collect(gWindow.contentView, found);
+    return found;
+}
+
+// The first control on show whose accessibility label is `label`.
+static NSView* labelled(NSString* label) {
+    for (NSView* view in all_views()) {
+        if (!view.hiddenOrHasHiddenAncestor && [view.accessibilityLabel isEqualToString:label])
+            return view;
+    }
+    return nil;
+}
+
+static NSString* value_of(NSView* view) {
+    if ([view isKindOfClass:NSPopUpButton.class])
+        return ((NSPopUpButton*)view).titleOfSelectedItem ?: @"";
+    if ([view isKindOfClass:NSSegmentedControl.class]) {
+        NSSegmentedControl* bar = (NSSegmentedControl*)view;
+        return bar.selectedSegment >= 0 ? ([bar labelForSegment:bar.selectedSegment] ?: @"") : @"";
+    }
+    if ([view isKindOfClass:NSButton.class]) {
+        NSButton* button = (NSButton*)view;
+        return [NSString
+            stringWithFormat:@"%@ (%@)", button.title, button.state == NSControlStateValueOn ? @"on" : @"off"];
+    }
+    if ([view isKindOfClass:NSTextView.class])
+        return ((NSTextView*)view).string ?: @"";
+    if ([view isKindOfClass:NSControl.class])
+        return ((NSControl*)view).stringValue ?: @"";
+    id value = view.accessibilityValue;
+    return value ? [value description] : @"";
+}
+
+// -- what accessibility says of the window ------------------------------
+
+static void describe(id element, int depth, NSMutableArray<NSString*>* lines) {
+    if (depth > 60 || lines.count > 20000 || ![element conformsToProtocol:@protocol(NSAccessibility)])
+        return;
+    id<NSAccessibility> part = element;
+    NSMutableString* line = [NSMutableString string];
+    for (int i = 0; i < depth; ++i)
+        [line appendString:@"  "];
+    [line appendString:part.accessibilityRole ?: NSStringFromClass([element class])];
+    NSString* label = part.accessibilityLabel;
+    NSString* title = part.accessibilityTitle;
+    id value = part.accessibilityValue;
+    if (label.length)
+        [line appendFormat:@" label=\"%@\"", one_line(label)];
+    if (title.length)
+        [line appendFormat:@" title=\"%@\"", one_line(title)];
+    if (value)
+        [line appendFormat:@" value=\"%@\"", one_line([value description])];
+    if (!part.accessibilityEnabled)
+        [line appendString:@" disabled"];
+    [lines addObject:line];
+    for (id child in NSAccessibilityUnignoredChildren(part.accessibilityChildren ?: @[]))
+        describe(child, depth + 1, lines);
+}
+
+// -- keys, through the application's own queue --------------------------
+
+// The key as the application takes it from its queue and sends it on.
+static BOOL send_key(NSEventType type, NSString* characters, unsigned short code) {
+    [NSApp postEvent:[NSEvent keyEventWithType:type
+                                      location:NSZeroPoint
+                                 modifierFlags:0
+                                     timestamp:NSProcessInfo.processInfo.systemUptime
+                                  windowNumber:gWindow.windowNumber
+                                       context:nil
+                                    characters:characters
+                   charactersIgnoringModifiers:characters
+                                     isARepeat:NO
+                                       keyCode:code]
+             atStart:YES];
+    NSEvent* event = [NSApp nextEventMatchingMask:NSEventMaskKeyDown | NSEventMaskKeyUp
+                                        untilDate:NSDate.distantPast
+                                           inMode:NSDefaultRunLoopMode
+                                          dequeue:YES];
+    if (!event)
+        return NO;
+    // To the window, whose control with the keys takes it, also while
+    // another program is the one in front.
+    [gWindow sendEvent:event];
+    return YES;
+}
+
+static BOOL press_key(NSString* characters, unsigned short code) {
+    return send_key(NSEventTypeKeyDown, characters, code) && send_key(NSEventTypeKeyUp, characters, code);
+}
+
+// The key codes of an ANSI keyboard for what the trial types.
+static int code_of(unichar character) {
+    switch (character) {
+    case '0': return 29;
+    case '1': return 18;
+    case '2': return 19;
+    case '3': return 20;
+    case '4': return 21;
+    case '5': return 23;
+    case '6': return 22;
+    case '7': return 26;
+    case '8': return 28;
+    case '9': return 25;
+    case '-': return 27;
+    case '.': return 47;
+    case ' ': return 49;
+    default: return -1;
+    }
+}
+
+// -- a file dropped on the window ---------------------------------------
+
+@interface TrialDrop : NSObject <NSDraggingInfo>
+@property(strong) NSPasteboard* board;
+@property(weak) NSWindow* window;
+@property NSPoint place;
+@end
+
+@implementation TrialDrop
+@synthesize draggingFormation;
+@synthesize animatesToDestination;
+@synthesize numberOfValidItemsForDrop;
+- (NSWindow*)draggingDestinationWindow {
+    return self.window;
+}
+- (NSDragOperation)draggingSourceOperationMask {
+    return NSDragOperationCopy | NSDragOperationGeneric;
+}
+- (NSPoint)draggingLocation {
+    return self.place;
+}
+- (NSPoint)draggedImageLocation {
+    return self.place;
+}
+- (NSImage*)draggedImage {
+    return nil;
+}
+- (NSPasteboard*)draggingPasteboard {
+    return self.board;
+}
+- (id)draggingSource {
+    return nil;
+}
+- (NSInteger)draggingSequenceNumber {
+    return 1;
+}
+- (void)slideDraggedImageTo:(NSPoint)point {
+    (void)point;
+}
+- (NSArray<NSString*>*)namesOfPromisedFilesDroppedAtDestination:(NSURL*)destination {
+    (void)destination;
+    return nil;
+}
+- (void)enumerateDraggingItemsWithOptions:(NSDraggingItemEnumerationOptions)options
+                                  forView:(NSView*)view
+                                  classes:(NSArray<Class>*)classes
+                            searchOptions:(NSDictionary<NSPasteboardReadingOptionKey, id>*)searchOptions
+                               usingBlock:(void (^)(NSDraggingItem*, NSInteger, BOOL*))block {
+    (void)options;
+    (void)view;
+    (void)classes;
+    (void)searchOptions;
+    (void)block;
+}
+- (NSSpringLoadingHighlight)springLoadingHighlight {
+    return NSSpringLoadingHighlightNone;
+}
+- (void)resetSpringLoading {
+}
+@end
+
+// nil when the window took the file, and otherwise why it did not.
+static NSString* drop_file(NSString* path) {
+    if (![NSFileManager.defaultManager fileExistsAtPath:path])
+        return [NSString stringWithFormat:@"there is no file at %@", path];
+    NSView* target = nil;
+    for (NSView* view in all_views()) {
+        if (!view.hiddenOrHasHiddenAncestor && [view.registeredDraggedTypes containsObject:NSPasteboardTypeFileURL]) {
+            target = view;
+            break;
+        }
+    }
+    if (!target)
+        return @"no view of the window takes dropped files";
+    TrialDrop* drop = [[TrialDrop alloc] init];
+    drop.board = [NSPasteboard pasteboardWithUniqueName];
+    [drop.board clearContents];
+    [drop.board writeObjects:@[ [NSURL fileURLWithPath:path] ]];
+    drop.window = gWindow;
+    drop.place = [target convertPoint:NSMakePoint(NSMidX(target.bounds), NSMidY(target.bounds)) toView:nil];
+    NSString* refused = nil;
+    NSDragOperation offered = NSDragOperationNone;
+    if ([target respondsToSelector:@selector(draggingEntered:)])
+        offered = [target draggingEntered:drop];
+    if (offered == NSDragOperationNone) {
+        refused = @"the window refused the file as it was dragged in";
+    } else {
+        if ([target respondsToSelector:@selector(prepareForDragOperation:)] && ![target prepareForDragOperation:drop])
+            refused = @"the window refused the file as it was let go";
+        else if (![target respondsToSelector:@selector(performDragOperation:)] || ![target performDragOperation:drop])
+            refused = @"the window did not take the dropped file";
+        else if ([target respondsToSelector:@selector(concludeDragOperation:)])
+            [target concludeDragOperation:drop];
+    }
+    [drop.board releaseGlobally];
+    if (!refused)
+        say([NSString stringWithFormat:@"dropped on %@", NSStringFromClass(target.class)]);
+    return refused;
+}
+
+// -- the commands -------------------------------------------------------
+
+// nil when the command was done, and otherwise why it was not.
+static NSString* choose(NSView* view, NSArray<NSString*>* items) {
+    if ([view isKindOfClass:NSPopUpButton.class]) {
+        NSPopUpButton* popup = (NSPopUpButton*)view;
+        if (!popup.enabled)
+            return @"the menu is not enabled";
+        NSMenu* menu = popup.menu;
+        if ([menu.delegate respondsToSelector:@selector(menuNeedsUpdate:)])
+            [menu.delegate menuNeedsUpdate:menu];
+        for (NSString* item in items) {
+            NSInteger index = [popup indexOfItemWithTitle:item];
+            if (index < 0)
+                continue;
+            if (![popup itemAtIndex:index].enabled)
+                return [NSString stringWithFormat:@"%@ is not enabled", item];
+            if (popup.pullsDown) {
+                [menu performActionForItemAtIndex:index];
+            } else {
+                [popup selectItemAtIndex:index];
+                [popup sendAction:popup.action to:popup.target];
+            }
+            say([NSString stringWithFormat:@"chose %@ in the menu", item]);
+            return nil;
+        }
+        return [NSString
+            stringWithFormat:@"the menu has none of those; it has: %@", [popup.itemTitles componentsJoinedByString:@", "]];
+    }
+    if ([view isKindOfClass:NSSegmentedControl.class]) {
+        NSSegmentedControl* bar = (NSSegmentedControl*)view;
+        NSMutableArray<NSString*>* has = [NSMutableArray array];
+        for (NSInteger i = 0; i < bar.segmentCount; ++i)
+            [has addObject:[bar labelForSegment:i] ?: @""];
+        for (NSString* item in items) {
+            NSUInteger index = [has indexOfObject:item];
+            if (index == NSNotFound)
+                continue;
+            if (!bar.enabled || ![bar isEnabledForSegment:(NSInteger)index])
+                return [NSString stringWithFormat:@"%@ is not enabled", item];
+            bar.selectedSegment = (NSInteger)index;
+            [bar sendAction:bar.action to:bar.target];
+            say([NSString stringWithFormat:@"chose the segment %@", item]);
+            return nil;
+        }
+        return [NSString stringWithFormat:@"the row has none of those; it has: %@", [has componentsJoinedByString:@", "]];
+    }
+    return [NSString stringWithFormat:@"a %@ is neither a menu nor a row of segments", NSStringFromClass(view.class)];
+}
+
+static NSString* set_rate(double rate) {
+    if (rate < 8000 || rate > 768000)
+        return @"that is not a sample rate";
+    [gUnit deallocateRenderResources];
+    NSError* error = nil;
+    BOOL done = YES;
+    if (gUnit.inputBusses.count > 0) {
+        AUAudioUnitBus* bus = [gUnit.inputBusses objectAtIndexedSubscript:0];
+        AVAudioFormat* format = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:rate
+                                                                               channels:bus.format.channelCount];
+        done = [bus setFormat:format error:&error];
+    }
+    if (done && gUnit.outputBusses.count > 0) {
+        AUAudioUnitBus* bus = [gUnit.outputBusses objectAtIndexedSubscript:0];
+        AVAudioFormat* format = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:rate
+                                                                               channels:bus.format.channelCount];
+        done = [bus setFormat:format error:&error];
+    }
+    if (done)
+        done = [gUnit allocateRenderResourcesAndReturnError:&error];
+    if (!done)
+        return [NSString stringWithFormat:@"the unit did not start at %.0f Hz: %@", rate, error.localizedDescription];
+    AVAudioFormat* now = [gUnit.outputBusses objectAtIndexedSubscript:0].format;
+    say([NSString stringWithFormat:@"started: %.0f Hz, %u output channels", now.sampleRate, now.channelCount]);
+    return nil;
+}
+
+static NSString* take_picture(NSString* path) {
+    NSView* view = gWindow.contentView;
+    NSBitmapImageRep* drawn = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+    if (!drawn)
+        return @"the window gave nothing to draw into";
+    [view cacheDisplayInRect:view.bounds toBitmapImageRep:drawn];
+    NSData* png = [drawn representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    if (!png || ![png writeToFile:path atomically:YES])
+        return [NSString stringWithFormat:@"could not write %@", path];
+    say([NSString stringWithFormat:@"%@: %lu bytes, %ld by %ld pixels", path.lastPathComponent,
+                                   (unsigned long)png.length, (long)drawn.pixelsWide, (long)drawn.pixelsHigh]);
+    return nil;
+}
+
+static NSString* run_command(NSString* command, NSArray<NSString*>* arguments) {
+    if ([command isEqualToString:@"quit"]) {
+        return nil; // The caller ends the program once this is answered.
+    }
+    if (!gWindow)
+        return @"the window is not up yet";
+    NSString* first = arguments.count > 0 ? arguments[0] : nil;
+    if ([command isEqualToString:@"tree"]) {
+        NSMutableArray<NSString*>* lines = [NSMutableArray array];
+        if (gWindow.attachedSheet)
+            [lines addObject:[NSString stringWithFormat:@"(a sheet is open over the window: %@)",
+                                                        NSStringFromClass(gWindow.attachedSheet.class)]];
+        describe(gWindow, 0, lines);
+        for (NSString* line in lines)
+            say(line);
+        return nil;
+    }
+    if ([command isEqualToString:@"parameters"]) {
+        for (AUParameter* parameter in gUnit.parameterTree.allParameters)
+            say([NSString stringWithFormat:@"%@=%g", one_line(parameter.displayName), parameter.value]);
+        return nil;
+    }
+    if ([command isEqualToString:@"type"]) {
+        if (!first)
+            return @"type takes the text";
+        for (NSUInteger i = 0; i < first.length; ++i) {
+            const unichar character = [first characterAtIndex:i];
+            const int code = code_of(character);
+            if (code < 0)
+                return [NSString stringWithFormat:@"no key is known here for the character %C", character];
+            if (!press_key([NSString stringWithCharacters:&character length:1], (unsigned short)code))
+                return @"the application took no key from its queue";
+        }
+        return nil;
+    }
+    if ([command isEqualToString:@"key"]) {
+        NSDictionary<NSString*, NSArray*>* keys =
+            @{@"return" : @[ @"\r", @36 ], @"escape" : @[ @"\033", @53 ], @"tab" : @[ @"\t", @48 ], @"space" : @[ @" ", @49 ]};
+        NSArray* key = first ? keys[first] : nil;
+        if (!key)
+            return @"key takes return, escape, tab or space";
+        return press_key(key[0], [key[1] unsignedShortValue]) ? nil : @"the application took no key from its queue";
+    }
+    if ([command isEqualToString:@"drop"])
+        return first ? drop_file(first) : @"drop takes a file's path";
+    if ([command isEqualToString:@"rate"])
+        return first ? set_rate(first.doubleValue) : @"rate takes a sample rate";
+    if ([command isEqualToString:@"picture"])
+        return first ? take_picture(first) : @"picture takes a file's path";
+    if ([command isEqualToString:@"resize"]) {
+        if (arguments.count < 2 || arguments[0].doubleValue < 100 || arguments[1].doubleValue < 100)
+            return @"resize takes a width and a height in points";
+        [gWindow setContentSize:NSMakeSize(arguments[0].doubleValue, arguments[1].doubleValue)];
+        const NSSize now = gWindow.contentLayoutRect.size;
+        say([NSString stringWithFormat:@"content now %.0f by %.0f", now.width, now.height]);
+        return nil;
+    }
+    // The rest name a control.
+    if (!first)
+        return [NSString stringWithFormat:@"%@ takes a control's label", command];
+    NSView* view = labelled(first);
+    if (!view)
+        return [NSString stringWithFormat:@"the window shows no control labelled %@", first];
+    if ([command isEqualToString:@"value"]) {
+        say(one_line(value_of(view)));
+        return nil;
+    }
+    if ([command isEqualToString:@"choose"])
+        return choose(view, [arguments subarrayWithRange:NSMakeRange(1, arguments.count - 1)]);
+    if ([command isEqualToString:@"press"]) {
+        if (![view isKindOfClass:NSButton.class] || !((NSButton*)view).enabled)
+            return @"that is not a button that can be pressed now";
+        [(NSButton*)view performClick:nil];
+        return nil;
+    }
+    if ([command isEqualToString:@"focus"]) {
+        if (![gWindow makeFirstResponder:view])
+            return @"the control did not take the keys";
+        say([NSString stringWithFormat:@"the keys are in %@, which holds \"%@\"", NSStringFromClass(view.class),
+                                       one_line(value_of(view))]);
+        return nil;
+    }
+    return [NSString stringWithFormat:@"there is no command named %@", command];
+}
+
+static void handle_line(NSString* line) {
+    NSArray<NSString*>* fields = [line componentsSeparatedByString:@"\t"];
+    if (fields.count < 2)
+        return;
+    NSString* number = fields[0];
+    NSString* command = fields[1];
+    NSString* problem = nil;
+    @try {
+        problem = run_command(command, [fields subarrayWithRange:NSMakeRange(2, fields.count - 2)]);
+    } @catch (NSException* exception) {
+        problem = [NSString stringWithFormat:@"%@: %@", exception.name, exception.reason];
+    }
+    if (problem)
+        say([NSString stringWithFormat:@"== %@ failed: %@", number, one_line(problem)]);
+    else
+        say([NSString stringWithFormat:@"== %@ ok", number]);
+    if ([command isEqualToString:@"quit"])
+        exit(0);
+}
+
+// -- the unit and its window --------------------------------------------
+
+static void show(AUAudioUnit* unit, NSViewController* controller) {
+    gUnit = unit;
+    NSWindow* window = [NSWindow windowWithContentViewController:controller];
+    window.styleMask |= NSWindowStyleMaskResizable;
+    window.title = @"Convolver trial host";
+    window.releasedWhenClosed = NO;
+    // Shown without taking the keys from whichever program has them.
+    [window orderFrontRegardless];
+    NSError* error = nil;
+    if ([unit allocateRenderResourcesAndReturnError:&error]) {
+        AVAudioFormat* format = [unit.outputBusses objectAtIndexedSubscript:0].format;
+        say([NSString stringWithFormat:@"started: %.0f Hz, %u output channels", format.sampleRate, format.channelCount]);
+    } else {
+        say([NSString stringWithFormat:@"not started: allocateRenderResources failed: %@", error.localizedDescription]);
+    }
+    // A view in another process sizes itself after the window shows.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        gWindow = window;
+        const NSSize content = window.contentLayoutRect.size;
+        say([NSString stringWithFormat:@"window: content %.0f x %.0f", content.width, content.height]);
+        say([NSString stringWithFormat:@"READY pid=%d", getpid()]);
+    });
+}
+
+int main(int argc, const char** argv) {
+    @autoreleasepool {
+        setvbuf(stdout, NULL, _IOLBF, 0);
+        NSMutableArray<NSString*>* arguments = [NSMutableArray array];
+        for (int i = 1; i < argc; ++i)
+            [arguments addObject:@(argv[i])];
+        NSArray<NSString*>* codes = arguments.count > 0 ? [arguments[0] componentsSeparatedByString:@","] : @[];
+        if (codes.count != 3)
+            fail(@"usage: trial_host TYPE,SUBTYPE,MANUFACTURER [--out-of-process] [--seconds N]");
+        const BOOL outOfProcess = [arguments containsObject:@"--out-of-process"];
+        double seconds = 600;
+        const NSUInteger at = [arguments indexOfObject:@"--seconds"];
+        if (at != NSNotFound) {
+            seconds = at + 1 < arguments.count ? arguments[at + 1].doubleValue : 0;
+            if (seconds <= 0)
+                fail(@"--seconds takes a number of seconds");
+        }
+
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        AudioComponentDescription description = {0};
+        description.componentType = four_character_code(codes[0]);
+        description.componentSubType = four_character_code(codes[1]);
+        description.componentManufacturer = four_character_code(codes[2]);
+        say([NSString stringWithFormat:@"making the unit %@ %@", arguments[0],
+                                       outOfProcess ? @"out of process" : @"in process"]);
+        [AUAudioUnit instantiateWithComponentDescription:description
+                                                 options:outOfProcess ? kAudioComponentInstantiation_LoadOutOfProcess
+                                                                      : kAudioComponentInstantiation_LoadInProcess
+                                       completionHandler:^(AUAudioUnit* unit, NSError* error) {
+                                         if (!unit)
+                                             fail([NSString stringWithFormat:@"cannot instantiate the unit: %@", error]);
+                                         [unit requestViewControllerWithCompletionHandler:^(
+                                                   NSViewController* controller) {
+                                           dispatch_async(dispatch_get_main_queue(), ^{
+                                             if (!controller)
+                                                 fail(@"the unit gave no view controller");
+                                             show(unit, controller);
+                                           });
+                                         }];
+                                       }];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), dispatch_get_main_queue(),
+                       ^{
+                         say([NSString stringWithFormat:@"trial_host: its %.0f seconds are up", seconds]);
+                         exit(0);
+                       });
+
+        // Commands, a line each; the end of the input ends the program.
+        NSMutableData* pending = [NSMutableData data];
+        NSFileHandle.fileHandleWithStandardInput.readabilityHandler = ^(NSFileHandle* input) {
+          NSData* data = input.availableData;
+          if (data.length == 0) {
+              input.readabilityHandler = nil;
+              dispatch_async(dispatch_get_main_queue(), ^{
+                say(@"trial_host: its commands ended");
+                exit(0);
+              });
+              return;
+          }
+          [pending appendData:data];
+          for (;;) {
+              const NSRange end = [pending rangeOfData:[NSData dataWithBytes:"\n" length:1]
+                                               options:0
+                                                 range:NSMakeRange(0, pending.length)];
+              if (end.location == NSNotFound)
+                  break;
+              NSString* line = [[NSString alloc] initWithData:[pending subdataWithRange:NSMakeRange(0, end.location)]
+                                                     encoding:NSUTF8StringEncoding];
+              [pending replaceBytesInRange:NSMakeRange(0, end.location + 1) withBytes:NULL length:0];
+              if (line.length)
+                  dispatch_async(dispatch_get_main_queue(), ^{
+                    handle_line(line);
+                  });
+          }
+        };
+        [NSApp run];
+    }
+    return 0;
+}

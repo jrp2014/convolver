@@ -1,44 +1,42 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 # HOST-31: one run, on a Mac, of the trial for an unattended release smoke
-# test. It asks nothing once it has started: it fetches scripts/smoke/trial.py
-# and its tools from COMMIT, compiles the two Swift tools, downloads the
+# test. It asks nothing, of you or of macOS: it fetches scripts/smoke/trial.py
+# and its tools from COMMIT, compiles the two small tools, downloads the
 # release whose plug-in is installed (for its examples and bin/convolver),
-# runs the trial in REAPER and with the installed Audio Unit, and leaves a
-# ZIP of what it found. It installs nothing. Everything it writes is in a
-# folder it makes itself, but for one copy of an example in a new folder in
-# Downloads, which the trial removes again, and Convolver's own Recent
-# Filters list, which it puts back as it was. REAPER runs with settings of
-# its own in that folder, not yours (scripts/smoke/trial.py says what else
-# the trial leaves alone).
+# runs the trial in REAPER and with the installed Audio Unit in a host of
+# its own, and leaves a ZIP of what it found. It installs nothing and writes
+# nothing outside a folder it makes itself; Convolver's own Recent Filters
+# list, which a filter chosen in any host joins, is put back as it was.
+# REAPER runs with settings of its own in that folder, not yours
+# (scripts/smoke/trial.py says what else the trial leaves alone).
 #
 # Usage:  bash smoke_trial.sh COMMIT [FOLDER]
 # COMMIT is the commit of this repository the tools come from. FOLDER is the
 # folder for everything, which must not exist yet (default: a dated folder
-# in your home folder, which an Audio Unit hosted out of process can read,
-# unlike Downloads). The ZIP is trial-results.zip in FOLDER and holds only
-# the files named at the end of this script: the log, the results, REAPER's
-# projects and output, and the pictures and accessibility trees of the
-# window that shows Convolver. FOLDER is left for you to delete.
+# in your home folder). The ZIP is trial-results.zip in FOLDER and holds
+# only the files named at the end of this script: the log, the results,
+# REAPER's projects and output, and the pictures and accessibility text of
+# the window that shows Convolver. FOLDER is left for you to delete.
 #
-# The window parts need two macOS permissions for the program this runs
-# under (Terminal): Accessibility, to read and work another program's
-# window and send it keys, and Screen Recording, for the pictures. When one
-# is missing the script has macOS ask for it and stops; allow it in System
-# Settings > Privacy & Security, then run the command again (with a FOLDER,
-# name another: the first one exists by then). Terminal keeps both
-# permissions afterwards, until you take them away there.
+# It needs no permission to control other programs (Accessibility, or
+# System & App Protection Override from macOS 27.3): it sends no key to
+# another program and presses nothing in one. Convolver's window is worked
+# in the trial's own host, from inside that program. Pictures of the window
+# in REAPER are taken only where the program this runs under (Terminal)
+# already may (Screen & System Audio Recording), and left out otherwise.
 # CONVOLVER_TRIAL_REAPER names REAPER's program when it is not in
 # /Applications, and CONVOLVER_TRIAL_VERSION the release to download when
 # it is not the installed plug-in's. CONVOLVER_TRIAL_ALL_PICTURES=1 is for
-# a test machine: it adds pictures of file dialogs, and of the whole screen
-# when REAPER does not answer, which can show other folders and windows.
+# a test machine: it adds pictures of REAPER's window while it has another
+# open, and of the whole screen when REAPER does not answer, which can show
+# other folders and windows.
 #
-# Do not use the Mac while it runs (about ten minutes): it presses real
-# keys, and a part of the trial ends, failed, when another program comes to
-# the front. It plays three seconds of quiet clicks through the Mac's
-# sound output. Quit REAPER first.
-# Exit status: 0 the trial ran, 2 it could not start, 3 a permission is missing.
+# It takes under ten minutes. REAPER and a small window open and close by
+# themselves; it plays three seconds of quiet clicks through the Mac's
+# sound output, whose sample rate REAPER changes meanwhile and the trial
+# puts back. Quit REAPER first.
+# Exit status: 0 the trial ran, 2 it could not start.
 set -u
 REPO=jrp2014/convolver
 COMMIT=${1:-}
@@ -79,7 +77,7 @@ say "Convolver smoke trial (HOST-31), tools from $COMMIT, in $DIR"
 run sw_vers
 run uname -m
 
-for name in reaper_check.py reaper/common.lua reaper/serve.lua smoke/trial.py smoke/window_tool.swift smoke/au_host.swift; do
+for name in reaper_check.py reaper/common.lua reaper/serve.lua smoke/trial.py smoke/window_tool.swift smoke/trial_host.m; do
   if ! curl -fsSL "https://raw.githubusercontent.com/$REPO/$COMMIT/scripts/$name" -o "$TOOLS/$name"; then
     say "Could not fetch scripts/$name from $COMMIT. Nothing was run."
     exit 2
@@ -87,28 +85,22 @@ for name in reaper_check.py reaper/common.lua reaper/serve.lua smoke/trial.py sm
 done
 
 WINDOW_TOOL="$TOOLS/window_tool"
-AU_HOST="$TOOLS/au_host"
-# For tests/smoke_trial_tests.py, which has no Swift compiler: without the
-# window tool nothing answers what REAPER asks on a first start on a Mac.
+TRIAL_HOST="$TOOLS/trial_host"
+# For tests/smoke_trial_tests.py, where there is no compiler for the tools.
 if [ "${CONVOLVER_TRIAL:-}" = script-only ]; then
   say "CONVOLVER_TRIAL=script-only: the window parts are left out."
   WINDOW_TOOL=""
-  AU_HOST=""
+  TRIAL_HOST=""
 else
   if ! run xcrun swiftc -O -o "$WINDOW_TOOL" "$TOOLS/smoke/window_tool.swift" ||
-    ! run xcrun swiftc -O -o "$AU_HOST" "$TOOLS/smoke/au_host.swift"; then
-    say "The Swift tools did not compile (they need Xcode's command-line tools: xcode-select --install)."
+    ! run xcrun clang -fobjc-arc -O -o "$TRIAL_HOST" "$TOOLS/smoke/trial_host.m" \
+      -framework AppKit -framework AudioToolbox -framework CoreAudioKit -framework AVFoundation; then
+    say "The tools did not compile (they need Xcode's command-line tools: xcode-select --install)."
     say "Nothing was run."
     exit 2
   fi
-  if ! run "$WINDOW_TOOL" permissions ask; then
-    say ""
-    say "A permission is missing for the program this runs under (Terminal), and macOS has been asked to offer it."
-    say "In System Settings > Privacy & Security, turn it on under Accessibility (screen=yes accessibility=no above)"
-    say "or under Screen & System Audio Recording (screen=no). If macOS asks to quit and reopen it, do."
-    say "Then run the same command again (with a folder named, name another). Nothing was run."
-    exit 3
-  fi
+  # Told, not asked for: the trial leaves out what it may not do.
+  run "$WINDOW_TOOL" permissions
 fi
 
 REAPER=${CONVOLVER_TRIAL_REAPER:-/Applications/REAPER.app/Contents/MacOS/REAPER}
@@ -153,22 +145,13 @@ fi
 
 arguments=(--package "$DIR/$PACKAGE" --folder "$DIR/results" --reaper "$REAPER")
 if [ -n "$WINDOW_TOOL" ]; then
-  arguments+=(--window-tool "$WINDOW_TOOL" --au-tool "$AU_HOST")
+  arguments+=(--window-tool "$WINDOW_TOOL" --host-tool "$TRIAL_HOST")
 fi
 if [ "${CONVOLVER_TRIAL_ALL_PICTURES:-}" = 1 ]; then
   arguments+=(--all-pictures)
 fi
-# The trial copies one example into Downloads. Reading that folder now
-# brings up macOS's question about it, if it has one, while someone is there.
-if [ -z "$WINDOW_TOOL" ]; then
-  :
-elif ls "$HOME/Downloads" >/dev/null 2>&1; then
-  say "Downloads can be read."
-else
-  say "Downloads cannot be read from here: the trial will leave out its check of a filter chosen there."
-fi
 say ""
-say "Running the trial. Leave the Mac alone until it says it has finished."
+say "Running the trial. REAPER and a small window open and close by themselves; it says when it has finished."
 run caffeinate -dims python3 "$TOOLS/smoke/trial.py" "${arguments[@]}"
 STATUS=$?
 say "The trial ended with status $STATUS."
@@ -178,7 +161,7 @@ say "The trial ended with status $STATUS."
 # without being named here.
 cd "$DIR" || exit 2
 files=(trial-log.txt)
-for path in results/trial-results.tsv results/convolver-log.txt results/au-host.txt \
+for path in results/trial-results.tsv results/convolver-log.txt results/host-output.txt results/remote-output.txt \
   results/reaper-serve.log results/*.rpp results/pictures/*.png results/trees/*.txt; do
   if [ -f "$path" ] && [ ! -L "$path" ]; then
     files+=("$path")

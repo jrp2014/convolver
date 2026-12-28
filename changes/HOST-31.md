@@ -4,14 +4,15 @@
 ## For contributors
 
 - Host testing (HOST-31): a trial of an unattended release smoke test.
-  `scripts/smoke_trial.sh` runs once on a Mac and asks nothing: REAPER
-  does a script's commands one at a time (`scripts/reaper/serve.lua`), so
-  renders at 48, 96 and 44.1 kHz, a reopened project, six outputs and Undo
-  are measured instead of asked about; `scripts/smoke/window_tool.swift`
-  captures Convolver's window alone, reads and works it through
-  accessibility and sends it real key presses; and
-  `scripts/smoke/au_host.swift` shows the Audio Unit's window out of
-  process, as GarageBand hosts it. The smoke test itself is unchanged. See
+  `scripts/smoke_trial.sh` runs once on a Mac, asks nothing and needs no
+  macOS permission to control other programs: REAPER does a script's
+  commands one at a time (`scripts/reaper/serve.lua`), so renders at 48 and
+  96 kHz, a reopened project, six outputs and Undo are measured instead
+  of asked about, and its window with Convolver is pictured; and
+  `scripts/smoke/trial_host.m`, a host of the trial's own for the installed
+  Audio Unit, works Convolver's window from inside its own process (the
+  views, a dropped filter, the Gain box's keys, a list at three sample
+  rates). The smoke test itself is unchanged. See
   the [plan](../docs/project/plans/2026-12-28-unattended-smoke-test.md) and
   [trial of an unattended run](../docs/develop/host-testing.md#trial-of-an-unattended-run).
 
@@ -24,3 +25,9 @@
   each its own pull request. `scripts/mac_smoke.sh` stays the script he
   runs, and his Mac smoke of every release stays. See the
   [plan](../docs/project/plans/2026-12-28-unattended-smoke-test.md).
+- **28 December 2026.** The unattended run uses no macOS permission to
+  control other programs (Accessibility; from macOS 27.3 System & App
+  Protection Override). jrp asked for that when the trial first ran on
+  macOS 27.3.1: Convolver's window is worked in a host of the run's own,
+  from inside that program, and a click on the window in REAPER or
+  GarageBand stays with the person.

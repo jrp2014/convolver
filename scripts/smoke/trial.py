@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """A trial of the unattended release smoke test (HOST-31), for one run on a Mac.
 
-It asks nothing. It records whether a script can do what the smoke test's
-questions ask a person to do:
+It asks nothing, and it needs no macOS permission to control other
+programs: it sends no key to one and presses nothing in one's window. It
+records whether a script can do what the smoke test's questions ask a
+person to do:
 
 1. In REAPER, through scripts/reaper/serve.lua (one REAPER, a command at a
    time): a filter rendered at its own rate and compared with the
@@ -11,14 +13,17 @@ questions ask a person to do:
    the rate is back, a 96 kHz filter against REAPER's own resampling of the
    clip, the project reopened, the crossover on six outputs, and what
    REAPER's Undo holds after a parameter set from a script.
-2. With --window-tool (a Mac): Convolver's window in REAPER captured by its
-   window number, read and worked through accessibility (the Show bar, the
-   Gain box with real key presses, Gain mode and REAPER's Undo), a
-   configuration list chosen through Choose File… and then rendered at
-   three rates, and the window resized.
-3. With --au-tool too: the Audio Unit's window hosted out of process, as
-   GarageBand hosts it, with a filter chosen from the installed examples
-   and from a new folder in Downloads.
+2. With --window-tool (a Mac): Convolver's window in REAPER, opened by the
+   script and captured by its window number, where the program this runs
+   under may take pictures of other programs' windows (Screen & System
+   Audio Recording); where it may not, the pictures are left out.
+3. With --host-tool (a Mac): the installed Audio Unit in
+   scripts/smoke/trial_host.m, a host of the trial's own that works the
+   unit's window from inside its own process: the Show bar, a filter
+   dropped on the window, the Gain box with key presses, Gain mode, a
+   filter for another sample rate, a configuration list at three rates and
+   the window resized; then the same unit's window out of process, as
+   GarageBand hosts it, which can be shown but not worked.
 
 Everything goes into FOLDER, which the trial makes and which must not exist
 yet: trial-results.tsv (one line a finding), the renders, pictures/, trees/
@@ -28,21 +33,18 @@ whatever it found; 2 when it could not start.
 What it leaves alone. REAPER runs with settings of its own, in
 FOLDER/reaper-profile, where the installed Convolver.vst3 is the one VST
 plug-in it is shown: REAPER's ordinary settings, its recent projects and its
-other plug-ins are neither read nor changed. What REAPER asks on a first
-start with new settings (which sound device) is answered by its own
-button. A key is pressed only while
-the host under test is the program in front. When REAPER stops answering,
-or a file dialog does not open or stays open after its path was typed, the
-trial sends it nothing more, stops it without asking it to save, and runs no further part
-in it. The one thing written outside FOLDER is a copy of a filter and the
-files it names in a new folder in Downloads, which the Audio Unit part
-removes again, file by file, also when the trial is interrupted.
+other plug-ins are neither read nor changed. On a Mac those settings name
+the default sound output and no input, so that REAPER does not ask which
+sound device to use. When REAPER or the trial's own host stops answering,
+the trial sends it nothing more, stops it (REAPER without asking it to
+save), and runs no further part in it. Nothing is written outside FOLDER.
 Convolver's own Recent Filters list and Response view choices, which a
 filter or a view chosen in the window changes for every host, are put back
 as they were once the hosts have stopped, and so are the sample rates of
 the Mac's default sound output and input, which REAPER sets to the rate of
-what it renders. No picture or accessibility text is taken while a host has
-another window open, since a file dialog shows other folders.
+what it renders. No picture of REAPER's windows is taken while it has
+another window open besides Convolver's, since a dialog can show other
+folders.
 
     python3 trial.py --package UNZIPPED_PACKAGE --folder NEW_FOLDER [--reaper PROGRAM]
 """
@@ -56,7 +58,6 @@ import signal
 import struct
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -91,23 +92,17 @@ VST_SETTINGS = 837 | 8192 | 32768
 # The files Convolver's window keeps for every host: the Recent Filters list
 # and the Response view's choices and size.
 WINDOW_SETTINGS = ('recent-filters.txt', 'response-view.txt')
-# window_tool's exit status when another program is in front: it sent no key.
-NOT_IN_FRONT = 4
 # The window level of a program's alerts and modal panels on a Mac (its
 # main window is at 0, floating windows at 1 to 3).
 ALERT_LEVEL = 8
-# Seconds a file dialog is waited for, and the size in points from which
-# another window of the host counts as one.
-DIALOG_WAIT = 12
+# The size in points from which another window of the host counts as a
+# dialog.
 DIALOG_SIZE = (300, 200)
-# window_tool's exit status when no window asks what `answer` was given.
-NOT_ASKED = 3
-# What REAPER asks on a first start with new settings, by words of the
-# question, and the answer that lets it go on to the script: asked which
-# sound device to use, it is left with none chosen.
-FIRST_START = (('You have not yet selected an audio device', 'No'),)
-# What the copy in Downloads may hold: an example is a few small files.
-COPY_FILES, COPY_BYTES = 32, 64 << 20
+# REAPER on a Mac asks which sound device to use, and runs no script until
+# it is answered, unless its settings hold a block size and a name for the
+# input and the output device (read from REAPER 7.86's own program). A name
+# that begins "<default" is the system's default device, and "<none>" none.
+MAC_SOUND = ('coreaudiobs=512', 'coreaudioindevnew=<none>', 'coreaudiooutdevnew=<default system output>')
 
 
 def convolver_log():
@@ -135,15 +130,11 @@ class Results:
 
 
 class RefusedError(Exception):
-    """REAPER's script answered a command with an error."""
+    """A host answered a command with an error."""
 
 
 class StoppedError(Exception):
-    """REAPER gave no answer in time, or exited: nothing more is asked of it."""
-
-
-class NotInFrontError(Exception):
-    """Another program was in front when a key was to be pressed: none was."""
+    """A host gave no answer in time, or exited: nothing more is asked of it."""
 
 
 def window_settings_files():
@@ -243,8 +234,9 @@ def private_profile(folder, settings=()):
     """Settings of REAPER's own for this run, in a new folder: (its
     reaper.ini, the bundle REAPER is shown or None). The one folder REAPER
     scans for VST plug-ins holds a link to the installed Convolver.vst3, so
-    that it loads the installed plug-in and looks at no other. `settings`
-    are further KEY=VALUE lines (a sound device for a machine without one)."""
+    that it loads the installed plug-in and looks at no other. On a Mac the
+    settings name the sound devices (MAC_SOUND). `settings` are further
+    KEY=VALUE lines (a sound device for a machine without one)."""
     profile = folder / 'reaper-profile'
     plug_ins = profile / 'vst3'
     plug_ins.mkdir(parents=True)
@@ -258,6 +250,8 @@ def private_profile(folder, settings=()):
     lines.append(f'vstfullstate={VST_SETTINGS}')
     # No look on the network for a newer REAPER, which can end in a dialog.
     lines.append('verchk=0')
+    if sys.platform == 'darwin':
+        lines.extend(MAC_SOUND)
     ini = profile / 'reaper.ini'
     ini.write_text('\n'.join(['[REAPER]', *lines, *settings]) + '\n', encoding='utf-8')
     return ini, bundle
@@ -265,9 +259,6 @@ def private_profile(folder, settings=()):
 
 class Session:
     """One REAPER process running serve.lua, which does a command at a time."""
-
-    # Seconds between looks at what REAPER asks while it starts.
-    look = 3
 
     def __init__(self, reaper, folder, name='serve', arguments=('-new',), profile=None, *, started=True):
         self.folder = folder
@@ -313,11 +304,10 @@ class Session:
                 self.close(ask=False)
                 raise
 
-    def started(self, timeout=90, meanwhile=None):
-        """Waits for the script's first answer, calling `meanwhile` every
-        few seconds until it comes. The caller stops REAPER (close) when
-        this raises."""
-        self.wait(0, timeout, meanwhile)
+    def started(self, timeout=90):
+        """Waits for the script's first answer. The caller stops REAPER
+        (close) when this raises."""
+        self.wait(0, timeout)
 
     def last_start_message(self):
         try:
@@ -328,9 +318,8 @@ class Session:
             f'the last of its {len(lines)} start-up message(s): {lines[-1][:200]!r}' if lines else 'no start-up message'
         )
 
-    def wait(self, number, timeout, meanwhile=None):
+    def wait(self, number, timeout):
         end = time.monotonic() + timeout
-        look = time.monotonic() + self.look
         while time.monotonic() < end:
             try:
                 fields = self.answer.read_text(encoding='utf-8').rstrip('\n').split('\t')
@@ -343,9 +332,6 @@ class Session:
                 return values
             if self.process.poll() is not None:
                 raise StoppedError(f'REAPER exited (status {self.process.returncode}) before answering')
-            if meanwhile and time.monotonic() >= look:
-                meanwhile()
-                look = time.monotonic() + self.look
             time.sleep(0.05)
         raise StoppedError(f'no answer within {timeout} s: REAPER did not run the script, or stopped at a dialog')
 
@@ -462,58 +448,29 @@ def run(command, timeout=120):
     return finished.returncode, (finished.stdout + finished.stderr).strip()
 
 
-def filter_files(source):
-    """A configuration file and the files beside it that it names on a line
-    of their own (its impulse responses): what a copy of the filter needs,
-    and nothing else that happens to be in its folder."""
-    named = {line.strip() for line in source.read_text(encoding='utf-8', errors='replace').splitlines()}
-    beside = [
-        item
-        for item in sorted(source.parent.iterdir())
-        if item != source and item.name in named and item.is_file() and not item.is_symlink()
-    ]
-    return [source, *beside]
-
-
-def remove_if_empty(folder):
-    """Removes a folder that holds nothing; says why when it could not."""
-    try:
-        folder.rmdir()
-    except FileNotFoundError:
-        return None
-    except OSError as error:
-        return str(error)
-    return None
-
-
 def preset_of(example):
     return example / f'{example.name}.vstpreset'
 
 
 class Window:
-    """A host's windows through window_tool: pictures, accessibility, keys."""
+    """A host's windows as macOS lists them, and pictures of the one that
+    shows Convolver. Nothing in them is read or worked: that would need the
+    permission to control other programs."""
 
-    def __init__(self, tool, pid, results, folder, prefix, *, own_dialogs=True, all_pictures=False):
+    def __init__(self, tool, pid, results, folder, prefix, *, all_pictures=False):
         self.program, self.pid, self.results, self.folder, self.prefix = tool, pid, results, folder, prefix
-        # Pictures of file dialogs too: they show whichever folder the dialog
-        # opened at and Finder's sidebar, so only a test machine takes them.
+        # Pictures also while the host has another window open, which can
+        # show other folders: only a test machine takes them.
         self.all_pictures = all_pictures
-        # Whether a file dialog is a window of the host itself (REAPER), where
-        # it can be seen before a path is typed; a unit hosted in another
-        # process shows its dialog from there.
-        self.own_dialogs = own_dialogs
         # The host's windows from before it showed Convolver's.
         self.known = {}
-
-    def tool(self, *arguments, timeout=60):
-        status, text = run([self.program, *arguments], timeout=timeout)
-        if status == NOT_IN_FRONT:
-            raise NotInFrontError(text)
-        return status, text
+        _, self.permissions = run([tool, 'permissions'], timeout=30)
+        # Whether the program this runs under may take pictures of other programs' windows.
+        self.pictures = 'screen=yes' in self.permissions
 
     def numbers(self):
         """The host's windows as window_tool lists them: {number: fields}."""
-        status, text = self.tool('windows', self.pid)
+        status, text = run([self.program, 'windows', self.pid], timeout=60)
         found = {}
         if status == 0:
             for line in text.splitlines():
@@ -524,10 +481,9 @@ class Window:
 
     def shown(self):
         """The number of the largest window on screen that the host has
-        gained since `known`, below the level of its alerts: Convolver's,
-        whichever number it has now (a host that closes it on Escape gives it
-        a new one when it reopens). REAPER on a Mac floats a plug-in's window
-        one level above its main window."""
+        gained since `known`, below the level of its alerts: Convolver's.
+        REAPER on a Mac floats a plug-in's window one level above its main
+        window."""
         best, area = None, 0
         for number, fields in self.numbers().items():
             try:
@@ -556,25 +512,26 @@ class Window:
                 found.append(fields)
         return found
 
-    def alone(self, key):
-        """Whether Convolver's window can be shown: not while the host has
-        another window open over it (unless --all-pictures)."""
-        others = [] if self.all_pictures else self.others()
-        if others:
-            self.results.add(
-                f'{self.prefix}.{key}',
-                'fail',
-                f'not taken: the host has another window open, which may show other folders: {others}',
-            )
-        return not others
-
     def picture(self, name, number=None):
-        """A picture of the host's window `number`, by default Convolver's."""
-        if number is None and not self.alone(f'picture.{name}'):
-            return False
+        """A picture of the host's window `number`, by default Convolver's:
+        not without the permission for pictures, and not while the host has
+        another window open over it (unless --all-pictures)."""
+        key = f'{self.prefix}.picture.{name}'
+        if not self.pictures:
+            return self.results.add(
+                key,
+                'skip',
+                'not taken: the program this runs under may not take pictures of other programs '
+                f'(Screen & System Audio Recording; {self.permissions})',
+            )
+        others = [] if number or self.all_pictures else self.others()
+        if others:
+            return self.results.add(
+                key, 'fail', f'not taken: the host has another window open, which may show other folders: {others}'
+            )
         number = number or self.shown()
         if number is None:
-            return self.results.add(f'{self.prefix}.picture.{name}', 'fail', 'the host shows no window to take')
+            return self.results.add(key, 'fail', 'the host shows no window to take')
         pictures = self.folder / 'pictures'
         pictures.mkdir(exist_ok=True)
         path = pictures / f'{self.prefix}-{name}.png'
@@ -584,114 +541,187 @@ class Window:
         if size:
             _, sips = run([SIPS, '-g', 'pixelWidth', '-g', 'pixelHeight', path])
             detail += ', ' + ' '.join(sips.split()[-4:])
-        return self.results.check(
-            f'{self.prefix}.picture.{name}', status == 0 and size > 0, detail + (f'; {text}' if text else '')
+        return self.results.check(key, status == 0 and size > 0, detail + (f'; {text}' if text else ''))
+
+
+class OwnHost:
+    """trial_host with the installed Audio Unit: a command at a time on its
+    standard input, its answers read from what it writes. It works the
+    unit's window from inside its own process, which needs no permission."""
+
+    # Seconds an answer is waited for, and seconds Status must hold still.
+    patience = 30
+    still = 1.0
+
+    def __init__(self, tool, results, folder, prefix, *, out_of_process=False, seconds=420):
+        self.results, self.folder, self.prefix = results, folder, prefix
+        self.output = folder / f'{prefix}-output.txt'
+        self.number = 0
+        self.log = self.output.open('wb')
+        self.process = subprocess.Popen(
+            [tool, AU_CODES, '--seconds', str(seconds), *(['--out-of-process'] if out_of_process else [])],
+            stdin=subprocess.PIPE,
+            stdout=self.log,
+            stderr=subprocess.STDOUT,
         )
 
-    def new_pictures(self, before, name):
-        """A picture of each window the host has gained since `before`."""
-        for index, number in enumerate(number for number in self.numbers() if number not in before):
-            self.picture(f'{name}-{index + 1}', number)
+    def text(self, start=0):
+        return self.output.read_bytes()[start:].decode('utf-8', 'replace')
 
-    def tree(self, name, title='Convolver'):
-        if title == 'Convolver' and not self.alone(f'tree.{name}'):
+    def ready(self, timeout=100):
+        """What the host wrote until its window was up, or until it gave up."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end and self.process.poll() is None and 'READY' not in self.text():
+            time.sleep(0.25)
+        return self.text()
+
+    def call(self, command, *arguments):
+        """The lines the host answers a command with. RefusedError when it
+        could not do it; StoppedError when it gave no answer, after which it
+        is sent nothing more."""
+        self.number += 1
+        fields = [str(self.number), command, *(str(argument) for argument in arguments)]
+        if any('\t' in field or '\n' in field for field in fields):
+            raise RefusedError(f'{command}: a tab or a line break cannot be sent: {fields[2:]}')
+        start = self.output.stat().st_size
+        try:
+            self.process.stdin.write(('\t'.join(fields) + '\n').encode('utf-8'))
+            self.process.stdin.flush()
+        except (OSError, ValueError) as error:
+            raise StoppedError(f'the host took no command "{command}": {error}') from error
+        mark = f'== {self.number} '
+        end = time.monotonic() + self.patience
+        while time.monotonic() < end:
+            lines = self.text(start).split('\n')[:-1]  # Whole lines only.
+            for index, line in enumerate(lines):
+                if line.startswith(mark):
+                    outcome = line[len(mark) :]
+                    if outcome != 'ok':
+                        reason = outcome[len('failed: ') :] if outcome.startswith('failed: ') else outcome
+                        raise RefusedError(f'{command}: {reason}')
+                    return lines[:index]
+            if self.process.poll() is not None:
+                raise StoppedError(f'the host exited (status {self.process.returncode}) at the command "{command}"')
+            time.sleep(0.05)
+        raise StoppedError(f'the host gave no answer to "{command}" within {self.patience} s')
+
+    def act(self, key, command, *arguments):
+        try:
+            lines = self.call(command, *arguments)
+        except RefusedError as error:
+            return self.results.add(f'{self.prefix}.{key}', 'fail', str(error))
+        return self.results.add(f'{self.prefix}.{key}', 'pass', ' '.join(lines) or 'done')
+
+    def value(self, label):
+        try:
+            return ' '.join(self.call('value', label)).strip()
+        except RefusedError as error:
+            return f'(not read: {error})'
+
+    def parameters(self):
+        """The unit's parameters as its host reads them: {name: value}."""
+        try:
+            return dict(line.split('=', 1) for line in self.call('parameters') if '=' in line)
+        except RefusedError as error:
+            return {'(not read)': str(error)}
+
+    def settled(self, timeout=15):
+        """Status once it has held still for a second and no longer says it is loading."""
+        end = time.monotonic() + timeout
+        last, since = None, time.monotonic()
+        while time.monotonic() < end:
+            now = self.value('Status')
+            if now != last:
+                last, since = now, time.monotonic()
+            elif time.monotonic() - since >= self.still and 'oading' not in now:
+                break
+            time.sleep(0.25)
+        return last or ''
+
+    def picture(self, name):
+        """The window's content as the host itself draws it into a file."""
+        pictures = self.folder / 'pictures'
+        pictures.mkdir(exist_ok=True)
+        return self.act(f'picture.{name}', 'picture', pictures / f'{self.prefix}-{name}.png')
+
+    def tree(self, name):
+        """What accessibility says of the window, as the host itself reads it."""
+        try:
+            lines = self.call('tree')
+        except RefusedError as error:
+            self.results.add(f'{self.prefix}.tree.{name}', 'fail', str(error))
             return ''
         trees = self.folder / 'trees'
         trees.mkdir(exist_ok=True)
-        status, text = self.tool('tree', self.pid, title)
+        text = '\n'.join(lines)
         (trees / f'{self.prefix}-{name}.txt').write_text(text + '\n', encoding='utf-8')
-        lines = text.count('\n') + 1 if text else 0
         self.results.check(
-            f'{self.prefix}.tree.{name}', status == 0 and lines > 5, f'{lines} lines in trees/{self.prefix}-{name}.txt'
+            f'{self.prefix}.tree.{name}', len(lines) > 5, f'{len(lines)} lines in trees/{self.prefix}-{name}.txt'
         )
         return text
 
-    def act(self, key, *arguments):
-        status, text = self.tool(*arguments)
-        self.results.check(f'{self.prefix}.{key}', status == 0, text or 'done')
-        return status == 0
-
-    def value(self, label):
-        status, text = self.tool('value', self.pid, label)
-        return text.strip() if status == 0 else f'(not read: {text})'
-
     def views(self):
-        """Each view of the Show bar, chosen through accessibility."""
+        """Each view of the Show bar."""
         for view in ('Speakers', 'Details', 'Response'):
             names = (view, 'Outputs') if view == 'Speakers' else (view,)
-            if self.act(f'show.{view}', 'choose', self.pid, 'Show', *names):
-                time.sleep(1.5)
+            if self.act(f'show.{view}', 'choose', 'Show', *names):
+                time.sleep(0.5)
                 self.picture(f'show-{view.lower()}')
                 self.tree(f'show-{view.lower()}')
 
-    def choose_file(self, key, path):
-        """Choose Filter > Choose File…, then the path typed into the dialog."""
-        before = self.numbers()
-        if not self.act(f'{key}.menu', 'choose', self.pid, 'Choose Filter', 'Choose File…', 'Choose File...'):
-            return False
-        # The dialog can take a while to come up (a first one, network folders).
-        end = time.monotonic() + DIALOG_WAIT
-        opened = []
-        while not opened and time.monotonic() < end:
-            time.sleep(0.5)
-            opened = [number for number in self.numbers() if number not in before]
-        time.sleep(1.5)
-        if self.all_pictures:
-            self.new_pictures(before, f'{key}-dialog')
-        if self.own_dialogs and not self.results.check(
-            f'{self.prefix}.{key}.dialog', bool(opened), f'{len(opened)} new window(s) within {DIALOG_WAIT} s'
-        ):
-            # Typed without a dialog, the path would go to the host as shortcuts; and one may yet
-            # open, over whatever is asked of the host next.
-            raise StoppedError(f'Choose File… was chosen and no dialog was seen within {DIALOG_WAIT} s')
-        try:
-            typed = self.act(f'{key}.path', 'path', self.pid, path)
-        except NotInFrontError as error:
-            # The dialog is open and something else is in front: nothing more is typed or asked.
-            raise StoppedError(f'a file dialog was open when another program came to the front: {error}') from error
-        time.sleep(3.0)
-        left = [
-            fields for number, fields in self.numbers().items() if number not in before and fields[2] == 'on-screen'
-        ]
-        self.results.check(f'{self.prefix}.{key}.dialog-closed', not left, f'{len(left)} window(s) still open: {left}')
-        if left:
-            # What is on screen is not what the path was typed for: no more keys, and no more of this host.
-            if self.all_pictures:
-                self.new_pictures(before, f'{key}-left-open')
-            raise StoppedError(f'a window stayed open after the path was typed: {left}')
-        return typed
+    def gain_keys(self):
+        """The Gain box: Return sets what was typed, and Escape puts the old
+        value back."""
+        results, prefix = self.results, self.prefix
 
-    def gain_keys(self, gain, after_second_escape=None):
-        """The Gain box: Return sets what was typed, Escape puts the old value
-        back, and a second Escape is the host's to answer. `gain` reads the
-        gain where the host keeps it."""
-        results, prefix, pid = self.results, self.prefix, self.pid
-        results.add(f'{prefix}.keys.before', 'info', f'box {self.value("Gain (dB)")!r}, host {gain()!r}')
-        if not self.act('keys.focus', 'focus', pid, 'Gain (dB)'):
+        def unit():
+            return self.parameters().get('Gain', '(not read)')
+
+        results.add(f'{prefix}.keys.before', 'info', f'box {self.value("Gain (dB)")!r}, the unit {unit()!r}')
+        if not self.act('keys.focus', 'focus', 'Gain (dB)'):
             return
-        self.act('keys.type-12', 'type', pid, '-12')
-        self.act('keys.return', 'key', pid, 'return')
-        time.sleep(0.8)
+        self.act('keys.type-12', 'type', '-12')
+        self.act('keys.return', 'key', 'return')
+        time.sleep(0.3)
+        box = self.value('Gain (dB)')
         results.check(
             f'{prefix}.keys.return-sets',
-            gain().startswith('-12') and self.value('Gain (dB)').startswith('-12'),
-            f'after -12 and Return the box holds {self.value("Gain (dB)")!r} and the host reads {gain()!r}',
+            box.startswith('-12'),
+            f'after -12 and Return the box holds {box!r} and the unit reads {unit()!r}',
         )
-        self.act('keys.focus-again', 'focus', pid, 'Gain (dB)')
-        self.act('keys.type-3', 'type', pid, '-3')
+        self.act('keys.focus-again', 'focus', 'Gain (dB)')
+        self.act('keys.type-3', 'type', '-3')
         time.sleep(0.3)
         pending = self.value('Gain (dB)')
-        self.act('keys.escape', 'key', pid, 'escape')
-        time.sleep(0.8)
+        self.act('keys.escape', 'key', 'escape')
+        time.sleep(0.3)
+        box = self.value('Gain (dB)')
         results.check(
             f'{prefix}.keys.escape-restores',
-            gain().startswith('-12') and self.value('Gain (dB)').startswith('-12'),
-            f'the box held {pending!r}; after Escape it holds {self.value("Gain (dB)")!r}, the host reads {gain()!r}',
+            pending.startswith('-3') and box.startswith('-12'),
+            f'the box held {pending!r}; after Escape it holds {box!r}, the unit reads {unit()!r}',
         )
-        self.act('keys.escape-again', 'key', pid, 'escape')
-        time.sleep(0.8)
-        if after_second_escape:
-            results.add(f'{prefix}.keys.second-escape', 'info', after_second_escape())
+
+    def close(self, *, ask=True):
+        """Ends the host: asked to quit (`ask`), and stopped if it does not."""
+        try:
+            if ask and self.process.poll() is None:
+                self.process.stdin.write(b'0\tquit\n')
+                self.process.stdin.flush()
+                self.process.wait(timeout=10)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            pass
+        finally:
+            if self.process.poll() is None:
+                self.process.terminate()
+                try:
+                    self.process.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    self.process.kill()
+                    self.process.wait()
+            with contextlib.suppress(OSError, ValueError):
+                self.process.stdin.close()
+            self.log.close()
 
 
 class Trial:
@@ -700,11 +730,10 @@ class Trial:
         self.folder = Path(args.folder).resolve()
         self.reaper = None if args.skip_reaper else reaper_check.find_reaper(args.reaper)
         self.window_tool = args.window_tool
-        self.au_tool = args.au_tool
-        self.au_filter = Path(args.au_filter).resolve() if args.au_filter else None
+        self.host_tool = args.host_tool
+        self.host_filter = Path(args.host_filter).resolve() if args.host_filter else None
         self.all_pictures = args.all_pictures
         self.reaper_settings = tuple(args.reaper_setting)
-        self.said = set()
         self.results = Results(self.folder / 'trial-results.tsv')
         self.cli = self.package / CLI if self.package else None
         self.session = None
@@ -888,12 +917,14 @@ class Trial:
     # -- part 2: Convolver's window in REAPER, on a Mac --------------------
 
     def window(self, track, settings):
+        """The window opened by REAPER's own script and pictured from
+        outside. Nothing in it is pressed: working another program's window
+        needs the permission to control it, which the trial does not use."""
         results, session = self.results, self.session
         window = Window(
             self.window_tool, session.process.pid, results, self.folder, 'window', all_pictures=self.all_pictures
         )
-        _, text = window.tool('permissions')
-        results.add('window.permissions', 'info', text)
+        results.add('window.permissions', 'info', window.permissions)
         before = window.numbers()
         session.call('show', track, 1)
         time.sleep(2.5)
@@ -908,48 +939,8 @@ class Trial:
             results.add('window.all', 'info', ' | '.join(' '.join(fields) for fields in after.values()))
             return
         window.known = before
+        results.add('window.shown', 'info', f'REAPER says of the window: {session.call("shown", track)}')
         window.picture('opened')
-        window.tree('opened')
-        window.views()
-
-        def gain():
-            return session.values('parameters', track).get('Gain', '')
-
-        def open_now():
-            shown = repr(session.call('shown', track))
-            session.call('show', track, 1)
-            time.sleep(1.5)
-            offered = session.call('undo_name')[0]
-            return f'after a second Escape REAPER says of the window: {shown}; Undo offers {offered!r}'
-
-        window.gain_keys(gain, open_now)
-
-        # Gain mode chosen in the window, then REAPER's Undo, a step at a time (E3).
-        def tracked():
-            return {name: value for name, value in session.values('parameters', track).items() if name in SETTINGS}
-
-        base = session.call('undo_name')[0]
-        results.add('window.mode.before', 'info', f'{tracked()}; Undo offers {base!r}')
-        chosen = 0
-        for mode in ('Auto (Estimated)', 'Manual'):
-            if window.act(f'mode.choose.{mode}', 'choose', session.process.pid, 'Gain mode', mode):
-                chosen += 1
-                time.sleep(1.0)
-                results.add(
-                    f'window.mode.after.{mode}', 'info', f'{tracked()}; Undo offers {session.call("undo_name")[0]!r}'
-                )
-        window.picture('after-gain-mode')
-        for step in range(1, chosen + 1):
-            offered = session.call('undo_name')[0]
-            if offered == base:
-                results.add(
-                    f'window.mode.undo.{step}', 'info', f'stopped: Undo offers {offered!r}, as before the choices'
-                )
-                break
-            session.call('undo')
-            time.sleep(0.8)
-            results.add(f'window.mode.undo.{step}', 'info', f'undid {offered!r}: {tracked()}')
-        self.restore(track, settings)
 
         # A filter for another rate, by preset: what the window then shows.
         applied = session.call('preset', track, self.package / preset_of(ECHO_44))[0]
@@ -958,202 +949,141 @@ class Trial:
             'window.wrong-rate', 'info', f'preset applied {applied}; Status: {session.call("status", track)[0]}'
         )
         window.picture('wrong-rate')
-        window.tree('wrong-rate')
 
-        # The window made small and large through accessibility.
-        for label, width, height in (('small', 560, 420), ('large', 1400, 900)):
-            if window.act(f'size.{label}', 'resize', session.process.pid, 'Convolver', width, height):
-                time.sleep(1.5)
-                window.picture(f'size-{label}')
+        # The first filter again, and the window closed by REAPER's script.
+        session.call('preset', track, self.package / preset_of(ECHO))
+        text = session.settled(track)
+        self.restore(track, settings)
+        session.call('show', track, 0)
+        time.sleep(1.5)
+        left = [number for number in new if window.numbers().get(number, ['', '', 'hidden'])[2] == 'on-screen']
+        results.check(
+            'window.closed',
+            text.startswith('Filter loaded') and not left,
+            f'Status with the first filter again: {text}; of the window, still on screen: {left}',
+        )
 
-        self.list_in_window(window, track, settings)
+    # -- part 3: the Audio Unit's window in the trial's own host, on a Mac --
 
-    def list_in_window(self, window, track, settings):
-        """A configuration list chosen through Choose File… (only the window
-        keeps a whole list), then heard at each rate it names (F1 to F3)."""
-        results, session, clip = self.results, self.session, self.package / CLIP
+    def loaded(self, host, key, what, name):
+        """Whether the window says the filter it was given is loaded."""
+        status, shown = host.settled(), host.value('Filter')
+        return self.results.check(
+            key,
+            status.startswith('Loaded') and name in shown,
+            f'{what}: Status: {status}; Filter: {shown}',
+        )
+
+    def own_host(self):
+        """The installed unit in this trial's host, in the host's own
+        process, its window worked from inside it."""
+        results = self.results
+        example = INSTALLED_EXAMPLES / ECHO_44.name / 'filter.cfg'
+        source = self.host_filter or (example if example.exists() else self.package / ECHO_44 / 'filter.cfg')
+        host = OwnHost(self.host_tool, results, self.folder, 'host')
+        finished = False
+        try:
+            text = host.ready()
+            if not results.check('host.window-opened', 'READY' in text, text):
+                return
+            host.picture('opened')
+            host.tree('opened')
+            results.add('host.status.opened', 'info', host.value('Status'))
+            host.views()
+
+            # A filter dropped on the window, as from Finder, at the rate the host starts at.
+            if host.act('drop.filter', 'drop', source):
+                self.loaded(host, 'host.drop.loaded', f'{source} dropped on the window', source.name)
+                host.picture('filter')
+                host.tree('filter')
+
+            host.gain_keys()
+            for mode in ('Auto (Estimated)', 'Manual'):
+                if host.act(f'mode.choose.{mode}', 'choose', 'Gain mode', mode):
+                    time.sleep(0.5)
+                    results.add(
+                        f'host.mode.after.{mode}',
+                        'info',
+                        f'the menu holds {host.value("Gain mode")!r}; the unit: {host.parameters()}',
+                    )
+            host.picture('after-gain-mode')
+
+            # The same filter with the host at another rate: what the window then shows.
+            if host.act('rate.48000', 'rate', 48000):
+                status = host.settled()
+                results.check(
+                    'host.wrong-rate',
+                    not status.startswith('Loaded'),
+                    f'the 44.1 kHz filter with the host at 48 kHz: Status: {status}',
+                )
+                host.picture('wrong-rate')
+                host.tree('wrong-rate')
+
+            if self.package:
+                self.list_in_host(host)
+
+            for label, width, height in (('small', 560, 420), ('large', 1400, 900)):
+                if host.act(f'size.{label}', 'resize', width, height):
+                    time.sleep(0.5)
+                    host.picture(f'size-{label}')
+            results.add('host.parameters', 'info', str(host.parameters()))
+            finished = True
+        finally:
+            # One that stopped answering, or a run that was interrupted: stopped, and sent nothing more.
+            host.close(ask=finished)
+
+    def list_in_host(self, host):
+        """A configuration list dropped on the window (only the window keeps
+        a whole list), then the host at each rate the list names and at one
+        it does not."""
+        results = self.results
         work = self.folder / 'audible-list'
         work.mkdir()
         for example in (ECHO, REPEAT):
             shutil.copytree(self.package / example, work / example.name)
         listing = work / 'echo-48k-repeat-96k.txt'
         listing.write_text(f'{ECHO.name}/filter.cfg\n{REPEAT.name}/filter.cfg\n', encoding='utf-8')
-        session.call('render', self.folder, 'list-before', 48000, 2, timeout=120)  # the project back at 48 kHz
-        chosen = window.choose_file('list.choose', listing)
-        time.sleep(2.0)
-        text = session.settled(track)
-        window.picture('list-chosen')
-        tree = window.tree('list-chosen')
-        loaded = results.check(
-            'list.loaded',
-            chosen and text.startswith('Filter loaded') and listing.name in tree,
-            f'Status: {text}; the window names the list: {listing.name in tree}',
-        )
-        if not loaded:
+        if not host.act('list.drop', 'drop', listing):
             return
-        self.restore(track, settings)
-        wet48 = self.render('list-48000-wet', 48000)
-        self.matches(
-            'list.48000',
-            wet48,
-            self.expected('list-48000-expected', work / ECHO.name / 'filter.cfg', clip),
-            "the list's echo at 48 kHz",
-        )
-        wet96, dry96 = self.wet_and_dry(track, 'list-96000', 96000)
-        self.matches(
-            'list.96000',
-            wet96,
-            self.expected('list-96000-expected', work / REPEAT.name / 'filter.cfg', dry96),
-            "the list's repeat at 96 kHz, against REAPER's own resampling of the clip",
-        )
-        wet44, dry44 = self.wet_and_dry(track, 'list-44100', 44100)
-        self.silent('list.44100', wet44, dry44, 'no entry for 44.1 kHz')
-        results.add('list.44100-status', 'info', session.call('status', track)[0])
-        window.picture('list-44100')
-        self.matches(
-            'list.48000-again',
-            self.render('list-48000-again', 48000),
-            wet48,
-            'echo again at 48 kHz without choosing the list again',
-        )
-
-        # The project reopened with the list's files moved away (F3).
-        project = self.folder / 'list.rpp'
-        saved = session.call('save', project)[0]
-        moved = work.with_name(work.name + '-moved-away')
-        work.rename(moved)
-        try:
-            opened = session.call('open', project, timeout=60)
-            text = session.settled(track)
-            results.check(
-                'list.reopened',
-                saved == 'yes' and text.startswith('Filter loaded'),
-                f'{opened[0]}: {opened[1]} track(s); Status: {text}',
-            )
-            self.matches(
-                'list.reopened-96000',
-                self.render('list-reopened-96000', 96000),
-                wet96,
-                'repeat at 96 kHz from the project, the files moved away',
-            )
-            self.matches(
-                'list.reopened-48000',
-                self.render('list-reopened-48000', 48000),
-                wet48,
-                'echo at 48 kHz from the project, the files moved away',
-            )
-        finally:
-            moved.rename(work)
-
-    # -- part 3: the Audio Unit's window through Apple's hosting, on a Mac --
-
-    def in_downloads(self, window, source):
-        """The filter chosen from a copy in Downloads, which a unit hosted out
-        of process may not read. The copy is the filter and the files it
-        names, in a folder this makes new, the filter under another name so
-        that the window shows which file it holds. Only what was copied is
-        removed again, however this ends."""
-        results = self.results
-        try:
-            files = filter_files(source)
-            size = sum(item.stat().st_size for item in files)
-            if len(files) > COPY_FILES or size > COPY_BYTES:
-                results.add(
-                    'au.downloads',
-                    'skip',
-                    f'{source} needs {len(files)} files of {size} bytes: more than an example, so not copied',
-                )
-                return
-            made = Path(tempfile.mkdtemp(prefix='convolver-trial-', dir=Path.home() / 'Downloads'))
-        except OSError as error:
-            results.add('au.downloads', 'skip', f'could not make a new folder in Downloads: {error}')
+        if not self.loaded(host, 'host.list.48000', 'the list with the host at 48 kHz', listing.name):
+            host.tree('list-not-loaded')
             return
-        inner = made / source.parent.name
-        copy = inner / f'in-downloads{source.suffix}'
-        copied = []
-        try:
-            inner.mkdir()
-            for item in files:
-                target = copy if item == source else inner / item.name
-                copied.append(target)
-                shutil.copyfile(item, target)
-            window.choose_file('downloads', copy)
+        host.picture('list-48000')
+        tree = host.tree('list-48000')
+        results.check('host.list.named', listing.name in tree, f'accessibility names the list: {listing.name in tree}')
+        if host.act('list.rate.96000', 'rate', 96000):
+            self.loaded(host, 'host.list.96000', 'the list with the host at 96 kHz', listing.name)
+            host.picture('list-96000')
+        if host.act('list.rate.44100', 'rate', 44100):
             results.add(
-                'au.status.downloads',
+                'host.list.44100',
                 'info',
-                f'{copy.name}: Status: {window.value("Status")}; Filter: {window.value("Filter")}',
+                f'no entry for 44.1 kHz: Status: {host.settled()}; Filter: {host.value("Filter")}',
             )
-            window.picture('downloads')
-            window.tree('downloads')
-        except OSError as error:
-            results.add('au.downloads', 'skip', f'could not copy the example into {made}: {error}')
-        finally:
-            for target in copied:
-                target.unlink(missing_ok=True)
-            for folder in (inner, made):
-                left = remove_if_empty(folder)
-                if left:
-                    # Something this did not put there: left where it is.
-                    results.add('au.downloads-left', 'info', f'{folder} was not removed: {left}')
+            host.picture('list-44100')
+        if host.act('list.rate.48000-again', 'rate', 48000):
+            self.loaded(host, 'host.list.48000-again', 'at 48 kHz again without the list dropped again', listing.name)
 
-    def audio_unit(self):
+    def remote_host(self):
+        """The same unit out of process, as GarageBand hosts it: its window
+        comes up and has a size. It can be pictured from outside, where
+        pictures are allowed, but not read or worked."""
         results = self.results
-        example = INSTALLED_EXAMPLES / ECHO_44.name / 'filter.cfg'
-        source = self.au_filter or (example if example.exists() else self.package / ECHO_44 / 'filter.cfg')
-        output = self.folder / 'au-host.txt'
-        with output.open('wb') as log:
-            host = subprocess.Popen([self.au_tool, AU_CODES, '--seconds', '420'], stdout=log, stderr=subprocess.STDOUT)
-            try:
-                end = time.monotonic() + 100
-                while (
-                    time.monotonic() < end
-                    and host.poll() is None
-                    and 'READY' not in output.read_text(encoding='utf-8', errors='replace')
-                ):
-                    time.sleep(0.25)
-                text = output.read_text(encoding='utf-8', errors='replace')
-                if not results.check('au.window-opened', 'READY' in text, text):
-                    return
+        host = OwnHost(self.host_tool, results, self.folder, 'remote', out_of_process=True, seconds=120)
+        finished = False
+        try:
+            text = host.ready()
+            if not results.check('remote.window-opened', 'READY' in text, text):
+                return
+            if self.window_tool:
                 window = Window(
-                    self.window_tool,
-                    host.pid,
-                    results,
-                    self.folder,
-                    'au',
-                    own_dialogs=False,
-                    all_pictures=self.all_pictures,
+                    self.window_tool, host.process.pid, results, self.folder, 'remote', all_pictures=self.all_pictures
                 )
-                found = results.check('au.window-found', window.shown(), f'windows: {list(window.numbers().values())}')
-                if not found:
-                    return
+                time.sleep(1.5)
                 window.picture('opened')
-                window.tree('opened')
-                results.add('au.status.opened', 'info', window.value('Status'))
-
-                window.choose_file('installed', source)
-                results.add(
-                    'au.status.installed',
-                    'info',
-                    f'{source}: {window.value("Status")}; Filter: {window.value("Filter")}',
-                )
-                window.picture('installed')
-                window.tree('installed')
-
-                self.in_downloads(window, source)
-
-                window.gain_keys(lambda: window.value('Gain (dB)'))
-                window.views()
-                if window.act('size.large', 'resize', host.pid, 'Convolver', 1000, 800):
-                    time.sleep(1.5)
-                    window.picture('size-large')
-            finally:
-                if host.poll() is None:
-                    host.terminate()
-                    try:
-                        host.wait(timeout=15)
-                    except subprocess.TimeoutExpired:
-                        host.kill()
-                        host.wait()
+            finished = True
+        finally:
+            host.close(ask=finished)
 
     # -- the run ----------------------------------------------------------
 
@@ -1165,16 +1095,19 @@ class Trial:
         except StoppedError:
             raise
         except RefusedError as error:
-            self.results.add(f'{name}.stopped', 'fail', f'REAPER refused: {error}')
-        except NotInFrontError as error:
-            self.results.add(
-                f'{name}.stopped',
-                'fail',
-                f'another program was in front, so no key was pressed and the rest of this part was not run: {error}',
-            )
+            self.results.add(f'{name}.stopped', 'fail', f'the host refused: {error}')
         except Exception as error:  # noqa: BLE001 (a fault in one part must not lose the parts after it)
             self.results.add(f'{name}.stopped', 'fail', f'{type(error).__name__}: {error}')
         return None
+
+    def host_part(self, name, action):
+        """A part in the trial's own host, which is stopped when it gives no answer."""
+        try:
+            self.part(name, action)
+        except StoppedError as error:
+            self.results.add(
+                f'{name}.stopped', 'fail', f'the host was stopped and the rest of this part was not run: {error}'
+            )
 
     def profile_facts(self, profile, bundle):
         """What REAPER made of its own settings folder: the plug-ins it
@@ -1200,7 +1133,7 @@ class Trial:
         kept = [
             line
             for line in profile.read_text(encoding='utf-8', errors='replace').splitlines()
-            if line.startswith(('vstpath', 'vstfullstate', 'verchk'))
+            if line.startswith(('vstpath', 'vstfullstate', 'verchk', 'coreaudio'))
         ]
         self.results.check(
             'reaper.profile',
@@ -1225,21 +1158,7 @@ class Trial:
             for index, (number, fields) in enumerate(numbers.items()):
                 if fields[2] == 'on-screen':
                     window.picture(f'not-started-{index + 1}', number)
-            window.tree('not-started', 'no window has this title, so all of them')
         self.whole_screen('reaper-not-started')
-
-    def first_start(self):
-        """Answers what REAPER asks on a first start with new settings, in
-        the window that asks it and by its button, not by a key."""
-        if not self.window_tool:
-            return
-        for words, button in FIRST_START:
-            status, text = run([self.window_tool, 'answer', self.session.process.pid, words, button], timeout=30)
-            if status == 0:
-                self.results.add('reaper.first-start', 'info', f'REAPER asked: {text.strip()}')
-            elif status != NOT_ASKED and text not in self.said:
-                self.said.add(text)
-                self.results.add('reaper.first-start', 'info', f'could not look for "{words}": {text.strip()}')
 
     def in_reaper(self):
         results = self.results
@@ -1249,7 +1168,7 @@ class Trial:
             return
         self.session = Session(self.reaper, self.folder, profile=profile, started=False)
         try:
-            self.session.started(meanwhile=self.first_start)
+            self.session.started()
         except (RefusedError, StoppedError) as error:
             try:
                 self.part('reaper.not-started', lambda reason=str(error): self.not_started(reason))
@@ -1318,13 +1237,11 @@ class Trial:
                 self.part('reaper', self.in_reaper)
             else:
                 self.results.add('reaper', 'skip', 'left out with --skip-reaper')
-            if self.au_tool and self.window_tool:
-                try:
-                    self.part('au', self.audio_unit)
-                except StoppedError as error:
-                    self.results.add('au.stopped', 'fail', f'the rest of this part was not run: {error}')
+            if self.host_tool:
+                self.host_part('host', self.own_host)
+                self.host_part('remote', self.remote_host)
             else:
-                self.results.add('au', 'skip', 'needs --au-tool and --window-tool')
+                self.results.add('host', 'skip', 'no --host-tool given')
         finally:
             # The hosts this started are stopped by now: Convolver's own files and the sound
             # devices' rates as they were, also when interrupted.
@@ -1378,12 +1295,15 @@ def main(argv=None):
     )
     parser.add_argument('--reaper', help='the REAPER program (default: /Applications/REAPER.app)')
     parser.add_argument(
-        '--skip-reaper', action='store_true', help='leave out the REAPER parts (with --au-filter, no package is needed)'
+        '--skip-reaper',
+        action='store_true',
+        help='leave out the REAPER parts (with --host-filter, no package is needed)',
     )
     parser.add_argument('--window-tool', help='the compiled scripts/smoke/window_tool.swift (a Mac)')
-    parser.add_argument('--au-tool', help='the compiled scripts/smoke/au_host.swift (a Mac)')
+    parser.add_argument('--host-tool', help='the compiled scripts/smoke/trial_host.m (a Mac)')
     parser.add_argument(
-        '--au-filter', help='the filter the Audio Unit part chooses (default: the installed 44.1 kHz echo)'
+        '--host-filter',
+        help="the 44.1 kHz filter dropped on the Audio Unit's window (default: the installed 44.1 kHz echo)",
     )
     parser.add_argument(
         '--reaper-setting',
@@ -1395,13 +1315,13 @@ def main(argv=None):
     parser.add_argument(
         '--all-pictures',
         action='store_true',
-        help='also take file dialogs, and the whole screen when REAPER does not answer; these can show other '
-        'folders and windows, so this is for a test machine',
+        help="also take REAPER's window while it has another open, and the whole screen when REAPER does not "
+        'answer; these can show other folders and windows, so this is for a test machine',
     )
     args = parser.parse_args(argv)
-    if not args.skip_reaper or not args.au_filter:
+    if not args.skip_reaper or not args.host_filter:
         if not args.package:
-            parser.error('--package is needed (all but --skip-reaper with --au-filter use it)')
+            parser.error('--package is needed (all but --skip-reaper with --host-filter use it)')
         package = Path(args.package)
         needed = (CLI, CLIP, preset_of(ECHO), preset_of(REPEAT), preset_of(ECHO_44), CROSSOVER / 'filter.cfg')
         missing = [str(path) for path in needed if not (package / path).exists()]
@@ -1429,8 +1349,8 @@ def main(argv=None):
     signals = [getattr(signal, name) for name in ('SIGINT', 'SIGTERM', 'SIGHUP') if hasattr(signal, name)]
 
     def interrupted(number, _frame):
-        # The parts' own clean-up runs (the hosts stopped, the copy in Downloads removed, the
-        # lists put back), and a second signal, as a closing terminal sends, does not cut it short.
+        # The parts' own clean-up runs (the hosts stopped, the lists and the sound devices' rates
+        # put back), and a second signal, as a closing terminal sends, does not cut it short.
         for later in signals:
             signal.signal(later, signal.SIG_IGN)
         raise KeyboardInterrupt('Control-C' if number == signal.SIGINT else f'signal {number}')

@@ -138,6 +138,20 @@ jobs:
           "$RUNNER_TEMP/window_tool" sound-rate "$output" 96000 || echo "status $?"
           "$RUNNER_TEMP/window_tool" sound
           sleep 2
+          # The trial must need no permission to control other programs: take the runner's away.
+          echo 'import ApplicationServices' >"$RUNNER_TEMP/trusted.swift"
+          echo 'print("may control other programs:", AXIsProcessTrusted())' >>"$RUNNER_TEMP/trusted.swift"
+          xcrun swiftc -o "$RUNNER_TEMP/trusted" "$RUNNER_TEMP/trusted.swift"
+          "$RUNNER_TEMP/trusted"
+          sudo tccutil reset Accessibility || echo "tccutil status $?"
+          tccutil reset Accessibility || echo "tccutil status $?"
+          "$RUNNER_TEMP/trusted"
+          "$RUNNER_TEMP/window_tool" permissions
+          # The host by itself first, so that a compiler's complaint shows whatever else happens.
+          curl -fsSL "$RAW/trial_host.m" -o "$RUNNER_TEMP/trial_host.m"
+          xcrun clang -fobjc-arc -O -Wall -o "$RUNNER_TEMP/trial_host" "$RUNNER_TEMP/trial_host.m" \
+            -framework AppKit -framework AudioToolbox -framework CoreAudioKit -framework AVFoundation ||
+            echo "trial_host.m did not compile: status $?"
           touch "$RUNNER_TEMP/before-the-trial"
       - name: The trial, by its one command
         if: github.event_name == 'workflow_dispatch'
@@ -147,6 +161,14 @@ jobs:
           D=$(mktemp -d) && curl -fsSL "$SCRIPT" -o "$D/smoke_trial.sh" &&
             bash "$D/smoke_trial.sh" "$GITHUB_SHA" "$RUNNER_TEMP/trial" ||
             echo "the command ended with status $?"
+          "$RUNNER_TEMP/trusted"
+          if [ ! -f "$RUNNER_TEMP/trial/results/trial-results.tsv" ]; then
+            echo "== the tools did not compile: the REAPER part alone"
+            CONVOLVER_TRIAL=script-only bash "$D/smoke_trial.sh" "$GITHUB_SHA" "$RUNNER_TEMP/script-only" ||
+              echo "the command ended with status $?"
+            cat "$RUNNER_TEMP/script-only/results/trial-results.tsv" || true
+            cat "$RUNNER_TEMP/script-only/results/reaper-serve-start.log" || true
+          fi
       - name: What it wrote and what it left alone
         if: always() && github.event_name == 'workflow_dispatch'
         run: |
@@ -178,40 +200,10 @@ jobs:
           cat "$HOME/Library/Application Support/Convolver/recent-filters.txt" || true
           echo "== REAPER's output"; cat trial/results/reaper-serve.log || true
           echo "== REAPER's start-up messages"; cat trial/results/reaper-serve-start.log || true
-          echo "== the Audio Unit host's output"; cat trial/results/au-host.txt || true
+          echo "== the trial's own host"; cat trial/results/host-output.txt || true
+          echo "== the same out of process"; cat trial/results/remote-output.txt || true
           echo "== Convolver log"; cat trial/results/convolver-log.txt || true
           for tree in trial/results/trees/*.txt; do echo "== $tree"; cat "$tree"; done
-          echo "== a key for a program that cannot come to the front (status 4 expected)"
-          sleep 30 &
-          trial/tools/window_tool key $! escape || echo "status $?"
-      - name: The Audio Unit part with a window of another program floating above
-        if: always() && github.event_name == 'workflow_dispatch'
-        run: |
-          cd "$RUNNER_TEMP"
-          {
-            echo 'import AppKit'
-            echo 'let app = NSApplication.shared'
-            echo 'app.setActivationPolicy(.accessory)'
-            echo 'let panel = NSPanel('
-            echo '    contentRect: NSRect(x: 40, y: 40, width: 320, height: 200),'
-            echo '    styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)'
-            echo 'panel.level = .floating'
-            echo 'panel.title = "In the way"'
-            echo 'panel.orderFrontRegardless()'
-            echo 'app.run()'
-          } >in_the_way.swift
-          xcrun swiftc -O -o in_the_way in_the_way.swift
-          ./in_the_way &
-          panel=$!
-          sleep 3
-          "$RUNNER_TEMP/window_tool" windows "$panel" || true
-          python3 trial/tools/smoke/trial.py --package trial/Convolver-1.5.0-macos-arm64 --folder "$RUNNER_TEMP/above" \
-            --skip-reaper --window-tool trial/tools/window_tool --au-tool trial/tools/au_host ||
-            echo "the trial ended with status $?"
-          kill "$panel" || true
-          echo "== results with the window above"; cat above/trial-results.tsv || true
-          echo "== Recent Filters"; cat "$HOME/Library/Application Support/Convolver/recent-filters.txt" || true
-          ls -la "$HOME/Downloads"
       - name: Pictures
         if: always() && github.event_name == 'workflow_dispatch'
         run: |
