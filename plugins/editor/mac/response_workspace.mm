@@ -304,7 +304,7 @@ NSString* legend_title(const LegendEntry& e) {
                 right = std::max(right, text_width(k.label));
     }
     left += 12;
-    right = std::min<CGFloat>(right, 110) + 12 + end_label_sample;
+    right = ceil(end_label_room(right, NSWidth(self.bounds))) + 12 + end_label_sample;
     const CGFloat gap = 10, top = 4, bottom = line + 6;
     const NSRect inside = NSMakeRect(left, top, NSWidth(self.bounds) - left - right,
                                      NSHeight(self.bounds) - top - bottom);
@@ -348,6 +348,22 @@ NSString* legend_title(const LegendEntry& e) {
     return shown;
 }
 
+// The width of the names beside the panel at `r`, 6 points short of the edge.
+- (CGFloat)nameRoom:(NSRect)r {
+    return NSWidth(self.bounds) - NSMaxX(r) - 12 - end_label_sample;
+}
+
+- (NSArray<NSString*>*)cutNames {
+    NSMutableArray<NSString*>* names = [NSMutableArray array];
+    const auto rects = [self panelRects];
+    for (std::size_t n = 0; n < rects.size(); ++n)
+        for (const auto& k : content_.panels[n].curves)
+            if ((k.output || k.colour == CurveColour::band) &&
+                text_width(k.label) > [self nameRoom:rects[n]])
+                [names addObject:ns(k.label)];
+    return names;
+}
+
 - (void)drawRect:(NSRect)dirty {
     static_cast<void>(dirty);
     [[NSColor textBackgroundColor] setFill];
@@ -373,6 +389,13 @@ NSString* legend_title(const LegendEntry& e) {
                 attributes:style];
         return;
     }
+    NSMutableParagraphStyle* cut = [[NSMutableParagraphStyle alloc] init];
+    cut.lineBreakMode = NSLineBreakByTruncatingTail;
+    NSDictionary* name_style = @{
+        NSFontAttributeName : plot_font(),
+        NSForegroundColorAttributeName : [NSColor labelColor],
+        NSParagraphStyleAttributeName : cut
+    };
     const auto rects = [self panelRects];
     const CGFloat hairline = 1 / std::max<CGFloat>(self.window.backingScaleFactor, 1);
     const CGFloat line = ceil(plot_font().ascender - plot_font().descender + plot_font().leading);
@@ -451,8 +474,10 @@ NSString* legend_title(const LegendEntry& e) {
             draw_line(NSMakePoint(NSMaxX(r) + 6, at[i] + line / 2),
                       NSMakePoint(NSMaxX(r) + 18, at[i] + line / 2), 2,
                       curve_colour(k.colour, k.shade), k.dash);
-            draw_label(ns(k.label), NSMakePoint(NSMaxX(r) + 6 + end_label_sample, at[i]),
-                       [NSColor labelColor], NO);
+            // PLUG-132: whole, or ending in an ellipsis before the plot's edge.
+            [ns(k.label) drawInRect:NSMakeRect(NSMaxX(r) + 6 + end_label_sample, at[i],
+                                               [self nameRoom:r], line)
+                     withAttributes:name_style];
         }
         // The landmarks: a dashed line with its words at the top for a
         // crossover; a ring at the point with its words beside it.

@@ -312,6 +312,12 @@ std::vector<double> spread_labels(const std::vector<double>& wanted, double gap,
 std::vector<std::optional<double>> axis_label_places(const std::vector<double>& centres,
                                                      const std::vector<double>& widths, double gap,
                                                      double low, double high);
+// PLUG-132: the room for the names beside the curves of a plot `width` wide
+// (in points): the widest name's, up to 110 points or a quarter of the plot,
+// whichever is more, so a wide window shows a long name whole and a small
+// one keeps its curves. A name with less room than it needs ends in an
+// ellipsis.
+double end_label_room(double widest, double width);
 // The speaker whose curve passes nearest a click: `x` in the panel's units,
 // `y_fraction` from the panel's bottom (0) to its top (1). None when no
 // speaker's curve lies within `tolerance` (a fraction of the height).

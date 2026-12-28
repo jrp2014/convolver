@@ -1668,6 +1668,58 @@ void first_view(const std::filesystem::path& picture) {
     p.terminate();
 }
 
+// PLUG-132: the names beside the plot's curves, as Decay's Show Bands draws
+// them for a named output. Each ends before the plot's edge at every width:
+// whole in a wide window, with an ellipsis in one too small for it.
+void curve_names() {
+    convolver::view::ResponseContent content;
+    convolver::view::PlotPanel panel;
+    panel.y.from = -60;
+    panel.y.to = 0;
+    for (const char* label : {"125 Hz 0.5 s", "Front left, all frequencies"}) {
+        convolver::view::PlotCurve k;
+        k.label = label;
+        k.colour = convolver::view::CurveColour::band;
+        k.x = {0, 1};
+        k.y = panel.curves.empty() ? std::vector<double>{-10, -10} : std::vector<double>{-40, -40};
+        panel.curves.push_back(std::move(k));
+    }
+    content.panels.push_back(std::move(panel));
+    for (const CGFloat width : {400, 528, 1200}) {
+        CONVOLVER_RESPONSE_PLOT* plot =
+            [[CONVOLVER_RESPONSE_PLOT alloc] initWithFrame:NSMakeRect(0, 0, width, 200)];
+        plot.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+        [plot showContent:content];
+        NSBitmapImageRep* drawn = [plot bitmapImageRepForCachingDisplayInRect:plot.bounds];
+        [plot cacheDisplayInRect:plot.bounds toBitmapImageRep:drawn];
+        const double scale = static_cast<double>(drawn.pixelsWide) / width;
+        const auto inked = [&](NSInteger x) {
+            const auto inset = static_cast<NSInteger>(2 * scale);
+            for (NSInteger y = inset; y < drawn.pixelsHigh - inset; ++y) {
+                NSColor* c = [[drawn colorAtX:x
+                                            y:y] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+                if (c.redComponent + c.greenComponent + c.blueComponent < 1.9)
+                    return true;
+            }
+            return false;
+        };
+        auto last = drawn.pixelsWide - static_cast<NSInteger>(2 * scale) - 1;
+        while (last > 0 && !inked(last))
+            --last;
+        const double ends = static_cast<double>(last) / scale;
+        NSArray<NSString*>* cut = plot.cutNames;
+        const std::string at = "curve names: at " + std::to_string(width) + " wide, " +
+                               std::to_string(cut.count) + " cut, the last column at " +
+                               std::to_string(ends);
+        std::cout << at << '\n';
+        require(ends < width - 5 && ends > width - 20, at);
+        if (width == 400)
+            require([cut isEqualToArray:@[ @"Front left, all frequencies" ]], at);
+        if (width == 1200)
+            require(cut.count == 0, at);
+    }
+}
+
 // PLUG-22 with PLUG-23: a 2->6 crossover on a six-channel track has no dry
 // signal, so Mix is dimmed with the report's note under it, and stays
 // disabled across refreshes (reading the settings enables the controls).
@@ -2758,6 +2810,8 @@ int main(int argc, char** argv) {
             window(picture);
             step("first_view");
             first_view(picture);
+            step("curve_names");
+            curve_names();
             step("mix_note");
             mix_note();
             step("outputs_panel");

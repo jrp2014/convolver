@@ -758,6 +758,12 @@ void window_layout() {
     require(axis_label_places({0, 409, 455}, {28, 33, 33}, 4, -4, 459) == Places{-4, {}, 426},
             "an axis label that would touch the last is left out");
     require(axis_label_places({}, {}, 4, 0, 100).empty(), "no axis labels");
+    // PLUG-132: a name keeps its own width where a quarter of the plot, or
+    // 110 points, has room for it.
+    require(end_label_room(48, 528) == 48, "a short name takes more than its width");
+    require(end_label_room(150, 400) == 110, "a small plot gives a long name too much");
+    require(end_label_room(150, 528) == 132, "a long name at the smallest window");
+    require(end_label_room(150, 1200) == 150, "a wide plot cuts a long name");
     // A click near a speaker's curve selects it; far from any, nothing.
     const auto r = analyse_response(crossover());
     ResponseChoices ch;

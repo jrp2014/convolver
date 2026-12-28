@@ -1320,6 +1320,10 @@ std::vector<std::optional<double>> axis_label_places(const std::vector<double>& 
     return at;
 }
 
+double end_label_room(double widest, double width) {
+    return std::min(widest, std::max(110.0, width / 4));
+}
+
 std::optional<std::size_t> curve_at(const PlotPanel& panel, double x, double y_fraction,
                                     double tolerance) {
     std::optional<std::size_t> nearest;

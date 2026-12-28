@@ -66,7 +66,7 @@ one pull request is open at a time (jrp, 24 December 2026).
 
 | Order | Group | Items | What is taken together | Starts after |
 | --- | --- | --- | --- | --- |
-| 1 | Findings from 1.5.0 | **PLUG-132**, **VST3-53**, **PLUG-133** | Whole curve names, Narrator after Copy Data, REAPER's scroll bars; the last two need their cause shown first | Now |
+| 1 | Findings from 1.5.0 | **VST3-53**, **PLUG-133** | Narrator after Copy Data, REAPER's scroll bars; the last two need their cause shown first | Now |
 | 2 | Before and Now | **EDGE-4** with **EDGE-2**'s overlay | Auto-Reload keeps the version before to compare with, and Response draws the other filter's curve and the difference ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#auto-reload-keeps-the-version-before)) | Group 1 |
 | 3 | Blind comparison | **EDGE-4** | Rounds that hide which filter plays, with a tally at the end (step 3 of the [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery)) | Group 2, whose curves it hides |
 | 4 | Response and Speakers together | **EDGE-2**, **EDGE-20** (input peak) | Speakers beside Response where both fit, annotations for several speakers, the input's peak and clip indicator, Audio Unit resize checks | Group 3 |
@@ -162,14 +162,6 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   so Space on a focused button in the AU window can still start playback.
   **Done when** REAPER on macOS is checked and either the window keeps the
   focused control's keys or the guide documents REAPER's setting.
-- [ ] **PLUG-132 — Whole curve names beside the plot.** On macOS, with a named
-  output, Decay's **Show Bands** cuts "Front left, all frequencies" short,
-  seen in a full-screen window on 1.5.0
-  ([record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#host-smoke-test)):
-  `plugins/editor/mac/response_workspace.mm` gives the names at most 110
-  points, whatever the window's width, and `plugins/vst3/editor_win_plot.cpp`
-  has the same limit, not yet seen to cut one. **Done when** each name is whole or
-  ends in an ellipsis, on macOS and Windows, at the smallest and a wide window.
 - [ ] **VST3-53 — Narrator says nothing after Copy Data.** On 1.5.0 in REAPER
   on Windows, choosing **Copy Data** in **Plot options** (PLUG-111) copied the
   data, but Narrator did not say "Data copied" in three tries; it does say

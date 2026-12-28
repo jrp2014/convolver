@@ -62,6 +62,8 @@
 #include <utility>
 #include <vector>
 
+#include "editor_win_plot.hpp" // After the SDK, which asks for wide characters.
+
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 using namespace convolver::vst3;
@@ -3704,6 +3706,92 @@ void plot_options(const fs::path& picture) {
     session.close();
 }
 
+// PLUG-132: the names beside the plot's curves, as Decay's Show Bands draws
+// them for a named output. Each ends before the plot's edge at every width:
+// whole in a wide window, with an ellipsis in one too small for it.
+void curve_names() {
+    const HMODULE module = GetModuleHandleW(nullptr);
+    win::ResponsePlot::register_class(module);
+    HWND host = host_window(1300, 300);
+    const std::wstring name = L"Front left, all frequencies";
+    convolver::view::ResponseContent content;
+    convolver::view::PlotPanel panel;
+    panel.y.from = -60;
+    panel.y.to = 0;
+    for (const char* label : {"125 Hz 0.5 s", "Front left, all frequencies"}) {
+        convolver::view::PlotCurve k;
+        k.label = label;
+        k.colour = convolver::view::CurveColour::band;
+        k.x = {0, 1};
+        k.y = panel.curves.empty() ? std::vector<double>{-10, -10} : std::vector<double>{-40, -40};
+        panel.curves.push_back(std::move(k));
+    }
+    content.panels.push_back(std::move(panel));
+    for (const double scale : {1.0, 2.0}) {
+        const auto units = [&](double n) { return static_cast<int>(std::lround(n * scale)); };
+        const HFONT font = CreateFontW(-units(11), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                       DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                       ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+        SIZE needs{};
+        {
+            const HDC dc = GetDC(host);
+            const auto old = SelectObject(dc, font);
+            GetTextExtentPoint32W(dc, name.c_str(), static_cast<int>(name.size()), &needs);
+            SelectObject(dc, old);
+            ReleaseDC(host, dc);
+        }
+        // The smallest window's plot, one that just has room, and a wide one.
+        for (const int width : {400, 528, 1200}) {
+            HWND window = CreateWindowExW(0, win::plot_class, L"", WS_CHILD | WS_VISIBLE, 0, 0,
+                                          units(width), units(200), host, nullptr, module, nullptr);
+            require(window != nullptr, "curve names: no plot");
+            win::ResponsePlot plot;
+            plot.attach(window, {});
+            plot.set_style(font, scale, false);
+            plot.show(content);
+            // As it paints, whatever part of it the screen shows.
+            const HDC screen = GetDC(window);
+            const HDC memory = CreateCompatibleDC(screen);
+            const HBITMAP bitmap = CreateCompatibleBitmap(screen, units(width), units(200));
+            const auto old = SelectObject(memory, bitmap);
+            SendMessageW(window, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(memory), PRF_CLIENT);
+            const auto inked = [&](int x) {
+                for (int y = 2; y < units(200) - 2; ++y) {
+                    const COLORREF c = GetPixel(memory, x, y);
+                    if (GetRValue(c) + GetGValue(c) + GetBValue(c) < 3 * 160)
+                        return true;
+                }
+                return false;
+            };
+            int last = units(width) - 3;
+            while (last > 0 && !inked(last))
+                --last;
+            const int room = units(convolver::view::end_label_room(needs.cx / scale, width));
+            const int from = units(width) - units(6) - room;
+            bool apart = true; // From the sample of the curve's line.
+            for (int x = from - units(3); x < from - 1; ++x)
+                apart = apart && !inked(x);
+            SelectObject(memory, old);
+            DeleteObject(bitmap);
+            DeleteDC(memory);
+            ReleaseDC(window, screen);
+            plot.detach();
+            DestroyWindow(window);
+            const std::string at = "curve names: at " + std::to_string(width) + " wide and " +
+                                   std::to_string(scale) + ", the name needs " +
+                                   std::to_string(needs.cx) + " and has " + std::to_string(room);
+            require(last < units(width) - units(5) && last > units(width) - units(20) && apart,
+                    at + ": its last column is " + std::to_string(last) + " of " +
+                        std::to_string(units(width)) + (apart ? "" : ", over its line's sample"));
+            require(width < 1200 || room >= needs.cx, at + ": cut in a wide window");
+            std::cout << at << '\n';
+        }
+        DeleteObject(font);
+    }
+    DestroyWindow(host);
+    win::ResponsePlot::unregister_class(module);
+}
+
 // PLUG-125: Tab reaches every radio button, the ones not chosen included. A
 // speaker chosen in Response's legend from the keyboard keeps the focus, and
 // Tab goes on from it; when the legend changes to other speakers, Tab still
@@ -5091,6 +5179,7 @@ int main(int argc, char** argv) {
         step("closed_window_lets_go", closed_window_lets_go);
         step("host_keys", host_keys);
         step("plot_options", [&] { plot_options(picture); });
+        step("curve_names", curve_names);
         step("radio_keys", radio_keys);
         step("outputs_panel", [&] { outputs_panel(picture); });
         step("outputs_closed_by_the_host", outputs_closed_by_the_host);
