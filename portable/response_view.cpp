@@ -426,6 +426,12 @@ void routing_content(ResponseContent& c, const FilterResponse& designed,
     };
     const auto lines = routing_summary(designed);
     const auto other_lines = other ? routing_summary(*other) : std::vector<std::string>{};
+    // Pairs come in the order of their input, then output, so an analysis that
+    // left some out says nothing of a pair after its last one.
+    const auto analysed = [](const FilterResponse& r, std::size_t in, std::size_t out) {
+        return !r.pairs_left_out || r.pairs.empty() ||
+               std::pair(in, out) <= std::pair(r.pairs.back().input, r.pairs.back().output);
+    };
     std::string apart;
     for (std::size_t row = 0; row < ins.size(); ++row)
         for (std::size_t col = 0; col < outs.size(); ++col) {
@@ -436,7 +442,8 @@ void routing_content(ResponseContent& c, const FilterResponse& designed,
             const auto* ours = find_pair(designed, ins[row], outs[col]);
             const auto* theirs = other ? find_pair(*other, ins[row], outs[col]) : nullptr;
             auto cell = ours ? routes(designed, lines, *ours) : std::string();
-            if (other && (ours || theirs) &&
+            if (other && (ours || theirs) && analysed(designed, ins[row], outs[col]) &&
+                analysed(*other, ins[row], outs[col]) &&
                 (!ours || !theirs || routed_differently(*ours, *theirs))) {
                 const auto here = cell.empty() ? "not routed" : cell;
                 const auto there = theirs ? routes(*other, other_lines, *theirs) : "not routed";
@@ -455,8 +462,11 @@ void routing_content(ResponseContent& c, const FilterResponse& designed,
     if (!other)
         return;
     const auto names = source.playing.name + " and " + source.other.name;
-    const auto marks = apart.empty() ? names + " have the same routes and impulse responses."
-                                     : "\u2260 marks the routes where " + names + " differ.";
+    const auto marks = (apart.empty() ? names + " have the same routes and impulse responses"
+                                      : "\u2260 marks the routes where " + names + " differ") +
+                       (designed.pairs_left_out || other->pairs_left_out
+                            ? " in the pairs analysed; the others are not compared."
+                            : ".");
     for (auto* words : {&c.heard, &c.heard_room})
         *words += (words->empty() ? "" : " ") + marks;
     if (!apart.empty())

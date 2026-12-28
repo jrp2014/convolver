@@ -162,6 +162,8 @@ bool routed_differently(const PairResponse& a, const PairResponse& b) {
     };
     return a.silent != b.silent || a.delay_frames != b.delay_frames || a.frames != b.frames ||
            a.first_arrival_frame != b.first_arrival_frame || routes(a) != routes(b) ||
-           a.magnitude_db != b.magnitude_db || a.start != b.start; // `start` is around the arrival.
+           a.magnitude_db != b.magnitude_db ||
+           a.start != b.start || // `start` is around the arrival.
+           a.envelope_db != b.envelope_db;
 }
 } // namespace convolver::view
