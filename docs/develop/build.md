@@ -417,21 +417,32 @@ self-contained application. Using the libraries from another project is in the
 
 ### Live PCM and local control
 
-The experimental `convolver-stream` processes audio as it arrives. On
-macOS or Linux, build the [everyday configuration](#everyday-build).
-To try the local controls with silence, run this from the source root
-and open the link printed on standard error. Stop with Ctrl-C.
+The experimental `convolver-stream` processes audio as it arrives. Build
+the [everyday configuration](#everyday-build); no package holds it.
+To try the local controls with silence on macOS or Linux, run this from
+the source root and open the link printed on standard error. Stop with
+Ctrl-C.
 
 ```sh
 python3 scripts/stream_player.py 48000 2 2 examples/first-use/stereo/filter.cfg examples/first-use/mono/impulse.wav < /dev/zero > /dev/null
 ```
 
+The same on Windows, in a Command Prompt, with the Release build of the
+[Windows section](#windows):
+
+```bat
+python -c "import sys; [sys.stdout.buffer.write(bytes(65536)) for _ in iter(int, 1)]" | python scripts\stream_player.py 48000 2 2 examples\first-use\stereo\filter.cfg examples\first-use\mono\impulse.wav > NUL
+```
+
+In PowerShell, pipes carry PCM unchanged from version 7.4 only; earlier
+ones turn it into text. `--engine PATH` names a build elsewhere.
+
 This check runs at the speed of the pipes. For listening, replace the
 input and output redirections with pipes from a paced source and to a
 player that takes interleaved little-endian 32-bit float PCM. The three
 numbers are the rate in Hz and the input and output channel counts.
-The first filter plays immediately. Further paths are choices for a
-replacement. Check the output routing and start at low volume. With
+The first filter plays immediately. Further paths are choices to load
+in its place, or beside it to compare the two. Check the output routing and start at low volume. With
 FFmpeg installed, this plays a music file in real time through the
 stereo example (`-re` paces the decoder, `ffplay` plays the result):
 
@@ -450,11 +461,16 @@ The page sends control messages only. It shows the accepted controls,
 active filter, each output's settings, frame count, levels and peak
 holds. Apply together sends every control in one group; when another
 page or client has changed something, the controls show the new settings
-first. The source and sink handle transport and device selection.
+first. With two filters loaded, buttons switch between them, match their
+levels or remove one at once. The source and sink handle transport and device selection.
 
 **Local NDJSON protocol, first draft.** Launch
 `convolver-stream --control-fd FD RATE INPUTS OUTPUTS FILTER [FILTER ...]`
 with one end of a local stream socket pair inherited as FD (at least 3).
+On Windows, FD is the number of an inherited `SOCKET`, one end of a
+loopback TCP connection, as Python's `socket.socketpair()` makes; let the
+player inherit that handle and its standard streams only. `start()` in
+the launcher does so on each system.
 Use the other end for requests and replies. See the
 [stream tests](../../tests/native/stream_tests.py) for a Python client.
 Each request is one JSON object on one line, at most 32,768 bytes
@@ -465,14 +481,20 @@ escapes. Each line gets one reply, in order.
 {"status":true}
 {"load":1,"gain_db":-6,"gain_mode":"manual","mix":0.75,"bypass":false}
 {"outputs":[{"trim_db":-2,"delay_ms":0.46},{"inverted":true},{"muted":true}],"soloed":[0,1],"never_unfiltered":true}
+{"load":1,"slot":"B"}
+{"play":"B"}
+{"remove":"A"}
 ```
 
 - Send `status` alone. The reply includes `revision` (initially 0),
   `pending`, `filter` (zero-based index in the command line), the
   settings in force, every output's included, `frames`, and linear per-output `peaks` (held) and `levels`
-  (decaying). A value of 1 is full scale.
-- Send any nonempty subset of the other two lines' fields together. `load` reads a listed
-  file afresh on the control thread. `gain_db` is the manual setting
+  (decaying). A value of 1 is full scale. `input_faults` counts the blocks
+  with input that was not finite, and `output_faults` those whose output
+  would not have been: such samples play as silence, as in the plug-ins'
+  [processing boundary](plugin-contract.md#replacement-and-threads).
+- Send any nonempty subset of the second and third lines' fields together.
+  `load` reads a listed file afresh on the control thread. `gain_db` is the manual setting
   from −100 to +24. `gain_mode` takes `manual`, `estimated` or `clip-safe`.
   `mix` is the wet share from 0 to 1. `bypass` is a boolean. The shared
   processor's [settings](plugin-contract.md#settings) and dry signal
@@ -487,6 +509,33 @@ escapes. Each line gets one reply, in order.
   group lifts with a `load` stays until the filter before has gone, from the
   output's delay too. The player keeps no names for the outputs and saves
   nothing.
+- **Two filters to compare.** The player holds up to two, in slots `A`
+  and `B`, both running all the time at twice the work
+  ([two filters in one processor](plugin-contract.md#two-filters-in-one-processor)).
+  The first starts in `A`.
+  - `load` replaces the filter that plays; with `slot` it fills or replaces
+    that slot, and the other plays on.
+  - `play` switches to a slot, in a 5.33 ms crossfade. A filter that has not
+    yet heard its whole tail is heard once it has. The newest switch wins, so
+    playing the old slot again cancels one that waits.
+  - `match_levels`, on at first, turns the louder of two down to the
+    quieter by their loudness for pink noise, as
+    [Match levels](../use/compare-two-filters.md#2-switch-between-them) does.
+  - `remove` empties a slot. The filter that stays plays on as loud as it
+    was: `gain_db` takes over what matching took off, and `gain_mode`
+    becomes `manual`, as in
+    [the window](plugin-contract.md#comparing-from-the-window).
+  - Settings act on both filters. So `remove` goes alone in its group, and so
+    does a `play` that switches, unless the same group loads that slot: the
+    group's settings then come with the new filter, and the old one keeps its
+    own until then. A `match_levels` that changes goes before such a load.
+  - The status reply adds `playing`, the slot chosen; `waiting_frames`, how
+    long it still waits, or 0 once it is heard; `match_levels`; and `slots`,
+    with each slot's `filter`, the `matched_db` that matching takes off it and
+    the gain it `plays_at_db` (`null` for silence), or `null` for an empty
+    slot.
+  - The windows' Match timing and No filter are not offered: filters that
+    arrive at different times skip or repeat a little at a switch.
 - A reply such as `{"ok":true,"queued":1}` accepts the entire update.
   The pump applies it immediately before the next block. The revision
   advances after that block, with the processor's ordinary ramps and
@@ -507,9 +556,6 @@ escapes. Each line gets one reply, in order.
   request is unanswered or a reply is unread. It exits then too, unless a
   `load` is still waiting on file I/O (a slow disk or a named pipe): then
   it exits once that read returns.
-- Input samples that are not finite (NaN or infinity) play as silence, as
-  in the plug-ins' [processing boundary](plugin-contract.md#replacement-and-threads);
-  the status reply does not count them yet.
 
 ## Plug-ins
 

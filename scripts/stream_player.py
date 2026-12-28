@@ -88,8 +88,9 @@ function showPair(s){
  for(const slot of ['A','B']){
   const f=s.slots[slot];if(!f)continue;
   const now=slot!==s.playing?'':s.waiting_frames?' (gets ready)':' (playing)';
-  el('name'+slot).textContent=slot+': '+names[f.filter]+', '+(f.plays_at_db===null?'silent':signed(f.plays_at_db))+
-   (f.matched_db<0?', of it '+signed(f.matched_db)+' to match':'')+now;
+  el('name'+slot).textContent=slot+': '+names[f.filter]+
+   (f.plays_at_db===null?', silent':', plays at '+signed(f.plays_at_db))+
+   (f.matched_db<0?', matched '+signed(f.matched_db):'')+now;
   el('play'+slot).disabled=s.pending||slot===s.playing;el('remove'+slot).disabled=s.pending;
  }
 }

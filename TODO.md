@@ -283,8 +283,9 @@ and preserves its
   reference convolution; also keep `convolver-preset` (whole-list embedding)
   and `convolver-equalizer-apo` routing consistent across CLI tools.
 - [ ] **EDGE-21 — Control a running engine from other applications.**
-  Complete the standalone `convolver-stream` control protocol with prepared
-  slots (EDGE-4), Windows transport and listening checks.
+  The experimental `convolver-stream` loads filters, compares two of them and
+  sets gain, mix, bypass and each output, on every platform. **Remains:** a
+  listening check by a person, the switch between two filters included.
 
 ## Held platform and format work
 
