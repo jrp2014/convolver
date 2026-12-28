@@ -259,6 +259,8 @@ class Window:
         # it can be seen before a path is typed; a unit hosted in another
         # process shows its dialog from there.
         self.own_dialogs = own_dialogs
+        # The host's windows from before it showed Convolver's.
+        self.known = {}
 
     def tool(self, *arguments, timeout=60):
         return run([self.program, *arguments], timeout=timeout)
@@ -274,19 +276,26 @@ class Window:
                     found[fields[0]] = fields
         return found
 
-    def largest(self):
-        """The number of the host's largest ordinary window on screen."""
+    def shown(self):
+        """The number of the largest ordinary window on screen that the host
+        has gained since `known`: Convolver's, whichever number it has now
+        (a host that closes it on Escape gives it a new one when it reopens)."""
         best, area = None, 0
         for number, fields in self.numbers().items():
             try:
                 width, height = (int(value) for value in fields[3].split(',')[2:4])
             except ValueError:
                 continue
-            if fields[1] == '0' and fields[2] == 'on-screen' and width * height > area:
+            new = number not in self.known and fields[1] == '0' and fields[2] == 'on-screen'
+            if new and width * height > area:
                 best, area = number, width * height
         return best
 
-    def picture(self, number, name):
+    def picture(self, name, number=None):
+        """A picture of the host's window `number`, by default Convolver's."""
+        number = number or self.shown()
+        if number is None:
+            return self.results.add(f'{self.prefix}.picture.{name}', 'fail', 'the host shows no window to take')
         pictures = self.folder / 'pictures'
         pictures.mkdir(exist_ok=True)
         path = pictures / f'{self.prefix}-{name}.png'
@@ -296,14 +305,14 @@ class Window:
         if size:
             _, sips = run([SIPS, '-g', 'pixelWidth', '-g', 'pixelHeight', path])
             detail += ', ' + ' '.join(sips.split()[-4:])
-        self.results.check(
+        return self.results.check(
             f'{self.prefix}.picture.{name}', status == 0 and size > 0, detail + (f'; {text}' if text else '')
         )
 
     def new_pictures(self, before, name):
         """A picture of each window the host has gained since `before`."""
         for index, number in enumerate(number for number in self.numbers() if number not in before):
-            self.picture(number, f'{name}-{index + 1}')
+            self.picture(f'{name}-{index + 1}', number)
 
     def tree(self, name, title='Convolver'):
         trees = self.folder / 'trees'
@@ -325,13 +334,13 @@ class Window:
         status, text = self.tool('value', self.pid, label)
         return text.strip() if status == 0 else f'(not read: {text})'
 
-    def views(self, number):
+    def views(self):
         """Each view of the Show bar, chosen through accessibility."""
         for view in ('Speakers', 'Details', 'Response'):
             names = (view, 'Outputs') if view == 'Speakers' else (view,)
             if self.act(f'show.{view}', 'choose', self.pid, 'Show', *names):
                 time.sleep(1.5)
-                self.picture(number, f'show-{view.lower()}')
+                self.picture(f'show-{view.lower()}')
                 self.tree(f'show-{view.lower()}')
 
     def choose_file(self, key, path):
@@ -600,15 +609,10 @@ class Trial:
         if not new:
             results.add('window.all', 'info', ' | '.join(' '.join(fields) for fields in after.values()))
             return
-
-        def area(candidate):
-            width, height = after[candidate][3].split(',')[2:4]
-            return int(width) * int(height) if width.isdigit() and height.isdigit() else 0
-
-        number = max(new, key=area)
-        window.picture(number, 'opened')
+        window.known = before
+        window.picture('opened')
         window.tree('opened')
-        window.views(number)
+        window.views()
 
         def gain():
             return session.values('parameters', track).get('Gain', '')
@@ -636,7 +640,7 @@ class Trial:
                 results.add(
                     f'window.mode.after.{mode}', 'info', f'{tracked()}; Undo offers {session.call("undo_name")[0]!r}'
                 )
-        window.picture(number, 'after-gain-mode')
+        window.picture('after-gain-mode')
         for step in range(1, chosen + 1):
             offered = session.call('undo_name')[0]
             if offered == base:
@@ -655,18 +659,18 @@ class Trial:
         results.add(
             'window.wrong-rate', 'info', f'preset applied {applied}; Status: {session.call("status", track)[0]}'
         )
-        window.picture(number, 'wrong-rate')
+        window.picture('wrong-rate')
         window.tree('wrong-rate')
 
         # The window made small and large through accessibility.
         for label, width, height in (('small', 560, 420), ('large', 1400, 900)):
             if window.act(f'size.{label}', 'resize', session.process.pid, 'Convolver', width, height):
                 time.sleep(1.5)
-                window.picture(number, f'size-{label}')
+                window.picture(f'size-{label}')
 
-        self.list_in_window(window, number, track, settings)
+        self.list_in_window(window, track, settings)
 
-    def list_in_window(self, window, number, track, settings):
+    def list_in_window(self, window, track, settings):
         """A configuration list chosen through Choose File… (only the window
         keeps a whole list), then heard at each rate it names (F1 to F3)."""
         results, session, clip = self.results, self.session, self.package / CLIP
@@ -680,7 +684,7 @@ class Trial:
         chosen = window.choose_file('list.choose', listing)
         time.sleep(2.0)
         text = session.settled(track)
-        window.picture(number, 'list-chosen')
+        window.picture('list-chosen')
         tree = window.tree('list-chosen')
         loaded = results.check(
             'list.loaded',
@@ -707,7 +711,7 @@ class Trial:
         wet44, dry44 = self.wet_and_dry(track, 'list-44100', 44100)
         self.silent('list.44100', wet44, dry44, 'no entry for 44.1 kHz')
         results.add('list.44100-status', 'info', session.call('status', track)[0])
-        window.picture(number, 'list-44100')
+        window.picture('list-44100')
         self.matches(
             'list.48000-again',
             self.render('list-48000-again', 48000),
@@ -764,12 +768,10 @@ class Trial:
                 if not results.check('au.window-opened', 'READY' in text, text):
                     return
                 window = Window(self.window_tool, host.pid, results, self.folder, 'au', own_dialogs=False)
-                number = window.largest()
-                if not results.check(
-                    'au.window-found', number is not None, f'windows: {list(window.numbers().values())}'
-                ):
+                found = results.check('au.window-found', window.shown(), f'windows: {list(window.numbers().values())}')
+                if not found:
                     return
-                window.picture(number, 'opened')
+                window.picture('opened')
                 window.tree('opened')
                 results.add('au.status.opened', 'info', window.value('Status'))
 
@@ -779,7 +781,7 @@ class Trial:
                     'info',
                     f'{source}: {window.value("Status")}; Filter: {window.value("Filter")}',
                 )
-                window.picture(number, 'installed')
+                window.picture('installed')
                 window.tree('installed')
 
                 # A copy under another name, so that the window shows which file it holds.
@@ -800,16 +802,16 @@ class Trial:
                             'info',
                             f'{copy.name}: Status: {window.value("Status")}; Filter: {window.value("Filter")}',
                         )
-                        window.picture(number, 'downloads')
+                        window.picture('downloads')
                         window.tree('downloads')
                     finally:
                         shutil.rmtree(downloads, ignore_errors=True)
 
                 window.gain_keys(lambda: window.value('Gain (dB)'))
-                window.views(number)
+                window.views()
                 if window.act('size.large', 'resize', host.pid, 'Convolver', 1000, 800):
                     time.sleep(1.5)
-                    window.picture(number, 'size-large')
+                    window.picture('size-large')
             finally:
                 if host.poll() is None:
                     host.terminate()
