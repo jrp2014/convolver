@@ -326,17 +326,29 @@ VersionNames version_names(std::int64_t before, std::int64_t now) {
     const auto words = [&](const std::optional<std::tm>& at) -> std::string {
         if (!at)
             return {};
-        const auto two = [](int n) { return (n < 10 ? "0" : "") + std::to_string(n); };
-        auto text = two(at->tm_hour) + ":" + two(at->tm_min);
-        if (one_minute)
-            text += ":" + two(at->tm_sec);
+        // Appended piece by piece: GCC 12 warns wrongly of "text" + a temporary.
+        std::string text;
+        const auto two = [&](int n) {
+            if (n < 10)
+                text += '0';
+            text += std::to_string(n);
+        };
+        two(at->tm_hour);
+        text += ':';
+        two(at->tm_min);
+        if (one_minute) {
+            text += ':';
+            two(at->tm_sec);
+        }
         if (today && same_day(*at, *today))
             return text;
         constexpr std::array months{"January",   "February", "March",    "April",
                                     "May",       "June",     "July",     "August",
                                     "September", "October",  "November", "December"};
-        return std::to_string(at->tm_mday) + " " + months.at(static_cast<std::size_t>(at->tm_mon)) +
-               ", " + text;
+        auto date = std::to_string(at->tm_mday);
+        date += ' ';
+        date += months.at(static_cast<std::size_t>(at->tm_mon));
+        return date + ", " + text;
     };
     VersionNames names;
     names.before_time = words(a);
