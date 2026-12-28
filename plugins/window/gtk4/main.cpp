@@ -1051,7 +1051,8 @@ int main(int argc, char** argv) {
         // word outside its own debug builds from 4.14; before that it
         // would only complain. A user's "all" holds the word already, and
         // GTK reads any word beside "all" as one to leave out.
-        const std::string_view drawing = std::getenv("GSK_DEBUG") ? std::getenv("GSK_DEBUG") : "";
+        const char* const debug = std::getenv("GSK_DEBUG");
+        const std::string_view drawing = debug ? debug : "";
         const auto holds = [&](std::string_view sought) {
             for (std::size_t from = 0; from <= drawing.size();) {
                 const std::size_t to =
@@ -1120,6 +1121,7 @@ int main(int argc, char** argv) {
     face.own = own;
     take(face, *size); // Again, now that the window exists: exact to the pixel.
     gtk_widget_set_visible(face.window, TRUE);
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): GLib's flags are combined.
     g_unix_fd_add(arguments->socket, static_cast<GIOCondition>(G_IO_IN | G_IO_HUP), readable,
                   &face);
     session.shown_in_host(needs(face));

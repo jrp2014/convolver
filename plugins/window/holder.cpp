@@ -44,6 +44,7 @@ namespace {
     X(xcb_image_text_8)
 
 struct Functions {
+// NOLINTNEXTLINE(bugprone-macro-parentheses): a function's name, not an expression.
 #define CONVOLVER_XCB_MEMBER(name) decltype(&::name) name = nullptr;
     CONVOLVER_XCB_FUNCTIONS(CONVOLVER_XCB_MEMBER)
 #undef CONVOLVER_XCB_MEMBER
@@ -256,6 +257,7 @@ std::unique_ptr<Holder> Holder::make(unsigned long parent, Problem& problem) {
     }
     auto x = std::make_unique<Connection>(library.functions);
     const Functions& f = x->f;
+    // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): load() found every function.
     x->c = f.xcb_connect(nullptr, nullptr);
     if (!x->c || f.xcb_connection_has_error(x->c)) {
         problem = {std::string("cannot open the X11 display \"") + display + "\"", false};
