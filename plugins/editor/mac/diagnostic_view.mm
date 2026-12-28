@@ -1432,8 +1432,8 @@ bool buttons_under(const TopMessage& m) {
 }
 
 // PLUG-110: what of the top line a window `width` wide has room for, Bypass
-// always: Previous and Next, then the status, then Choose Filter, hidden while they do not fit
-// (top_line_fit()).
+// always: Previous and Next, then the status, then Choose Filter, hidden
+// while they do not fit (top_line_fit()).
 - (void)fitTopLine:(CGFloat)width {
     const CGFloat room = std::max<CGFloat>(width - 2 * margin, 0);
     topWide_.constant = room;
@@ -2943,6 +2943,12 @@ bool buttons_under(const TopMessage& m) {
 }
 
 - (BOOL)takeFiles:(NSArray<NSString*>*)paths how:(convolver::FileLoad)how {
+    // The plug-in's own reader, so that a question agrees with the load.
+#if defined(CONVOLVER_AU_READER_LIBSNDFILE)
+    const auto& reader = convolver::detail::libsndfile_files();
+#else
+    const auto& reader = convolver::detail::audio_toolbox_files();
+#endif
     std::vector<std::string> files;
     for (NSString* path in paths)
         if (const char* text = path.UTF8String)
@@ -2950,8 +2956,8 @@ bool buttons_under(const TopMessage& m) {
     if (files.empty())
         return NO;
     [self stopAskingFiles]; // An earlier question is about others.
-    const auto choice = choose_filter_files(files, shown_ ? host_layout(*shown_) : std::nullopt,
-                                            convolver::detail::audio_toolbox_files());
+    const auto choice =
+        choose_filter_files(files, shown_ ? host_layout(*shown_) : std::nullopt, reader);
     if (!choice.refusal.empty() || !choice.answers.empty()) {
         [self askFiles:choice how:how];
         return NO;

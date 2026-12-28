@@ -72,9 +72,9 @@ on the system's text size, not on what the window shows. A host that keeps
 the window smaller than that still lets you reach everything: the window
 scrolls under the top line, and sideways when it is narrower, with Bypass
 always in view. REAPER on Windows does otherwise: it puts
-[scroll bars of its own](plugin-hosts.md#reaper) around the window. In a very narrow window the filter's name, then the status
-(which the problems area also gives), then Choose Filter make way for
-Bypass, and come back as the window widens. A size the host or the screen limits the window to is not
+[scroll bars of its own](plugin-hosts.md#reaper) around the window. In a very narrow window the filter's name, the **Previous**
+and **Next** arrows (the menu has them too), then the status (which the
+problems area also gives), then Choose Filter make way for Bypass, and come back as the window widens. A size the host or the screen limits the window to is not
 remembered for the next one.
 
 ## What the window shows
@@ -289,7 +289,7 @@ otherwise it has the current layout. From the top, the window has:
   previous or the next filter in the folder of the one that plays. After a
   step, the end of the line under the name says where you are
   (`5 of 24 in Reverbs · 2 skipped`), and for the skipped ones, which and why
-  when you hold the pointer over it. They are always there, and dimmed when
+  when you hold the pointer over it. They stay in place, dimmed when
   there is nothing to step through: hold the pointer over them for the reason
   ([stepping through a folder](plugin-filters.md#stepping-through-a-folder)).
 - **The filters compared**, only while you compare two: a question, the

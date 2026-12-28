@@ -1814,8 +1814,8 @@ How each adapter meets the contract where its format differs:
   narrower than the least width it scrolls sideways, a control the keyboard
   moves the focus to scrolling into view (AppKit does not do it, so the view
   follows its window's `firstResponder`; a click scrolls nothing), the top line keeping
-  Bypass in the window (the name gives way first, then the status, then
-  Choose Filter: never widening the window the host set). Each workspace keeps its scroll position and the
+  Bypass in the window (the name gives way first, then Previous and Next, then the
+  status, then Choose Filter: never widening the window the host set). Each workspace keeps its scroll position and the
   control it had focused. EDGE-2: the user can resize it where the host
   allows (`canResize` is true): `checkSizeConstraint` keeps a size to 560
   points wide or more (no widest, jrp's rule of 21 December 2026; the plot,

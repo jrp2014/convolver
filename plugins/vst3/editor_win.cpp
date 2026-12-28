@@ -3048,7 +3048,8 @@ int Editor::lay_top_line(Pass& p, const Measures& m) {
     if (p.placing && status_fits && c.symbol != StatusSymbol::none)
         dot_ =
             RECT{status_left - dot_size - px(5), dot_top, status_left - px(5), dot_top + dot_size};
-    const int name_left = left + choose_wide + steps_wide + px(layout::after_choose);
+    const int name_left =
+        left + choose_wide + (fits.steps ? steps_wide : 0) + px(layout::after_choose);
     // Not in a room of a few pixels, as a window narrower than the least can
     // leave, where not even its "..." would be whole.
     const int name_wide = std::max(status_left - dot_size - px(16) - name_left, 0);

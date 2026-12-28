@@ -5119,6 +5119,33 @@ void bringing_filters_in(const fs::path& picture) {
                 own_rect(previous).right == next_at.left && next_at.right < name_at.left &&
                 !tip_text(shown, previous).empty() && note() == L"Reloads when one.wav changes.",
             says("the buttons"));
+    // In one a host keeps narrower than the least, the name has the arrows'
+    // room once they have gone.
+    const double scale = (own_rect(shown).right - own_rect(shown).left) / 560.0;
+    const auto narrowed = [&](int units) {
+        ViewRect given(0, 0, static_cast<int32>(std::lround(units * scale)), size.getHeight());
+        require(view->onSize(&given) == kResultTrue, "imports: onSize");
+        pump();
+    };
+    bool went = false;
+    for (int units = 550; units > 380; units -= 10) {
+        narrowed(units);
+        const RECT named = own_rect(item(shown, win::filter_name));
+        const bool arrows = IsWindowVisible(next),
+                   status = IsWindowVisible(item(shown, win::status));
+        require(!arrows || status, says("the status went first at " + std::to_string(units)));
+        if (arrows || !status)
+            continue;
+        if (!went)
+            require(IsWindowVisible(item(shown, win::filter_name)) &&
+                        named.right - named.left >= std::lround(40 * scale) &&
+                        named.left - choose_at.right < std::lround(26 * scale),
+                    says("the name without the arrows, at " + std::to_string(units)));
+        went = true;
+    }
+    require(went, says("the arrows stayed in a narrow window"));
+    narrowed(560);
+
     SetFocus(next);
     click(next);
     require(refused(L"Could not load “three.wav”.") && name() == L"one.wav",
