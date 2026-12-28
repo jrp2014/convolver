@@ -32,6 +32,10 @@
 //            neither collapse nor chase another size
 // Each waits for the window to settle by polling, up to a time limit, and
 // the resized size must then hold for 2 seconds.
+// Prints each stage as it begins, with the seconds since the start, and names
+// the one it was waiting in when nothing comes of it within 90 seconds
+// (TEST-33), so that a log tells macOS not making the unit from macOS not
+// giving its view.
 // Exits 0 when they hold, 1 when one does not, 2 when the window cannot be
 // opened at all.
 
@@ -48,6 +52,29 @@ func fail(_ message: String, code: Int32 = 2) -> Never {
     FileHandle.standardError.write(Data(("remote_view: " + message + "\n").utf8))
     Preferences.restore()
     exit(code)
+}
+
+// TEST-33: what the probe is waiting for. Written on the main thread and on
+// the one Audio Toolbox answers on, read by the time limits.
+enum Stage {
+    static let lock = NSLock()
+    static let start = Date()
+    nonisolated(unsafe) static var name = "starting"
+    nonisolated(unsafe) static var since = Date()
+
+    static func begin(_ next: String) {
+        lock.lock()
+        name = next
+        since = Date()
+        lock.unlock()
+        print(String(format: "[%.1f s] ", Date().timeIntervalSince(start)) + next)
+    }
+
+    static func waiting() -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        return String(format: "waiting %.1f s at: ", Date().timeIntervalSince(since)) + name
+    }
 }
 
 func fourCharacterCode(_ text: String) -> OSType {
@@ -312,6 +339,7 @@ final class Probe {
     // it, so that a control missing from the window fails whatever else it
     // draws. Needs the Screen Recording permission.
     func captured(_ shown: NSWindow, wanted: [String], _ then: @escaping @MainActor () -> Void) {
+        Stage.begin("capturing the window (ScreenCaptureKit)")
         let number = CGWindowID(shown.windowNumber)
         SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { shareable, error in
             DispatchQueue.main.async {
@@ -368,6 +396,7 @@ final class Probe {
         shown.makeKeyAndOrderFront(nil)
         window = shown
         describe("shown", controller)
+        Stage.begin("the window opens and keeps one size")
         settled(limit: 10) { opened in
             self.describe("opened", controller)
             self.check(
@@ -388,7 +417,9 @@ final class Probe {
                     abs(opened.width - 560) <= 1 && opened.height <= 640 + 1 && opened.height >= 400,
                     "out of process the window opened at \(self.size(opened)), not 560 by 640 (AU-28)")
             }
+            Stage.begin("finding the controls in the window")
             self.content(limit: 10) {
+                Stage.begin("the window resizes and keeps one size")
                 let given = NSSize(width: 700, height: 600)
                 shown.setContentSize(given)
                 self.settled(limit: 10) { resized in
@@ -403,6 +434,7 @@ final class Probe {
                             "given \(self.size(given)), the window became \(self.size(resized)), "
                                 + "neither that nor its opening size")
                     }
+                    Stage.begin("watching that size for 2 seconds")
                     self.held(resized, for: 2) { changed in
                         self.check(
                             changed == nil,
@@ -424,15 +456,18 @@ func after(_ seconds: Double, _ then: @escaping @MainActor () -> Void) {
 }
 
 MainActor.assumeIsolated {
+    setvbuf(stdout, nil, _IOLBF, 0)  // So that a killed run leaves its stages.
     let probe = Probe()
     NSApplication.shared.setActivationPolicy(.accessory)
     Preferences.remember(width: Int(remembered.width), height: Int(remembered.height))
     let options: AudioComponentInstantiationOptions = inProcess ? [] : [.loadOutOfProcess]
-    print("instantiating \(arguments[1]) " + (inProcess ? "in process" : "out of process"))
+    Stage.begin("macOS makes the unit \(arguments[1]) "
+        + (inProcess ? "in process" : "out of process") + " (AUAudioUnit.instantiate)")
     AUAudioUnit.instantiate(with: description, options: options) { made, error in
         guard let made = made else {
             fail("cannot instantiate the unit: \(String(describing: error))")
         }
+        Stage.begin("macOS gives the unit's view (requestViewController)")
         made.requestViewController { controller in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -447,7 +482,12 @@ MainActor.assumeIsolated {
     }
     // Nothing may wait for ever: a remote view that never arrives fails.
     after(90) {
-        fail("no result within 90 seconds")
+        fail("no result within 90 seconds, " + Stage.waiting())
+    }
+    // The limit above needs the main thread, which a call that never returns
+    // would hold.
+    DispatchQueue.global().asyncAfter(deadline: .now() + 100) {
+        fail("no result within 100 seconds and the main thread does not answer, " + Stage.waiting())
     }
     NSApplication.shared.run()
 }

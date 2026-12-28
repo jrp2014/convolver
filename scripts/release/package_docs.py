@@ -7,16 +7,20 @@ shipped pages stays relative. A link to anything the package does not contain
 the source repository at the packaged source revision (its commit, or the
 version tag when the commit is unknown). An image (the VST Compatible logo)
 must be in a folder the package ships, so the guides show it offline: a link to
-the repository would show nothing.
+the repository would show nothing. An image in a form this cannot read
+(helpers.image_files) is refused, as nothing else would check that it ships.
 """
 
 import argparse
 import posixpath
 import re
+import sys
 from pathlib import Path, PurePosixPath
 
-LINK = re.compile(r'\]\(([^)\s]+)\)')
-IMAGE = re.compile(r'!\[[^\]]*\]\(([^)\s]+)\)|<img\s[^>]*?src=(?:"([^"]+)"|\'([^\']+)\')')
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from helpers import image_files
+
+LINK = re.compile(r'\]\((?:<([^<>\n]+)>|([^)\s]+))\)')
 FENCE_OPEN = re.compile(r'^\s*(?:(`{3,})[^`]*|(~{3,}).*)$')
 DEFAULT_REPOSITORY = 'https://github.com/jrp2014/convolver'
 
@@ -45,8 +49,13 @@ def images(text, page):
     found = []
     # Matched over the whole text: a tag or its alt text may span lines.
     shown = '\n'.join('' if in_fence else line for line, in_fence in _markdown_lines(text))
-    for match in IMAGE.finditer(shown):
-        target = match.group(1) or match.group(2) or match.group(3)
+    targets, unread = image_files(shown)
+    if unread:
+        raise ValueError(
+            f'{page}: {unread} image(s) in a form this script cannot read; '
+            'write ![text](address) or <img src="address">'
+        )
+    for target in targets:
         if '://' in target:
             raise ValueError(f'{page}: image from the network, which an offline package cannot show: {target}')
         found.append(posixpath.normpath(posixpath.join(posixpath.dirname(page), target.partition('#')[0])))
@@ -57,7 +66,8 @@ def rewrite(text, page, shipped, base, shipped_dirs=()):
     """page, shipped and shipped_dirs are repository-relative POSIX paths."""
 
     def replace(match):
-        target = match.group(1)
+        bracketed, plain = match.groups()
+        target = bracketed or plain
         if '://' in target or target.startswith(('#', 'mailto:')):
             return match.group(0)
         path, hash_, anchor = target.partition('#')
@@ -66,7 +76,8 @@ def rewrite(text, page, shipped, base, shipped_dirs=()):
             raise ValueError(f'{page}: link leaves the repository: {target}')
         if resolved in shipped or any(resolved.startswith(d.rstrip('/') + '/') for d in shipped_dirs):
             return match.group(0)
-        return f']({base}/{resolved}{hash_}{anchor})'
+        address = f'{base}/{resolved}{hash_}{anchor}'
+        return f'](<{address}>)' if bracketed else f']({address})'
 
     for resolved in images(text, page):
         if not any(resolved.startswith(d.rstrip('/') + '/') for d in shipped_dirs):

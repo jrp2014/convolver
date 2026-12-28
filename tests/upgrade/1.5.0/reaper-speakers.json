@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "version": "1.5.0",
+  "captured": {
+    "date": "2026-12-28",
+    "by": "tests/upgrade/capture_reaper.py",
+    "saved": "Claude, on 28 December 2026, with REAPER 7.86 for Linux on a virtual display and the published 1.5.0 Linux package's VST3 plug-in: a script added Convolver to a track of six channels, loaded a .vstpreset of the package's crossover example with settings for the six speakers and Never play unfiltered sound on (made for this from the package's preset, in the published format), set Gain and saved the project",
+    "host": "7.86/linux-x86_64",
+    "original_sha256": "62974b6c27a601306e8bafea795f31d94bf97596e3ad08beb1cd582f2ed46724",
+    "edited": "each media FILE path cut to its file name; nothing else changed",
+    "rendered_by": "Convolver-1.5.0-linux-x86_64.zip (its VST3 plug-in, through convolver_vst3_render)",
+    "machine": "Ubuntu 24.04.5 LTS, glibc 2.39, x86_64",
+    "reference": {
+      "case": "first-use-crossover",
+      "gain_db": -3.05000376701355,
+      "largest_difference": 1.1031473345912701e-08,
+      "bound": 1e-05
+    }
+  },
+  "files": {
+    "reaper/saved-with-1.5.0-speakers.rpp": "8d596e8aeea4cc41f4119e1c51cbd0dadbe442d5295d4824813bf999855dc095",
+    "expected/reaper-saved-with-1.5.0-speakers.wav": "8c5e41b77c47b9c475a913fa3f7a87df23219d5b7fb7a62d0c103017964e9031"
+  },
+  "cases": [
+    {
+      "name": "reaper-saved-with-1.5.0-speakers",
+      "project": "reaper/saved-with-1.5.0-speakers.rpp",
+      "fx": 0,
+      "filter_name": "first-use-crossover",
+      "settings": {
+        "gain_db": -3.05000376701355,
+        "mix": 1.0,
+        "latency_frames": 0,
+        "gain_mode": "Manual"
+      },
+      "rate": 48000,
+      "inputs": 2,
+      "outputs": 6,
+      "input": "package/examples/first-use/crossover/input.wav",
+      "check": {
+        "renderer": "vst3",
+        "expected": "expected/reaper-saved-with-1.5.0-speakers.wav",
+        "latency": 0
+      },
+      "speakers": {
+        "outputs": [
+          {
+            "name": "Left bass",
+            "trim_db": -3.0,
+            "delay_ms": 1.25,
+            "inverted": false,
+            "muted": false
+          },
+          {
+            "name": "Right bass",
+            "trim_db": -3.0,
+            "delay_ms": 1.25,
+            "inverted": false,
+            "muted": false
+          },
+          {
+            "name": "Left mid",
+            "trim_db": 0.0,
+            "delay_ms": 0.0,
+            "inverted": true,
+            "muted": false
+          },
+          {
+            "name": "Right mid",
+            "trim_db": 0.0,
+            "delay_ms": 0.0,
+            "inverted": true,
+            "muted": false
+          },
+          {
+            "name": "Left treble",
+            "trim_db": -1.5,
+            "delay_ms": 0.5,
+            "inverted": false,
+            "muted": false
+          },
+          {
+            "name": "Right treble",
+            "trim_db": 0.0,
+            "delay_ms": 0.0,
+            "inverted": false,
+            "muted": true
+          }
+        ],
+        "never_unfiltered": true
+      }
+    }
+  ]
+}

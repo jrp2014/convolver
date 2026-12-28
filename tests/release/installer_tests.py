@@ -15,6 +15,7 @@ from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
+from contract import macos_target  # noqa: E402
 
 
 def write_lf(path, text):
@@ -32,11 +33,13 @@ class InstallerTests(unittest.TestCase):
 
         cls.installers = installers
 
-    def test_macos_installer_accepts_15_and_later(self):
+    def test_macos_installer_accepts_what_the_build_targets(self):
+        # CI-114: Distribution.xml writes the version again, so that Apple's
+        # tools can read the file as it is; this holds it to CMakeLists.txt.
         distribution = ET.parse(ROOT / 'packaging/macos/Distribution.xml')  # noqa: S314 (repository template)
         self.assertEqual(distribution.find('volume-check').get('script'), 'true')
         versions = distribution.findall('volume-check/allowed-os-versions/os-version')
-        self.assertEqual([version.attrib for version in versions], [{'min': '15.0'}])
+        self.assertEqual([version.attrib for version in versions], [{'min': macos_target()}])
 
     def test_program_copy_retries_a_refused_name(self):
         # TEST-12: Windows once refused to create install-probe.exe; the copy

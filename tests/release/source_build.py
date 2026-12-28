@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/release'))
 from build_dependencies import add_jobs_option, parallel
 from build_dependencies import build as build_dependencies
-from contract import load_policy, sha256, system_formats, system_window, used_dependencies, with_records
+from contract import load_policy, macos_target, sha256, system_formats, system_window, used_dependencies, with_records
 from sources import extract
 
 
@@ -46,7 +46,6 @@ def run(
             '-DCONVOLVER_FFT_BACKEND=' + backend,
             '-DCONVOLVER_LEGACY_TESTS=OFF',
             '-DFETCHCONTENT_FULLY_DISCONNECTED=ON',
-            '-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0',
         ]
         if pffft_source:
             configure.append('-DCONVOLVER_PFFFT_SOURCE_DIR=' + str(pffft_source))
@@ -139,6 +138,7 @@ if __name__ == '__main__':
                 backend=args.backend,
                 formats=formats,
                 jobs=args.jobs,
+                target=macos_target(source / 'convolver'),
             )
             pffft_source = None
             if 'pffft' in used_dependencies(policy, formats, args.backend):

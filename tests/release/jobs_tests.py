@@ -79,6 +79,26 @@ class JobsTests(unittest.TestCase):
                 self.assertEqual(len(builds), 1)
                 self.assertEqual(builds[0][-2:], ['--parallel', expected])
 
+    def test_dependency_build_takes_its_target_from_the_source(self):
+        policy = {'dependencies': {'libsndfile': {'directory': 'libsndfile', 'version': '1.0'}}}
+
+        def unpack(policy, cache, source, fetch, names):
+            (source / 'libsndfile').mkdir(parents=True)
+            (source / 'libsndfile/COPYING').write_text('licence', encoding='utf-8')
+
+        # CI-114: an older archive's packages may support an older macOS.
+        for target, expected in ((None, build_dependencies.macos_target()), ('14.0', '14.0')):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as temporary, mock.patch.object(
+                build_dependencies, 'unpack_dependencies', unpack
+            ), mock.patch.object(build_dependencies.platform, 'system', return_value='Darwin'), mock.patch.object(
+                build_dependencies.subprocess, 'run'
+            ) as run:
+                build_dependencies.build(
+                    policy, Path(temporary) / 'cache', Path(temporary) / 'work', backend='PFFFT', target=target
+                )
+                configure = run.call_args_list[0].args[0]
+                self.assertIn(f'-DCMAKE_OSX_DEPLOYMENT_TARGET={expected}', configure)
+
     def test_source_build_passes_the_limit(self):
         spec = importlib.util.spec_from_file_location('source_build', ROOT / 'tests/release/source_build.py')
         source_build = importlib.util.module_from_spec(spec)
