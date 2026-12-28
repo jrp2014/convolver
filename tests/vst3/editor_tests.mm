@@ -2496,7 +2496,9 @@ void speakers_beside(const std::filesystem::path& picture) {
             s.trimField, s.delayField, s.delayUnitMenu, s.delayOtherField, s.lineField
         ];
         for (NSUInteger i = 0; i < parts.count; ++i) {
-            const NSRect a = at(parts[i]);
+            // As Auto Layout places it: a label's frame is 2 points wider each side.
+            const NSRect a = [shown convertRect:[parts[i] alignmentRectForFrame:parts[i].frame]
+                                       fromView:parts[i].superview];
             const std::string what = std::to_string(i) + " (" + text(parts[i].className) + ") at " +
                                      text(NSStringFromRect(a)) + " " + where;
             require(NSMinX(a) >= NSMinX(right) - 1 && NSMaxX(a) <= NSMaxX(right) + 1 &&
