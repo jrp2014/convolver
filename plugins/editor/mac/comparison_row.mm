@@ -221,7 +221,7 @@ void show_button(NSButton* button, const BlindButton& b) {
     NSWindow* window = self.window;
     // A button that goes, or has nothing more to do in this round, gives the
     // focus to the next step.
-    NSResponder* const focus = window.firstResponder;
+    NSResponder* const focus = window.firstResponder; // Before macOS moves it from one that hides.
     NSView* next = nil;
     const BOOL began = content.blind && !(before && before->blind);
     const BOOL ended = before && before->blind && !content.blind;
@@ -249,7 +249,7 @@ void show_button(NSButton* button, const BlindButton& b) {
     for (NSUInteger i = 0; i < 2; ++i) {
         const auto& side = content.sides[i];
         NSButton* button = _playButtons[i];
-        focused = focused || (side.plays && !button.hidden && window.firstResponder == button);
+        focused = focused || (side.plays && !button.hidden && focus == button);
     }
     for (NSUInteger i = 0; i < 2; ++i) {
         const auto& side = content.sides[i];
@@ -284,8 +284,13 @@ void show_button(NSButton* button, const BlindButton& b) {
     }
     if (focused)
         next = content.sides[0].plays ? _playButtons[1] : _playButtons[0];
-    if (next)
+    if (next) {
+        // A stack view takes a hidden button out of the window, and puts one
+        // that shows again back when it is laid out: only then can it have the
+        // focus.
+        [self layoutSubtreeIfNeeded];
         [window makeFirstResponder:next];
+    }
 }
 
 - (void)playClicked:(NSButton*)button {
