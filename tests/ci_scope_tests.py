@@ -458,10 +458,14 @@ class Classification(unittest.TestCase):
             'include/convolver/host.hpp',
             'portable/host.cpp',  # Brought in by the preset reader (ROBUST-18).
             'portable/presets.cpp',
+            'portable/host_report_text.cpp',
         )
         skip = (
             'tests/fuzz/README.md',  # Documentation.
             'portable/filter_file.cpp',
+            'portable/gain_rules.cpp',
+            'portable/host_report.cpp',
+            'portable/host_report_codec.cpp',
             'portable/main.cpp',
             'portable/inspection.cpp',
             'portable/fft_ooura.cpp',  # Not the runner's FFT backend.
