@@ -14,9 +14,8 @@
   [compare two filters by ear](../docs/use/compare-two-filters.md).
 - Presets (EDGE-4): `convolver-preset --bank` makes one preset of two filters
   to compare, such as `--slot A=reference.cfg --slot B=corrected.cfg`, for
-  every format. On Linux and in LV2 the plug-ins play it, but have no control
-  to switch. Convolver 1.5.0 and earlier refuse such a preset or project as
-  newer. See
+  every format. LV2 plays it, but has no control to switch. Convolver 1.5.0 and
+  earlier refuse such a preset or project as newer. See
   [two filters in one preset](../docs/use/presets.md#two-filters-in-one-preset).
 
 ## Changed

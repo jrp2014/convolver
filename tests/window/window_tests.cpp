@@ -54,7 +54,7 @@ void packets() {
             "packet round trip");
     require(read_packet(packet(Kind::shown, {})) == Message{Kind::shown, {}}, "empty payload");
     require(!read_packet("") && !read_packet("abc"), "a packet shorter than a kind was read");
-    require(!read_packet(number(0)) && !read_packet(number(5)) && !read_packet(number(24)),
+    require(!read_packet(number(0)) && !read_packet(number(5)) && !read_packet(number(26)),
             "an unknown kind was read");
     const std::string most(most_payload, 'x');
     require(read_packet(packet(Kind::summary, most)).has_value(), "the longest payload");
@@ -169,7 +169,7 @@ void starts_and_stops() {
         require(program->send(Kind::hello, number(protocol_version)) == Sent::sent,
                 "hello to the program");
         script.wait([&] { return program->receive(got) == Received::message; }, "shown");
-        require(got == Message{Kind::shown, size({560, 500})}, "shown");
+        require(got == Message{Kind::shown, size({560, 540})}, "shown");
         Summary shown;
         shown.request = 7;
         shown.bypass = true;
@@ -494,6 +494,25 @@ void summaries() {
     s.speakers = {"Speakers", "Out 2: muted", "Out 2: muted, whole", "room", "Reset", "resets",
                   true,       "Never",        "never helps",         true,   "Yes",   "Cancel",
                   0x01020304u};
+    s.compared = {true,
+                  "Which?",
+                  {{{true, false, "✓ Playing A", "matched", "helps", "Playing A", "actA"},
+                    {false, true, "Play B", "0.0 dB", "helps B", "B", "actB"}}},
+                  {"Match levels", "levels help", true, true, true, "tick", "untick"},
+                  {"Match timing", "timing help", true, false, false, "on", "off"}};
+    using Does = FilterItem::Does;
+    s.filter_menu = {"menu",
+                     "menu help",
+                     {{Does::choose, "Choose File…", "", true, false, false, ""},
+                      {Does::beside, "Compare…", "adds", true, false, true, "a"},
+                      {Does::name, "Rename A…", "names", true, false, false, std::string("\0b", 2)},
+                      {Does::act, "Mark", "marks", false, true, false, "c"}},
+                     "Compare",
+                     "Name for A:",
+                     "one.wav",
+                     "Leave it",
+                     "Rename",
+                     "Cancel"};
     s.said = "Loaded room “one”.wav";
     s.said_count = 7;
     s.refused = 3;
@@ -528,6 +547,18 @@ void summaries() {
           &big.speakers.reset, &big.speakers.reset_help, &big.speakers.box, &big.speakers.box_help,
           &big.speakers.yes, &big.speakers.no})
         *text = *text + huge;
+    for (ComparedSide& side : big.compared.sides)
+        for (std::string* text : {&side.title, &side.detail, &side.help, &side.spoken, &side.act})
+            *text = *text + huge;
+    for (ComparedBox* box : {&big.compared.levels, &big.compared.timing})
+        for (std::string* text : {&box->name, &box->help, &box->tick, &box->untick})
+            *text = *text + huge;
+    FilterMenu& menu = big.filter_menu;
+    for (std::string* text : {&big.compared.question, &menu.name, &menu.help, &menu.beside_title,
+                              &menu.asks, &menu.now, &menu.asks_help, &menu.yes, &menu.no})
+        *text = *text + huge;
+    menu.items.assign(most_items + 3,
+                      {Does::act, "item " + huge, huge, true, true, true, "act" + huge});
     big.gain.position = whole + 1;
     const std::string bytes = summary(big);
     require(bytes.size() <= most_payload, "a summary can be longer than one message holds");
@@ -550,6 +581,25 @@ void summaries() {
                 back->speakers.no.starts_with("Cancel") && back->speakers.resets &&
                 back->speakers.ticked && back->speakers.asks == 0x01020304u,
             "the speakers' clipped texts");
+    require(back->compared.sides[1].title.starts_with("Play B") &&
+                back->compared.sides[1].spoken.size() <= most_name &&
+                back->compared.sides[1].act.size() <= most_act && back->compared.timing.shown &&
+                !back->compared.timing.enabled && back->filter_menu.items.size() == most_items &&
+                back->filter_menu.items.back().title.starts_with("item ") &&
+                back->filter_menu.items.back().title.size() <= most_name &&
+                back->filter_menu.no.starts_with("Cancel"),
+            "the comparison's and the filter menu's clipped texts");
+    // An item that does what there is not.
+    {
+        Summary odd = s;
+        odd.filter_menu.items[0].does = static_cast<Does>(4);
+        require(!read_summary(summary(odd)), "an item of an unknown kind was read");
+    }
+    for (const Act& a : {Act{std::string("a\0b", 3), ""}, Act{"a", "Night “1”"}})
+        require(read_act(act(a)) == a, "an act does not come back as it went");
+    require(!read_act("") && !read_act(act({"", "name"})) && !read_act(act({"a", "n"}) + "x") &&
+                !read_act(act({"a", "n"}).substr(0, 9)),
+            "bytes that are not an act were read as one");
     // A chosen entry the menu does not have, and a position past the end.
     {
         Summary odd = s;
@@ -986,6 +1036,135 @@ void session_settings() {
     ::close(ends[1]);
 }
 
+// EDGE-4, the program's side: a side's button, a box and an item of the
+// filter menu each send the act that the plug-in gave for it; a file to
+// compare with is a message of its own; and a name is asked for until it is
+// given, left, or no longer about these filters.
+void session_comparison() {
+    std::array<int, 2> ends{-1, -1};
+    require(::socketpair(AF_UNIX, SOCK_SEQPACKET, 0, ends.data()) == 0, "socket pair");
+    Session session(ends[1]);
+    Message got;
+    require(receive(ends[0], got) == Received::message && got.kind == Kind::hello, "hello");
+    require(send(ends[0], Kind::hello, number(protocol_version), Wait::never) == Sent::sent,
+            "hello");
+    using Does = FilterItem::Does;
+    Summary s;
+    s.request = 4;
+    s.speakers.asks = 2;
+    s.compared.shown = true;
+    s.compared.sides[0] = {true, false, "✓ Playing A", {}, {}, {}, "playA"};
+    s.compared.sides[1] = {false, true, "Play B", {}, {}, {}, "playB"};
+    s.compared.levels = {"Match levels", {}, true, true, true, "levels1", "levels0"};
+    s.compared.timing = {"Match timing", {}, true, true, false, "timing1", "timing0"};
+    s.filter_menu.items = {{Does::choose, "Replace", {}, true, false, false, {}},
+                           {Does::name, "Rename A…", {}, true, false, true, "nameA"},
+                           {Does::act, "Remove A", {}, true, false, false, "removeA"},
+                           {Does::act, "Remove B", {}, false, false, false, "removeB"}};
+    s.filter_menu.yes = "Rename";
+    s.filter_menu.no = "Cancel";
+    const auto tell = [&] {
+        require(send(ends[0], Kind::summary, summary(s), Wait::never) == Sent::sent, "summary");
+        return session.read();
+    };
+    const auto sent = [&](const Act& a) {
+        return receive(ends[0], got) == Received::message &&
+               got == Message{Kind::act, request(s.request, act(a))};
+    };
+    const auto nothing = [&] { return receive(ends[0], got) == Received::nothing; };
+    tell();
+    session.play(1);
+    require(sent({"playB", {}}), "the other side's button");
+    session.play(0);
+    session.play(2);
+    require(nothing(), "the side that plays was played, or one there is not");
+    session.match_levels(false);
+    require(sent({"levels0", {}}) && !session.shown().compared.levels.ticked, "a box unticked");
+    session.match_timing(true);
+    require(sent({"timing1", {}}) && session.shown().compared.timing.ticked, "a box ticked");
+    require(tell().content && session.shown().compared.levels.ticked &&
+                !session.shown().compared.timing.ticked,
+            "the plug-in's answer did not put the boxes back");
+    const auto& items = session.shown().filter_menu.items;
+    session.act(items[2]);
+    require(sent({"removeA", {}}), "an item of the menu");
+    session.act(items[3]);
+    session.act(items[0]);
+    require(nothing(), "an item that cannot be chosen, or sends nothing, was sent");
+    session.choosing(true);
+    session.choose("/x/two.wav");
+    require(receive(ends[0], got) == Received::message &&
+                got == Message{Kind::load_beside, request(4, "/x/two.wav")},
+            "a file to compare with");
+    session.choosing();
+    session.choose("/x/one.wav");
+    require(receive(ends[0], got) == Received::message && got.kind == Kind::load,
+            "a file to replace the one that plays, after one to compare with");
+
+    const auto asks = [&] { return session.shown().speakers.asks; };
+    const auto rename = [&] {
+        const auto item = session.shown().filter_menu.items[1];
+        session.name(item);
+        require(session.shown().naming && session.shown().speakers.yes == "Rename" &&
+                    session.shown().speakers.no == "Cancel" && asks() != 2,
+                "a name asked for");
+    };
+    rename();
+    const auto first = asks();
+    s.filter = "another word";
+    require(tell().content && session.shown().naming && asks() == first && nothing(),
+            "a summary of the same filters ended the name asked for");
+    session.named("Night");
+    require(sent({"nameA", "Night"}) && !session.shown().naming &&
+                session.shown().speakers.no.empty() && asks() == 2,
+            "a name given");
+    rename();
+    require(asks() != first, "a second name is asked for as the first was");
+    session.named(std::nullopt);
+    require(!session.shown().naming && nothing(), "a name left as it was");
+    rename();
+    ++s.request; // The project was restored, or the host hid the window.
+    tell();
+    require(!session.shown().naming, "a name asked for outlived a new request number");
+    rename();
+    s.filter_menu.items[1].act = "nameB"; // Another filter plays, or others came.
+    tell();
+    require(!session.shown().naming, "a name asked for outlived its filter");
+    rename();
+    s.speakers.yes = "Reset";
+    s.speakers.no = "Cancel";
+    s.speakers.asks = 3;
+    tell();
+    require(!session.shown().naming && session.shown().speakers.yes == "Reset" && asks() == 3,
+            "a name asked for hid the plug-in's question");
+    session.name(session.shown().filter_menu.items[1]);
+    require(receive(ends[0], got) == Received::message &&
+                got == Message{Kind::press, request(s.request, press({Press::What::no, 3}))} &&
+                session.shown().naming,
+            "asking for a name did not leave the plug-in's question");
+    const auto named = asks();
+    s.filter = "a word more";
+    require(tell().content && session.shown().naming && asks() == named,
+            "a summary sent before the question was left ended the name asked for");
+    // Chosen again, the box is asked for again, and nothing is sent.
+    rename();
+    require(asks() != named && nothing(), "a name asked for twice");
+    s.speakers.asks = 4;
+    tell();
+    require(!session.shown().naming && asks() == 4, "a name asked for hid a newer question");
+    s.speakers.yes = s.speakers.no = {};
+    s.speakers.asks = 5;
+    tell();
+    // From a menu opened before the filters changed.
+    const auto old = session.shown().filter_menu.items[1];
+    s.filter_menu.items[1].act = "nameC";
+    tell();
+    session.name(old);
+    require(!session.shown().naming && nothing(), "a name was asked for of a filter that had gone");
+    ::close(ends[0]);
+    ::close(ends[1]);
+}
+
 void none_left() {
     const auto left = children();
     require(left.empty(),
@@ -1011,6 +1190,7 @@ int main() {
         holder_without_x11();
         session_requests();
         session_settings();
+        session_comparison();
         none_left();
     } catch (const std::exception& error) {
         std::cerr << "window tests failed: " << error.what() << '\n';

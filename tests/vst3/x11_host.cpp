@@ -37,6 +37,9 @@
 //   speaker OUT name TEXT
 //              what the project does with an output, counted from 1, which
 //              the window on macOS and Windows sets
+//   load PATH  load a filter, as a host's preset or a drop would
+//   beside PATH
+//              load one to compare with the filter that plays
 //   keys on|late|later|off
 //              from now on, answer the window manager's offer of the
 //              keyboard (WM_TAKE_FOCUS, which Openbox sends at every click
@@ -76,12 +79,15 @@
 //                          whenever what the project does with its outputs
 //                          changes: "Never play unfiltered sound", and each
 //                          output in words
+//   compared A=one.wav B=two.wav plays=A levels=1 timing=0
+//                          whenever the filters compared change
 //   keys-taken             after "keys on": the host answered an offer of
 //                          the keyboard by taking it; after "keys late"
 //                          also when it answered the keyboard coming in
 //   keys-entered           after "keys late": the keyboard came into the
 //                          window from another, with no offer
 //   host-key CODE          a key press reached a window of the host's
+#include "comparison_edit.hpp"
 #include "linux_host.hpp"
 #include "output_settings.hpp"
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
@@ -316,6 +322,21 @@ std::string speakers(PlugIn& plug) {
     return std::string("speakers protect=") + (own.never_unfiltered.value_or(false) ? "1 " : "0 ") +
            convolver::detail::outputs_words(own, 0);
 }
+std::string compared(PlugIn& plug) {
+    const auto report = plug.c.report();
+    if (!report || !report->comparison.active)
+        return "compared none";
+    const auto& c = report->comparison;
+    std::string line = "compared", plays;
+    for (const auto& side : c.sides) {
+        const std::string letter = convolver::slot_letter(static_cast<std::uint32_t>(side.letter));
+        line += ' ' + letter + '=' + side.title;
+        if (side.plays)
+            plays = letter;
+    }
+    return line + " plays=" + plays + " levels=" + (c.match_levels ? '1' : '0') +
+           " timing=" + (c.match_timing ? '1' : '0');
+}
 // One instance of the plug-in in a window of the host's.
 struct Instance {
     Instance(Display* x, std::string name) : window(x), prefix(std::move(name)) {
@@ -370,6 +391,10 @@ struct Instance {
         }
         if (const std::string now = speakers(plug); now != said) {
             said = now;
+            std::cout << prefix << now << std::endl;
+        }
+        if (const std::string now = compared(plug); now != pair) {
+            pair = now;
             std::cout << prefix << now << std::endl;
         }
         if (const std::string now = state(plug); now != shown) {
@@ -472,6 +497,11 @@ struct Instance {
             edit.on = edit.value != 0;
             require(plug.c.edit_outputs(edit).empty(), "the speaker's setting to be taken");
             std::cout << prefix << "speaker-set " << what << std::endl;
+        } else if (command == "load" || command == "beside") {
+            std::string path;
+            std::getline(words >> std::ws, path);
+            require(plug.c.load_file(path, false, command == "beside"), "the filter to load");
+            std::cout << prefix << "loaded" << std::endl;
         } else if (command == "save") {
             project = project_of(plug);
             std::cout << prefix << "saved" << std::endl;
@@ -488,7 +518,7 @@ struct Instance {
     bool attached = false;
     bool held = false;
     std::size_t asked = 0, passed = 0;
-    std::string shown, said;
+    std::string shown, said, pair = "compared none";
     Project project;
 };
 } // namespace

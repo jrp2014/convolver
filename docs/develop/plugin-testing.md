@@ -519,7 +519,7 @@ each read back from the plug-in; what is typed out of range, and Escape; each
 question answered both ways; and the box. It keeps pictures of the panel
 (`…-outputs`, `…-solo` and `…-adjusted` beside `vst3-editor`).
 
-EDGE-4: `comparison()`, in both windows' tests, compares two filters as a user
+EDGE-4: `comparison()`, in the macOS and Windows windows' tests, compares two filters as a user
 does: the second added, each side pressed with the pointer and the keyboard,
 Match levels, a name typed and cancelled, the reference mark, a file that is
 refused, a plug-in out of reach, the removal with the Gain it leaves, Put Back

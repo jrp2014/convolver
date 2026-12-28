@@ -9,7 +9,10 @@
 // VST3-13: the playback settings too, each as the window shows it, by the
 // rules the macOS and Windows windows follow for their rows. EDGE-20: what
 // the project does with each speaker, in words (portable/outputs_view.hpp).
+// EDGE-4: the two filters compared, and the filter menu
+// (portable/comparison_view.hpp).
 #pragma once
+#include "comparison_view.hpp"
 #include "host_report.hpp"
 #include "messages.hpp"
 #include "outputs_view.hpp"
@@ -31,17 +34,27 @@ struct SettingsNow {
     SettingNow gain, gain_mode, mix, latency;
 };
 // The summary for `report` (none: the plug-in has no report to give),
-// `settings` and Bypass. The caller sets `request`, `since` and what is
-// said, asked and counted.
-Summary summary_of(const HostReport* report, const SettingsNow& settings, bool bypassed);
+// `settings` and Bypass; `waiting` is HostMeters::waiting, while a filter
+// asked for is still to be heard. The caller sets `request`, `since` and what
+// is said, asked and counted.
+Summary summary_of(const HostReport* report, const SettingsNow& settings, bool bypassed,
+                   const std::optional<std::size_t>& waiting = std::nullopt);
 // EDGE-20: what the message above the settings asks: the question before a
 // reset or before unfiltered sound is allowed, and what a load did to the
-// speakers, which stays until OK. The question's words, and what its answer
-// does, are the other windows' (outputs_view.hpp).
+// speakers, which stays until OK. EDGE-4: and the question before Clear
+// Matching where the filter gets louder. The questions' words, and what their
+// answers do, are the other windows' (outputs_view.hpp, comparison_view.hpp).
 class Asking {
   public:
     // What the user pressed: the edit to send, if it asks for one now.
-    std::optional<OutputEdit> pressed(const Press& press, const HostReport* report);
+    struct Answer {
+        std::optional<OutputEdit> outputs{};
+        std::optional<ComparisonEdit> filters{};
+    };
+    Answer pressed(const Press& press, const HostReport* report);
+    // What the user did to the filters: whether a question comes first, whose
+    // answer then gives the edit.
+    bool asks_first(const ComparisonEdit& edit, const HostReport* report);
     // Puts the question, or the notice's button, into `summary`.
     void show(const HostReport* report, Summary& summary);
     // The question is over unanswered: the project was restored, the host
@@ -49,8 +62,15 @@ class Asking {
     void drop();
 
   private:
-    void ask(std::optional<view::OutputQuestion> question);
-    std::optional<view::OutputQuestion> question_;
+    struct Clear {
+        ComparisonEdit edit;
+        view::ClearQuestion question;
+    };
+    void ask(std::optional<view::OutputQuestion> question, std::optional<Clear> clear = {});
+    // Clear Matching's question as it is asked now, if it still is.
+    static std::optional<Clear> clear_now(const ComparisonEdit& edit, const HostReport* report);
+    std::optional<view::OutputQuestion> question_; // At most one of the two.
+    std::optional<Clear> clear_;
     std::string note_; // The notice the window shows.
     // Of questions and notices, and of questions that ended: an answer
     // sent twice, or after its question went, is an answer to nothing.
@@ -71,7 +91,10 @@ class Said {
   public:
     // `report` as the window is told of it now. `load`: a load asked for
     // in this window has just finished, accepted or not; none otherwise.
-    void next(const HostReport* report, std::optional<bool> load);
+    // `beside`: it was to be compared with the filter that plays (EDGE-4).
+    void next(const HostReport* report, std::optional<bool> load, bool beside = false);
+    // Something else that happened, said after what next() finds.
+    void also(const std::string& text);
     const std::string& words() const noexcept {
         return words_;
     }
@@ -83,6 +106,7 @@ class Said {
     std::optional<view::TopMessage> shown_;
     std::string noted_;  // HostReport::outputs_note as last read.
     bool opened_ = true; // Nothing has been shown yet.
+    std::string also_;
     std::string words_;
     std::uint32_t count_ = 0;
 };

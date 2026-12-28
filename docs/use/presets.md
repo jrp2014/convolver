@@ -142,10 +142,9 @@ convolver-preset --bank --slot A=reference.cfg --slot B=corrected.cfg --name "Li
 ```
 
 The plug-in plays the first filter given and keeps the second ready beside
-it, so both take processor time. In Convolver's window on macOS and Windows you
-switch between them with a click, and you can add the second filter there
+it, so both take processor time. In Convolver's window you switch between them with a click, and you can add the second filter there
 without a preset ([compare two filters by ear](compare-two-filters.md)).
-On Linux and in LV2 there is no control for it: make a second preset with the
+LV2 has no window and no control for it: make a second preset with the
 `--slot` options the other way round, which
 plays the other filter. Loading one after the other while the music plays
 switches between them with no gap: at once when the Gain, Mix and output
