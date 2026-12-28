@@ -3151,6 +3151,35 @@ void aligned_copy() {
     session.close();
 }
 
+// A real click on one of `control`'s segments, all as wide. The button comes up
+// in the queue first, where the control's own loop looks for it. A momentary
+// control does not keep a segment selected in code, so its action cannot be
+// tried by sending it.
+void click_segment(NSSegmentedControl* control, NSInteger segment) {
+    [control.superview layoutSubtreeIfNeeded];
+    const NSRect all = control.bounds;
+    const NSPoint at = [control
+        convertPoint:NSMakePoint(NSMinX(all) + NSWidth(all) *
+                                                   (static_cast<CGFloat>(segment) + 0.5) /
+                                                   static_cast<CGFloat>(control.segmentCount),
+                                 NSMidY(all))
+              toView:nil];
+    const auto mouse = [&](NSEventType type) {
+        return [NSEvent mouseEventWithType:type
+                                  location:at
+                             modifierFlags:0
+                                 timestamp:NSProcessInfo.processInfo.systemUptime
+                              windowNumber:control.window.windowNumber
+                                   context:nil
+                               eventNumber:0
+                                clickCount:1
+                                  pressure:type == NSEventTypeLeftMouseDown ? 1 : 0];
+    };
+    NSEvent* down = mouse(NSEventTypeLeftMouseDown);
+    [NSApp postEvent:mouse(NSEventTypeLeftMouseUp) atStart:YES];
+    [control mouseDown:down];
+}
+
 // EDGE-19: the ways of bringing filters in: stepping through a folder, a left
 // and a right file, and a folder of rates.
 void bringing_filters_in(const std::filesystem::path& picture) {
@@ -3205,8 +3234,7 @@ void bringing_filters_in(const std::filesystem::path& picture) {
     };
     const auto click = [&](NSInteger segment) {
         require([steps isEnabledForSegment:segment], says("an arrow that cannot be pressed"));
-        steps.selectedSegment = segment; // As a press leaves it.
-        [steps sendAction:steps.action to:steps.target];
+        click_segment(steps, segment);
     };
     const auto places = [&] {
         [shown layoutSubtreeIfNeeded];
@@ -3412,8 +3440,7 @@ void bringing_filters_in(const std::filesystem::path& picture) {
         }
         alive = again != nil;
     };
-    steps_again.selectedSegment = 1;
-    [steps_again sendAction:steps_again.action to:steps_again.target];
+    click_segment(steps_again, 1);
     require(!session.handler.on_dirty && alive &&
                 c.report()->filter_path == (filters / "Plate.wav").string(),
             "imports: a step that closed the window");
