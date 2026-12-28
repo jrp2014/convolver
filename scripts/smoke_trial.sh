@@ -7,23 +7,27 @@
 # runs the trial in REAPER and with the installed Audio Unit, and leaves a
 # ZIP of what it found. It installs nothing. Everything it writes is in a
 # folder it makes itself, but for one copy of an example in a new folder in
-# Downloads, which the trial removes again. REAPER runs with settings of its
-# own in that folder, not yours (scripts/smoke/trial.py says what else the
-# trial leaves alone).
+# Downloads, which the trial removes again, and Convolver's own Recent
+# Filters list, which it puts back as it was. REAPER runs with settings of
+# its own in that folder, not yours (scripts/smoke/trial.py says what else
+# the trial leaves alone).
 #
 # Usage:  bash smoke_trial.sh COMMIT [FOLDER]
 # COMMIT is the commit of this repository the tools come from. FOLDER is the
 # folder for everything, which must not exist yet (default: a dated folder
 # in your home folder, which an Audio Unit hosted out of process can read,
-# unlike Downloads). The ZIP is FOLDER.zip and holds only the files named at
-# the end of this script: the log, the results, REAPER's projects and
-# output, and the pictures and accessibility trees of Convolver's window.
+# unlike Downloads). The ZIP is trial-results.zip in FOLDER and holds only
+# the files named at the end of this script: the log, the results, REAPER's
+# projects and output, and the pictures and accessibility trees of the
+# window that shows Convolver. FOLDER is left for you to delete.
 #
 # The window parts need two macOS permissions for the program this runs
 # under (Terminal): Accessibility, to read and work another program's
 # window and send it keys, and Screen Recording, for the pictures. When one
 # is missing the script has macOS ask for it and stops; allow it in System
-# Settings > Privacy & Security, then run the same command again.
+# Settings > Privacy & Security, then run the command again (with a FOLDER,
+# name another: the first one exists by then). Terminal keeps both
+# permissions afterwards, until you take them away there.
 # CONVOLVER_TRIAL=script-only leaves the window parts out instead.
 # CONVOLVER_TRIAL_REAPER names REAPER's program when it is not in
 # /Applications, and CONVOLVER_TRIAL_VERSION the release to download when
@@ -31,8 +35,10 @@
 # a test machine: it adds pictures of file dialogs, and of the whole screen
 # when REAPER does not answer, which can show other folders and windows.
 #
-# Do not use the Mac while it runs (about ten minutes): the key presses go
-# to whichever window is in front. Quit REAPER first.
+# Do not use the Mac while it runs (about ten minutes): it presses real
+# keys, and a part of the trial ends, failed, when another program comes to
+# the front. It plays three seconds of quiet clicks through the Mac's
+# sound output. Quit REAPER first.
 # Exit status: 0 the trial ran, 2 it could not start, 3 a permission is missing.
 set -u
 REPO=jrp2014/convolver
@@ -52,12 +58,8 @@ if ! mkdir "$DIR" || ! DIR=$(cd "$DIR" && pwd -P); then
   echo "smoke_trial: could not make $DIR. Nothing was run." >&2
   exit 2
 fi
-ZIP="$DIR.zip"
-if [ -e "$ZIP" ] || [ -L "$ZIP" ]; then
-  rmdir "$DIR"
-  echo "smoke_trial: $ZIP exists already. Name a folder without a ZIP of its name. Nothing was run." >&2
-  exit 2
-fi
+# In the folder, which is this script's own, so that it cannot be another file.
+ZIP="$DIR/trial-results.zip"
 TOOLS="$DIR/tools"
 if ! mkdir -p "$TOOLS/reaper" "$TOOLS/smoke"; then
   echo "smoke_trial: could not make $TOOLS" >&2
@@ -103,7 +105,7 @@ else
     say "A permission is missing for the program this runs under (Terminal), and macOS has been asked to offer it."
     say "In System Settings > Privacy & Security, turn it on under Accessibility (screen=yes accessibility=no above)"
     say "or under Screen & System Audio Recording (screen=no). If macOS asks to quit and reopen it, do."
-    say "Then run the same command again. Nothing was run."
+    say "Then run the same command again (with a folder named, name another). Nothing was run."
     exit 3
   fi
 fi
@@ -154,6 +156,15 @@ if [ -n "$WINDOW_TOOL" ]; then
 fi
 if [ "${CONVOLVER_TRIAL_ALL_PICTURES:-}" = 1 ]; then
   arguments+=(--all-pictures)
+fi
+# The trial copies one example into Downloads. Reading that folder now
+# brings up macOS's question about it, if it has one, while someone is there.
+if [ -z "$WINDOW_TOOL" ]; then
+  :
+elif ls "$HOME/Downloads" >/dev/null 2>&1; then
+  say "Downloads can be read."
+else
+  say "Downloads cannot be read from here: the trial will leave out its check of a filter chosen there."
 fi
 say ""
 say "Running the trial. Leave the Mac alone until it says it has finished."

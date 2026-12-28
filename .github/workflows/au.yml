@@ -124,8 +124,9 @@ jobs:
               ls -la "$folder"
             fi
           done
-          mkdir -p "$HOME/Downloads"
+          mkdir -p "$HOME/Downloads" "$HOME/Library/Application Support/Convolver"
           echo mine >"$HOME/Downloads/mine.txt"
+          echo /music/mine.cfg >"$HOME/Library/Application Support/Convolver/recent-filters.txt"
       - name: The trial, by its one command
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -138,10 +139,10 @@ jobs:
         if: always() && github.event_name == 'workflow_dispatch'
         run: |
           cd "$RUNNER_TEMP"
-          echo "== the ZIP"; unzip -l trial.zip || true
+          echo "== the ZIP"; unzip -l trial/trial-results.zip || true
           echo "== results"; cat trial/results/trial-results.tsv || true
           echo "== REAPER's own settings"; ls trial/results/reaper-profile || true
-          grep -n 'vst\|verchk\|audio\|^\[' trial/results/reaper-profile/reaper.ini || true
+          grep -n 'vst\|verchk\|audio\|clap\|lv2\|^\[' trial/results/reaper-profile/reaper.ini || true
           for cache in trial/results/reaper-profile/reaper-*plugins*.ini; do
             echo "== $cache"
             cut -c1-120 "$cache"
@@ -149,31 +150,61 @@ jobs:
           echo "== the home folder"; ls -la "$HOME/Downloads"
           find "$HOME/Library/Application Support" -maxdepth 1 -iname '*reaper*'
           echo "(REAPER's settings in the home folder are listed above, if it made any)"
+          ls -la "$HOME/Library/Application Support/Convolver" || true
+          echo "== Recent Filters (one line, /music/mine.cfg, expected)"
+          cat "$HOME/Library/Application Support/Convolver/recent-filters.txt" || true
           echo "== REAPER's output"; cat trial/results/reaper-serve.log || true
+          echo "== REAPER's start-up messages"; cat trial/results/reaper-serve-start.log || true
           echo "== the Audio Unit host's output"; cat trial/results/au-host.txt || true
           echo "== Convolver log"; cat trial/results/convolver-log.txt || true
           for tree in trial/results/trees/*.txt; do echo "== $tree"; cat "$tree"; done
           echo "== a key for a program that cannot come to the front (status 4 expected)"
           sleep 30 &
-          trial/tools/window_tool key $! escape; echo "status $?"
-          echo "== pictures begin"
-          tar -cJf - -C trial/results pictures | base64 -b 120
-          echo "== pictures end"
-      - name: What a new REAPER profile holds
+          trial/tools/window_tool key $! escape || echo "status $?"
+      - name: A new REAPER profile, looked at while it starts
         if: always() && github.event_name == 'workflow_dispatch'
         run: |
-          mkdir "$RUNNER_TEMP/bare"
-          : >"$RUNNER_TEMP/bare/reaper.ini"
-          echo 'reaper.Main_OnCommand(40004, 0)' >"$RUNNER_TEMP/bare/quit.lua"
+          TOOL="$RUNNER_TEMP/trial/tools/window_tool"
+          BARE="$RUNNER_TEMP/bare"
+          mkdir -p "$BARE/pictures"
+          : >"$BARE/reaper.ini"
+          echo 'reaper.Main_OnCommand(40004, 0)' >"$BARE/quit.lua"
           REAPER=/Applications/REAPER.app/Contents/MacOS/REAPER
-          "$REAPER" -cfgfile "$RUNNER_TEMP/bare/reaper.ini" -newinst -nosplash -ignoreerrors -new \
-            "$RUNNER_TEMP/bare/quit.lua" &
+          "$REAPER" -cfgfile "$BARE/reaper.ini" -newinst -nosplash -splashlog "$BARE/start.log" -ignoreerrors -new \
+            "$BARE/quit.lua" >"$BARE/output.txt" 2>&1 &
           pid=$!
-          for _ in $(seq 1 60); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
-          kill "$pid" 2>/dev/null || true
-          ls "$RUNNER_TEMP/bare"
-          grep -n 'vst\|verchk\|audio\|^\[' "$RUNNER_TEMP/bare/reaper.ini" || true
-          for cache in "$RUNNER_TEMP"/bare/reaper-*plugins*.ini; do echo "== $cache"; cut -c1-120 "$cache"; done
+          for look in 1 2 3 4; do
+            sleep 15
+            kill -0 "$pid" 2>/dev/null || break
+            echo "== look $look: REAPER's windows"
+            "$TOOL" windows "$pid" || true
+            "$TOOL" tree "$pid" "no window has this title" | cut -c1-300 || true
+            screencapture -x "$BARE/pictures/screen-$look.png" || true
+            # Whatever REAPER asks when it is new: the button a person would press to go on.
+            for label in "Still Evaluating" OK Close Continue Later No Skip Cancel; do
+              if "$TOOL" press "$pid" "$label" 2>/dev/null; then echo "pressed $label"; break; fi
+            done
+          done
+          for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+          if kill -0 "$pid" 2>/dev/null; then echo "REAPER was still running and is stopped"; kill "$pid"; fi
+          sleep 2
+          echo "== start-up messages"; cat "$BARE/start.log" || true
+          echo "== output"; cat "$BARE/output.txt" || true
+          echo "== reaper.ini"; cat "$BARE/reaper.ini" || true
+          ls "$BARE"
+          log show --last 6m --style compact --predicate 'process == "tccd" AND eventMessage CONTAINS[c] "reaper"' |
+            cut -c1-300 | tail -20 || true
+      - name: Pictures
+        if: always() && github.event_name == 'workflow_dispatch'
+        run: |
+          cd "$RUNNER_TEMP"
+          mkdir -p all
+          cp trial/results/pictures/*.png all/ 2>/dev/null || true
+          for picture in bare/pictures/*.png; do cp "$picture" "all/bare-$(basename "$picture")" || true; done
+          for picture in all/*.png; do sips -Z 1100 "$picture" >/dev/null 2>&1 || true; done
+          echo "== pictures begin"
+          tar -cJf - all | base64 -b 120
+          echo "== pictures end"
   au:
     # Skipped with the sdk job when the scope job finds nothing to build.
     needs: [scope, sdk]

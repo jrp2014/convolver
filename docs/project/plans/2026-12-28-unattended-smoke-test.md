@@ -84,15 +84,20 @@ An outside review of the first version (28 December 2026) found that it
 could remove a folder in Downloads it had not made, put files that were
 not its own in the ZIP when given an existing folder, go on asking a
 REAPER that had stopped answering, and that it ran in REAPER's ordinary
-settings. The trial now keeps the rules in
+settings; an independent review of the fixes found that a filter chosen
+in the window changed Convolver's own Recent Filters list. The trial now
+keeps the rules in
 [what it leaves alone](../../develop/host-testing.md#trial-of-an-unattended-run),
-each with a test, and the unattended run inherits them: a folder of its
-own making, settings of REAPER's own with only the installed plug-in in
-view, keys only to the program in front, a stop without a further command
-or key when a host stops answering or a dialog stays open, and a ZIP of
-named files. Found on the way: REAPER adds its
-usual plug-in folders to a path it has not yet added them to, unless its
-`vstfullstate` setting says it has (bit 8192, seen with REAPER 7.86).
+and the unattended run inherits them: a folder of its own making,
+settings of REAPER's own with only the installed plug-in in view,
+Convolver's own lists put back, keys only to the program in front, a stop
+without a further command or key when a host stops answering or a dialog
+stays open, and a ZIP of named files. `tests/smoke_trial_tests.py` has a
+case for each on the trial's side; the rule in `window_tool.swift` that
+decides which program is in front runs only on a Mac. Found on the way:
+REAPER adds its usual plug-in folders to a path it has not yet added them
+to, and scans them, unless its `vstfullstate` setting says it has (8192 on
+Linux, 32768 on macOS, seen with REAPER 7.86).
 
 ## Steps
 

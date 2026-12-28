@@ -35,6 +35,9 @@ nothing more, stops it without asking it to save, and runs no further part
 in it. The one thing written outside FOLDER is a copy of a filter and the
 files it names in a new folder in Downloads, which the Audio Unit part
 removes again, file by file, also when the trial is interrupted.
+Convolver's own Recent Filters list and Response view choices, which a
+filter or a view chosen in the window changes for every host, are put back
+as they were once the hosts have stopped.
 
     python3 trial.py --package UNZIPPED_PACKAGE --folder NEW_FOLDER [--reaper PROGRAM]
 """
@@ -76,9 +79,12 @@ BUNDLES = (
     Path('/usr/lib/vst3/Convolver.vst3'),
 )
 # REAPER's vstfullstate: what a new installation holds (837, seen with
-# 7.86) and 8192, which REAPER sets once it has added its usual plug-in
-# folders to the path.
-VST_SETTINGS = 837 | 8192
+# 7.86) and the two values REAPER adds once it has put its usual plug-in
+# folders in the path: 8192 (seen on Linux) and 32768 (on macOS).
+VST_SETTINGS = 837 | 8192 | 32768
+# The files Convolver's window keeps for every host: the Recent Filters list
+# and the Response view's choices and size.
+WINDOW_SETTINGS = ('recent-filters.txt', 'response-view.txt')
 # window_tool's exit status when another program is in front: it sent no key.
 NOT_IN_FRONT = 4
 # What the copy in Downloads may hold: an example is a few small files.
@@ -121,6 +127,56 @@ class NotInFrontError(Exception):
     """Another program was in front when a key was to be pressed: none was."""
 
 
+def window_settings_files():
+    """Where Convolver keeps WINDOW_SETTINGS: beside the log, and on macOS
+    (without CONVOLVER_LOG) in Application Support."""
+    folders = [convolver_log().parent]
+    if not os.environ.get('CONVOLVER_LOG'):
+        folders.append(Path.home() / 'Library/Application Support/Convolver')
+        state = os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state'
+        folders.append(Path(state) / 'convolver')
+    return [folder / name for folder in folders for name in WINDOW_SETTINGS]
+
+
+class KeptSettings:
+    """Convolver's own per-user files as they were before the trial, to put
+    back after it: a filter chosen in the window joins the Recent Filters
+    list, which every host shares, and a view or a size is remembered."""
+
+    def __init__(self):
+        self.before = {}
+        for path in window_settings_files():
+            now = self.read(path)
+            if now is not False:
+                self.before[path] = now
+
+    @staticmethod
+    def read(path):
+        """The file's bytes, None when there is none, False when it cannot be read."""
+        try:
+            return path.read_bytes()
+        except FileNotFoundError:
+            return None
+        except OSError:
+            return False
+
+    def restore(self):
+        """Puts each file back; the names of those that had changed."""
+        changed = []
+        for path, before in self.before.items():
+            now = self.read(path)
+            if now is False or now == before:
+                continue  # Not readable now, so not touched; or as it was.
+            changed.append(str(path))
+            if before is None:
+                path.unlink()
+            else:
+                partial = path.with_name(path.name + '.trial-restore')
+                partial.write_bytes(before)
+                partial.replace(path)
+        return changed
+
+
 def private_profile(folder, settings=()):
     """Settings of REAPER's own for this run, in a new folder: (its
     reaper.ini, the bundle REAPER is shown or None). The one folder REAPER
@@ -148,7 +204,7 @@ def private_profile(folder, settings=()):
 class Session:
     """One REAPER process running serve.lua, which does a command at a time."""
 
-    def __init__(self, reaper, folder, name='serve', arguments=('-new',), profile=None):
+    def __init__(self, reaper, folder, name='serve', arguments=('-new',), profile=None, *, started=True):
         self.folder = folder
         self.command = folder / f'{name}-command.txt'
         self.answer = folder / f'{name}-answer.txt'
@@ -166,12 +222,16 @@ class Session:
             stale.unlink(missing_ok=True)
         self.number = 0
         self.log = (folder / f'reaper-{name}.log').open('wb')
+        # What REAPER says while it starts, for when it does not get as far as the script.
+        self.splash = folder / f'reaper-{name}-start.log'
         self.process = subprocess.Popen(
             [
                 reaper,
                 *(['-cfgfile', str(profile)] if profile else []),
                 '-newinst',
                 '-nosplash',
+                '-splashlog',
+                str(self.splash),
                 '-ignoreerrors',
                 *map(str, arguments),
                 str(script),
@@ -180,11 +240,27 @@ class Session:
             stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
         )
+        if started:
+            try:
+                self.started()
+            except BaseException:
+                # Not started, or interrupted (Control-C, a signal) while starting: not left running.
+                self.close(ask=False)
+                raise
+
+    def started(self, timeout=90):
+        """Waits for the script's first answer. The caller stops REAPER
+        (close) when this raises."""
+        self.wait(0, timeout)
+
+    def last_start_message(self):
         try:
-            self.wait(0, 90)
-        except (RefusedError, StoppedError):
-            self.close(ask=False)
-            raise
+            lines = self.splash.read_text(encoding='utf-8', errors='replace').strip().splitlines()
+        except OSError:
+            return 'REAPER wrote no start-up messages'
+        return (
+            f'the last of its {len(lines)} start-up message(s): {lines[-1][:200]!r}' if lines else 'no start-up message'
+        )
 
     def wait(self, number, timeout):
         end = time.monotonic() + timeout
@@ -456,7 +532,11 @@ class Window:
             opened = [number for number in self.numbers() if number not in before]
             if not self.results.check(f'{self.prefix}.{key}.dialog', bool(opened), f'{len(opened)} new window(s)'):
                 return False
-        typed = self.act(f'{key}.path', 'path', self.pid, path)
+        try:
+            typed = self.act(f'{key}.path', 'path', self.pid, path)
+        except NotInFrontError as error:
+            # The dialog is open and something else is in front: nothing more is typed or asked.
+            raise StoppedError(f'a file dialog was open when another program came to the front: {error}') from error
         time.sleep(3.0)
         left = [
             fields for number, fields in self.numbers().items() if number not in before and fields[2] == 'on-screen'
@@ -969,6 +1049,8 @@ class Trial:
         stopped answering (StoppedError) is for the caller, which stops it."""
         try:
             return action()
+        except StoppedError:
+            raise
         except RefusedError as error:
             self.results.add(f'{name}.stopped', 'fail', f'REAPER refused: {error}')
         except NotInFrontError as error:
@@ -977,22 +1059,31 @@ class Trial:
                 'fail',
                 f'another program was in front, so no key was pressed and the rest of this part was not run: {error}',
             )
-        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        except Exception as error:  # noqa: BLE001 (a fault in one part must not lose the parts after it)
             self.results.add(f'{name}.stopped', 'fail', f'{type(error).__name__}: {error}')
         return None
 
     def profile_facts(self, profile, bundle):
         """What REAPER made of its own settings folder: the plug-ins it
-        found there (a count of any that are not Convolver, not their names)."""
+        scanned (a count of any that are not Convolver or REAPER's own, not
+        their names), and any list of another format, which it makes only
+        when its effects browser is opened."""
         found, others = [], 0
         for cache in sorted(profile.parent.glob('reaper-vstplugins*.ini')):
             for line in cache.read_text(encoding='utf-8', errors='replace').splitlines():
-                if line.startswith('['):
+                name = line.split('=')[0]
+                if line.startswith('[') or not name:
                     continue
-                if line.startswith('Convolver'):
+                if name.startswith('Convolver.'):
                     found.append(f'{cache.name}: {line}')
-                elif '.vst3' in line.split('=')[0]:
+                elif not (name.startswith('rea') and '.vst.' in name):
                     others += 1
+        more = sorted(
+            path.name
+            for pattern in ('reaper-*plugins*.ini', 'reaper-clap*.ini')
+            for path in profile.parent.glob(pattern)
+            if not path.name.startswith('reaper-vstplugins')
+        )
         kept = [
             line
             for line in profile.read_text(encoding='utf-8', errors='replace').splitlines()
@@ -1000,10 +1091,29 @@ class Trial:
         ]
         self.results.check(
             'reaper.profile',
-            bool(found) and others == 0,
-            f'REAPER was shown {bundle}; it lists {found or "no Convolver"} and {others} other VST3 plug-in(s); '
-            f'its settings now: {kept}',
+            bool(found) and others == 0 and not more,
+            f'REAPER was shown {bundle}; it lists {found or "no Convolver"}, {others} other VST plug-in(s) that are '
+            f'not its own, and lists of other formats {more}; its settings now: {kept}',
         )
+
+    def not_started(self, error):
+        """REAPER did not get as far as the script: what it said while
+        starting and, with --all-pictures, what it and the screen show."""
+        session, results = self.session, self.results
+        results.add(
+            'reaper.started',
+            'fail',
+            f'REAPER did not start the script, and was stopped: {error}; {session.last_start_message()}',
+        )
+        if self.all_pictures and self.window_tool and session.process.poll() is None:
+            window = Window(self.window_tool, session.process.pid, results, self.folder, 'reaper', all_pictures=True)
+            numbers = window.numbers()
+            results.add('reaper.windows', 'info', ' | '.join(' '.join(fields) for fields in numbers.values()))
+            for index, (number, fields) in enumerate(numbers.items()):
+                if fields[2] == 'on-screen':
+                    window.picture(f'not-started-{index + 1}', number)
+            window.tree('not-started', 'no window has this title, so all of them')
+        self.whole_screen('reaper-not-started')
 
     def in_reaper(self):
         results = self.results
@@ -1011,12 +1121,17 @@ class Trial:
         if not bundle:
             results.add('reaper', 'fail', f'no installed Convolver.vst3 among {[str(path) for path in BUNDLES]}')
             return
+        self.session = Session(self.reaper, self.folder, profile=profile, started=False)
         try:
-            self.session = Session(self.reaper, self.folder, profile=profile)
+            self.session.started()
         except (RefusedError, StoppedError) as error:
-            results.add('reaper.started', 'fail', f'REAPER did not start the script, and was stopped: {error}')
-            self.whole_screen('reaper-not-started')
+            self.part('reaper.not-started', lambda reason=str(error): self.not_started(reason))
+            self.session.close(ask=False)
+            self.part('profile', lambda: self.profile_facts(profile, bundle))
             return
+        except BaseException:
+            self.session.close(ask=False)
+            raise
         parts = [('facts', self.facts), ('rates', self.rates), ('six', self.six_outputs)]
         answering, running = True, ''
         try:
@@ -1066,17 +1181,31 @@ class Trial:
             start = log.stat().st_size
         except OSError:
             start = 0
-        if self.reaper:
-            self.in_reaper()
-        else:
-            self.results.add('reaper', 'skip', 'left out with --skip-reaper')
-        if self.au_tool and self.window_tool:
+        kept = KeptSettings()
+        try:
+            if self.reaper:
+                self.part('reaper', self.in_reaper)
+            else:
+                self.results.add('reaper', 'skip', 'left out with --skip-reaper')
+            if self.au_tool and self.window_tool:
+                try:
+                    self.part('au', self.audio_unit)
+                except StoppedError as error:
+                    self.results.add('au.stopped', 'fail', f'the rest of this part was not run: {error}')
+            else:
+                self.results.add('au', 'skip', 'needs --au-tool and --window-tool')
+        finally:
+            # The hosts are stopped by now: Convolver's own files as they were, also when interrupted.
             try:
-                self.part('au', self.audio_unit)
-            except StoppedError as error:
-                self.results.add('au.stopped', 'fail', f'the rest of this part was not run: {error}')
-        else:
-            self.results.add('au', 'skip', 'needs --au-tool and --window-tool')
+                changed = kept.restore()
+            except OSError as error:
+                self.results.add('settings.restored', 'fail', f"could not put back Convolver's own lists: {error}")
+            else:
+                self.results.add(
+                    'settings.restored',
+                    'info',
+                    f'put back as they were before the trial: {changed}' if changed else 'none had changed',
+                )
         try:
             data = log.read_bytes()
             new = data[start if len(data) >= start else 0 :]

@@ -33,8 +33,8 @@
 // The key commands bring the program to the front first and post real key
 // events, which reach whichever window has the keys, as typing does. So
 // each key is pressed only while the program is the one in front: when
-// another is (someone clicked elsewhere, or a dialog of another program
-// came up), no key is pressed and the command exits 4.
+// another is (someone clicked elsewhere, or a dialog of another program or
+// of the system came up), no key is pressed and the command exits 4.
 // Reading and working another program needs the Accessibility permission,
 // window names and pictures the Screen Recording permission.
 // Exits 0 when the command did its work, 1 when it could not (the reason on
@@ -164,24 +164,47 @@ func frontWindowOwner() -> pid_t? {
     return nil
 }
 
+// Whether `process` shows a window of its own on screen, at any level.
+func showsWindow(_ process: pid_t) -> Bool {
+    guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
+        return true
+    }
+    return list.contains { ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == process }
+}
+
+// The system's helpers that draw part of a program's window from a process
+// of their own, by the start of their identifier or name: its open and save
+// dialogs, and an Audio Unit's view hosted out of process. The window is
+// the program's; the keys can be the helper's.
+let windowHelpers = ["com.apple.appkit.xpc.openAndSavePanelService", "com.apple.audio.", "AUHostingService"]
+
 // Whether `pid` is the program in front, and how that was told. The
-// system says which program has the keys; when it names a helper that is
-// not a program of its own (a plug-in's view or a file dialog shown from
-// another process), the owner of the frontmost window decides.
+// system says which process has the keys. When that is `pid`, it is. When
+// it is another program, or a helper that shows a window of its own (a
+// password or permission request, a launcher), it is not. Only when the
+// system names no process, one of windowHelpers, or a helper with no window
+// of its own does the owner of the frontmost ordinary window decide.
 func inFront(_ pid: pid_t) -> (Bool, String) {
     var focused: pid_t = 0
+    var keys = "the system names no process with the keys"
     if let app = attribute(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute),
         AXUIElementGetPid(app as! AXUIElement, &focused) == .success
     {
         if focused == pid { return (true, "it has the keys") }
-        if let other = NSRunningApplication(processIdentifier: focused), other.activationPolicy == .regular {
-            return (false, "\(other.localizedName ?? "process \(focused)") has the keys")
+        let other = NSRunningApplication(processIdentifier: focused)
+        let name = other?.localizedName ?? "process \(focused)"
+        let identifier = other?.bundleIdentifier ?? "no identifier"
+        if other?.activationPolicy == .regular { return (false, "\(name) has the keys") }
+        let known = windowHelpers.contains { identifier.hasPrefix($0) || name.hasPrefix($0) }
+        if !known && showsWindow(focused) {
+            return (false, "\(name) (\(identifier)) has the keys and shows a window of its own")
         }
+        keys = "the keys are with its helper \(name) (\(identifier))"
     }
-    guard let owner = frontWindowOwner() else { return (false, "no window is in front") }
-    if owner == pid { return (true, "its window is in front") }
+    guard let owner = frontWindowOwner() else { return (false, "no window is in front; \(keys)") }
+    if owner == pid { return (true, "its window is in front; \(keys)") }
     let name = NSRunningApplication(processIdentifier: owner)?.localizedName ?? "process \(owner)"
-    return (false, "a window of \(name) is in front")
+    return (false, "a window of \(name) is in front; \(keys)")
 }
 
 // Checked before each key: `pid` must be the program in front.

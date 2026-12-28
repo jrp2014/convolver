@@ -487,8 +487,9 @@ steps land, the smoke test above is unchanged, and
 once on a Mac that has REAPER and a release of Convolver installed. It asks
 nothing, installs nothing, and takes about ten minutes. Leave the Mac
 alone meanwhile: the trial presses real keys, and a part ends, failed, when
-another program comes to the front. Quit REAPER first, then, with COMMIT
-the commit the tools come from:
+another program comes to the front. It plays three seconds of quiet clicks
+through the Mac's sound output. Quit REAPER first, then, with COMMIT the
+commit the tools come from:
 
 ```sh
 D=$(mktemp -d) && curl -fsSL https://raw.githubusercontent.com/jrp2014/convolver/COMMIT/scripts/smoke_trial.sh -o "$D/smoke_trial.sh" && bash "$D/smoke_trial.sh" COMMIT
@@ -497,40 +498,54 @@ D=$(mktemp -d) && curl -fsSL https://raw.githubusercontent.com/jrp2014/convolver
 What it leaves alone:
 
 - **Your files.** Everything is written into a folder the script makes
-  itself, dated, in the home folder; it stops if that folder or a ZIP of
-  its name exists. The one thing written elsewhere is a copy of one filter
-  (its configuration file and the files that names, nothing else from its
-  folder) in a new folder in Downloads, of which the trial removes only the
-  files it copied and then the folder, when empty, also when it is
-  interrupted.
+  itself, dated, in the home folder; it stops if that folder exists. The
+  one thing written elsewhere is a copy of one filter (its configuration
+  file and the files that names, nothing else from its folder) in a new
+  folder in Downloads, of which the trial removes only the files it copied
+  and then the folder, when empty, also when it is interrupted.
+- **Convolver's own lists.** A filter chosen in the window joins Recent
+  Filters, and a view or a size chosen there is remembered, for every
+  host. The trial reads those two files before it starts and puts them
+  back as they were once its hosts have stopped, also when it is
+  interrupted. The Convolver log gains the trial's lines, as it does from
+  any host.
 - **REAPER's settings.** REAPER runs with settings of its own inside that
   folder (`-cfgfile`), where the installed `Convolver.vst3` is the one VST
-  plug-in it is shown, through a link. Your REAPER settings, recent
-  projects and other plug-ins are neither read nor changed; the trial
-  fails its `reaper.profile` check if REAPER lists another VST3 plug-in.
+  plug-in it is shown, through a link. Your REAPER settings and recent
+  projects are neither read nor changed, and REAPER scans no other VST
+  plug-in: the trial fails its `reaper.profile` check if REAPER lists one,
+  or makes its list of another format, which it does only when its effects
+  browser is opened. macOS itself remembers, for REAPER, the folder its
+  file dialog last showed.
 - **Other programs.** A key is pressed only while the host under test is
   the program in front; otherwise `window_tool` presses none and that part
-  ends. When REAPER gives no answer in time, or a file dialog stays open
-  after its path was typed, the trial sends no further command or key,
-  stops the REAPER it started without asking it to save, keeps what it had
-  found, and runs no further part in REAPER; the Audio Unit part, which
-  needs no REAPER, still runs. Interrupted (Control-C, or the Terminal
-  window closed), it stops the hosts it started.
-- **The ZIP.** It holds only files the script names: the transcript,
-  `trial-results.tsv`, REAPER's projects and output, the Convolver log's
-  new lines, and the pictures and accessibility trees of Convolver's
-  window. No sound, none of REAPER's settings, and no picture of a file
-  dialog, which would show other folders.
+  ends. When REAPER gives no answer in time, or a file dialog is open and
+  does not close or another program comes to the front, the trial sends
+  REAPER no further command or key, stops the REAPER it started without
+  asking it to save, keeps what it had found, and runs no further part in
+  REAPER; the Audio Unit part, which needs no REAPER, still runs.
+  Interrupted (Control-C, or the Terminal window closed), it stops the
+  hosts it started.
+- **The ZIP.** `trial-results.zip` in that folder holds only files the
+  script names: the transcript, `trial-results.tsv`, REAPER's projects and
+  output, the Convolver log's new lines, and the pictures and
+  accessibility trees of the window that shows Convolver. No sound, none
+  of REAPER's settings, and no picture of a file dialog, which would show
+  other folders. The folder itself (the package, the renders and the
+  tools) is left for you to delete.
 
 It needs Xcode's command-line tools, to compile its two Swift tools, and
 two permissions for the program it runs under (Terminal): Accessibility
 and Screen Recording. When one is missing it has macOS offer it and
 stops; allow it in System Settings > Privacy & Security and run the same
-command again. It downloads the release whose plug-in is installed, for
-its examples and `bin/convolver`, and leaves a ZIP of the results beside
-its folder to send back: `results/trial-results.tsv` (one line a finding),
-`pictures/` and `trees/` (the window as captured and as accessibility
-describes it), the Convolver log's new lines and the transcript. The parts:
+command again; Terminal keeps both until you take them away there. It
+downloads the release whose plug-in is installed, for its examples and
+`bin/convolver`, reads Downloads once before the trial starts, so that
+macOS asks about that folder, if it is going to, while you are still
+there, and leaves a ZIP of the results in its folder to send back:
+`results/trial-results.tsv` (one line a finding), `pictures/` and `trees/`
+(the window as captured and as accessibility describes it), the Convolver
+log's new lines and the transcript. The parts:
 
 - **REAPER by script** ([`scripts/smoke/trial.py`](../../scripts/smoke/trial.py)
   with [`scripts/reaper/serve.lua`](../../scripts/reaper/serve.lua)): the
