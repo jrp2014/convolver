@@ -206,6 +206,9 @@ struct AlignedCopyMessage {
     bool operator==(const AlignedCopyMessage&) const = default;
 };
 AlignedCopyMessage aligned_copy_refused(const Advice&);
+// EDGE-19: the same dialog for files that make no one filter
+// (FilterChoice::refusal).
+AlignedCopyMessage files_refused(const Advice&);
 // `path`: the copy, as it was saved.
 AlignedCopyMessage aligned_copy_saved(const HostWindowFacts&, const std::string& path);
 

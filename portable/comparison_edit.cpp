@@ -9,23 +9,6 @@
 #include <vector>
 
 namespace convolver {
-namespace {
-using Kind = ComparisonEdit::Kind;
-constexpr char edit_encoding = 2; // The first byte; bump on any change.
-constexpr std::size_t edit_number = 4, edit_head = edit_number + 8;
-
-ComparisonEdited refused(std::string problem, std::string fix) {
-    return {.refused = {.problem = std::move(problem), .fix = std::move(fix)}};
-}
-ComparisonEdited gone() {
-    return refused("the filters Convolver compares have changed", "Look at the window again.");
-}
-// The channels of a slot's outputs, of the first entry of a list.
-const Configuration* configuration(const HostSlot& slot) {
-    return slot.list ? slot.list->front().filter.get() : slot.filter.get();
-}
-// `bank` as it is held after an edit, without what only two filters have once
-// one is alone.
 ComparisonEdited holding(HostBank bank, std::string preset) {
     HostState state;
     state.preset_name = std::move(preset);
@@ -52,6 +35,21 @@ ComparisonEdited holding(HostBank bank, std::string preset) {
     return r;
 }
 
+namespace {
+using Kind = ComparisonEdit::Kind;
+constexpr char edit_encoding = 3; // The first byte; bump on any change.
+constexpr std::size_t edit_number = 4, edit_head = edit_number + 8;
+
+ComparisonEdited refused(std::string problem, std::string fix) {
+    return {.refused = {.problem = std::move(problem), .fix = std::move(fix)}};
+}
+ComparisonEdited gone() {
+    return refused("the filters Convolver compares have changed", "Look at the window again.");
+}
+// The channels of a slot's outputs, of the first entry of a list.
+const Configuration* configuration(const HostSlot& slot) {
+    return slot.list ? slot.list->front().filter.get() : slot.filter.get();
+}
 ComparisonEdited without(const HostFilter& filter, std::uint32_t letter, const HostSettings& now,
                          std::size_t inputs) {
     auto bank = *filter.bank();
@@ -176,7 +174,7 @@ std::optional<ComparisonEdit> decode_comparison_edit(std::string_view bytes) {
         return std::nullopt;
     const auto kind = static_cast<unsigned char>(bytes[1]),
                letter = static_cast<unsigned char>(bytes[2]);
-    if (kind > static_cast<unsigned char>(Kind::put_back) || letter >= max_bank_slots)
+    if (kind > static_cast<unsigned char>(Kind::blind_reveal) || letter >= max_bank_slots)
         return std::nullopt;
     std::uint64_t filters = 0;
     for (std::size_t i = edit_number; i < edit_head; ++i)
@@ -189,6 +187,10 @@ ComparisonEdited edited(const HostFilter& filter, const ComparisonEdit& edit,
                         const HostSettings& now, std::size_t inputs) {
     if (edit.filters != filter.filters_number())
         return gone();
+    if (filter.blind())
+        return blind_edited(filter, edit);
+    if (edit.kind == Kind::blind_start)
+        return blind_start(filter, edit.on);
     if (edit.kind == Kind::put_back) {
         const auto* last = filter.put_back();
         if (!last)
@@ -372,6 +374,21 @@ std::string slot_title(const HostSlotHead& slot) {
     return slot.source.empty() ? "Saved filter" : slot.source;
 }
 
+std::array<std::string, 2> compared_titles(const HostFilter& filter) {
+    const auto& plays = filter.slot();
+    if (filter.versions()) {
+        auto names = version_names(filter.version_before().changed, filter.version_now().changed);
+        const bool before = plays.letter == filter.comparison().before.value_or(0);
+        return {before ? names.before : names.now, before ? names.now : names.before};
+    }
+    std::array titles{slot_title(plays), slot_title(*filter.partner())};
+    // A filter that came from a preset, or a project without its name.
+    if (plays.kind != HostSlotHead::Kind::no_filter && plays.name.empty() && plays.source.empty())
+        if (auto name = filter_file_name(filter.accepted()); !name.empty())
+            titles[0] = std::move(name);
+    return titles;
+}
+
 std::optional<double> manual_takeover_db(const HostFilter& filter, const HostSettings& now,
                                          std::size_t inputs) noexcept {
     const auto levels = filter.levels(now, inputs);
@@ -380,8 +397,10 @@ std::optional<double> manual_takeover_db(const HostFilter& filter, const HostSet
                           other && other->kind == HostSlotHead::Kind::no_filter};
     if (filter.comparison().match_levels && levels[0].level_db && levels[1].level_db &&
         levels[0].gain_db && levels[1].gain_db) {
-        // Both are heard at the same level.
-        const auto heard = *levels[0].level_db + *levels[0].total_db();
+        // Both are heard at the same level, but for rounding: the figure of
+        // the first letter, so that it is the same whichever plays.
+        const auto& first = levels[other->letter < filter.slot().letter ? 1 : 0];
+        const auto heard = *first.level_db + *first.total_db();
         std::optional<double> quietest;
         for (std::size_t i = 0; i < 2; ++i)
             if (const auto own = *levels[i].level_db + levels[i].offset_db;
@@ -389,6 +408,13 @@ std::optional<double> manual_takeover_db(const HostFilter& filter, const HostSet
                 quietest = own;
         if (quietest)
             return heard - *quietest;
+    }
+    if (filter.blind()) { // The same whichever plays, and louder for neither.
+        std::optional<double> lower;
+        for (std::size_t i = 0; i < 2; ++i)
+            if (!none[i] && levels[i].gain_db && (!lower || *levels[i].gain_db < *lower))
+                lower = levels[i].gain_db;
+        return lower;
     }
     return none[0] ? levels[1].gain_db : levels[0].gain_db;
 }

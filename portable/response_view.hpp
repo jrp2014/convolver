@@ -219,6 +219,9 @@ struct ResponseSource {
     // the other's analysis (null until it is ready, or when it failed for
     // `other_failure`).
     bool compared = false;
+    // During a blind comparison: a listener who knows the filters could tell
+    // them by their curves.
+    bool hidden = false;
     ComparedResponse playing, other;
     const FilterResponse* other_response = nullptr;
     std::string other_failure;

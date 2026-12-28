@@ -526,6 +526,13 @@ Windows it goes through the system's own file dialog; on macOS the panel's
 answer is given instead. `window_aligned_copy` in `vst3.adapter` and
 `au.adapter` checks what the host is told and the project then holds.
 
+EDGE-19: `bringing_filters_in()`, in both windows' tests, steps through a
+folder past a file for another rate and a damaged one, loads a left and a right
+file, answers each question about them, loads a folder of sample rates and
+reads its table, and steps through a folder of several filters. It checks
+that a step moves neither the buttons nor the name, and keeps pictures
+(`…-step`, `…-rates` and `…-several`).
+
 EDGE-4: `comparison()`, in the macOS and Windows windows' tests, compares two filters as a user
 does: the second added, each side pressed with the pointer and the keyboard,
 Match levels, a name typed and cancelled, the reference mark, a file that is
@@ -535,6 +542,10 @@ and that the host may close the window under a question or its own switch. It
 keeps pictures (`…-comparison`, `…-comparison-b` and `…-comparison-kept`). `window_comparison_edits`
 in `vst3.adapter` checks the way from the window to the processor and the host,
 and `window_comparison` in `au.adapter` the Audio Unit's.
+`blind_comparison()` in the same windows' tests goes from Start Blind Test, with
+each answer to its question, to Reveal. It reads every word, tooltip and
+accessible name in all three workspaces for anything that names a filter, and
+checks where the focus goes and that nothing moves.
 
 PLUG-119: with nothing loaded, both windows' tests check the box's words,
 its two buttons side by side, the examples Try an Example lists and that

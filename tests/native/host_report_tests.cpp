@@ -2207,6 +2207,14 @@ void encoding() {
     r.speaker_settings = {
         {{{"Left treble", -3.5, .25, true, false}, {}, {"", 0, 0, false, true}}}, {1, 2}, true};
     r.outputs_note = "The project or preset unmuted Out 1.";
+    r.step = {
+        5, 24, "Reverbs", {{"Six.wav", "has 6 inputs and 6 outputs"}, {"a\tb.wav", ""}}, true};
+    r.step_refused = "Choose a filter first.";
+    r.list = {{"48.wav", "48000 Hz", "2 in, 2 out", "5.3 ms", true}, {}};
+    r.list_rates = 2;
+    r.several_filters = "/filters/All";
+    r.host_inputs = 2;
+    r.host_outputs = 6;
     const auto bytes = encode_report(r);
     const auto back = decode_report(bytes);
     require(back && *back == r, "the report does not read back as written");
@@ -2824,6 +2832,15 @@ void meters_words() {
     require(decode_meters(encode_meters(m)) == m, "a wait through the encoding");
     m.waiting = 0;
     require(decode_meters(encode_meters(m)) == m, "the end of a wait through the encoding");
+    // EDGE-4: hidden during a blind comparison, whose filters levels tell apart.
+    HostMeters hidden;
+    hidden.hidden = true;
+    hidden.frames = 48000;
+    hidden.sample_rate = 48000;
+    require(decode_meters(encode_meters(hidden)) == hidden, "hidden levels through the encoding");
+    require(contains(meters_text(hidden), "Hidden during a blind comparison") &&
+                !contains(meters_text(hidden), "Peak: "),
+            meters_text(hidden));
     // The Audio Unit's transport: whole or not at all.
     const auto bytes = encode_meters(m);
     require(decode_meters(bytes) == m, "meters through their encoding");

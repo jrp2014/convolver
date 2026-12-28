@@ -577,17 +577,32 @@ void frame_tests() {
     // The top line: Bypass always; the status gives way first, then
     // Choose Filter. Choose 120, status 90, Bypass 80.
     const double whole_line = 120 + layout::after_choose + 90 + layout::before_bypass + 80; // 314
-    require(top_line_fit(whole_line, 120, 90, 80) == TopLineFit{true, true}, "all of it fits");
-    require(top_line_fit(whole_line - 1, 120, 90, 80) == TopLineFit{true, false},
+    require(top_line_fit(whole_line, 120, 0, 90, 80) == TopLineFit{true, false, true},
+            "all of it fits");
+    require(top_line_fit(whole_line - 1, 120, 0, 90, 80) == TopLineFit{true, false, false},
             "the status gives way first");
-    require(top_line_fit(120 + layout::before_bypass + 80, 120, 90, 80) == TopLineFit{true, false},
+    require(top_line_fit(120 + layout::before_bypass + 80, 120, 0, 90, 80) ==
+                TopLineFit{true, false, false},
             "Choose Filter while it fits beside Bypass");
-    require(top_line_fit(120 + layout::before_bypass + 79, 120, 90, 80) == TopLineFit{false, false},
+    require(top_line_fit(120 + layout::before_bypass + 79, 120, 0, 90, 80) ==
+                TopLineFit{false, false, false},
             "then Choose Filter");
-    require(top_line_fit(90 + layout::before_bypass + 80, 0, 90, 80) == TopLineFit{false, true},
+    require(top_line_fit(90 + layout::before_bypass + 80, 0, 0, 90, 80) ==
+                TopLineFit{false, false, true},
             "no Choose Filter (a host without a loader): the status");
-    require(top_line_fit(120 + layout::after_choose + 90, 120, 90, 0) == TopLineFit{true, true},
+    require(top_line_fit(120 + layout::after_choose + 90, 120, 0, 90, 0) ==
+                TopLineFit{true, false, true},
             "no Bypass parameter");
+    // EDGE-19: Previous and Next (60) give way before the status, to leave the
+    // filter's name some room; the rest then goes as without them.
+    const double with_steps = whole_line + 60 + layout::least_name;
+    require(top_line_fit(with_steps, 120, 60, 90, 80) == TopLineFit{true, true, true} &&
+                top_line_fit(with_steps - 1, 120, 60, 90, 80) == TopLineFit{true, false, true} &&
+                top_line_fit(whole_line, 120, 60, 90, 80) == TopLineFit{true, false, true} &&
+                top_line_fit(whole_line - 1, 120, 60, 90, 80) == TopLineFit{true, false, false} &&
+                top_line_fit(120 + layout::before_bypass + 79, 120, 60, 90, 80) ==
+                    TopLineFit{false, false, false},
+            "Previous and Next");
 
     // PLUG-116: the status's slot holds every ordinary word, so a change
     // of status changes neither the slot nor what of the line fits.
@@ -851,16 +866,25 @@ void frame_tests() {
 
 // PLUG-52, PLUG-76: the note beside Choose Filter saying a changed file reloads.
 void watch_note_tests() {
-    require(watch_note((fs::path("filters") / "room.cfg").string(), true) ==
+    require(watch_note((fs::path("filters") / "room.cfg").string(), {}, true) ==
                 "Reloads when room.cfg changes.",
             "watch note");
     const auto long_file =
         (fs::path("filters") / "very-long-room-correction-filter-name-48000.cfg").string();
-    require(watch_note(long_file, true) ==
+    require(watch_note(long_file, {}, true) ==
                 "Reloads when very-long-room-correction-filter-name-48000.cfg changes.",
             "long watch note");
-    require(watch_note("/filters/room.cfg", false).empty() && watch_note("", true).empty(),
+    require(watch_note("/filters/room.cfg", {}, false).empty() && watch_note("", {}, true).empty(),
             "no watch note");
+    // EDGE-19: a pair and a folder have files of their own; a file's folder
+    // can be spelled in another way there (a short name on Windows, a link).
+    require(watch_note("/short~1/room.wav", {"/short folder/room.wav"}, true) ==
+                    "Reloads when room.wav changes." &&
+                watch_note("/irs/Hall L.wav + Hall R.wav", {"/irs/Hall L.wav", "/irs/Hall R.wav"},
+                           true) == "Reloads when its files change." &&
+                watch_note("/irs/Hall", {"/irs/Hall/44k.wav", "/irs/Hall/48k.wav"}, true) ==
+                    "Reloads when its files change.",
+            "watch note of a file, a pair and a folder");
 }
 
 // PLUG-73: what both windows take from the model rather than writing
@@ -1357,7 +1381,8 @@ void watch_tests(const fs::path& dir) {
     watch.follow(echo.string(), {echo.string(), cfg.string()}, 0, {}, examples);
     touch(echo, "aa", start + std::chrono::minutes(8));
     require(watch.path().empty() && watch.files().empty() && !check_now() && !check_now() &&
-                reload_title(watch.path()) == "Reload" && watch_note(watch.path(), true).empty(),
+                reload_title(watch.path()) == "Reload" &&
+                watch_note(watch.path(), watch.files(), true).empty(),
             "a bundled example is not watched: " + watch.path());
     watch.follow(echo.string(), {echo.string()}, 0, {}, dir / "other");
     require(watch.path() == echo.string(), "an echo.txt outside the examples folder");

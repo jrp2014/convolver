@@ -332,6 +332,25 @@ void decay_sentence() {
          "Woofer: fades by 60 dB in 1.2 s.");
 }
 
+// A plot would tell a listener which of the two plays.
+void hidden_in_a_blind_comparison() {
+    ResponseAnalysis::Answer a;
+    a.state = State::ready;
+    a.response = std::make_shared<const FilterResponse>(analyse_response(mono(rate, {1})));
+    a.other = a;
+    HostReport report;
+    report.comparison.active = report.comparison.blind = true;
+    for (const auto view : response_views) {
+        ResponseChoices ch;
+        ch.view = view;
+        const auto c = response_content(response_source(a, &report, 0, 0, 100), ch);
+        require(c.message == "The response is hidden during the blind comparison. Reveal brings it "
+                             "back." &&
+                    c.panels.empty() && c.finding.headline.empty(),
+                c.message);
+    }
+}
+
 void source_from_report() {
     const auto r = std::make_shared<const FilterResponse>(analyse_response(mono(rate, {1})));
     ResponseAnalysis::Answer a;
@@ -1405,6 +1424,7 @@ int main(int argc, char** argv) {
             {"effective_and_caption", effective_and_caption},
             {"pairs_left_out", pairs_left_out},
             {"decay_sentence", decay_sentence},
+            {"hidden_in_a_blind_comparison", hidden_in_a_blind_comparison},
             {"source_from_report", source_from_report},
             {"speaker_settings", speaker_settings},
             {"silenced_speakers", silenced_speakers},

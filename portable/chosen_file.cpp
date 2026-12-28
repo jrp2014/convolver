@@ -2,12 +2,14 @@
 #include "chosen_file.hpp"
 #include "advice.hpp"
 #include "file_stamp.hpp"
+#include "filter_set.hpp"
 #include "presets.hpp"
 #include "utf8.hpp"
 #include <exception>
 #include <filesystem>
 #include <map>
 #include <stdexcept>
+#include <system_error>
 #include <utility>
 
 namespace convolver {
@@ -126,20 +128,50 @@ ChosenFile read_chosen_request(const std::string& path, const ChosenFileCheck& c
     // A list can visit a source more than once. Keep its first observation
     // so an edit between passes cannot become the baseline by accident.
     std::map<std::string, HostFileStamp> first;
-    auto observed = reader;
-    observed.before_read = [&](const std::filesystem::path& file) {
+    auto observed = chosen_reader(reader, path);
+    const auto observe = [&](const std::filesystem::path& file) {
         auto [entry, inserted] = first.try_emplace(detail::utf8_string(file));
         if (inserted)
             entry->second = detail::file_stamp(file);
     };
+    observed.before_read = [&](const std::filesystem::path& file) {
+        const auto pair = observed.joined ? observed.joined(file) : std::nullopt;
+        if (!pair)
+            return observe(file);
+        observe(detail::utf8_path(pair->left));
+        observe(detail::utf8_path(pair->right));
+    };
     chosen.state = read_chosen_file(path, check.host, observed, chosen.failure, r.files,
                                     check.settled, check.keep_unsuited, r.name);
     if (chosen.state) {
+        // EDGE-19: the files themselves are watched, not a pair's path nor
+        // the folder they were found in.
+        std::vector<std::string> files;
+        for (auto& file : r.files) {
+            const auto as_path = detail::utf8_path(file);
+            std::error_code ec;
+            if (const auto pair = observed.joined ? observed.joined(as_path) : std::nullopt) {
+                files.insert(files.end(), {pair->left, pair->right});
+            } else if (!observed.entries || !std::filesystem::is_directory(as_path, ec)) {
+                files.push_back(std::move(file));
+            }
+        }
+        r.files = std::move(files);
         r.stamps.reserve(r.files.size());
         for (const auto& file : r.files) {
             const auto found = first.find(file);
             r.stamps.push_back(found != first.end() ? found->second : HostFileStamp{});
             r.changed = std::max(r.changed, detail::modified_seconds(r.stamps.back()));
+        }
+        r.is_folder = static_cast<bool>(observed.entries);
+        r.folder_hidden = !r.is_folder && folder_hidden(path);
+    } else if (observed.entries) {
+        try {
+            static_cast<void>(observed.entries(detail::utf8_path(path)));
+        } catch (const SeveralFilters&) {
+            chosen.failure.kind = HostFailureKind::several_filters;
+        } catch (const std::exception&) {
+            // Refused for another reason, which the failure has.
         }
     }
     return chosen;

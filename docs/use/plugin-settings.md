@@ -104,7 +104,8 @@ Auto: this filter would play about 36 dB too loud at 0 dB.` Choose Manual
 to set the level yourself from there.
 
 It happens however you choose the file in the window: **Choose File…**,
-dropping it, **Recent Filters** or **Try an Example**. A preset that holds
+dropping it, **Previous** and **Next**, **Recent Filters** or
+**Try an Example**. A preset that holds
 only a filter, as `convolver-preset` makes, counts as a file. It never
 happens for:
 

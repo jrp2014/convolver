@@ -473,7 +473,8 @@ std::vector<std::string> outputs_line_texts() {
 AlignedCopyItem aligned_copy_item(const HostWindowFacts& facts) {
     // A .cfg is read with its IR files; HostWindowFacts has none for a filter
     // that came with the project.
-    if (facts.filter_path.empty() || facts.filter_files.size() < 2)
+    if (facts.filter_path.empty() || facts.filter_files.size() < 2 ||
+        pair_or_folder(facts.filter_path))
         return {false, "choose a .cfg first"};
     const auto plays = alignment_of(facts.speaker_settings, max_host_outputs, facts.sample_rate);
     if (!convolver::aligns(plays))
@@ -485,6 +486,12 @@ AlignedCopyItem aligned_copy_item(const HostWindowFacts& facts) {
 
 AlignedCopyMessage aligned_copy_refused(const Advice& why) {
     return {"No aligned copy was saved", detail::as_sentence(detail::advice_line(why)), {}};
+}
+
+AlignedCopyMessage files_refused(const Advice& why) {
+    auto title = detail::as_sentence(why.problem);
+    title.pop_back(); // Its full stop.
+    return {std::move(title), why.cause + " " + why.fix, {}};
 }
 
 AlignedCopyMessage aligned_copy_saved(const HostWindowFacts& facts, const std::string& path) {

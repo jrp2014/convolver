@@ -89,15 +89,23 @@ inline constexpr AudioUnitPropertyID save_aligned_copy_property = 64013;
 inline constexpr AudioUnitPropertyID follow_property = 64014;
 // EDGE-4: response_property of the filter compared with the playing one.
 inline constexpr AudioUnitPropertyID other_response_property = 64015;
-// Which of the four loads a file for `how`, and the other way round.
+// EDGE-19: write-only, global. load_property for the filter after, and before,
+// the one that plays in its folder (FileLoad::next and previous), with an
+// empty path, or for the first or last of the folder given.
+inline constexpr AudioUnitPropertyID next_property = 64016;
+inline constexpr AudioUnitPropertyID previous_property = 64017;
+// Which of these loads a file for `how`, and the other way round.
 inline constexpr AudioUnitPropertyID loading_property(FileLoad how) noexcept {
-    return how == FileLoad::beside   ? compare_property
-           : how == FileLoad::reload ? reload_property
-           : how == FileLoad::follow ? follow_property
-                                     : load_property;
+    return how == FileLoad::beside     ? compare_property
+           : how == FileLoad::reload   ? reload_property
+           : how == FileLoad::follow   ? follow_property
+           : how == FileLoad::next     ? next_property
+           : how == FileLoad::previous ? previous_property
+                                       : load_property;
 }
 inline constexpr std::optional<FileLoad> loads_file(AudioUnitPropertyID id) noexcept {
-    for (const auto how : {FileLoad::chosen, FileLoad::beside, FileLoad::reload, FileLoad::follow})
+    for (const auto how : {FileLoad::chosen, FileLoad::beside, FileLoad::reload, FileLoad::follow,
+                           FileLoad::next, FileLoad::previous})
         if (loading_property(how) == id)
             return how;
     return std::nullopt;

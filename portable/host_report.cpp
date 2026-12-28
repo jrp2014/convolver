@@ -4,6 +4,7 @@
 #include "comparison_edit.hpp"
 #include "convolver_version.hpp"
 #include "decimal_text.hpp"
+#include "file_pair.hpp"
 #include "gain_rules.hpp"
 #include "host_common.hpp"
 #include "host_log.hpp"
@@ -62,8 +63,9 @@ std::string short_paths(std::string text, const HostFailure& failure) {
     const auto& path = failure.request.path;
     if (failure.request.source != HostFilterSource::file || path.empty())
         return text;
-    const auto name = detail::utf8_string(detail::utf8_path(path).filename());
-    if (name.empty() || name == path)
+    const auto name = detail::chosen_name(path);
+    // A disk's root ("D:\\") has no shorter name.
+    if (name.empty() || name == path || path.ends_with('/') || path.ends_with('\\'))
         return text;
     for (auto at = text.find(path); at != std::string::npos; at = text.find(path, at + name.size()))
         text.replace(at, path.size(), name);
@@ -83,12 +85,15 @@ bool chosen_away(HostFailureKind kind) {
     return kind != HostFailureKind::preparation && kind != HostFailureKind::activation;
 }
 std::string file_name(const std::string& path) {
+    if (detail::split_pair(path))
+        return detail::chosen_name(path);
     const auto slash = path.find_last_of("/\\");
     return slash == std::string::npos ? path : path.substr(slash + 1);
 }
 // The folder that holds `path`, as written ("/Users/me/Downloads"; "/" at
 // the root); empty with none.
-std::string file_name_folder(const std::string& path) {
+std::string file_name_folder(const std::string& chosen) {
+    const auto path = detail::shown_path(chosen);
     const auto slash = path.find_last_of("/\\");
     return slash == std::string::npos ? std::string() : path.substr(0, slash == 0 ? 1 : slash);
 }
@@ -145,8 +150,9 @@ RefusalNote refusal_note(const HostRequest& request, const HostFilter& filter, b
     const auto name = heading_name(kept, "");
     const auto attempted = attempted_name(request);
     const auto path = [](const HostRequest& r, const std::string& label) {
-        auto text =
-            r.source == HostFilterSource::file && file_name(r.path) == label ? r.path : label;
+        auto text = r.source == HostFilterSource::file && file_name(r.path) == label
+                        ? detail::shown_path(r.path)
+                        : label;
         std::ranges::replace(text, '\\', '/');
         return detail::utf8_path(text);
     };
@@ -995,6 +1001,11 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
         return;
     }
     to.active = true;
+    to.blind_refused = detail::as_sentence(blind_refusal(filter).problem);
+    if (const auto& r = filter.revealed()) {
+        to.revealed = r->line;
+        to.revealed_whole = r->whole;
+    }
     if (!no_filter(plays) && !no_filter(*other))
         to.no_filter_refused = no_filter_reason(filter, filter.no_filter_refusal());
     if (!plays.reference)
@@ -1004,10 +1015,10 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
     const auto lag = filter.partner_lag_ms();
     to.versions = filter.versions();
     const auto before = filter.comparison().before.value_or(0);
-    auto names = to.versions
-                     ? version_names(filter.version_before().changed, filter.version_now().changed)
-                     : VersionNames{};
-    to.changed_at = names.now_time;
+    if (to.versions)
+        to.changed_at =
+            version_names(filter.version_before().changed, filter.version_now().changed).now_time;
+    auto titles = compared_titles(filter);
     for (std::size_t i = 0; i < 2; ++i) {
         const auto& slot = i ? *other : plays;
         const bool first =
@@ -1015,11 +1026,9 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
         auto& side = to.sides[first ? 0 : 1];
         side.letter = slot.letter;
         side.none = no_filter(slot);
-        side.title = to.versions ? std::move(first ? names.before : names.now) : slot_title(slot);
-        // A filter that came from a preset, or a project without its name.
-        if (!i && !to.versions && !side.none && slot.name.empty() && slot.source.empty())
-            if (auto name = filter_file_name(filter.accepted()); !name.empty())
-                side.title = std::move(name);
+        side.title = std::move(titles[i]);
+        if (const auto& r = filter.revealed())
+            side.was = slot.letter == r->letters[0] ? 1 : slot.letter == r->letters[1] ? 2 : 0;
         side.plays = i == 0;
         side.reference = slot.reference;
         side.silent = !levels[i].level_db;
@@ -1036,7 +1045,159 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
                 : detail::as_sentence(unsuited.problem);
     }
 }
+// Which instance this is, in which program.
+std::string report_title(const HostReportFacts& facts) {
+    const auto program = host_program_name();
+    // PLUG-44: the release version; the Software line keeps the build's
+    // full identity ("0.18.5+gb3b45578b60f").
+    std::string version = CONVOLVER_VERSION_STRING;
+    version = version.substr(0, version.find('+'));
+    // DIAG-28: Apple's hosting service is left to the Software detail.
+    return "Convolver " + version + ", " + facts.format +
+           (program.empty() || program.starts_with("AUHostingService") ? std::string()
+                                                                       : " in " + program);
+}
+// The reference lines that no filter changes.
+void add_environment(HostReport& r, const HostReportFacts& facts) {
+    // PLUG-52: what the host sends at a time; not delay Convolver adds.
+    if (facts.max_frames)
+        r.reference.emplace_back(
+            "Host block size",
+            "up to " + std::to_string(facts.max_frames) + " frames" +
+                (r.sample_rate ? " (" + duration(facts.max_frames, r.sample_rate) + ")" : "") +
+                "; the host's own, not delay Convolver adds");
+    auto software = execution_line();
+    if (software.starts_with("Session: "))
+        software.erase(0, 9);
+    if (!facts.file_reader.empty()) {
+        // DIAG-26: the session line ends its sentence; this continues it.
+        if (software.ends_with('.'))
+            software.pop_back();
+        software += "; sound files read with " + facts.file_reader + ".";
+    }
+    r.reference.emplace_back("Software", software);
+
+    r.log_written = facts.log_written;
+    r.log_path = detail::utf8_string(host_log_path());
+#ifdef _WIN32
+    const bool turned_off = false;
+#else
+    const char* chosen = std::getenv("CONVOLVER_LOG");
+    const bool turned_off = chosen && !*chosen;
+#endif
+    if (turned_off)
+        r.reference.emplace_back("Log", "turned off (CONVOLVER_LOG is set empty)");
+    else if (r.log_path.empty())
+        r.reference.emplace_back("Log", "none (there is no home folder in the environment)");
+    else
+        r.reference.emplace_back("Log",
+                                 r.log_path + (facts.log_written ? "" : " (could not be written)"));
+}
+// EDGE-4: the report during a blind comparison. It is made of what is the same
+// whichever of the two plays, and of nothing else, so that no word, tooltip or
+// spoken name of a window can tell them apart. The exceptions, which a state
+// saved meanwhile needs and no window shows, are filter_identity and
+// filter_saved_name.
+HostReport blind_report(const HostFilter& filter, const HostReportFacts& facts) {
+    const auto& blind = *filter.blind();
+    const auto& host = facts.host;
+    HostReport r;
+    r.status = host_status(filter, host, facts.log_written, facts.settings, facts.bypassed,
+                           facts.chooses_files, facts.latency_frames);
+    r.status_name = host_status_names.at(static_cast<std::size_t>(r.status.status));
+    r.playback_status = r.status.status;
+    r.title = report_title(facts);
+    if (const auto trouble = blind_trouble(filter); !trouble.empty()) {
+        r.problem = detail::as_sentence(trouble.problem);
+        r.fix = trouble.fix;
+    } else if (r.status.status == HostStatus::fault) {
+        r.problem = r.status.text;
+    }
+    r.explanation = explanation(r);
+    r.filter_name = "Blind comparison";
+    r.filter_identity = filter_identity_text(filter.saved_identity());
+    r.filter_saved_name = filter_file_name(filter.accepted());
+    r.audio.push_back({"Host audio settings",
+                       host
+                           ? host_rate_text(*host) + ", " + arrow_ports(host->inputs, host->outputs)
+                           : "Not sent by the host yet",
+                       {},
+                       false,
+                       "The sample rate and channels the host runs the plug-in with."});
+    r.settings = settings_words(facts.settings, HostDrySignal::present, nullptr);
+    r.reported_gain_mode = facts.settings.gain_mode;
+    if (facts.settings.gain_mode != GainMode::set)
+        r.gain_note = "Not shown during a blind comparison";
+    r.manual_gain_db = manual_takeover_db(filter, facts.settings,
+                                          host ? host->inputs : filter.filter()->input_channels);
+    r.sample_rate = host ? host->sample_rate : 0;
+    r.latency_waits = latency_waits(facts);
+    r.latency_next_start = !facts.running && !r.latency_waits;
+    auto& c = r.comparison;
+    c.filters = filter.filters_number();
+    c.active = c.blind = true;
+    c.answered = blind.answered;
+    c.rounds = blind.rounds;
+    for (std::size_t i = 0; i < 2; ++i) {
+        c.sides[i].letter = i;
+        c.sides[i].title = std::to_string(i + 1);
+        c.sides[i].plays = filter.slot().letter == blind.letters[i];
+    }
+    if (host)
+        for (std::size_t i = 0; i < host->outputs; ++i)
+            r.outputs.push_back({"Out " + std::to_string(i + 1), {}, {}});
+    r.speaker_settings = filter.outputs();
+    r.step_refused = step_refusal(filter);
+    r.host_inputs = host ? host->inputs : 0;
+    r.host_outputs = host ? host->outputs : 0;
+    r.reference.emplace_back("Filters", "hidden during a blind comparison; click Reveal, then "
+                                        "copy the diagnostics again");
+    add_environment(r, facts);
+    return r;
+}
 } // namespace
+
+// EDGE-19: the list's entries; with none chosen, none of them plays.
+namespace {
+void list_rows(HostReport& r, const HostFilter& filter, bool unchosen) {
+    std::vector<int> rates;
+    for (const auto& e : *filter.list()) {
+        const bool plays = !unchosen && filter.list_entry() == &e;
+        // The one that plays as it is routed for the host (EDGE-3).
+        const auto& f = plays ? *filter.filter() : *e.filter;
+        if (std::ranges::find(rates, f.sample_rate) == rates.end())
+            rates.push_back(f.sample_rate);
+        const auto length = duration(longest_taps(f), f.sample_rate);
+        r.list.push_back({e.label, std::to_string(f.sample_rate) + " Hz",
+                          std::to_string(f.input_channels) + " in, " +
+                              std::to_string(f.output_channels) + " out",
+                          length, plays});
+    }
+    r.list_rates = rates.size();
+}
+} // namespace
+
+std::string step_refusal(const HostFilter& filter) {
+    if (filter.blind()) // EDGE-4: it would replace the one that plays, whichever that is.
+        return "A blind comparison is going on. Click Reveal first, then step through the folder.";
+    const auto& refusal = filter.rejection();
+    if (refusal && refusal->request.step.position)
+        return {}; // A step that was refused: the next goes past it.
+    const auto& playing = filter.accepted();
+    if (!filter.filter())
+        return "Choose a filter first. These then step through the filters in its folder.";
+    if (no_filter(filter.slot()))
+        return "No filter plays, so there is no folder to step through.";
+    if (playing.source != HostFilterSource::file || playing.path.empty())
+        return "The project keeps the filter, not the folder it came from. Choose the file again "
+               "to step through its folder.";
+    if (playing.folder_hidden)
+        return "The host does not let Convolver see the other files in this folder. Choose each "
+               "with Choose Filter.";
+    if (playing.is_folder)
+        return "This folder plays as one filter, with a file for each sample rate.";
+    return {};
+}
 
 HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     reports_built.fetch_add(1, std::memory_order_relaxed);
@@ -1045,6 +1206,8 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     HostReportFacts facts = given;
     if (filter.waiting())
         facts.host.reset();
+    if (filter.blind())
+        return blind_report(filter, facts);
     HostReport r;
     r.status = host_status(filter, facts.host, facts.log_written, facts.settings, facts.bypassed,
                            facts.chooses_files, facts.latency_frames);
@@ -1053,13 +1216,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     // Out of process (GarageBand, Logic) the program is Apple's hosting
     // service, which names no host; the Software detail still gives it.
     const bool service = program.starts_with("AUHostingService");
-    // PLUG-44: the release version; the Software line keeps the build's
-    // full identity ("0.18.5+gb3b45578b60f").
-    std::string version = CONVOLVER_VERSION_STRING;
-    version = version.substr(0, version.find('+'));
-    // DIAG-28: Apple's hosting service is left to the Software detail.
-    r.title = "Convolver " + version + ", " + facts.format +
-              (program.empty() || service ? std::string() : " in " + program);
+    r.title = report_title(facts);
     fill_message(r, filter, facts);
     r.explanation = explanation(r);
 
@@ -1127,7 +1284,11 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         r.filter_path = accepted.path;
         r.filter_files = watched.files;
         r.filter_stamps = watched.stamps;
+        r.step = accepted.step;
     }
+    r.step_refused = step_refusal(filter); // EDGE-19
+    if (c && filter.list())
+        list_rows(r, filter, describe_list);
     // A refused request (not a failure found when the host started the
     // accepted filter, which names no new file). Named even while a kept
     // filter's wait is the failure shown, so a file refused then is not
@@ -1148,6 +1309,16 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         auto note = refusal_note(request, filter, playing, denied);
         r.filter_refused = std::move(note.refused);
         r.filter_playing = std::move(note.playing);
+        if (refusal->kind == HostFailureKind::several_filters) { // EDGE-19
+            r.several_filters = request.path;
+            r.action = facts.chooses_files ? "step through" : "";
+            r.filter_refused =
+                "Could not load the folder “" + file_name(request.path) + "” as one filter.";
+            // "FOLDER: the folder holds 3 different filters: ..."
+            if (const auto at = r.problem.find("he folder holds "); at != std::string::npos)
+                r.problem.replace(0, at + std::string_view("he folder").size(), "It");
+            r.cause.clear();
+        }
         if (playing)
             r.plays.clear(); // Now beside the refused file. The explanation retains both.
         auto remedy = first_remedy(*refusal, facts.host, r.fix);
@@ -1223,6 +1394,8 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     r.mix_note = c && no_filter(filter.slot()) ? no_filter_note()
                                                : mix_note(dry); // PLUG-23 (dry_signal_rule()).
     r.sample_rate = host ? host->sample_rate : 0;
+    r.host_inputs = host ? host->inputs : 0;
+    r.host_outputs = host ? host->outputs : 0;
     r.latency_waits = latency_waits(facts);
     r.latency_next_start = !facts.running && !r.latency_waits;
 
@@ -1286,39 +1459,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         r.reference.emplace_back(
             refusal->request.source == HostFilterSource::file ? "Refused file" : "Refused preset",
             request_reference(refusal->request));
-    // PLUG-52: what the host sends at a time; not delay Convolver adds.
-    if (facts.max_frames)
-        r.reference.emplace_back(
-            "Host block size",
-            "up to " + std::to_string(facts.max_frames) + " frames" +
-                (r.sample_rate ? " (" + duration(facts.max_frames, r.sample_rate) + ")" : "") +
-                "; the host's own, not delay Convolver adds");
-    auto software = execution_line();
-    if (software.starts_with("Session: "))
-        software.erase(0, 9);
-    if (!facts.file_reader.empty()) {
-        // DIAG-26: the session line ends its sentence; this continues it.
-        if (software.ends_with('.'))
-            software.pop_back();
-        software += "; sound files read with " + facts.file_reader + ".";
-    }
-    r.reference.emplace_back("Software", software);
-
-    r.log_written = facts.log_written;
-    r.log_path = detail::utf8_string(host_log_path());
-#ifdef _WIN32
-    const bool turned_off = false;
-#else
-    const char* chosen = std::getenv("CONVOLVER_LOG");
-    const bool turned_off = chosen && !*chosen;
-#endif
-    if (turned_off)
-        r.reference.emplace_back("Log", "turned off (CONVOLVER_LOG is set empty)");
-    else if (r.log_path.empty())
-        r.reference.emplace_back("Log", "none (there is no home folder in the environment)");
-    else
-        r.reference.emplace_back("Log",
-                                 r.log_path + (facts.log_written ? "" : " (could not be written)"));
+    add_environment(r, facts);
     return r;
 }
 } // namespace convolver

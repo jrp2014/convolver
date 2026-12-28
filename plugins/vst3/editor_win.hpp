@@ -39,6 +39,8 @@ enum Control : int {
     filter_name,
     status,
     bypass,
+    previous_step, // EDGE-19: Previous and Next, joined, after Choose Filter.
+    next_step,
     // The problems area: the report's one problem, or a notice in its
     // place: its headline, its text (what plays and why, Cause and Fix,
     // the note) and the button for its fix. Hidden with nothing to say.
@@ -47,6 +49,7 @@ enum Control : int {
     problem_fix,
     problem_fix_copied,
     problem_example,   // PLUG-119: Try an Example, beside Choose File… with nothing loaded.
+    problem_choose,    // EDGE-19: Choose File…, beside Step Through Them.
     description = 120, // The filter in one line.
     watch_note,        // PLUG-76: at the end of the description's line while Auto-Reload is on.
     show_label = 130,  // "Show:" before the bar.
@@ -115,6 +118,9 @@ enum Control : int {
     settings = 200,
     mix_note = 290,
     audio_heading = 300,
+    list_heading, // EDGE-19: over them, a list's entries: heading, table, line under it.
+    list_table,
+    list_line,
     audio_rows = 310, // Each fact: its label, value and note, from audio_rows + 3 * i.
     reference_toggle = 400,
     diagnostics,
@@ -139,7 +145,8 @@ enum Control : int {
     // EDGE-4: the two filters compared, over the description: the question with
     // its boxes, then for each side its button, the status shown in its place
     // while its filter plays, the line under both and, of two versions of a
-    // file, the button that keeps it (+ 0 and + 1).
+    // file, the button that keeps it (+ 0 and + 1); Start Blind Test, and the
+    // row of buttons during one (+ 0 to + 3).
     compare_question = 900,
     match_levels,
     match_timing,
@@ -147,6 +154,8 @@ enum Control : int {
     compare_playing_first = 905,
     compare_detail_first = 907,
     compare_keep_first = 909,
+    compare_blind_start = 911,
+    compare_blind_first = 912,
     outputs_first = 2000,
 };
 enum OutputPart : int { output_select = 0, output_mute, output_solo };
@@ -166,6 +175,9 @@ enum MenuCommand : int {
     menu_watch,
     menu_save_aligned, // Under Auto-Reload.
     menu_clear_recent,
+    menu_folder, // EDGE-19: Choose Folder of Rates…, Previous and Next Filter File.
+    menu_previous,
+    menu_next,
     menu_recent_first = 1000,
     menu_example_first = 1100,
     menu_compare_first = 1300, // Under Save Aligned Copy….
