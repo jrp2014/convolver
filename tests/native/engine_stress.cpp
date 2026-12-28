@@ -302,13 +302,14 @@ void stress(std::uint32_t seed, std::size_t trials, std::size_t longest) {
               << worst.where << '\n';
 }
 
-// TEST-35: routes that nearly cancel, in each place where the engine adds
-// them up. The first is the overnight run's of 28 December 2026 (seed
-// 677385025, trial 52), with a shorter filter.
-void cancelling_routes() {
+// TEST-35: routes that nearly cancel, wherever the engine adds them up: into a
+// path's input, and into an output from the blocks and, at latency 0 only,
+// from the direct sum. The first case at latency 2048 is the overnight run's
+// of 28 December 2026 (seed 677385025, trial 52), with a shorter filter.
+void cancelling_routes(std::size_t latency) {
     std::mt19937 random(35);
     std::uniform_real_distribution<float> sample(-.6f, .6f);
-    constexpr std::size_t latency = 2048, length = 20000, in_frames = 20000;
+    constexpr std::size_t length = 20000, in_frames = 20000;
     const auto impulse = filter(random, length, length, latency, 500);
     std::vector<float> in(in_frames * 2);
     for (auto& x : in)
@@ -328,7 +329,8 @@ void cancelling_routes() {
         const Configuration c{48000, 2, 2, 0, {}, {}, paths};
         Engine engine(c, latency);
         const auto out = run(engine, in, in_frames + engine.tail_frames() + latency, {4096});
-        const auto context = std::string("cancelling routes, ") + name;
+        const auto context =
+            "cancelling routes at latency " + std::to_string(latency) + ", " + name;
         Expected peaks;
         const auto worst =
             check_output(context, c, nonzero(c), latency, in, in_frames, out, &peaks);
@@ -739,7 +741,8 @@ int main(int argc, char** argv) {
         else {
             callback_peaks();
             spreading(seed);
-            cancelling_routes();
+            for (const std::size_t latency : {std::size_t{0}, std::size_t{2048}})
+                cancelling_routes(latency);
             stress(seed, trials, std::max<std::size_t>(longest, 2));
         }
     } catch (const std::exception& e) {

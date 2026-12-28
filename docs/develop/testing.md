@@ -178,9 +178,9 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   to be silent. The limit is 1e-5 of the output's peak or, where it is
   higher, the peak of the largest part one route gave it: routes can nearly
   cancel, and 32-bit rounding follows what was added up, not the little that
-  is left (TEST-35). Three fixed cases before the trials cancel at least a
-  hundredfold: one path twice into an output, one input twice into a path,
-  and two paths into an output. CTest runs 12 trials up to 40,000 taps;
+  is left (TEST-35). Three fixed cases before the trials, at latency 0 and
+  2048, cancel at least a hundredfold: one path twice into an output, one
+  input twice into a path, and two paths into an output. CTest runs 12 trials up to 40,000 taps;
   `convolver_engine_stress --trials N --seed S --longest TAPS` runs more,
   as the [overnight soaks](#overnight-soaks) do.
   In Linux CI's Debug sanitizer build the CTest run took 63 to 120 seconds
@@ -1206,9 +1206,9 @@ The [overnight full CI](ci.md#overnight-full-ci) runs the stress programs
 for far longer than CTest does (CI-108, jrp 15 December 2026), each in a
 Linux Debug build with Clang and the backend the Linux and Windows plug-ins
 ship with (PFFFT, which the job names: `AUTO` is FFTW in a build without a
-plug-in), with a new seed each night: the run's ID, modulo 2^32. The job summary gives the seed
-and the commands that replay it, and the step runs every command even
-after one fails.
+plug-in), with a new seed each night: the run's ID, modulo 2^32. The job
+summary gives the seed and the commands that replay it, and the step runs
+every command even after one fails.
 
 | Job | Commands | About |
 | --- | --- | --- |
