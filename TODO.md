@@ -11,18 +11,17 @@ moves the product forward; earlier longer text is
 [26 December](docs/archive/todo/2026-12-26-open-item-history.md) cutbacks), and
 finished items are listed under [done](#done).
 
-**In short:** [1.4.99](https://github.com/jrp2014/convolver/releases/tag/v1.4.99)
-(26 December 2026) is the newest release, treated as a beta like those
+**In short:** [1.5.0](https://github.com/jrp2014/convolver/releases/tag/v1.5.0)
+(27 December 2026) is the newest release, treated as a beta like those
 before it. On 26 December 2026 jrp reset priorities (DOC-107): freeze
 cosmetic deduplication after the current wave (#857 to #866), finish editor
 stabilisation and simpler first use (PLUG-119, including Gain-mode adoption
 and a quieter Latency row), get a real independent newcomer walkthrough
 (REL-3), hold CLAP (#766)
 until after PLUG-119, EDGE-4 and EDGE-20, and keep resampling (IO-2), Windows signing (REL-42) and scoped
-`main` CI (#818) parked for now. On 27 December 2026 he agreed the next full
-release: simpler first use (PLUG-119), the Outputs panel (EDGE-20) and the
-Linux window (VST3-13), all on `main`; comparing a pair
-of filters (EDGE-4, #909) follows it.
+`main` CI (#818) parked for now. 1.5.0 has simpler first use (PLUG-119), the
+Outputs panel (EDGE-20) and the Linux window (VST3-13); comparing a pair
+of filters (EDGE-4, #909) is on `main` for the release after it.
 [Status](docs/project/status.md) tracks host verification and what users can
 run now, [decisions](docs/project/decisions.md) records what jrp has decided,
 and the [limitations table](#documented-limitations) lists current constraints.
@@ -60,6 +59,7 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-119** | Simpler first use, Response disclosure and visually de-emphasised Latency | Gain and layout are done; an undo check in Logic and new guide screenshots remain |
 | **PLUG-132** | Whole curve names beside the plot | Small; seen in 1.5.0's smoke test |
 | **VST3-53**, **PLUG-133** | Narrator after Copy Data, and REAPER's scroll bars around a small window | Found on Windows in 1.5.0's host checks; each needs its cause shown first |
+| **TEST-32** | Open Convolver's window in pluginval on Linux | The window is in the package since 1.5.0 |
 | **TEST-8** | Finish window usability checks on a 2x macOS screen | Needs a 2x display |
 
 ### Order after 1.0
@@ -82,7 +82,6 @@ platforms and formats until the window and feature set settle.
 | 6 | **EDGE-19** | Prev/next IR folder stepping and effortless import of `L`/`R` pairs, split true-stereo pairs and rate folders without `.cfg` | Removes everyday browsing and import friction for reverb and room-correction users |
 | 7 | **EDGE-13**, **EDGE-14**, **EDGE-6**, **EDGE-26**, **EDGE-5**, **EDGE-22**, **EDGE-21** | Filter-delay reporting, optional reverb loudness matching, reverb shaping (pre-delay, start, length, fades, Mix Lock) and width, published BruteFIR evidence, offline cascade, remote engine control | Sequenced after the core comparison, alignment and browsing workflows |
 | 8 | **HOST-2**, **LV2-12** | Held platform work: CLAP adapter (#766), and LV2 Mismatch port decision | Held until PLUG-119, EDGE-4 and EDGE-20 settle the window and shared model |
-| Alongside | **VST3-13** | The Linux window in released packages: a small window (file choice, the main controls, status) from the Qt 6 or GTK 4 window program, VST3 first | Ends "no window on Linux" as a limitation (jrp, 26 December 2026); the window programs only show the shared model, so the steps above do not wait for it |
 
 ### Engineering hygiene and passive watches
 
@@ -159,6 +158,11 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
 - [ ] **TEST-8 — Window tests that check usability, not only size.**
   `usable_everywhere` runs at 1x on macOS CI and 100–250% on Windows.
   **Remains:** macOS at 2x on a 2x display. **Done when** that runs too.
+- [ ] **TEST-32 — pluginval's editor tests on Linux.** `vst3.pluginval` passes
+  `--skip-gui-tests` on Linux, from before the VST3 window there; on macOS and
+  Windows pluginval opens the window and changes parameters while it is open.
+  **Done when** it does so on Linux in CI, on a virtual display with the
+  Qt 6 and the GTK 4 program, or the reason it cannot is recorded.
 - [ ] **PLUG-119 — Simpler first use, Response and playback ergonomics.**
   jrp agreed the pictures on 26 December 2026 ([plan](docs/project/plans/2026-12-26-simpler-first-use.md)).
   Its Gain part (Manual takes over the calculated gain, and a file that is far
@@ -176,24 +180,8 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
 
 <a id="user-experience-and-distribution"></a>
 
-- [ ] **VST3-13 — Editor window on Linux.** Step 3 of the
-  [Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps):
-  the small window in the released Linux package, VST3 first, from the
-  Qt 6 window program or the GTK 4 one where Qt cannot run. It is built,
-  documented and in the packages CI makes. 1.5.0's source
-  passed on jrp's Ubuntu desktop (Orca, scaling, focus and Undo,
-  [record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#the-linux-window-by-architecture)).
-  **Remains:** the release's own x86-64 package in REAPER and Ardour with
-  both programs; and what that trial found: GCC 16.2 cannot build the Qt 6
-  program (`::_exit` with no `<unistd.h>`), Orca does not go on to read a
-  refusal's cause, and GTK warns that a grid is measured too narrow.
-  **Done when**
-  the package built where releases are built carries both programs, a
-  clean Ubuntu desktop opens the window in REAPER and Ardour, scanning and
-  rendering work with no display, the guides describe it, and jrp's
-  Ubuntu desktop trial passes against the release candidate.
-- [ ] **REL-3 — Independent walkthrough of an exact preview.** Runs on the
-  first release with PLUG-119 so the newcomer meets the simpler first use
+- [ ] **REL-3 — Independent walkthrough of an exact preview.** Runs on 1.5.0 or
+  later, so the newcomer meets the simpler first use of PLUG-119
   (includes PLUG-102's newcomer walkthrough). Someone who wrote neither the
   code nor the guides installs and uses the newest published package on their
   own machine using only its documentation. **Done when** the record gives
@@ -391,7 +379,8 @@ detail; change one only for an explicit need, with compatibility tests.
 | No IR resampling or automatic channel adaptation | IO-2 | [Configuration](docs/use/configuration.md) |
 | Convolver Doctor checks that the libraries the plug-in needs are present, not that the Visual C++ runtime is new enough for it | None | [Convolver Doctor](docs/use/report-a-problem.md#convolver-doctor) |
 | One VST3 input and output bus of 1–16 channels | VST3-2 | [Loading a filter](docs/use/plugin-filters.md#loading-a-filter) |
-| The VST3 window on Linux is a smaller one (no Response, Speakers or Details), needs Qt 6 or GTK 4 on the computer, and the LV2 plug-in has no window | VST3-13, then steps 4 and 5 of the [Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps) | [On Linux](docs/use/plugin-window.md#on-linux) |
+| On Linux, a key pressed in the first tenth of a second after the window's file dialog closes goes to the host (up to about two and a half seconds while the desktop's own dialog is still closing): the window takes the keyboard back only after the window manager has given it to the host | None | [On Linux](docs/use/plugin-window.md#on-linux) |
+| The VST3 window on Linux is a smaller one (no Response, Speakers or Details), needs Qt 6 or GTK 4 on the computer, and the LV2 plug-in has no window | EDGE-20, LV2-6: steps 4 and 5 of the [Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps) | [On Linux](docs/use/plugin-window.md#on-linux) |
 | No migration of old VST2 project state | VST3-6 | [Identities](docs/use/plugins.md#identities) |
 | No device playback or clock management | None | [Concepts](docs/use/concepts.md#files-and-continuous-streams) |
 | One FFT backend per binary; only FFTW has measured plans and wisdom | None | [FFT guide](docs/develop/fft-backends.md#selection-and-contract) |

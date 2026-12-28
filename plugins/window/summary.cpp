@@ -4,6 +4,7 @@
 #include "window_model.hpp"
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 #include <utility>
 
 namespace convolver::window {
@@ -212,6 +213,28 @@ void Asking::show(const HostReport* report, Summary& s) {
     s.speakers.asks = count_;
 }
 
+namespace {
+// `text` as one line for a screen reader: each of its lines ends as a
+// sentence does, so that the next is not run into it ("Still playing
+// “a.cfg”" and "From “list.txt”." are two lines of one text).
+std::string as_sentences(const std::string& text) {
+    std::string said;
+    std::size_t at = 0;
+    while (at <= text.size()) {
+        const std::size_t end = std::min(text.find('\n', at), text.size());
+        if (end > at) {
+            if (!said.empty())
+                said += ' ';
+            said.append(text, at, end - at);
+            if (std::string_view(".!?:").find(said.back()) == std::string_view::npos)
+                said += '.';
+        }
+        at = end + 1;
+    }
+    return said;
+}
+} // namespace
+
 void Said::next(const HostReport* report, std::optional<bool> load) {
     const view::WindowContent content = view::window_content(report, true, view::Examples::none);
     const auto top = message_of(content);
@@ -235,11 +258,45 @@ void Said::next(const HostReport* report, std::optional<bool> load) {
         words += ": ";
         words += text;
     };
+    // What a load did to the speakers closes the text when it is new, and
+    // its room is kept: the lines under a headline take what is left.
+    const std::string closing =
+        noted ? std::string(view::kind_word(view::TopKind::warning)) + ": " + note : std::string();
     if (top && !notice && top->kind != view::TopKind::notice &&
-        (load || view::message_announced(before, *top, opened)))
+        (load || view::message_announced(before, *top, opened))) {
         add(top->kind, top->headline);
-    if (noted)
-        add(view::TopKind::warning, note);
+        // Then all that the window shows under the headline, in its order
+        // (Session::read()): a reader that hears only that a file was
+        // refused has to go and find out what plays now, why, and what to
+        // do. A line too long for what is left of the text's room
+        // (`most_name`) is left out with all that follow it: a text cut
+        // off in the middle of a path says less than none. The note is the
+        // problem's own: the window adds what a load did to the speakers
+        // to it (outputs_message()), which is said by itself, in closing.
+        const auto own = view::top_message(content);
+        const std::string none;
+        const std::pair<const char*, const std::string*> lines[] = {{"", &top->plays},
+                                                                    {"", &top->reason},
+                                                                    {fix_label, &top->fix},
+                                                                    {cause_label, &top->cause},
+                                                                    {"", own ? &own->note : &none}};
+        const std::size_t room =
+            closing.empty() ? most_name : most_name - std::min(most_name, closing.size() + 1);
+        for (const auto& [label, line] : lines) {
+            if (line->empty())
+                continue;
+            const std::string sentence = as_sentences(label + *line);
+            if (words.size() + 1 + sentence.size() > room)
+                break;
+            words += ' ';
+            words += sentence;
+        }
+    }
+    if (!closing.empty()) {
+        if (!words.empty())
+            words += ' ';
+        words += closing;
+    }
     if (words.empty())
         return;
     words_ = std::move(words);

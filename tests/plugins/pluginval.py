@@ -51,7 +51,8 @@ def validate_command(major, plugin, extra, platform=sys.platform):
     """pluginval 2 has a `validate` command; pluginval 1 takes options and --validate.
 
     The editor tests run on macOS (VST3-11 and the Audio Unit) and Windows
-    (VST3-12), the systems with a window; Linux follows in VST3-13.
+    (VST3-12); on Linux, whose window needs a display and a toolkit, they do
+    not yet (TEST-32).
     """
     gui = [] if platform in ('darwin', 'win32') else ['--skip-gui-tests']
     options = ['--strictness-level', STRICTNESS, *gui, *extra]

@@ -43,6 +43,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 #include <xcb/xcb.h>

@@ -727,8 +727,8 @@ add:
   thread safety, allocations during processing and oversized blocks, at
   several sample rates and block sizes. On macOS and Windows its editor
   tests also open Convolver's window (VST3-11, VST3-12) and change
-  parameters while it is open; on Linux, with no window yet, the test passes
-  `--skip-gui-tests`. `CONVOLVER_PLUGINVAL_ARGS`
+  parameters while it is open; on Linux the test still passes
+  `--skip-gui-tests` (TEST-32). `CONVOLVER_PLUGINVAL_ARGS`
   adds options; CI adds `--rtcheck;relaxed` on macOS with pluginval 2, which
   can flag real-time-unsafe calls in process callbacks.
 - `vst3.pluginval.acceptance`: makes presets from a stereo impulse WAV (block
