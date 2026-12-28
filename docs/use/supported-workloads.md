@@ -9,27 +9,29 @@ on machines named below.
 
 **In short:** on every machine measured, one Convolver used at most 6% of a
 processor core for room correction or a crossover for up to 8 speakers, and
-about 8% for any reverb that fits in a project, the longest of them 60
-seconds. Only a full 8 × 8 matrix at 96 kHz was too much for some machines.
-On a recent Mac a 30-second stereo reverb took about half a percent.
+about 8% for the reverbs, of 10 to 60 seconds. Only a full 8 × 8 matrix at
+96 kHz was too much for some machines. On a recent Mac a 30-second stereo
+reverb took about half a percent. These are budgets for planning, not a
+promise that playback never stops: one buffer held up by something else on
+the computer is enough for a gap ([below](#the-longest-single-buffer)).
 
 A filter counts as **supported** here when one Convolver plays it with an
 average of at most a quarter of one processor core, and 99 buffers in 100
 take at most half their time, on every machine below, at every setting
-measured. That leaves room for the host, for other plug-ins and for the odd
-slow buffer.
+measured. The rule leaves the 100th buffer out, so it does not say that no
+buffer was ever late.
 
 ## Processor time
 
 The share of one processor core that one Convolver takes on each
-[machine](#the-machines), at the most demanding setting: 64-sample buffers
-and Latency 0, the default. **Slowest buffers** is the time the slowest 1 in
-100 buffers take, as a share of the time they have, on whichever machine and
-at whichever setting it was highest. Over 100% would be a gap in the sound.
+[machine](#the-machines), in 64-sample buffers at Latency 0, the default.
+**Slowest 1 in 100** is the time that 99 buffers in 100 stayed within, as a
+share of the time they had, on whichever machine and at whichever setting it
+was highest.
 
 At 48 kHz:
 
-| Filter | Linux | Windows | Mac, virtual | Mac, M5 Max | Slowest buffers |
+| Filter | Linux | Windows | Mac, virtual | Mac, M5 Max | Slowest 1 in 100 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Stereo room correction | 0.4% | 0.6% | 0.4% | 0.3% | 2% |
 | 2→6 crossover (3-way stereo) | 1.0% | 1.3% | 1.1% | 0.6% | 3% |
@@ -46,7 +48,7 @@ At 48 kHz:
 
 At 96 kHz, the same filters in seconds, so with twice as many samples:
 
-| Filter | Linux | Windows | Mac, virtual | Mac, M5 Max | Slowest buffers |
+| Filter | Linux | Windows | Mac, virtual | Mac, M5 Max | Slowest 1 in 100 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Stereo room correction | 0.9% | 1.3% | 1.5% | 0.7% | 9% |
 | 2→6 crossover (3-way stereo) | 2.4% | 2.8% | 2.4% | 1.4% | 9% |
@@ -65,29 +67,52 @@ one for each speaker. The matrix has one for each pair of input and output.
 
 The full matrix at 96 kHz is the one filter here that is not supported. It
 took 25.4% of a core on Linux, more on Windows and the virtual Mac, and the
-virtual Mac's slowest buffers used 80% of their time; the M5 Max played it at
-half the limit. On a computer like the first three, use a larger Latency, or
-keep other work off that core.
+virtual Mac's slowest 1 in 100 buffers used 80% of their time; the M5 Max
+played it at half the limit. Latency 256 brought it within the limit on Linux and
+Windows, but not on the virtual Mac.
 
 A 60 s true-stereo reverb at 96 kHz is missing because it is too large to
 save in a project; the [command line](command-line.md) plays it.
+
+### The longest single buffer
+
+A buffer that takes longer than the sound it holds is late, and one late
+buffer can be heard. The tables above leave out the slowest 1 in 100, so here
+is the longest buffer of all, over every filter and setting above and the
+60 s true-stereo reverb at 96 kHz:
+
+| Machine | Buffers timed | Longest, as a share of its time | Runs with a late buffer |
+| --- | ---: | ---: | ---: |
+| **Linux** | 10 million | 79% | None of 288 |
+| **Windows** | 9 million | 1,304% | 8 of 288 |
+| **Mac, virtual** | 9 million | 5,993% | 102 of 288 |
+| **Mac, M5 Max** | 18 million | 33% | None of 288 |
+
+On the maintainer's own Mac no buffer came near its limit. The other three
+are shared, and there a buffer can wait for work that has nothing to do with
+Convolver: on the virtual Mac a filter of 64 samples, which costs almost
+nothing, also had buffers that took up to three times too long. That is the
+likely cause, not a proven one. On your computer the host, other plug-ins or
+the system can hold up a buffer in the same way, whatever Convolver costs.
+Its window [says so](plugin-window.md#when-convolver-runs-late) when
+Convolver itself runs late.
 
 ## Memory, saved size and preparation
 
 | Filter | Memory, MiB, 48 kHz | In the project, MiB, 48 kHz | Preparing, 48 kHz | Memory, MiB, 96 kHz | In the project, MiB, 96 kHz | Preparing, 96 kHz |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Stereo room correction | Under 10 | 0.5 | 3 ms | Under 10 | 1.0 | 3 ms |
+| Stereo room correction | Under 10 | 0.5 | 2 ms | Under 10 | 1.0 | 3 ms |
 | 2→6 crossover (3-way stereo) | 4 (11) | 1.5 | 11 ms | 10 (22) | 3.0 | 7 ms |
-| 5.1 room correction | 6 (15) | 1.5 | 5 ms | 14 (30) | 3.0 | 9 ms |
+| 5.1 room correction | 6 (15) | 1.5 | 4 ms | 14 (30) | 3.0 | 8 ms |
 | 7.1 room correction | 9 (20) | 2.0 | 9 ms | 19 (40) | 4.0 | 11 ms |
 | Full 8 × 8 matrix (64 filters) | 51 (105) | 16 | 35 ms | 103 (209) | 32 | 68 ms |
 | 10 s stereo reverb | 18 (38) | 3.7 | 15 ms | 37 (75) | 7.3 | 22 ms |
 | 30 s stereo reverb | 55 (111) | 11 | 31 ms | 110 (221) | 22 | 62 ms |
-| 60 s stereo reverb | 110 (221) | 22 | 61 ms | 219 (441) | 44 | 121 ms |
-| 10 s true-stereo reverb | 29 (61) | 7.3 | 21 ms | 59 (119) | 15 | 51 ms |
-| 30 s true-stereo reverb | 88 (177) | 22 | 52 ms | 175 (353) | 44 | 103 ms |
-| 60 s true-stereo reverb | 175 (353) | 44 | 102 ms | Too large to save | | |
-| 10 s 7.1 reverb | 77 (155) | 15 | 43 ms | 149 (301) | 29 | 148 ms |
+| 60 s stereo reverb | 110 (221) | 22 | 60 ms | 219 (441) | 44 | 120 ms |
+| 10 s true-stereo reverb | 29 (61) | 7.3 | 20 ms | 59 (119) | 15 | 51 ms |
+| 30 s true-stereo reverb | 88 (177) | 22 | 51 ms | 175 (353) | 44 | 102 ms |
+| 60 s true-stereo reverb | 175 (353) | 44 | 101 ms | Too large to save | | |
+| 10 s 7.1 reverb | 77 (155) | 15 | 43 ms | 149 (301) | 29 | 147 ms |
 
 - **Memory** is what the filter adds to the host while it plays, measured on
   the Windows machine. In brackets, what it adds for a moment while another
@@ -97,8 +122,8 @@ save in a project; the [command line](command-line.md) plays it.
   A host that stores a plug-in's data as text needs about a third more.
   A plug-in can save [at most 64 MiB](plugin-filters.md#when-a-filter-does-not-fit).
 - **Preparing** is the work between reading the file and playing the filter,
-  done away from the audio, on the slowest machine. The host can pause for
-  it ([loading a filter](plugin-filters.md#loading-a-filter)).
+  done away from the audio, on the machine that took longest. The host can
+  pause for it ([loading a filter](plugin-filters.md#loading-a-filter)).
 
 ## Latency and processor time
 

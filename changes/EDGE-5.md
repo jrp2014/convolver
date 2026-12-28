@@ -17,8 +17,10 @@
   twelve common filters at 48 and 96 kHz, from stereo room correction to a
   60-second true-stereo reverb, with the processor time each takes, its
   slowest buffers, its memory and what it adds to a saved project, on four
-  named machines. Every one keeps up with room to spare except a full 8 × 8
-  matrix at 96 kHz, which is over the project's limit on three of them. The
+  named machines. Only a full 8 × 8 matrix at 96 kHz is over the project's
+  limit for a supported filter, on three of them. The guide keeps the slowest
+  1 in 100 buffers apart from the single longest one, and says that the
+  figures are budgets, not a promise of uninterrupted playback. The
   figures replace those of November in [limits](../docs/use/limits.md) and
   [features](../docs/use/features.md): on the same Apple M5 Max a
   30-second stereo reverb now takes 0.54% of a core, against 0.89% then.

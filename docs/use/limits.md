@@ -13,9 +13,9 @@ its VST® 3 plug-in's window on Linux is a smaller one than on macOS and
 Windows. Windows packages are unsigned. The release notes
 identify signed and notarized Mac downloads. For any other Mac download, follow the
 [unsigned installation instructions](install.md#unsigned-downloads).
-Room correction for up to 8 channels and reverbs of up to 60 s kept up with
-room to spare on every machine measured; a full 8 × 8 matrix at 96 kHz did
-not on all of them ([processor load](#filter-length-channels-and-processor-load)).
+Room correction for up to 8 channels and reverbs of up to 60 s took about 8%
+of one processor core or less on every machine measured; a full 8 × 8 matrix
+at 96 kHz took too much on some ([processor load](#filter-length-channels-and-processor-load)).
 
 | Convolver does not… | Instead |
 | --- | --- |
@@ -50,13 +50,14 @@ need small changes first; see [other programs](other-programs.md).
 [What one plug-in can handle](supported-workloads.md) gives the processor
 time, memory and saved size of twelve common filters, measured on four named
 machines. Room correction and crossovers for up to 8 speakers, and reverbs of
-up to 60 seconds, played with room to spare. Two filters at 96 kHz did not
-fit everywhere:
+up to 60 seconds, took about 8% of one core or less. The figures are budgets
+for planning, not a promise that playback never stops
+([the longest single buffer](supported-workloads.md#the-longest-single-buffer)).
+Two filters at 96 kHz did not fit everywhere:
 
 - A **full 8 × 8 matrix** of 1.4 s filters took more than a quarter of a
-  processor core on three of the four machines. Use a
-  [larger Latency](plugin-settings.md#latency-and-tail), or keep other work
-  off that core.
+  processor core on three of the four machines. Latency 256 was enough on
+  two of them.
 - A **60-second true-stereo reverb** is
   [too large to save in a project](plugin-filters.md#when-a-filter-does-not-fit).
   The [command-line tool](command-line.md) plays it.

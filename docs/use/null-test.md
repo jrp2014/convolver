@@ -88,8 +88,8 @@ The output would match at a different level: it is -0.01 dB relative to the
 expected file.
 ```
 
-A sample out of place, two channels swapped or a missing piece of the reverb
-gives a far larger difference.
+A render one sample late, or with its two channels swapped, gives a far
+larger difference.
 
 ## 3. Work out the expected output yourself
 
@@ -130,7 +130,7 @@ has the same steps in more detail, with what each kind of `Different` means.
 
 ## If something went wrong
 
-- **`cannot find` a file:** run the commands from the package folder, and
+- **`cannot open sound file` or `cannot read this file`:** run the commands from the package folder, and
   check that `examples/null-test/` holds three WAV files. In a copy of the
   source, `python3 examples/null-test/reference.py --write null-test` makes
   them in a folder called `null-test`.

@@ -82,8 +82,8 @@ one choice plays them at every rate, and how to check the package first.
   large block's work at once
   ([latency and tail](plugin-settings.md#latency-and-tail)). On the
   maintainer's Apple M5 Max a stereo room correction took 0.28% of one processor core
-  and a 30-second stereo reverb 0.54%, and their
-  slowest buffers stayed far inside their time on every machine measured
+  and a 30-second stereo reverb 0.54%, and no
+  buffer timed there took more than a third of the time it had
   ([measured load](#measured-load)). A Latency of 256 frames
   (5.3 ms at 48 kHz) uses about a fifth to a third less processor time
   for room correction and crossovers, and up to 18% less for reverbs of 30

@@ -98,6 +98,25 @@ the four settings:
 | 7.1 reverb 10 s, 48 kHz | 7 | 9 | 6 | 3 |
 | 7.1 reverb 10 s, 96 kHz | 14 | 17 | 20 | 6 |
 
+The 99th percentile leaves out 1 callback in 100. The single longest callback
+of any run, as a percentage of its period, and the runs that had one over its
+period, over the 24 workloads, four settings and three rounds (288 runs):
+
+| | Linux | Windows | macOS | M5 Max |
+| --- | ---: | ---: | ---: | ---: |
+| Callbacks timed | 10,480,768 | 8,616,960 | 9,135,232 | 17,824,192 |
+| Longest callback, % of its period | 79 | 1,304 | 5,993 | 33 |
+| Runs with a callback over its period | 0 | 8 | 102 | 0 |
+| Runs with 1 callback in 1,000 over its period | 0 | 1 | 15 | 0 |
+
+The medians hide these: the 60 s stereo reverb at 96 kHz, in 64-frame
+callbacks at Latency 0 on the virtual Mac, had a longest callback of 4,753,
+77 and 903% of its period in its three rounds, a median of 903%. The
+64-tap baseline, which costs almost nothing, had callbacks of up to 304% on
+the same machine and 40% on Windows, so other work on the shared machines is
+the likely cause; nothing recorded here proves it. The figures are processing
+budgets and do not promise uninterrupted playback.
+
 ## Preparation
 
 Preparation in ms (startup, Latency 0, 512-frame callbacks):
@@ -132,7 +151,7 @@ Preparation in ms (startup, Latency 0, 512-frame callbacks):
 ## Memory and saved state
 
 Peak resident memory of the benchmark process on the Windows runner, less
-the 6 MiB of an empty one, in 512-frame callbacks at Latency 0: while
+6 MiB, the lowest of the runs with a filter of only 64 taps, in 512-frame callbacks at Latency 0: while
 playing and while another filter of the same size replaces it, when two
 filters and two engines are held. The saved state is the same on every
 machine.
@@ -173,7 +192,7 @@ every one of these runs.
   most half its period, at every setting): apart from the matrix at 96 kHz,
   every filter that fits the saved state used at most 12% of a core and took
   at most 27% of the period, on every machine. Without the matrix at 48 kHz
-  the highest are 8.1% and 21%.
+  the highest are 8.0% and 20%.
 - **The full 7.1 matrix at 96 kHz** used at most 25.4% of a core on Linux,
   27.5% on Windows and 31.7% on the virtual Mac, where its slowest callbacks
   took 80% of their period; on the M5 Max 12.6% and 19%. In November it fitted
@@ -191,4 +210,4 @@ every one of these runs.
   1.427 to 0.79% and a 30 s true-stereo one 1.613 to 0.92%. The engine, the
   compiler and macOS all changed in between, so this shows what a user gets,
   not what one change gave.
-- **Memory** is within 5 MiB of November's for every filter.
+- **Memory** is within 6 MiB of November's for every filter.

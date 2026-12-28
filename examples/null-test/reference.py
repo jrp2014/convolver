@@ -24,7 +24,7 @@ from pathlib import Path
 RATE = 48000
 INPUT_FRAMES = RATE  # 1 s: longer than Convolver's largest block, 16384 frames.
 # 3 s: long enough that Convolver uses every size of block it has, from 64 to
-# 16384 frames (tests/native/null_test.py checks it).
+# 16384 frames (tests/native/null_test_tests.py checks it).
 IMPULSE_FRAMES = 3 * RATE
 INPUT_PEAK = 8192  # -12 dBFS in 16 bits.
 IMPULSE_PEAK = 60000  # In 24 bits: the output then peaks near -7 dBFS.
