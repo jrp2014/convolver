@@ -2840,6 +2840,30 @@ void meters_words() {
     require(contains(meters_text(hidden), "Hidden during a blind comparison") &&
                 !contains(meters_text(hidden), "Peak: "),
             meters_text(hidden));
+    // EDGE-20: what came in, in words and through the encoding.
+    require(input_words(m).empty(), "an input's words without one");
+    const auto received = [&](std::vector<HostInputMeter> inputs, const std::string& words) {
+        m.inputs = std::move(inputs);
+        require(input_words(m) == words && contains(meters_text(m), words + "\n") &&
+                    decode_meters(encode_meters(m)) == m,
+                "the input in words: " + input_words(m));
+    };
+    received({{}, {}}, "Input: no audio");
+    received({{.peak = .25f, .full = 0}, {.peak = .5f, .full = 0}},
+             "Input peak \u22126.0 dBFS on In 2");
+    received({{.peak = 1, .full = 9}, {.peak = 1, .full = 5}},
+             "Input peak 0.0 dBFS on In 1; 14 samples at full scale, so it may already be clipped");
+    received({{.peak = input_full_scale, .full = 1}},
+             "Input peak 0.0 dBFS on In 1; 1 sample at full scale, so it may already be clipped");
+    received({{.peak = 1, .full = 2}, {.peak = 2, .full = 1}},
+             "Input peak +6.0 dBFS on In 2; 3 samples at or over full scale");
+    {
+        auto wrong = m;
+        wrong.inputs[0].peak = std::numeric_limits<float>::quiet_NaN();
+        require(!decode_meters(encode_meters(wrong)), "an impossible input decoded");
+        wrong.inputs.assign(max_channel_count + 1, {});
+        require(!decode_meters(encode_meters(wrong)), "too many inputs decoded");
+    }
     // The Audio Unit's transport: whole or not at all.
     const auto bytes = encode_meters(m);
     require(decode_meters(bytes) == m, "meters through their encoding");

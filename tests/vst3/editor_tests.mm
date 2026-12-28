@@ -2394,6 +2394,266 @@ void outputs_panel(const std::filesystem::path& picture) {
     session.close();
 }
 
+// EDGE-2: Speakers in a column of its own beside Response, where the user asks
+// for it and both fit: from the box at the bar's end, through widths across
+// the one where they fit, with the selection, the focus and the scroll
+// positions kept. EDGE-20: the input's peak.
+void speakers_beside(const std::filesystem::path& picture) {
+    std::error_code ignored;
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    SurroundCrossover session;
+    NSWindow* host = nil;
+    IPlugView* view = nullptr;
+    CONVOLVER_DIAGNOSTIC_VIEW* shown = nil;
+    CONVOLVER_RESPONSE_WORKSPACE* r = nil;
+    CONVOLVER_OUTPUTS_WORKSPACE* s = nil;
+    const auto open = [&] {
+        view = session.c.createView(ViewType::kEditor);
+        require(view && view->setFrame(&session.frame) == kResultTrue, "beside: view");
+        host = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1240, 800)
+                                           styleMask:NSWindowStyleMaskTitled
+                                             backing:NSBackingStoreBuffered
+                                               defer:NO];
+        host.releasedWhenClosed = NO;
+        require(view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+                "beside: attach");
+        shown = find_view(host.contentView);
+        require(shown != nil, "beside: no view");
+        r = shown.responseWorkspace;
+        s = shown.speakersWorkspace;
+        [host orderFrontRegardless];
+    };
+    const auto resize = [&](CGFloat wide, CGFloat high) {
+        [shown setFrameSize:NSMakeSize(wide, high)];
+        [shown layoutSubtreeIfNeeded];
+    };
+    const auto at = [&](NSView* v) { return [shown convertRect:v.bounds fromView:v]; };
+    const auto both = [&] { return !r.hidden && !s.hidden; };
+    const auto on = [](NSButton* button) { return button.state == NSControlStateValueOn; };
+    const auto labels = [&] {
+        std::string all;
+        for (NSInteger i = 0; i < shown.workspaceBar.segmentCount; ++i)
+            all += text([shown.workspaceBar labelForSegment:i]) +
+                   (shown.workspaceBar.selectedSegment == i ? "* " : " ");
+        return all;
+    };
+    const auto keep = [&](const char* part) {
+        if (picture.empty())
+            return;
+        auto file = picture;
+        file.replace_filename(picture.stem().string() + part + picture.extension().string());
+        keep_picture(shown, file);
+    };
+    const auto analysed = [&] {
+        for (int i = 0; i < 400 && !(r.content.message.empty() && r.legendButtons.count >= 3);
+             ++i) {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.025, false);
+            [shown refresh];
+        }
+        require(r.content.message.empty() && r.legendButtons.count >= 3,
+                "beside: no curves: " + r.content.message);
+    };
+
+    // Not offered where both do not fit.
+    open();
+    [shown showWorkspace:0];
+    resize(560, 760);
+    analysed();
+    require(shown.besideButton.hidden && labels() == "Response* Outputs Details ",
+            "beside: offered at 560 points: " + labels());
+    resize(1200, 760);
+    require(!shown.besideButton.hidden && !on(shown.besideButton) && !r.hidden && s.hidden,
+            "beside: not offered at 1,200 points");
+    const NSRect box = at(shown.besideButton), alone = at(r.plot);
+    require(text(shown.besideButton.title) == "Outputs beside Response" &&
+                NSMinX(box) > NSMaxX(at(shown.workspaceBar)) && NSMaxX(box) <= 1200,
+            "beside: the box: " + text(shown.besideButton.title) + " at " +
+                text(NSStringFromRect(box)));
+
+    // Ticked: both, each in its own column; the bar without Speakers; the box
+    // where it was.
+    [shown.besideButton performClick:nil];
+    require(on(shown.besideButton) && both() && labels() == "Response* Details " &&
+                NSEqualRects(at(shown.besideButton), box),
+            "beside: ticked: " + labels() + text(NSStringFromRect(at(shown.besideButton))));
+    play(session.p, .25f, 3, 6);
+    [shown refresh];
+    require(text(s.inputField.stringValue) == "Input peak \u221212.0 dBFS on In 1",
+            "beside: the input's peak: " + text(s.inputField.stringValue));
+    // Speakers right of Response, its controls whole, inside it and apart.
+    const auto columns = [&](const std::string& where) {
+        [shown layoutSubtreeIfNeeded];
+        const NSRect left = at(r), right = at(s), room = at(s.enclosingScrollView.contentView);
+        require(both() && NSWidth(left) >= 519 &&
+                    std::abs(NSMaxX(left) + convolver::view::layout::column_gap - NSMinX(right)) <=
+                        1 &&
+                    NSMaxX(at(r.plot)) <= NSMaxX(left) + 1 && NSMaxX(right) <= NSMaxX(room) + 1,
+                "beside: the columns " + where + ": " + text(NSStringFromRect(left)) + " and " +
+                    text(NSStringFromRect(right)) + " in " + text(NSStringFromRect(room)));
+        NSArray<NSView*>* parts = @[
+            s.summaryField, s.clearPeaksButton, s.inputField, s.neverButton, s.clearSoloButton,
+            s.resetAllButton, s.list, s.adjustField, s.resetButton, s.nameField, s.polarityMenu,
+            s.trimField, s.delayField, s.delayUnitMenu, s.delayOtherField, s.lineField
+        ];
+        for (NSUInteger i = 0; i < parts.count; ++i) {
+            const NSRect a = at(parts[i]);
+            const std::string what = std::to_string(i) + " (" + text(parts[i].className) + ") at " +
+                                     text(NSStringFromRect(a)) + " " + where;
+            require(NSMinX(a) >= NSMinX(right) - 1 && NSMaxX(a) <= NSMaxX(right) + 1 &&
+                        NSWidth(a) > 0,
+                    "beside: outside its column: part " + what);
+            require(![parts[i] isKindOfClass:[NSButton class]] ||
+                        NSWidth(parts[i].frame) >= parts[i].fittingSize.width - 1,
+                    "beside: cut: part " + what);
+            for (NSUInteger k = 0; k < i; ++k)
+                require(!NSIntersectsRect(NSInsetRect(a, 1, 1), NSInsetRect(at(parts[k]), 1, 1)),
+                        "beside: part " + std::to_string(k) + " overlaps part " + what);
+        }
+    };
+    columns("at 1,200 points");
+    keep("-beside");
+
+    // What Response opens or closes, and another view, move nothing in Speakers.
+    const NSRect adjust = at(s.adjustField), list = at(s.list);
+    const auto choose = [](NSPopUpButton* menu, NSInteger item) {
+        [menu selectItemAtIndex:item];
+        [menu sendAction:menu.action to:menu.target];
+    };
+    [r.moreButton performClick:nil];
+    choose(r.viewMenu, 0);
+    [shown refresh];
+    [shown layoutSubtreeIfNeeded];
+    require(NSEqualRects(at(s.adjustField), adjust) && NSEqualRects(at(s.list), list),
+            "beside: Response moved Speakers: the list from " + text(NSStringFromRect(list)) +
+                " to " + text(NSStringFromRect(at(s.list))));
+    choose(r.viewMenu, 1);
+    [r.moreButton performClick:nil];
+
+    // The two show one selection.
+    [s.rows[4].selectButton performClick:nil];
+    require(text(s.adjustField.stringValue) == "Adjust Out 5" && r.content.output == 4,
+            "beside: a row chosen: " + std::to_string(r.content.output));
+    [r.legendButtons[1] performClick:nil];
+    require(text(s.adjustField.stringValue) == "Adjust Out 3" && on(s.rows[2].selectButton),
+            "beside: a curve chosen: " + text(s.adjustField.stringValue));
+
+    // Across the width where both fit and back, with the focus in Speakers:
+    // the workspace chosen stays, the focus waits on the bar, and what the
+    // column had comes back with it.
+    const auto focused = [&](NSView* v) {
+        NSResponder* first = host.firstResponder;
+        if ([first isKindOfClass:[NSText class]] && static_cast<NSText*>(first).isFieldEditor)
+            return static_cast<id>(static_cast<NSText*>(first).delegate) == v;
+        return first == v;
+    };
+    require([host makeFirstResponder:s.trimField], "beside: Trim took no focus");
+    resize(700, 760);
+    require(!r.hidden && s.hidden && shown.besideButton.hidden &&
+                labels() == "Response* Outputs Details " && !focused(s.trimField),
+            "beside: too narrow for both: " + labels());
+    const bool waits = focused(shown.workspaceBar);
+    resize(1200, 760);
+    require(both() && labels() == "Response* Details " && focused(s.trimField) == waits &&
+                NSEqualRects(at(shown.besideButton), box) &&
+                text(s.adjustField.stringValue) == "Adjust Out 3",
+            "beside: wide again: " + labels());
+    columns("wide again");
+    // With the focus elsewhere it stays there.
+    require([host makeFirstResponder:shown.settingValues[0]], "beside: Gain took no focus");
+    resize(700, 760);
+    resize(1200, 760);
+    require(focused(shown.settingValues[0]), "beside: resizing took the focus");
+    // The place each is scrolled to.
+    resize(1200, 560);
+    NSClipView* clip = s.enclosingScrollView.contentView;
+    const auto scroll_to = [&](CGFloat y) {
+        [clip scrollToPoint:NSMakePoint(0, y)];
+        [s.enclosingScrollView reflectScrolledClipView:clip];
+    };
+    require(NSHeight(clip.documentView.frame) > NSHeight(clip.bounds) + 20,
+            "beside: nothing to scroll at 560 points high");
+    scroll_to(20);
+    resize(700, 560);
+    scroll_to(0);
+    resize(1200, 560);
+    require(NSMinY(clip.bounds) == 20,
+            "beside: scrolled to " + std::to_string(NSMinY(clip.bounds)) + ", not 20");
+    require(NSMaxY([clip.documentView convertRect:s.bounds
+                                         fromView:s]) <= NSHeight(clip.documentView.frame) + 1,
+            "beside: the end out of reach");
+    resize(1200, 760);
+
+    // Details has the workspace to itself, and the bar stays as it was; the
+    // sign Speakers' segment carries is on Response's meanwhile.
+    [shown showWorkspace:2];
+    require(r.hidden && s.hidden && NSEqualRects(at(shown.besideButton), box) &&
+                labels() == "Response Details* ",
+            "beside: Details: " + labels());
+    play(session.p, 4.f, 3, 6);
+    [shown refresh];
+    require(labels() == "\u26a0\ufe0e Response Details* " &&
+                [[shown.workspaceBar toolTipForSegment:0] containsString:@"over full scale"],
+            "beside: the sign: " + labels());
+    shown.workspaceBar.selectedSegment = 0;
+    [shown.workspaceBar sendAction:shown.workspaceBar.action to:shown.workspaceBar.target];
+    require(
+        both() &&
+            [s.inputField.stringValue hasPrefix:@"\u26a0\ufe0e Input peak +12.0 dBFS on In 1"] &&
+            [s.lineField.stringValue containsString:@"The input is over full scale too."],
+        "beside: the input over: " + text(s.inputField.stringValue) + "; " +
+            text(s.lineField.stringValue));
+    keep("-beside-over");
+    [s.clearPeaksButton performClick:nil];
+
+    // The width where both just fit.
+    CGFloat without = 900, with = 1200;
+    while (with - without > 1) {
+        const CGFloat middle = std::round((with + without) / 2);
+        resize(middle, 760);
+        (both() ? with : without) = middle;
+    }
+    require(without > 900 && with < 1150,
+            "beside: both fit from " + std::to_string(with) + " points");
+    resize(with, 760);
+    std::cout << "Speakers fits beside Response from " << with << " points\n";
+    columns("just fitting");
+    keep("-beside-least");
+    resize(1200, 760);
+
+    // Speakers chosen before the box is ticked comes back in a narrow window.
+    [shown.besideButton performClick:nil];
+    require(!on(shown.besideButton) && !r.hidden && s.hidden &&
+                std::abs(NSMaxX(at(r.plot)) - NSMaxX(alone)) <= 1 &&
+                labels() == "Response* Outputs Details ",
+            "beside: cleared: " + labels());
+    [shown showWorkspace:1];
+    [shown.besideButton performClick:nil];
+    require(both() && labels() == "Response* Details ", "beside: ticked from Speakers");
+    resize(700, 760);
+    require(r.hidden && !s.hidden && labels() == "Response Outputs* Details ",
+            "beside: Speakers, chosen, in a narrow window: " + labels());
+
+    // The next window opens so.
+    const auto close = [&] {
+        require(view->removed() == kResultOk, "beside: remove");
+        view->release();
+        [host close];
+    };
+    close();
+    open();
+    resize(1200, 760);
+    require(on(shown.besideButton) && both(), "beside: not remembered");
+    [shown.besideButton performClick:nil];
+    require(
+        !convolver::view::read_response_preferences(convolver::view::response_preferences_path())
+             .beside,
+        "beside: clearing it is not saved");
+    [shown showWorkspace:0];
+    close();
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    session.close();
+}
+
 // EDGE-4: two filters compared in the window a host opens, from the menu that
 // adds the second to the one that removes it: each is heard by pressing its
 // side, what the window says is what the processor reports, a refusal says
@@ -3467,6 +3727,8 @@ int main(int argc, char** argv) {
             mix_note();
             step("outputs_panel");
             outputs_panel(picture);
+            step("speakers_beside");
+            speakers_beside(picture);
             step("comparison");
             comparison(picture);
             step("file_versions");

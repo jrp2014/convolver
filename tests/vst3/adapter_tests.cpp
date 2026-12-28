@@ -4052,8 +4052,18 @@ void report_and_files() {
         play_block(p, 1, 1, 0); // A call with no frames (parameters only): not timed.
         require(c.meters()->processing.calls == 3, "a call with no frames was timed");
     }
+    // EDGE-20: the input as it came in, before the filter's 0.5.
+    {
+        Block loud(1, 1, 64);
+        loud.in[0][5] = -1.25f;
+        require(p.process(loud.data) == kResultOk, "a loud block");
+        const auto inputs = c.meters()->inputs;
+        require(inputs.size() == 1 && inputs[0].peak == 1.25f && inputs[0].full == 1,
+                "the input's peak");
+    }
     c.reset_meters();
-    require(c.meters()->frames == 0, "Clear Peaks through the controller");
+    require(c.meters()->frames == 0 && c.meters()->inputs.at(0).peak == 0,
+            "Clear Peaks through the controller");
     // EDGE-23: Clear Peaks starts the processing time afresh too; an offline
     // render's call is noted, not timed.
     require(c.meters()->processing.calls == 0, "processing time after Clear Peaks");

@@ -2628,6 +2628,39 @@ void response_workspace() {
                 "resizing: at 420 points the name stays without the status");
         require(NSWidth(body.documentView.frame) >= 560 && body.hasHorizontalScroller,
                 "resizing: at 420 points, the body does not scroll sideways");
+        // EDGE-2: Speakers beside Response, across the width where both fit as
+        // the host goes through sizes of its own: the frame stays the host's,
+        // what is shown fits it, and the same size again lays nothing out.
+        CONVOLVER_OUTPUTS_WORKSPACE* speakers = view.speakersWorkspace;
+        const NSSize wide = NSMakeSize(1200, NSHeight(opened) + 100);
+        [view takeSize:wide user:NO];
+        require(!view.besideButton.hidden && speakers.hidden, "resizing: beside not offered");
+        [view.besideButton performClick:nil];
+        const NSUInteger besides = view.fitCount;
+        [view setFrameSize:wide];
+        require(NSEqualSizes(view.frame.size, wide) && view.fitCount == besides &&
+                    !response.hidden && !speakers.hidden,
+                "resizing: Speakers beside Response in " + text(NSStringFromRect(view.frame)));
+        for (const CGFloat width : {1100., 1000., 700., 560., 420., 900., 1040., 1200., 2400.}) {
+            [view setFrameSize:NSMakeSize(width, wide.height)];
+            [view layoutSubtreeIfNeeded];
+            const BOOL beside = !speakers.hidden;
+            NSScrollView* pane = response.enclosingScrollView;
+            const auto end = [&](NSView* v) {
+                return NSMaxX([pane.documentView convertRect:v.bounds fromView:v]);
+            };
+            require(NSWidth(view.frame) == width && NSHeight(view.frame) == wide.height &&
+                        !response.hidden && beside == !view.besideButton.hidden &&
+                        view.workspaceBar.segmentCount == (beside ? 2 : 3) &&
+                        (width >= 1200 ? beside : width > 900 || !beside) &&
+                        end(beside ? static_cast<NSView*>(speakers) : response) <=
+                            NSWidth(pane.documentView.frame) + 1,
+                    "resizing: through " + std::to_string(width) + " points: " +
+                        text(NSStringFromRect(view.frame)) + (beside ? ", beside" : ", alone"));
+        }
+        [view takeSize:wide user:NO];
+        [view.besideButton performClick:nil];
+        require(speakers.hidden && NSEqualSizes(view.frame.size, wide), "resizing: beside again");
         [view takeSize:opened.size user:NO];
     }
     [host close];

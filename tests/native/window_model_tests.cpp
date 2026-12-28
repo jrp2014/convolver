@@ -1501,6 +1501,20 @@ void meter_tests() {
     require(!reset.over && reset.summary == "No audio in 0.0 s; no samples over full scale" &&
                 reset.rows[1] == OutputMeterRow{"Out 2", "no audio yet", false},
             "after a reset: " + reset.summary);
+    // EDGE-20: the input's peak, a problem only once a sample is over full scale.
+    m.inputs = {{.peak = 1, .full = 3}, {}};
+    auto in = reader.read(m, now);
+    require(in.input == convolver::input_words(m) && in.input_help == input_help() &&
+                !in.input_over && in.input.find("may already be clipped") != std::string::npos,
+            "an input at full scale: " + in.input);
+    m.inputs[1].peak = 1.25f;
+    in = reader.read(m, now);
+    require(in.input_over && !in.over, "an input over full scale: " + in.input);
+    m.hidden = true;
+    m.outputs.clear();
+    m.inputs.clear();
+    in = reader.read(m, now);
+    require(in.input.empty() && !in.input_over, "nothing of it in a blind comparison: " + in.input);
     // The help never claims to be the theoretical figure.
     require(reset.help.find("theoretical peak") != std::string::npos, "help: " + reset.help);
 }
@@ -1680,6 +1694,48 @@ void refresh_tests() {
     chosen_workspace() = workspaces.front();
 }
 
+// EDGE-2: Speakers beside Response, where the user asks for it and both fit.
+void beside_tests() {
+    for (const auto chosen : workspaces)
+        for (const auto& [wanted, fits] :
+             {std::pair{false, false}, std::pair{false, true}, std::pair{true, false}}) {
+            const auto s = shown_workspaces(chosen, wanted, fits);
+            require(
+                s.workspace == chosen && !s.beside && s.speakers_offered && s.shows(chosen) &&
+                    std::ranges::count_if(workspaces, [&](Workspace w) { return s.shows(w); }) == 1,
+                "one workspace, the one chosen");
+        }
+    for (const auto chosen : {Workspace::response, Workspace::speakers}) {
+        const auto s = shown_workspaces(chosen, true, true);
+        require(s.workspace == Workspace::response && s.beside && !s.speakers_offered &&
+                    s.shows(Workspace::response) && s.shows(Workspace::speakers) &&
+                    !s.shows(Workspace::details),
+                "both, whichever was chosen");
+    }
+    const auto details = shown_workspaces(Workspace::details, true, true);
+    require(details.workspace == Workspace::details && !details.beside &&
+                !details.speakers_offered && !details.shows(Workspace::speakers),
+            "Details alone, the bar as it was");
+
+    // Response keeps at least the width the narrowest window gives it.
+    require(!speakers_fit_beside(layout::inner + layout::column_gap + 399.5, 400) &&
+                speakers_fit_beside(layout::inner + layout::column_gap + 400, 400) &&
+                !speakers_fit_beside(4000, 0),
+            "where both fit");
+    require(column_list_height(500, 260, 200) == 200 && column_list_height(400, 260, 200) == 140 &&
+                column_list_height(200, 260, 200) == std::min(least_plot, 200.) &&
+                column_list_height(200, 260, 60) == 60 && column_list_height(0, 260, 0) == 0,
+            "the list beside the plot");
+    require(beside_title(true) == "Speakers beside Response" &&
+                beside_title(false) == "Outputs beside Response",
+            "the box's words");
+
+    FrameKey now{.width = 1200, .height = 700};
+    const std::optional<FrameKey> laid = now;
+    now.beside = true;
+    require(frame_change(laid, now) == FrameChange::workspace, "another set of workspaces");
+}
+
 int main() {
     fs::path dir;
     int status = 0;
@@ -1699,6 +1755,7 @@ int main() {
         slot_tests();
         size_tests();
         frame_tests();
+        beside_tests();
         watch_note_tests();
         shared_text_tests();
         choose_tests();

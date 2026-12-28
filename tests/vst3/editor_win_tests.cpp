@@ -1724,7 +1724,8 @@ void window(const fs::path& picture) {
         play(p, 4.f, 3);
         tick(shown, win::refresh_timer);
         require(text(item(shown, win::output_summary)).find(L"\u26A0 ") == 0 &&
-                    text(item(shown, win::output_line)).find(L"Clip-safe") != std::wstring::npos &&
+                    text(item(shown, win::output_line)).find(L"The input is over full scale") !=
+                        std::wstring::npos &&
                     text(speakers).find(L"\u26A0 ") == 0 && !tip_text(shown, speakers).empty() &&
                     same_rect(own_rect(shown), steady),
                 "clipping: " + utf8(text(item(shown, win::output_summary))));
@@ -1738,7 +1739,7 @@ void window(const fs::path& picture) {
         tick(shown, win::refresh_timer);
         require(text(item(shown, win::output_summary)).find(L"\u26A0") == std::wstring::npos &&
                     text(speakers) == speakers_word(shown) &&
-                    text(item(shown, win::output_line)).find(L"Clip-safe") == std::wstring::npos,
+                    text(item(shown, win::output_line)).find(L"\u26A0") == std::wstring::npos,
                 "after Clear Peaks: " + utf8(text(item(shown, win::output_summary))));
         SetFocus(shown);
     }
@@ -4301,6 +4302,272 @@ void outputs_panel(const fs::path& picture) {
     session.close();
 }
 
+// EDGE-2: Speakers in a column of its own beside Response, where the user asks
+// for it and both fit: from the box at the bar's end, through widths across
+// the one where they fit, with the selection, the focus and the scroll
+// positions kept, and at several display scales. EDGE-20: the input's peak.
+void speakers_beside(const fs::path& picture) {
+    using convolver::view::Workspace;
+    std::error_code ignored;
+    fs::remove(convolver::view::response_preferences_path(), ignored);
+    SurroundCrossover session;
+    Resizing frame(session.frame);
+    IPlugView* view = nullptr;
+    HWND host = nullptr, shown = nullptr;
+    const auto open = [&] {
+        ViewRect size;
+        view = session.c.createView(ViewType::kEditor);
+        require(view && view->getSize(&size) == kResultTrue &&
+                    view->setFrame(&frame) == kResultTrue,
+                "beside: view");
+        host = host_window(size.getWidth(), size.getHeight());
+        frame.host = host;
+        require(view->attached(host, kPlatformTypeHWND) == kResultOk, "beside: attach");
+        shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+        require(shown != nullptr, "beside: no window");
+    };
+    open();
+    double scale = GetDpiForWindow(shown) / 96.0;
+    const auto units = [&](double u) { return static_cast<int>(std::lround(u * scale)); };
+    const auto resize = [&](double wide, double high) {
+        ViewRect asked(0, 0, units(wide), units(high));
+        require(view->checkSizeConstraint(&asked) == kResultTrue &&
+                    frame.resizeView(view, &asked) == kResultTrue,
+                "beside: resize");
+        pump();
+    };
+    const auto at = [&](int id) { return own_rect(item(shown, id)); };
+    const auto visible = [&](int id) { return IsWindowVisible(item(shown, id)) != FALSE; };
+    const int response = win::workspace_first, speakers = response + 1, details = speakers + 1;
+    const auto both = [&] { return visible(win::response_plot) && visible(win::outputs_list); };
+    const auto pane = [&] { return item(shown, win::workspace_pane); };
+    HWND box = item(shown, win::speakers_beside);
+    const auto trim = [&] { return item(shown, win::adjust_trim); };
+
+    // Not offered where both do not fit.
+    show_and_wait_for_response(shown);
+    require(!visible(win::speakers_beside) && visible(speakers), "beside: offered at 560 units");
+    resize(1200, 760);
+    require(visible(win::speakers_beside) && !checked(box) && visible(win::response_plot) &&
+                !visible(win::outputs_list),
+            "beside: not offered at 1,200 units");
+    const RECT box_then = at(win::speakers_beside), alone = at(win::response_plot);
+    require(text(box) == L"Outputs beside Response" && box_then.left > at(details).right &&
+                box_then.right <= own_rect(shown).right,
+            "beside: the box: " + utf8(text(box)));
+
+    // Ticked: both, each in its own column; the bar without Speakers; the box
+    // where it was.
+    click(box);
+    require(checked(box) && both() && !visible(speakers) && visible(details) &&
+                checked(item(shown, response)) && same_rect(at(win::speakers_beside), box_then),
+            "beside: ticked");
+    play(session.p, .25f, 3, 6);
+    tick(shown, win::refresh_timer);
+    require(text(item(shown, win::output_input)) == L"Input peak \u221212.0 dBFS on In 1" &&
+                visible(win::output_input),
+            "beside: the input's peak: " + utf8(text(item(shown, win::output_input))));
+    if (!picture.empty())
+        keep_picture(host, beside(picture, "-beside"));
+    // Every control of Speakers right of Response's, and nothing over another
+    // or past the margin.
+    const auto columns = [&](const std::string& where) {
+        const RECT plot = at(win::response_plot), list = at(win::outputs_list);
+        const RECT room = own_rect(pane());
+        require(both() && plot.right < list.left && plot.right - plot.left >= units(520) - 1 &&
+                    std::abs(plot.right + units(20) - list.left) <= 1,
+                "beside: the columns " + where + ": the plot " +
+                    std::to_string(plot.right - plot.left) + " wide, the list from " +
+                    std::to_string(list.left) + " after " + std::to_string(plot.right));
+        std::vector<int> ids{win::output_summary,
+                             win::clear_peaks,
+                             win::output_input,
+                             win::never_unfiltered,
+                             win::clear_solo,
+                             win::reset_all,
+                             win::outputs_list,
+                             win::output_line,
+                             win::adjust_heading,
+                             win::reset_one,
+                             win::adjust_name_label,
+                             win::adjust_name,
+                             win::adjust_polarity_label,
+                             win::adjust_polarity,
+                             win::adjust_trim_label,
+                             win::adjust_trim,
+                             win::adjust_trim_unit,
+                             win::adjust_delay_label,
+                             win::adjust_delay,
+                             win::adjust_delay_unit,
+                             win::adjust_delay_other};
+        for (std::size_t i = 0; i < ids.size(); ++i) {
+            const RECT a = at(ids[i]);
+            require(a.left >= list.left && a.right <= list.right && a.right > a.left &&
+                        a.right <= room.right,
+                    "beside: control " + std::to_string(ids[i]) + " outside its column " + where);
+            for (std::size_t k = 0; k < i; ++k) {
+                RECT over{};
+                const RECT b = at(ids[k]);
+                require(!IntersectRect(&over, &a, &b),
+                        "beside: controls " + std::to_string(ids[i]) + " and " +
+                            std::to_string(ids[k]) + " overlap " + where);
+            }
+        }
+        for (const int id : {win::never_unfiltered, win::clear_solo, win::reset_all,
+                             win::clear_peaks, win::reset_one, win::speakers_beside}) {
+            SIZE needs{};
+            SendMessageW(item(shown, id), BCM_GETIDEALSIZE, 0, reinterpret_cast<LPARAM>(&needs));
+            const RECT r = at(id);
+            require(needs.cx <= r.right - r.left + 1,
+                    "beside: " + std::to_string(id) + " is cut " + where);
+        }
+    };
+    columns("at 1,200 units");
+
+    // What Response opens or closes, and another view, move nothing in Speakers.
+    const RECT adjust = at(win::adjust_heading), list_then = at(win::outputs_list);
+    click(item(shown, win::response_more_toggle));
+    select_response_view(shown, item(shown, win::response_view), 0);
+    tick(shown, win::refresh_timer);
+    SendMessageW(pane(), WM_VSCROLL, SB_TOP, 0);
+    require(same_rect(at(win::adjust_heading), adjust) &&
+                same_rect(at(win::outputs_list), list_then),
+            "beside: Response moved Speakers");
+    select_response_view(shown, item(shown, win::response_view), 1);
+    click(item(shown, win::response_more_toggle));
+
+    // The two show one selection.
+    click(output_part(shown, 4, win::output_select));
+    require(text(item(shown, win::adjust_heading)) == L"Adjust Out 5" &&
+                checked(item(shown, win::response_legend_first + 2)),
+            "beside: a row chosen");
+    click(item(shown, win::response_legend_first + 1));
+    require(text(item(shown, win::adjust_heading)) == L"Adjust Out 3" &&
+                checked(output_part(shown, 2, win::output_select)),
+            "beside: a curve chosen");
+
+    // Across the width where both fit and back, with the focus in Speakers:
+    // the workspace chosen stays, the focus waits on Speakers' button, and
+    // what the column had comes back with it.
+    SetFocus(trim());
+    resize(700, 760);
+    require(visible(win::response_plot) && !visible(win::outputs_list) && visible(speakers) &&
+                checked(item(shown, response)) && !visible(win::speakers_beside) &&
+                GetFocus() == item(shown, speakers),
+            "beside: too narrow for both");
+    resize(1200, 760);
+    require(both() && GetFocus() == trim() && !visible(speakers) &&
+                same_rect(at(win::speakers_beside), box_then) &&
+                text(item(shown, win::adjust_heading)) == L"Adjust Out 3",
+            "beside: wide again");
+    columns("wide again");
+    // With the focus elsewhere it stays there.
+    HWND gain = setting(shown, 0, win::value);
+    SetFocus(gain);
+    resize(700, 760);
+    resize(1200, 760);
+    require(GetFocus() == gain, "beside: resizing took the focus");
+    // The place each is scrolled to.
+    resize(1200, 560);
+    const auto place = [&] { return scroll_of(pane()).nPos; };
+    require(scrolls(pane()), "beside: nothing to scroll at 560 units high");
+    SendMessageW(pane(), WM_VSCROLL, SB_LINEDOWN, 0);
+    const int beside_at = place();
+    resize(700, 560);
+    SendMessageW(pane(), WM_VSCROLL, SB_TOP, 0);
+    resize(1200, 560);
+    require(beside_at > 0 && place() == beside_at, "beside: scrolled to " +
+                                                       std::to_string(place()) + ", not " +
+                                                       std::to_string(beside_at));
+    SendMessageW(pane(), WM_VSCROLL, SB_BOTTOM, 0);
+    require(in_view(item(shown, win::output_line), pane()), "beside: the end out of reach");
+    resize(1200, 760);
+
+    // Details has the workspace to itself, and the bar stays as it was.
+    click(item(shown, details));
+    require(!visible(win::response_plot) && !visible(win::outputs_list) && !visible(speakers) &&
+                visible(win::title) && same_rect(at(win::speakers_beside), box_then),
+            "beside: Details");
+    // The sign Speakers' button carries is on Response's meanwhile.
+    play(session.p, 4.f, 3, 6);
+    tick(shown, win::refresh_timer);
+    require(text(item(shown, response)) == L"\u26A0 Response" &&
+                tip_text(shown, item(shown, response)).find(L"over full scale") !=
+                    std::wstring::npos,
+            "beside: the sign: " + utf8(text(item(shown, response))));
+    click(item(shown, response));
+    require(
+        both() &&
+            text(item(shown, win::output_input)).find(L"\u26A0 Input peak +12.0 dBFS on In 1") ==
+                0 &&
+            text(item(shown, win::output_line)).find(L"The input is over full scale too.") !=
+                std::wstring::npos,
+        "beside: the input over: " + utf8(text(item(shown, win::output_input))) + "; " +
+            utf8(text(item(shown, win::output_line))));
+    if (!picture.empty())
+        keep_picture(host, beside(picture, "-beside-over"));
+    click(item(shown, win::clear_peaks));
+
+    // Every display scale, at the width where both just fit and well over it.
+    const auto dpi = GetDpiForWindow(shown);
+    for (const unsigned other : {120U, 144U, 192U, 216U}) {
+        SendMessageW(shown, win::test_dpi, other, 0);
+        pump();
+        scale = other / 96.0;
+        const auto where = "at " + std::to_string(other) + " dpi";
+        columns(where);
+        double without = 950, with = 1200;
+        while (with - without > 1) {
+            const double middle = std::round((with + without) / 2);
+            resize(middle, 760);
+            (both() ? with : without) = middle;
+        }
+        require(without > 950 && with < 1150,
+                "beside: both fit from " + std::to_string(with) + " units " + where);
+        resize(with, 760);
+        columns("just fitting " + where);
+        if (!picture.empty() && other == 144)
+            keep_picture(host, beside(picture, "-beside-least"));
+        resize(1200, 760);
+    }
+    SendMessageW(shown, win::test_dpi, dpi, 0);
+    pump();
+    scale = dpi / 96.0;
+    resize(1200, 760);
+
+    // Speakers chosen before the box is ticked comes back when it is cleared.
+    click(box);
+    require(!checked(box) && visible(win::response_plot) && !visible(win::outputs_list) &&
+                std::abs(at(win::response_plot).right - alone.right) <= 1 && visible(speakers),
+            "beside: cleared");
+    click(item(shown, speakers));
+    click(box);
+    require(both() && checked(item(shown, response)), "beside: ticked from Speakers");
+    resize(700, 760);
+    require(visible(win::outputs_list) && !visible(win::response_plot) &&
+                checked(item(shown, speakers)),
+            "beside: Speakers, chosen, in a narrow window");
+    resize(1200, 760);
+
+    // The next window opens so.
+    view->removed();
+    view->release();
+    DestroyWindow(host);
+    open();
+    box = item(shown, win::speakers_beside);
+    require(checked(box) && both(), "beside: not remembered");
+    click(box);
+    require(
+        !convolver::view::read_response_preferences(convolver::view::response_preferences_path())
+             .beside,
+        "beside: clearing it is not saved");
+    view->removed();
+    view->release();
+    DestroyWindow(host);
+    fs::remove(convolver::view::response_preferences_path(), ignored);
+    session.close();
+}
+
 // The Choose Filter menu's items, each as it reads and is; a separator is
 // empty.
 struct FilterMenu {
@@ -6007,6 +6274,7 @@ int main(int argc, char** argv) {
         step("curve_names", curve_names);
         step("radio_keys", radio_keys);
         step("outputs_panel", [&] { outputs_panel(picture); });
+        step("speakers_beside", [&] { speakers_beside(picture); });
         step("outputs_closed_by_the_host", outputs_closed_by_the_host);
         step("comparison", [&] { comparison(picture); });
         step("file_versions", [&] { file_versions(picture); });

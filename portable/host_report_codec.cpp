@@ -367,7 +367,7 @@ std::optional<HostReport> decode_report(std::string_view bytes) {
 }
 
 namespace {
-constexpr std::uint64_t meters_encoding = 4; // The first number; bump on any change.
+constexpr std::uint64_t meters_encoding = 5; // The first number; bump on any change.
 } // namespace
 
 std::string encode_meters(const HostMeters& m) {
@@ -388,6 +388,11 @@ std::string encode_meters(const HostMeters& m) {
     w.number(p.offline ? 1 : 0);
     w.number(m.waiting ? *m.waiting + 1 : 0); // EDGE-4, encoding 3.
     w.number(m.hidden ? 1 : 0);               // EDGE-4, encoding 4.
+    w.number(m.inputs.size());                // EDGE-20, encoding 5.
+    for (const auto& i : m.inputs) {
+        w.number(std::bit_cast<std::uint32_t>(i.peak));
+        w.number(i.full);
+    }
     return std::move(w.bytes);
 }
 
@@ -415,8 +420,12 @@ std::optional<HostMeters> decode_meters(std::string_view bytes) {
         !reader.number(p.overruns) || !reader.number(p.frames) || !reader.number(block) ||
         block > max_block_frames || !reader.number(offline) || offline > 1 ||
         !reader.number(waiting) || !std::in_range<std::size_t>(waiting) || !reader.number(hidden) ||
-        hidden > 1)
+        hidden > 1 || !reader.number(count) || count > max_channel_count)
         return std::nullopt;
+    m.inputs.resize(static_cast<std::size_t>(count));
+    for (auto& i : m.inputs)
+        if (!magnitude(i.peak) || !reader.number(i.full))
+            return std::nullopt;
     p.block = static_cast<std::size_t>(block);
     p.offline = offline != 0;
     m.hidden = hidden != 0;

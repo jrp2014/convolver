@@ -483,6 +483,22 @@ NSString* legend_title(const LegendEntry& e) {
         // The landmarks: a dashed line with its words at the top for a
         // crossover; a ring at the point with its words beside it.
         CGFloat mark_row = NSMinY(r) + 2;
+        std::vector<PlotBox> taken; // The words and rings drawn.
+        const auto put = [&](NSString* said, CGFloat left, CGFloat top, CGFloat width) {
+            draw_label(said, NSMakePoint(left, top), [NSColor labelColor], YES);
+            taken.push_back({left, top, width, line});
+        };
+        const auto put_ring = [&](CGFloat x, CGFloat y) {
+            NSBezierPath* ring =
+                [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x - 3, y - 3, 6, 6)];
+            ring.lineWidth = 1.5;
+            [[NSColor labelColor] setStroke];
+            [ring stroke];
+            taken.push_back({x - 4, y - 4, 8, 8});
+        };
+        const auto level_at = [&](double y) {
+            return std::clamp<CGFloat>(py(y), NSMinY(r), NSMaxY(r));
+        };
         for (const auto& m : p.marks) {
             const CGFloat x = px(m.x);
             NSString* said = ns(m.text);
@@ -497,19 +513,32 @@ NSString* legend_title(const LegendEntry& e) {
                 [[NSColor secondaryLabelColor] setStroke];
                 [d stroke];
                 const CGFloat left = x + 4 + w > NSMaxX(r) ? x - 4 - w : x + 4;
-                draw_label(said, NSMakePoint(left, mark_row), [NSColor labelColor], YES);
+                put(said, left, mark_row, w);
                 mark_row += line;
                 continue;
             }
-            const CGFloat y = std::clamp<CGFloat>(py(*m.y), NSMinY(r), NSMaxY(r));
-            NSBezierPath* ring =
-                [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x - 3, y - 3, 6, 6)];
-            ring.lineWidth = 1.5;
-            [[NSColor labelColor] setStroke];
-            [ring stroke];
+            const CGFloat y = level_at(*m.y);
+            put_ring(x, y);
             const CGFloat left = x + 6 + w > NSMaxX(r) ? x - 6 - w : x + 6;
             const CGFloat top = std::clamp<CGFloat>(y - line - 2, NSMinY(r), NSMaxY(r) - line);
-            draw_label(said, NSMakePoint(left, top), [NSColor labelColor], YES);
+            put(said, left, top, w);
+        }
+        // EDGE-2: and those a wide plot has room for.
+        if (NSWidth(r) < wide_marks_width)
+            continue;
+        std::vector<double> widths;
+        for (const auto& m : p.wide_marks)
+            widths.push_back(text_width(m.text));
+        const auto places = wide_mark_places(p, {NSMinX(r), NSMinY(r), NSWidth(r), NSHeight(r)},
+                                             taken, widths, line, 6);
+        for (std::size_t i = 0; i < places.size(); ++i) {
+            if (!places[i])
+                continue;
+            const auto& m = p.wide_marks[i];
+            if (m.y)
+                put_ring(px(m.x), level_at(*m.y));
+            draw_label(ns(m.text), NSMakePoint(places[i]->left, places[i]->top),
+                       [NSColor labelColor], YES);
         }
     }
     if ([self cursorShown]) {
@@ -1355,9 +1384,13 @@ NSString* legend_title(const LegendEntry& e) {
 }
 
 // The user's choices, remembered across sessions and hosts.
-- (void)chose {
+- (void)remember {
     if (const auto file = response_preferences_path(); !file.empty())
         write_response_preferences(file, with_remembered_size(file, preferences_));
+}
+
+- (void)chose {
+    [self remember];
     [self apply];
     if (_heightChanged)
         _heightChanged();
@@ -1368,9 +1401,25 @@ NSString* legend_title(const LegendEntry& e) {
     [self chose];
 }
 
+- (BOOL)speakersBeside {
+    return preferences_.beside;
+}
+
+- (void)setSpeakersBeside:(BOOL)beside {
+    preferences_.beside = beside;
+    [self remember];
+}
+
+- (void)speakerChosen:(std::size_t)output {
+    _output = output;
+    input_ = input_reaching(source_, content_.input, output);
+}
+
 - (void)chooseOutput:(std::size_t)output {
     _output = output;
     [self apply];
+    if (_speakerChanged)
+        _speakerChanged();
     if (_heightChanged)
         _heightChanged();
     // Said once, as the selection changes.
@@ -1390,6 +1439,8 @@ NSString* legend_title(const LegendEntry& e) {
     if (i < content_.input_numbers.size())
         input_ = content_.input_numbers[i];
     [self apply];
+    if (_speakerChanged)
+        _speakerChanged();
     if (_heightChanged)
         _heightChanged();
 }

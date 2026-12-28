@@ -17,7 +17,10 @@ using resources::blend;
 using resources::wide;
 
 // In units of 1/96 inch.
-constexpr double row_padding = 5, side = 8, level_bar = 110, bar_high = 8, check_mark = 20;
+constexpr double row_padding = 5, side = 8, bar_high = 8, check_mark = 20;
+// The level's bar, and in a column beside Response (EDGE-2), where the words
+// after it need the room.
+constexpr double level_bar = 110, short_bar = 72, short_row = 490;
 
 int width_of(HFONT font, const std::wstring& text) {
     const HDC dc = GetDC(nullptr);
@@ -309,7 +312,8 @@ void OutputsList::paint_row(HDC dc, const RECT& row, std::size_t i) const {
     const int right = row.right - px(side);
     int y = row.top + px(row_padding) + std::max(font_line(fonts_.title), px(17)) + px(2);
     // The level now as a filled bar, the peak as a mark on it.
-    const int wide_bar = px(level_bar), high_bar = px(bar_high);
+    const int wide_bar = px(row.right - row.left < px(short_row) ? short_bar : level_bar);
+    const int high_bar = px(bar_high);
     const int bar_top = y + (words_line - high_bar) / 2;
     const RECT bar{left, bar_top, left + wide_bar, bar_top + high_bar};
     fill(dc, bar, contrast_ ? under : blend(text, under, 0.12));

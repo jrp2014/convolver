@@ -125,6 +125,9 @@ constexpr double form_gap = layout::form_gap;
 constexpr double fact_label = layout::fact_label;
 constexpr double padding = layout::padding;
 constexpr double value_box = layout::value_box;
+constexpr double column_gap = layout::column_gap;
+constexpr double short_name = 104; // EDGE-2: Speakers' Name beside Response, 150 elsewhere.
+constexpr double delay_menu = 84;
 constexpr double unit_width = layout::unit_width;
 constexpr double button_height = 23;
 constexpr double box_height = 21; // A typed value's box.
@@ -136,6 +139,9 @@ constexpr double icon = 20; // The problems area's symbol.
 constexpr double quiet_inset = 4, quiet_arrow = 8;
 // PLUG-111: Plot options' button, its arrow saying it drops a menu (U+25BC,
 // which Segoe UI has).
+constexpr std::size_t bar_index(Workspace workspace) {
+    return static_cast<std::size_t>(std::ranges::find(workspaces, workspace) - workspaces.begin());
+}
 constexpr const wchar_t* options_title = L"Plot options \u25BC";
 constexpr const wchar_t* example_title = L"Try an Example \u25BC";
 
@@ -536,6 +542,18 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     bool comparison_command(int id);
     void start_blind();
     void select_workspace(Workspace workspace);
+    // EDGE-2: the workspaces the bar, the box at its end and the window's
+    // width give now, and the change to them from those shown before.
+    ShownWorkspaces shown() const {
+        return shown_workspaces(workspace_, preferences_.beside, beside_fits());
+    }
+    bool beside_fits() const {
+        return speakers_fit_beside(workspace_width() / scale_, speakers_least_ / scale_);
+    }
+    // `clicked`: with the mouse on the bar, which gives the focus back.
+    void show_workspaces(bool clicked = false);
+    bool speakers_control(HWND control) const;
+    int measure_speakers() const;
     void rebuild_audio(const std::vector<convolver::HostFact>& facts);
     void show_meters(); // PLUG-10: Speakers' levels, read at every refresh.
     void show_time(const std::vector<HostReference>&); // EDGE-23.
@@ -607,7 +625,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     HWND hwnd_ = nullptr;
     double scale_ = 1;
     HFONT body_ = nullptr, small_ = nullptr, heading_ = nullptr, strong_ = nullptr;
-    int status_slot_ = 0; // PLUG-116: the widest status_slot_words() word in strong_.
+    int status_slot_ = 0;    // PLUG-116: the widest status_slot_words() word in strong_.
+    int speakers_least_ = 0; // EDGE-2: Speakers' least width, its column's beside Response.
     HBRUSH tint_ = nullptr;
     COLORREF tint_colour_ = 0;
     COLORREF grey_ =
@@ -656,11 +675,13 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // The bar: "Show:" and a button for each workspace, in workspaces' order.
     HWND show_label_ = nullptr;
     std::array<HWND, workspaces.size()> workspace_buttons_{};
-    Workspace workspace_ = chosen_workspace();
+    HWND beside_ = nullptr;
+    Workspace workspace_ = chosen_workspace(); // The one the user chose; showing_, what that gives.
+    ShownWorkspaces showing_;
     // Speakers (PLUG-10, EDGE-20): its controls and what they show, from the
     // shared model (outputs_view.hpp).
     struct OutputControls {
-        HWND summary = nullptr, clear_peaks = nullptr;
+        HWND summary = nullptr, clear_peaks = nullptr, input = nullptr;
         HWND never = nullptr, clear_solo = nullptr, reset_all = nullptr;
         HWND list = nullptr;
         HWND heading = nullptr, reset_one = nullptr;
@@ -672,9 +693,9 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     OutputControls o_;
     win::OutputsList outputs_;
     std::optional<OutputsContent> outputs_shown_;
-    std::optional<AdjustContent> adjust_; // None while the filter has no output.
-    std::size_t adjust_output_ = 0;       // Whose the Adjust box is.
-    SpeakersTab tab_shown_;
+    std::optional<AdjustContent> adjust_;   // None while the filter has no output.
+    std::size_t adjust_output_ = 0;         // Whose the Adjust box is.
+    std::array<SpeakersTab, 2> tabs_shown_; // Response's button and Speakers'.
     OutputsLine line_shown_;
     HWND outputs_typed_ = nullptr;   // Its box with something typed and not set.
     bool outputs_unwritten_ = false; // Its controls may show what was not set.
@@ -738,8 +759,14 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     int body_content_ = 0, workspace_content_ = 0;
     // Each workspace's place and the control it had focused, kept while
     // another is shown; and whether the bar was last used with the mouse.
-    std::array<int, workspaces.size()> scrolled_{};
-    std::array<HWND, workspaces.size()> focused_{};
+    // The last place is for Response with Speakers beside it.
+    static constexpr auto unscrolled = [] {
+        std::array<int, workspaces.size() + 1> none{};
+        none.fill(-1);
+        return none;
+    }();
+    std::array<int, workspaces.size() + 1> scrolled_ = unscrolled; // -1: not shown yet.
+    std::array<HWND, workspaces.size() + 1> focused_{};
     bool bar_clicked_ = false;
     // The focus as the mouse went down on the bar, whose button then takes it.
     HWND before_bar_ = nullptr;
@@ -798,6 +825,10 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // The workspace's: as wide, less what its scroll bar takes from the
     // right margin, so it never changes as the bar comes and goes.
     int workspace_width() const;
+    // Response's: less the column Speakers takes beside it.
+    int response_width() const {
+        return workspace_width() - (shown().beside ? speakers_least_ + px(column_gap) : 0);
+    }
     // The output selected, in Response's legend and in Speakers alike.
     std::size_t response_input_ = 0, response_output_ = 0;
     bool more_open_ = false;                             // More about this filter, for this window.
@@ -815,6 +846,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void system_look_changed();
     void show_cursor_line();
     void response_chosen(bool remember);
+    void follow_response();
     bool response_command(int id, int code, HWND control);
     void copy_response_data();
     void plot_options_menu(); // PLUG-111.
@@ -1167,7 +1199,8 @@ void Editor::forget_controls() {
     playing_box_ = {};
     outputs_shown_.reset();
     adjust_.reset();
-    tab_shown_ = {};
+    tabs_shown_ = {};
+    showing_ = {};
     line_shown_ = {};
     refused_ = {};
     refusal_kept_ = false;
@@ -1183,7 +1216,7 @@ void Editor::forget_controls() {
     laid_.reset();
     laid_key_.reset();
     body_scroll_ = workspace_scroll_ = body_hscroll_ = body_content_ = workspace_content_ = 0;
-    scrolled_ = {};
+    scrolled_ = unscrolled;
     focused_ = {};
     before_bar_ = nullptr;
     meters_.reset();
@@ -1210,6 +1243,7 @@ void Editor::forget_controls() {
     problem_choose_ = nullptr;
     description_ = watch_note_ = show_label_ = nullptr;
     workspace_buttons_ = {};
+    beside_ = nullptr;
     outputs_.detach();
     o_ = {};
     title_ = audio_heading_ = nullptr;
@@ -2012,6 +2046,10 @@ void Editor::create_controls() {
         workspace_buttons_[i] = make(L"BUTTON", wide(workspace_name(workspaces[i], true)),
                                      shown | WS_TABSTOP | BS_RADIOBUTTON | BS_PUSHLIKE,
                                      win::workspace_first + static_cast<int>(i));
+    beside_ = make(L"BUTTON", wide(beside_title(true)), WS_TABSTOP | BS_AUTOCHECKBOX,
+                   win::speakers_beside);
+    SendMessageW(beside_, BM_SETCHECK, preferences_.beside ? BST_CHECKED : BST_UNCHECKED, 0);
+    screen_readers_.describe(beside_, wide(beside_help));
     workspace_view_ = make_pane(body_sheet_, win::workspace_pane);
     workspace_sheet_ = workspace_view_ ? make_pane(workspace_view_, win::workspace_sheet) : nullptr;
     if (!workspace_sheet_) {
@@ -2176,8 +2214,9 @@ void Editor::create_controls() {
         colours_[mix_note_] = grey_;
     }
     making_ = nullptr;
+    showing_ = this->shown();
     for (std::size_t i = 0; i < workspaces.size(); ++i)
-        set_radio(workspace_buttons_[i], workspaces[i] == workspace_);
+        set_radio(workspace_buttons_[i], workspaces[i] == showing_.workspace);
 
     // Tooltips, as the macOS window has them, from the shared window model
     // (PLUG-73). The width tips wrap at is set in scale_to(), for each DPI.
@@ -2213,8 +2252,9 @@ void Editor::create_controls() {
     // tip, the name's, the description's (the taps), the watch note's, the
     // levels', the line's under the Adjust box and the Speakers button's
     // while it carries a mark; a tip with no text does not appear.
-    for (HWND control : {status_, name_, description_, watch_note_, o_.summary, o_.line})
+    for (HWND control : {status_, name_, description_, watch_note_, o_.summary, o_.input, o_.line})
         add_tip(control, L"");
+    add_tip(beside_, wide(beside_help));
     for (HWND button : workspace_buttons_)
         add_tip(button, L"");
     add_tip(c_.levels, wide(match_levels_help()));
@@ -2251,14 +2291,15 @@ void Editor::create_controls() {
 }
 
 // Speakers (PLUG-10, EDGE-20), in reading order: the summary with Clear
-// Peaks at its end; the box for unfiltered sound, Clear Solo and Reset All
-// Alignment…, always in their places; the list of outputs, which scrolls;
-// the Adjust box; and the line under it.
+// Peaks at its end and the input's peak under it; the box for unfiltered sound, Clear Solo and
+// Reset All Alignment…, always in their places; the list of outputs, which scrolls; the Adjust box;
+// and the line under it.
 void Editor::make_outputs() {
     const DWORD label = SS_LEFT | SS_NOPREFIX, button = WS_TABSTOP | BS_PUSHBUTTON;
     const DWORD box = WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL;
     o_.summary = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::output_summary);
     o_.clear_peaks = make(L"BUTTON", wide(words::clear_peaks), button, win::clear_peaks);
+    o_.input = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::output_input);
     o_.never = make(L"BUTTON", wide(words::never_unfiltered), WS_TABSTOP | BS_AUTOCHECKBOX,
                     win::never_unfiltered);
     screen_readers_.describe(o_.never, wide(never_unfiltered_help));
@@ -2292,9 +2333,13 @@ void Editor::make_outputs() {
                      .select =
                          [this](std::size_t output) {
                              response_output_ = output;
+                             response_input_ =
+                                 input_reaching(response_source_, response_.input, output);
                              if (adjust_output_ == output)
                                  forget_refusal();
                              show_outputs();
+                             if (shown().beside)
+                                 response_chosen(false);
                          },
                      .mute =
                          [this](std::size_t output, bool on) {
@@ -2335,7 +2380,7 @@ void Editor::make_outputs() {
     o_.delay_unit = list(win::adjust_delay_unit, {words::milliseconds, words::samples});
     o_.delay_other = make(L"STATIC", L"", label | SS_ENDELLIPSIS, win::adjust_delay_other);
     o_.line = make(L"STATIC", L"", label | SS_NOTIFY, win::output_line);
-    for (HWND control : {o_.trim_unit, o_.delay_other, o_.line})
+    for (HWND control : {o_.input, o_.trim_unit, o_.delay_other, o_.line})
         colours_[control] = grey_;
 }
 
@@ -2483,8 +2528,10 @@ void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
         font(o_.heading, strong_);
         for (HWND button : workspace_buttons_)
             font(button, body_);
-        for (HWND control : {watch_note_, o_.delay_other, o_.line, title_, list_line_, mix_note_,
-                             reference_, measure_box_, problem_fix_copied_, diagnostics_copied_})
+        font(beside_, body_);
+        for (HWND control :
+             {watch_note_, o_.input, o_.delay_other, o_.line, title_, list_line_, mix_note_,
+              reference_, measure_box_, problem_fix_copied_, diagnostics_copied_})
             font(control, small_);
         measured_wide_ = -1;
         // EDGE-2 step 7: Response's controls; its figures and secondary
@@ -2535,6 +2582,7 @@ void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
         if (object)
             DeleteObject(object);
     make_icon(); // The symbol at this DPI.
+    speakers_least_ = measure_speakers();
     if (!hwnd_) {
         open_at_size(monitor); // What getSize() gives the host.
         return;
@@ -2566,7 +2614,7 @@ void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
         size_routing_columns();
     SetWindowPos(hwnd_, nullptr, 0, 0, rect.getWidth(), rect.getHeight(),
                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    relayout();
+    show_workspaces();
 }
 
 // PLUG-110: the size the window opens at, which getSize() gives the host
@@ -2660,6 +2708,11 @@ struct Editor::Measures {
     bool under = false; // The problem's two buttons stand under its words.
     // What of the explanation stays in view however short the window.
     int keep_needs = 0, least_keep = 0;
+    // Response and Speakers: the workspace's width, or, side by side, each its
+    // own (EDGE-2).
+    bool beside = false;
+    int response_full = 0, response_prose = 0;
+    int speakers_left = 0, speakers_full = 0, speakers_prose = 0;
     // Speakers' list with every row in view, and the line under its box.
     int rows_h = 0, slot = 0;
     bool details_shown = false;
@@ -2677,12 +2730,14 @@ struct Editor::Pass {
     // DeferWindowPos moves only siblings together: a batch for each parent.
     std::vector<std::pair<HWND, HDWP>> batches;
     bool batch_failed = false;
-    int explanation_h = 0, plot_h = 0;
+    int explanation_h = 0, plot_h = 0, list_h = 0;
     int playback_top = 0; // In the body.
     // Where each part ends: the top line in the window; the top of the
     // body (the description, the bar, the problem), the workspace's content
     // and playback, each from its own top.
     int top_line_end = 0, top_end = 0, content_end = 0, playback_end = 0;
+    // The workspace's own height, and Speakers' beside it, in content_end.
+    int main_end = 0, column_end = 0;
 
     void move(HWND control, int x, int y, int w, int h, UINT flags) {
         if (!control)
@@ -2776,8 +2831,10 @@ int Editor::arrange(bool place_controls, bool defer) {
     // The explanation's and the plot's (or the Routing table's) heights,
     // which frame_layout() sets.
     p.explanation_h = m.keep_needs;
-    // EDGE-20: Speakers' list takes the plot's place.
+    // EDGE-20: Speakers' list takes the plot's place, but not beside it.
+    const bool list = m.on_speakers && !m.beside;
     p.plot_h = m.on_response ? px(plot_height) : m.rows_h;
+    p.list_h = m.rows_h;
 
     // The parts' heights with the explanation at what it keeps and the plot
     // at its own height.
@@ -2811,7 +2868,8 @@ int Editor::arrange(bool place_controls, bool defer) {
                        .scale = scale_,
                        .top = static_cast<double>(p.top_end - m.keep_needs),
                        .message = message_count_,
-                       .workspace = static_cast<std::size_t>(workspace_),
+                       .workspace = static_cast<std::size_t>(shown().workspace),
+                       .beside = m.beside,
                        .filter = m.on_response && !response_.nothing,
                        .drawn = m.on_response && response_.message.empty(),
                        .view = static_cast<int>(response_.view),
@@ -2828,10 +2886,10 @@ int Editor::arrange(bool place_controls, bool defer) {
                       .explanation = m.explanation_needs / scale_,
                       .keep = m.keep_needs / scale_,
                       .least_keep = m.least_keep / scale_,
-                      .workspace = p.content_end / scale_,
+                      .workspace = p.main_end / scale_,
                       .plot = p.plot_h / scale_,
                       .plot_least = m.on_response ? least_plot_height(response_) : least_plot,
-                      .list = m.on_speakers,
+                      .list = list,
                       .playback = playback_h / scale_,
                       .held = held ? &*laid_ : nullptr,
                       .refill = refill});
@@ -2842,26 +2900,39 @@ int Editor::arrange(bool place_controls, bool defer) {
     };
     if (m.keep_needs > 0)
         p.explanation_h = std::clamp(down(f.explanation), m.least_keep, m.explanation_needs);
-    if (m.on_speakers)
-        p.plot_h = down(f.plot);
+    if (list)
+        p.plot_h = p.list_h = down(f.plot);
     else if (p.plot_h > 0)
         p.plot_h = std::max(down(f.plot), down(least_plot_height(response_)));
     lay(p, m);
     const int body_h = std::max(height_given - p.top_line_end, 0);
     int workspace_h = 0;
+    // The list beside Response has its own height, from the room alone: what
+    // Response opens or closes moves nothing in Speakers.
+    const auto list_beside = [&](int room) {
+        if (!m.beside || p.list_h == 0)
+            return;
+        p.list_h = down(column_list_height(room / scale_, (p.column_end - p.list_h) / scale_,
+                                           m.rows_h / scale_));
+        lay(p, m);
+    };
     if (!f.forced) {
         // Playback keeps the bottom edge; what rounding left goes to the
         // plot while the workspace does not scroll.
         p.playback_top = body_h - playback_h;
         workspace_h = std::max(p.playback_top - p.top_end, 0);
-        const int grown = p.plot_h + workspace_h - p.content_end;
-        const int most = m.on_speakers ? std::min(grown, m.rows_h) : grown;
+        const int grown = p.plot_h + workspace_h - p.main_end;
+        const int most = list ? std::min(grown, m.rows_h) : grown;
         if (p.plot_h > 0 && (!held || refill) && most > p.plot_h) {
             p.plot_h = most;
+            if (list)
+                p.list_h = most;
             lay(p, m);
         }
         body_content_ = body_h;
+        list_beside(workspace_h);
     } else {
+        list_beside(0);
         // Below the least height: the workspace whole, the body scrolling.
         workspace_h = p.content_end;
         p.playback_top = p.top_end + workspace_h;
@@ -2930,8 +3001,12 @@ void Editor::lay(Pass& p, const Measures& m) {
     p.top_end = lay_body_top(p, m);
     // The workspace, in its sheet, from its top.
     int y = lay_response(p, m, 0);
-    y = lay_speakers(p, m, y);
-    p.content_end = lay_details(p, m, y);
+    if (const int end = lay_speakers(p, m, m.beside ? 0 : y); m.beside)
+        p.column_end = end;
+    else
+        y = end;
+    p.main_end = lay_details(p, m, y);
+    p.content_end = std::max(p.main_end, p.column_end);
     p.playback_end = lay_playback(p, m);
 }
 
@@ -2981,9 +3056,16 @@ Editor::Measures Editor::measure_layout() {
     m.content_wide = body_prose - m.form - m.gap;
     const auto dpi = static_cast<UINT>(px(96));
     m.bar_high = GetSystemMetricsForDpi(SM_CYHSCROLL, dpi);
-    m.on_speakers = workspace_ == Workspace::speakers;
-    m.on_details = workspace_ == Workspace::details;
-    m.on_response = workspace_ == Workspace::response;
+    const ShownWorkspaces now = shown();
+    m.on_speakers = now.shows(Workspace::speakers);
+    m.on_details = now.shows(Workspace::details);
+    m.on_response = now.shows(Workspace::response);
+    m.beside = now.beside;
+    m.response_full = response_width();
+    m.speakers_left = left + (now.beside ? m.response_full + px(column_gap) : 0);
+    m.speakers_full = now.beside ? speakers_least_ : m.workspace_full;
+    m.response_prose = std::min(prose, m.response_full);
+    m.speakers_prose = std::min(prose, m.speakers_full);
 
     // What each part needs. The problems area: the symbol, the words and
     // the widest fix, inside the box's border.
@@ -3024,7 +3106,8 @@ Editor::Measures Editor::measure_layout() {
     m.rows_h = m.on_speakers ? outputs_.natural_height(output_rows()) : 0;
     if (m.on_speakers)
         for (const auto& text : outputs_line_texts())
-            m.slot = std::max(m.slot, wrapped_height(small_, L"\u26A0 " + wide(text), prose));
+            m.slot =
+                std::max(m.slot, wrapped_height(small_, L"\u26A0 " + wide(text), m.speakers_prose));
     // Technical details, when shown, whole, measured by a box like theirs.
     m.details_shown = m.on_details && reference_shown_;
     m.details_h = m.details_shown ? box_text_height(details_text(), prose) + px(4) : 0;
@@ -3036,8 +3119,9 @@ Editor::Measures Editor::measure_layout() {
     // PLUG-119: while they show, they keep the room their longest words
     // need, so that moving Mix moves nothing.
     if (m.on_response && !response_.heard.empty())
-        m.caption_h = std::max(wrapped_height(small_, crlf(wide(response_.heard)), prose),
-                               wrapped_height(small_, crlf(wide(response_.heard_room)), prose));
+        m.caption_h =
+            std::max(wrapped_height(small_, crlf(wide(response_.heard)), m.response_prose),
+                     wrapped_height(small_, crlf(wide(response_.heard_room)), m.response_prose));
     return m;
 }
 
@@ -3211,14 +3295,24 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
                 segment = std::max(
                     segment, extent(body_, L"\u26A0 " + wide(workspace_name(workspace, named))).cx);
         segment += px(24);
-        const int bar = show_wide + px(8) + segment * static_cast<int>(workspace_buttons_.size());
+        // EDGE-2: no Speakers while it stands beside Response. The box that puts
+        // it there keeps the end of the line, so that ticking it moves nothing
+        // under the pointer.
+        const ShownWorkspaces now = shown();
+        const int bar = show_wide + px(8) +
+                        segment * (static_cast<int>(workspaces.size()) - !now.speakers_offered);
         int x = left + (full - bar) / 2;
         p.put(show_label_, x, y + (button - line) / 2, show_wide, line);
         x += show_wide + px(8);
-        for (HWND b : workspace_buttons_) {
-            p.put(b, x, y, segment, button);
-            x += segment;
+        for (std::size_t i = 0; i < workspaces.size(); ++i) {
+            const bool offered = now.speakers_offered || workspaces[i] != Workspace::speakers;
+            p.put(workspace_buttons_[i], x, y, segment, button, offered);
+            x += offered ? segment : 0;
         }
+        const int box =
+            std::max(check_wide(wide(beside_title(true))), check_wide(wide(beside_title(false))));
+        p.put(beside_, left + full - box, y + (button - px(check_height)) / 2, box,
+              px(check_height), beside_fits());
         y += button;
     }
 
@@ -3288,12 +3382,12 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
 // its controls show.
 int Editor::lay_response(Pass& p, const Measures& m, int y) {
     const int left = m.left;
-    const int prose = m.prose;
+    const int prose = m.response_prose;
     const int line = m.line;
     const int small_line = m.small_line;
     const int button = m.button;
     const bool on_response = m.on_response;
-    const int full = m.workspace_full;
+    const int full = m.response_full;
     const bool on = on_response;
     const auto& rc = response_;
     const bool drawn = rc.message.empty();
@@ -3450,12 +3544,29 @@ int Editor::lay_response(Pass& p, const Measures& m, int y) {
     return y;
 }
 
-// Speakers, in the workspace's sheet from `y`.
+// EDGE-2: the least width Speakers needs, in pixels, from the same words and
+// gaps as lay_speakers(): the row of what it can undo, or the Adjust box with
+// a short Name.
+int Editor::measure_speakers() const {
+    const auto label = [&](const char* text) { return extent(body_, wide(text) + L":").cx; };
+    const int gap = px(8);
+    const int undo = check_wide(wide(words::never_unfiltered)) +
+                     button_wide(wide(words::clear_solo)) +
+                     button_wide(wide(words::reset_all_alignment)) + 2 * gap;
+    const int adjust =
+        2 * (1 + px(padding)) + std::max(label(words::name), label(words::trim)) + px(6) +
+        px(short_name) + px(16) + std::max(label(words::polarity), label(words::delay)) + px(6) +
+        px(value_box) + px(4) + px(delay_menu) + gap + extent(small_, L"99999 samples").cx;
+    return std::max(undo, adjust);
+}
+
+// Speakers, in the workspace's sheet from `y`, or in its column beside
+// Response.
 int Editor::lay_speakers(Pass& p, const Measures& m, int y) {
-    const int left = m.left;
+    const int left = m.speakers_left;
     const int line = m.line;
     const int button = m.button;
-    const int full = m.workspace_full;
+    const int full = m.speakers_full;
     const bool on = m.on_speakers;
     const int gap = px(8);
     const auto words_wide = [&](HWND control) { return extent(body_, window_text(control)).cx; };
@@ -3463,8 +3574,10 @@ int Editor::lay_speakers(Pass& p, const Measures& m, int y) {
     const int peaks_wide = button_wide(wide(words::clear_peaks));
     p.put(o_.summary, left, y + (button - line) / 2, full - peaks_wide - gap, line, on);
     p.put(o_.clear_peaks, left + full - peaks_wide, y, peaks_wide, button, on);
+    // The input's peak under them.
+    p.put(o_.input, left, y + button + px(2), full, m.small_line, on);
     if (on)
-        y += button + px(6);
+        y += button + px(2) + m.small_line + px(6);
     // The box, then at the end what undoes: a control with nothing to undo
     // is greyed in its place.
     const int all_wide = button_wide(wide(words::reset_all_alignment));
@@ -3479,9 +3592,9 @@ int Editor::lay_speakers(Pass& p, const Measures& m, int y) {
         y += button + gap;
     // The list, then the Adjust box, which stays while the list scrolls.
     const bool rows = on && m.rows_h > 0;
-    p.put(o_.list, left, y, full, p.plot_h, rows);
+    p.put(o_.list, left, y, full, p.list_h, rows);
     if (rows)
-        y += p.plot_h + gap;
+        y += p.list_h + gap;
     const int box_top = y, inset = px(padding), inside = left + 1 + inset;
     const int right = left + full - 1 - inset;
     const int one_wide = button_wide(wide(words::reset_alignment));
@@ -3492,9 +3605,9 @@ int Editor::lay_speakers(Pass& p, const Measures& m, int y) {
     // Two rows of two: Name and Polarity, Trim and Delay, in columns.
     const int first = std::max(words_wide(o_.name_label), words_wide(o_.trim_label)) + px(6);
     const int second = std::max(words_wide(o_.polarity_label), words_wide(o_.delay_label)) + px(6);
-    const int number = px(value_box), menu = px(84), box_high = px(box_height);
+    const int number = px(value_box), menu = px(delay_menu), box_high = px(box_height);
     const int label_down = (button - line) / 2, box_down = (button - box_high) / 2;
-    const int name_wide = px(150), control = inside + first;
+    const int name_wide = px(m.beside ? short_name : 150), control = inside + first;
     const int beside = control + name_wide + px(16);
     p.put(o_.name_label, inside, y + label_down, first, line, rows);
     p.put(o_.name, control, y + box_down, name_wide, box_high, rows);
@@ -3515,7 +3628,7 @@ int Editor::lay_speakers(Pass& p, const Measures& m, int y) {
     if (p.placing)
         adjust_box_ = rows ? RECT{left, box_top, left + full, y} : RECT{};
     y = rows ? y + gap : box_top;
-    p.put(o_.line, left, y, m.prose, m.slot, on);
+    p.put(o_.line, left, y, m.speakers_prose, m.slot, on);
     return on ? y + m.slot : y;
 }
 
@@ -4018,7 +4131,7 @@ tresult PLUGIN_API Editor::onSize(ViewRect* size) try {
         size_routing_columns(); // EDGE-2: the outputs' columns share the width.
     SetWindowPos(hwnd_, nullptr, 0, 0, size->getWidth(), size->getHeight(),
                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    relayout();
+    show_workspaces();
     return result;
 } catch (...) { // ROBUST-21: out of memory laying the window out.
     return kInternalError;
@@ -4100,7 +4213,7 @@ void Editor::refresh() {
 // its filter with the report and the settings. The window is laid out again
 // only when what Response shows has changed.
 void Editor::show_response() {
-    if (!hwnd_ || workspace_ != Workspace::response)
+    if (!hwnd_ || !shown().shows(Workspace::response))
         return;
     answer_ = controller ? owner().response() : ResponseAnalysis::Answer{};
     response_source_ = response_source(answer_, read_ ? &*read_ : nullptr, plain(gain_id),
@@ -4231,7 +4344,7 @@ constexpr int routing_input_wide = 50;
 // shared out, so a resized window widens or narrows them.
 int Editor::routing_column_wide() const {
     const auto columns = std::max(1, static_cast<int>(response_.routing.columns.size()));
-    return std::max(px(90), (workspace_width() - px(60)) / columns);
+    return std::max(px(90), (response_width() - px(60)) / columns);
 }
 
 void Editor::size_routing_columns() {
@@ -4436,7 +4549,18 @@ void Editor::response_chosen(bool remember) {
         if (const auto file = response_preferences_path(); !file.empty())
             write_response_preferences(file, with_remembered_size(file, preferences_));
     apply_response();
+    if (shown().beside)
+        show_outputs();
     relayout();
+}
+
+// EDGE-2: beside Response, Speakers shows the speaker Response does. An Input
+// that does not reach the one chosen shows another.
+void Editor::follow_response() {
+    if (!shown().beside || response_.legend.empty() || response_.output == response_output_)
+        return;
+    response_output_ = response_.output;
+    show_outputs();
 }
 
 // What the user does in Response; false for another control's command.
@@ -4473,6 +4597,7 @@ bool Editor::response_command(int id, int code, HWND control) {
             static_cast<std::size_t>(chosen()) < response_.input_numbers.size()) {
             response_input_ = response_.input_numbers[static_cast<std::size_t>(chosen())];
             response_chosen(false);
+            follow_response();
         }
         return true;
     default:
@@ -4680,7 +4805,7 @@ void Editor::show_meters() {
 
 std::optional<TopMessage> Editor::message_now() {
     if (auto message =
-            outputs_message(top_message(content_), content_, workspace_ == Workspace::speakers))
+            outputs_message(top_message(content_), content_, shown().shows(Workspace::speakers)))
         return message;
     const bool larger =
         latency_ != SIZE_MAX &&
@@ -4698,7 +4823,7 @@ void Editor::show_outputs() {
     const auto u = outputs_update(outputs_shown_, c);
     const bool same = outputs_shown_ == c;
     outputs_shown_ = c;
-    const bool open = workspace_ == Workspace::speakers;
+    const bool open = shown().shows(Workspace::speakers);
     const std::size_t row = selected_row(c, response_output_);
     if (open || u.lay_out)
         outputs_.show(c, row);
@@ -4715,6 +4840,11 @@ void Editor::show_outputs() {
             colours_.erase(o_.summary);
         set_tip(o_.summary, wide(meters.help));
         InvalidateRect(o_.summary, nullptr, TRUE);
+        set_text(o_.input, (c.input_over ? L"\u26A0 " : L"") + wide(c.input));
+        colours_[o_.input] = c.input_over ? warning_colour : grey_;
+        set_tip(o_.input, wide(c.input_help));
+        InvalidateRect(o_.input, nullptr, TRUE);
+        set_text(beside_, wide(beside_title(c.named)));
         enable(o_.clear_solo, c.soloed);
         enable(o_.reset_all, c.adjusted);
     }
@@ -4724,15 +4854,21 @@ void Editor::show_outputs() {
         static_cast<WPARAM>(SendMessageW(o_.never, BM_GETCHECK, 0, 0)) != ticked)
         SendMessageW(o_.never, BM_SETCHECK, ticked, 0);
     enable(o_.clear_peaks, meters.available);
-    // The bar's button. Its width allows for every name and mark, so
-    // nothing moves.
-    const auto at = static_cast<std::size_t>(std::ranges::find(workspaces, Workspace::speakers) -
-                                             workspaces.begin());
-    if (const auto tab = speakers_tab(content_, c); tab != tab_shown_) {
-        tab_shown_ = tab;
-        set_text(workspace_buttons_[at], wide(tab.title));
-        set_tip(workspace_buttons_[at], wide(tab.help));
-        screen_readers_.describe(workspace_buttons_[at], wide(tab.help));
+    // The bar's buttons: Speakers', and Response's while it has none. Their
+    // width allows for every name and mark, so nothing moves.
+    const bool offered = shown().speakers_offered;
+    const std::array tabs{offered ? SpeakersTab{workspace_name(Workspace::response, c.named), {}}
+                                  : speakers_tab(content_, c, true),
+                          speakers_tab(content_, c)};
+    for (std::size_t i = 0; i < tabs.size(); ++i) {
+        if (tabs[i] == tabs_shown_[i])
+            continue;
+        tabs_shown_[i] = tabs[i];
+        const HWND button =
+            workspace_buttons_[bar_index(i == 0 ? Workspace::response : Workspace::speakers)];
+        set_text(button, wide(tabs[i].title));
+        set_tip(button, wide(tabs[i].help));
+        screen_readers_.describe(button, wide(tabs[i].help));
     }
     if (u.lay_out && !arrange_held_)
         relayout();
@@ -5384,46 +5520,85 @@ void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) 
 // focus to the bar, and a click on the bar gives it back to the control the
 // workspace shown had focused (from the keyboard, it stays on the bar).
 void Editor::select_workspace(Workspace workspace) {
-    const auto index = [](Workspace w) {
-        return static_cast<std::size_t>(std::ranges::find(workspaces, w) - workspaces.begin());
+    workspace_ = workspace;
+    chosen_workspace() = workspace;
+    show_workspaces(bar_clicked_);
+}
+
+bool Editor::speakers_control(HWND control) const {
+    if (!control)
+        return false;
+    for (HWND own : {o_.summary,   o_.clear_peaks,    o_.input,    o_.never,      o_.clear_solo,
+                     o_.reset_all, o_.list,           o_.heading,  o_.reset_one,  o_.name_label,
+                     o_.name,      o_.polarity_label, o_.polarity, o_.trim_label, o_.trim,
+                     o_.trim_unit, o_.delay_label,    o_.delay,    o_.delay_unit, o_.delay_other,
+                     o_.line})
+        if (own && (own == control || IsChild(own, control)))
+            return true;
+    return false;
+}
+
+// From the workspaces shown to those the bar, the box beside it (EDGE-2) and
+// the window's width give now, laid out for them.
+void Editor::show_workspaces(bool clicked) {
+    const ShownWorkspaces was = std::exchange(showing_, shown());
+    const ShownWorkspaces now = showing_;
+    const auto place = [](const ShownWorkspaces& w) {
+        return w.beside ? workspaces.size() : bar_index(w.workspace);
     };
-    const std::size_t leaving = index(workspace_), coming = index(workspace);
+    const std::size_t leaving = place(was), coming = place(now);
     const bool changed = leaving != coming;
-    if (changed && leaving < workspaces.size()) {
-        scrolled_[leaving] = workspace_scroll_;
-        const HWND now = GetFocus();
-        const HWND focus = before_bar_ ? before_bar_ : now;
+    HWND back = nullptr; // The control that gets its focus back.
+    if (was != now) {
+        const HWND focused = GetFocus();
+        const HWND focus = before_bar_ ? before_bar_ : focused;
         const auto inside = [&](HWND control) {
             return control && workspace_view_ && IsChild(workspace_view_, control);
         };
-        focused_[leaving] = inside(focus) ? focus : nullptr;
-        if (inside(now) && coming < workspaces.size())
-            SetFocus(workspace_buttons_[coming]);
+        const auto stays = [&](HWND control) {
+            return now.shows(speakers_control(control) ? Workspace::speakers : was.workspace);
+        };
+        const HWND bar = workspace_buttons_[bar_index(now.workspace)];
+        const HWND speakers = workspace_buttons_[bar_index(Workspace::speakers)];
+        if (changed) {
+            scrolled_[leaving] = workspace_scroll_;
+            if (scrolled_[coming] >= 0)
+                workspace_scroll_ = scrolled_[coming];
+            else if (was.workspace != now.workspace)
+                workspace_scroll_ = 0;
+            focused_[leaving] = inside(focus) ? focus : nullptr;
+            // From the bar with the mouse, or, as the window widens, from
+            // the button Speakers had while it was narrow.
+            if (clicked || (focused == speakers && !now.speakers_offered))
+                back = focused_[coming];
+        }
+        if (inside(focused) && !stays(focused))
+            SetFocus(was.beside && now.speakers_offered && speakers_control(focused) ? speakers
+                                                                                     : bar);
+        else if (focused && ((focused == speakers && !now.speakers_offered) ||
+                             (focused == beside_ && !beside_fits())))
+            SetFocus(bar);
+        // EDGE-2: leaving Response stops an analysis it started.
+        if (was.shows(Workspace::response) && !now.shows(Workspace::response) && controller)
+            owner().stop_response();
+        size_routing_columns();
+        show_response();
+        if (was.workspace == Workspace::response)
+            follow_response();
+        show_outputs();
+        if (shown_) // A solo is said there in Speakers itself (EDGE-20).
+            show_message(message_now(), false);
     }
-    // EDGE-2: leaving Response stops an analysis it started.
-    if (workspace_ == Workspace::response && workspace != Workspace::response && controller)
-        owner().stop_response();
-    workspace_ = workspace;
-    chosen_workspace() = workspace;
-    if (changed && coming < workspaces.size())
-        workspace_scroll_ = scrolled_[coming];
-    show_response();
-    show_outputs();
-    if (shown_) // A solo is said there in Speakers itself (EDGE-20).
-        show_message(message_now(), false);
     for (std::size_t i = 0; i < workspaces.size(); ++i)
-        set_radio(workspace_buttons_[i], workspaces[i] == workspace);
+        set_radio(workspace_buttons_[i], workspaces[i] == now.workspace);
     relayout();
-    if (changed)
+    if (!was.shows(Workspace::speakers) && now.shows(Workspace::speakers))
         outputs_.reveal_selected();
     before_bar_ = nullptr;
-    if (changed && bar_clicked_ && coming < workspaces.size()) {
-        const HWND back = focused_[coming];
-        if (back && IsWindow(back) && IsWindowVisible(back) && IsChild(workspace_view_, back)) {
-            restoring_ = true; // At the place kept, not scrolled to it.
-            SetFocus(back);
-            restoring_ = false;
-        }
+    if (back && IsWindow(back) && IsWindowVisible(back) && IsChild(workspace_view_, back)) {
+        restoring_ = true; // At the place kept, not scrolled to it.
+        SetFocus(back);
+        restoring_ = false;
     }
 }
 
@@ -5813,6 +5988,15 @@ void Editor::command(int id, int code, HWND control) {
         show_log();
         break;
     default:
+        if (id == win::speakers_beside && control) {
+            if (code == BN_CLICKED) {
+                preferences_.beside = SendMessageW(beside_, BM_GETCHECK, 0, 0) == BST_CHECKED;
+                if (const auto file = response_preferences_path(); !file.empty())
+                    write_response_preferences(file, with_remembered_size(file, preferences_));
+                show_workspaces();
+            }
+            break;
+        }
         // PLUG-102: the bar's buttons.
         if (id >= win::workspace_first &&
             id < win::workspace_first + static_cast<int>(workspaces.size()) && control) {

@@ -322,6 +322,17 @@ otherwise it has the current layout. From the top, the window has:
   host has open. While samples have gone over full scale, Speakers'
   button carries a warning sign, and while a speaker is muted a dot, so both
   show from the others too; its tooltip says which.
+
+  <a id="speakers-beside-response"></a>**Speakers beside Response**, a check
+  box at the end of the bar, puts Speakers in a column to the right of the
+  plot, so that you can watch the curves and the levels while you adjust a
+  speaker. It is there once the window is wide enough for both, about 1,050
+  points, and is called **Outputs beside Response** while no output has a name.
+  The bar then offers Response and Details, and Speakers' sign is on Response's
+  button. The speaker you choose in one is chosen in the
+  other. When the window gets too narrow, Speakers is a view of its own again
+  and comes back beside the plot when you widen it. The next window remembers
+  the box.
 - **The problems area**, under the Show bar, with a line below it to set it
   apart from Response, Speakers or Details, shown only when there is
   something to say and gone again once resolved, so normal playback leaves
@@ -453,6 +464,13 @@ otherwise it has the current layout. From the top, the window has:
     colour after a short sample of the curve's line, so the plot reads
     without colour. The selected speaker's curve is drawn on top and the
     others fainter.
+  - Frequency marks where two speakers cross over, and the selected speaker's
+    largest boost and cut. A plot wider than about 700 points also marks those
+    of the other speakers (up to four, the largest first; in a comparison,
+    where the two filters differ most) and, under
+    **Effective response**, lists in a corner what is set for each speaker,
+    such as `Left treble: trim −3.0 dB, inverted`. A mark with no free place is
+    left out.
   - **Plot options**, at the end of the first row, opens a menu
     (with the keyboard, press Space or Return on it). An item that
     does not apply to the view is greyed.
@@ -529,6 +547,12 @@ otherwise it has the current layout. From the top, the window has:
     setting. Use it after a change, such as a lower Gain, to see whether any
     new samples go over. Before audio plays, the line says the levels appear
     then.
+  - <a id="input-peak"></a>Under it, the peak of what the host sends into the
+    plug-in, before the filter and Gain: `Input peak −4.1 dBFS on In 1`. If the
+    input itself goes over full scale, the line is orange after a warning
+    sign. When it only reaches full scale, it says `at full scale, so it may
+    already be clipped`: a recording clipped when it was made has such samples,
+    and no setting here repairs them.
   - **Never play unfiltered sound**
     ([what it does](crossovers-and-bypass.md#never-play-unfiltered-sound)),
     **Clear Solo**, grey while nothing is soloed, and **Reset All
@@ -550,7 +574,8 @@ otherwise it has the current layout. From the top, the window has:
     over full scale clip where the audio becomes fixed point (a sound card, a
     16- or 24-bit file), and Gain does not reach the unfiltered input that
     Bypass or a Mix below 100% plays, so if that input is over full scale,
-    lower the level coming into the plug-in.
+    lower the level coming into the plug-in. When the input is over full scale
+    as well as an output, the line itself says so.
 
   The levels are measured on the samples the host receives, after everything
   Convolver does (Theoretical peak, above, is the most the filter could
