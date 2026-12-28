@@ -36,9 +36,12 @@ rules that apply everywhere:
   records what was observed, and only a change gets a branch
   ([kinds of task](docs/develop/workflow.md#kinds-of-task)).
 - One TODO item, or a tightly coupled group, per branch, in few, larger pull
-  requests. Check open pull requests for the ID, then open a **draft titled
-  with the ID** at once: that is the claim. Keep its **handoff note**
-  current, push at every stopping point, and mark it ready once.
+  requests; the macOS and Windows windows take
+  [one pull request a day](docs/develop/workflow.md#full-ci-runs), built
+  group on group. Check open pull requests and `changes/` for the ID, then
+  open a **draft titled with the ID** at once: that is the claim. Keep its
+  **handoff note** current, push at every stopping point, and mark it ready
+  once.
 - Ask jrp before deciding anything permanent or user-facing (identities,
   state/preset formats, `.cfg` syntax, licences, sound-changing defaults,
   shipped dependencies, publishing).
@@ -48,7 +51,8 @@ rules that apply everywhere:
   findings never block or start another round. Call a pull request green
   only after listing its jobs by name on the latest commit
   ([merging](docs/develop/workflow.md#merging-and-afterwards)).
-- jrp merges. Never merge, approve, push to `main` or move tags.
+- jrp merges, in [rounds](docs/develop/workflow.md#merging-and-afterwards).
+  Never merge, approve, push to `main` or move tags.
 
 Claude Code sessions reach these sections through the `todo-item`,
 `review-change` and `release` skills (the last for the
@@ -148,7 +152,11 @@ Full rules: [source versioning](docs/develop/versioning.md).
 - Shared records: add new entries to `CHANGELOG.md`, TODO's done list and
   `docs/project/decisions.md` only through the pull request's fragment,
   `changes/<ID>.md`; every finished TODO item gets a changelog entry there
-  ([change fragments](docs/develop/workflow.md#change-fragments)).
+  ([change fragments](docs/develop/workflow.md#change-fragments)). Do not
+  edit `TODO.md` in a pull request, except to add a new open item: the
+  fragment's **Done** line finishes an item, the pull request says what an
+  advanced item's **Remains** should read, and the daily fold updates the
+  page ([recording progress](docs/develop/workflow.md#recording-progress-in-todo)).
 - Clear what has been processed: once something is consolidated into its
   lasting home, delete the original (folded fragments, scratch files) or move
   dated evidence and finished plans to `docs/archive/`, in the same change

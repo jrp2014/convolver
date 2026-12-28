@@ -46,7 +46,23 @@ The items are grouped into changes that can be taken together, by the code
 and tests they share, and by what they wait for (jrp, 28 December 2026,
 DOC-112, checked against `main` at `4bca515`, 1.5.6). A group is one pull
 request unless its row says otherwise. Before starting one, search the open
-pull requests for its IDs: that is where work in progress shows.
+pull requests and `changes/` for its IDs: that is where work in progress
+and work just finished show, since pull requests no longer edit this page
+and a daily [fold](docs/develop/workflow.md#change-fragments) brings it up to
+date (DOC-113).
+
+**To Sunday 3 January 2027** (jrp, 28 December 2026, DOC-113): everything
+below that needs no outside person is attempted this week. The groups that
+share the macOS and Windows windows no longer wait for each other's merge:
+they are built in their order on one branch and reach jrp as
+[one pull request a day](docs/develop/workflow.md#full-ci-runs), and window
+work from the decisions joins the same queue. jrp answers the
+[decision groups](#decisions-that-start-the-next-groups) in one sitting and
+merges in rounds. A group whose design he has not agreed by the evening of
+Thursday 31 December, or whose build is not in review by the evening of
+Friday 1 January, moves to the following week. One release follows at the
+weekend, and its smoke test shares jrp's sittings with the
+[checks by a person](#checks-by-a-person).
 
 ### Groups that can be built unattended
 
@@ -66,9 +82,10 @@ one pull request is open at a time (jrp, 24 December 2026).
 
 | Order | Group | Items | What is taken together | Starts after |
 | --- | --- | --- | --- | --- |
-| 1 | Before and Now | **EDGE-4** with **EDGE-2**'s overlay | Auto-Reload keeps the version before to compare with, and Response draws the other filter's curve and the difference ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#auto-reload-keeps-the-version-before)) | Now |
-| 2 | Blind comparison | **EDGE-4** | Rounds that hide which filter plays, with a tally at the end (step 3 of the [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery)) | Group 1, whose curves it hides |
-| 3 | Response and Speakers together | **EDGE-2**, **EDGE-20** (input peak) | Speakers beside Response where both fit, annotations for several speakers, the input's peak and clip indicator, Audio Unit resize checks | Group 2 |
+| 1 | Findings from 1.5.0 | **PLUG-132**, **VST3-53**, **PLUG-133** | Whole curve names, Narrator after Copy Data, REAPER's scroll bars; the last two need their cause shown first | Now |
+| 2 | Before and Now | **EDGE-4** with **EDGE-2**'s overlay | Auto-Reload keeps the version before to compare with, and Response draws the other filter's curve and the difference ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#auto-reload-keeps-the-version-before)) | Group 1 |
+| 3 | Blind comparison | **EDGE-4** | Rounds that hide which filter plays, with a tally at the end (step 3 of the [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery)) | Group 2, whose curves it hides |
+| 4 | Response and Speakers together | **EDGE-2**, **EDGE-20** (input peak) | Speakers beside Response where both fit, annotations for several speakers, the input's peak and clip indicator, Audio Unit resize checks | Group 3 |
 
 ### Decisions that start the next groups
 
@@ -92,7 +109,7 @@ One sitting on each machine clears a row. The steps are in
 | Where | Items | What to check |
 | --- | --- | --- |
 | Mac, with REAPER, GarageBand and Logic | **PLUG-99**, **AU-25**, **PLUG-119**, **TEST-8**, **HOST-1** | The two small diagnostic buttons, keys in the Audio Unit window, Logic's undo, new guide pictures, a 2x display, a pair of filters by ear, and the rest of HOST-1's Mac list |
-| Windows, with REAPER and Narrator | **PLUG-124**, **VST3-53**, **HOST-1** | A second monitor at another scale, "Data copied" after Copy Data, and the rest of HOST-1's Windows list |
+| Windows, with REAPER and Narrator | **PLUG-124**, **VST3-53**, **PLUG-133**, **HOST-1** | A second monitor at another scale, the fixes of group 1, and the rest of HOST-1's Windows list |
 | Linux desktop with a sound card | **LV2-4** | The LV2 plug-in's hosts, and the window's comparison |
 | Any computer with FFmpeg and headphones | **EDGE-21** | Music through `convolver-stream` while its page changes settings and switches between two filters ([command](docs/develop/build.md#live-pcm-and-local-control)) |
 | Someone new to Convolver | **REL-3**, then **REL-4** | The newest release with only its guides; then the steps that make it findable |
@@ -161,14 +178,29 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   so Space on a focused button in the AU window can still start playback.
   **Done when** REAPER on macOS is checked and either the window keeps the
   focused control's keys or the guide documents REAPER's setting.
-- [ ] **VST3-53 — Narrator says nothing after Copy Data.** The cause is shown
-  with Narrator on Windows 11
-  ([record](docs/archive/reviews/2026-12-28-reaper-size-and-narrator-after-menus.md)):
-  it was not told that the focus was back on **Plot options**, and it drops
-  words said in the second or so after a menu closes. The window now tells it,
-  and holds what it says until then. **Remains:** a check in REAPER on Windows.
-  **Done when** Narrator says "Data copied" there after a choice by the
-  keyboard and by the mouse.
+- [ ] **PLUG-132 — Whole curve names beside the plot.** On macOS, with a named
+  output, Decay's **Show Bands** cuts "Front left, all frequencies" short,
+  seen in a full-screen window on 1.5.0
+  ([record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#host-smoke-test)):
+  `plugins/editor/mac/response_workspace.mm` gives the names at most 110
+  points, whatever the window's width, and `plugins/vst3/editor_win_plot.cpp`
+  has the same limit, not yet seen to cut one. **Done when** each name is whole or
+  ends in an ellipsis, on macOS and Windows, at the smallest and a wide window.
+- [ ] **VST3-53 — Narrator says nothing after Copy Data.** On 1.5.0 in REAPER
+  on Windows, choosing **Copy Data** in **Plot options** (PLUG-111) copied the
+  data, but Narrator did not say "Data copied" in three tries; it does say
+  "Diagnostics copied"
+  ([record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#windows-by-hand)).
+  `vst3.editor` sees the announcement sent, so the cause is not shown. To
+  check first: whether Narrator drops it as the menu closes and the focus goes
+  back to Plot options, which Copy Diagnostics does not do. **Done when**
+  Narrator says it in REAPER after a choice by the keyboard and by the mouse.
+- [ ] **PLUG-133 — REAPER's scroll bars around a small window on Windows.** At
+  200% scaling, near 560 by 640 points, REAPER put its own scroll bars around
+  the window, and Bypass, the number boxes and Latency had to be scrolled to
+  ([record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#windows-by-hand)).
+  **Done when** the size REAPER gives the window there is known, and either
+  Bypass and the settings stay in reach or the guide says what REAPER does.
 - [ ] **TEST-8 — Window tests that check usability, not only size.**
   `usable_everywhere` runs at 1x on macOS CI and 100–250% on Windows.
   **Remains:** macOS at 2x on a 2x display. **Done when** that runs too.
