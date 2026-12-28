@@ -985,6 +985,21 @@ void compared_routing() {
     require(c.heard == "Now and Before have the same routes and impulse responses." &&
                 c.routing.cells[1][1] == "Path 2",
             c.heard);
+
+    // The same sound 10 ms later, in a file as long.
+    const auto after = [&](int milliseconds) {
+        std::vector<float> taps(8192);
+        taps[static_cast<std::size_t>(rate / 1000 * milliseconds)] = 0.5f;
+        return two(1, std::move(taps), false);
+    };
+    const auto early = after(10), late = after(20);
+    s.response = &late;
+    s.other_response = &early;
+    c = response_content(s, ch);
+    require(c.routing.cells[0][0] == "Path 1" && c.routing.cells[1][1] == "\u2260 Path 2" &&
+                c.summary.starts_with("Where Now and Before differ:\n"
+                                      "In 2 to Out 2: another impulse response, path 2\n"),
+            "an impulse response that starts later: " + c.heard);
 }
 
 // The words and the figures behind them, on levels written out by hand.
