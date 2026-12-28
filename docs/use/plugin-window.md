@@ -446,7 +446,9 @@ otherwise it has the current layout. From the top, the window has:
       their units, for a spreadsheet, with the caption that says what they
       are. **Copied** (or **Copy failed**) then appears for two seconds, at
       the end of the cursor's line or, in Routing, beside **Plot options**,
-      and VoiceOver or Narrator announces the result.
+      and VoiceOver announces the result. Narrator reads **Plot options**
+      again but not the result: it drops what a program says just after a
+      menu closes.
   - Words appear directly under the plot only while what you hear differs
     from it: when the plot shows **Filter only**, while Bypass is on, and while Mix lets
     the dry signal through, with the level of each. They also say when some
@@ -754,7 +756,8 @@ as the VST3 window above, except:
 - The window gives screen readers control names and slider values through
   UI Automation: the Gain slider reads its setting, such as "−12 dB", and
   Mix its share of wet sound, such as "100% wet", and a file that fails to
-  load is announced once as it appears. With Convolver 1.4.53, in
+  load is announced once as it appears, though Narrator can miss that just
+  after a menu closes. With Convolver 1.4.53, in
   [REAPER on Windows](../project/host-compatibility.md#windows-hosts),
   Narrator reported Gain as a percentage of the slider's travel (48% at
   −12 dB) and skipped the warning; there, Tab to the Gain box to read the

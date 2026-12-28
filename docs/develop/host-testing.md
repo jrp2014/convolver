@@ -1431,8 +1431,9 @@ as above. Only P4 needs a second host, and P5 opens Convolver Doctor.
    of its travel: VST3-33), for Response's controls and the plot (EDGE-2),
    and for Copy Diagnostics? Was each refusal announced once, without the
    focus moving (VST3-48)? Was Plot options a menu button, collapsed until
-   opened, each item read with its tick or as unavailable, and did Copy
-   Data say "Data copied" (PLUG-111)? Did REAPER keep running as the
+   opened, each item read with its tick or as unavailable, and was
+   it read again after Copy Data (PLUG-111; Narrator drops "Data copied"
+   there: VST3-53)? Did REAPER keep running as the
    window closed and reopened and Convolver was removed (VST3-51)?
 4. In a second host, such as Audacity (**Realtime Effects › Add effect ›
    VST3 › Convolver**), open the window, choose **Try an Example › Echo**

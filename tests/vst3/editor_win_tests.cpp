@@ -62,8 +62,7 @@
 #include <utility>
 #include <vector>
 
-#include "editor_win_access.hpp" // After the SDK, which asks for wide characters.
-#include "editor_win_plot.hpp"
+#include "editor_win_plot.hpp" // After the SDK, which asks for wide characters.
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;
@@ -3706,20 +3705,6 @@ void plot_options(const fs::path& picture) {
                 text(options) == L"Plot options \u25BC",
             "options: Copy Data, by keys: label '" + utf8(text(response_copied)) + "', button '" +
                 utf8(text(options)) + "'");
-    // VST3-53: a second menu, open for half a second while the answer still
-    // waits. The answer is said once, `after_menu_ms` after this one closes,
-    // not after the first. Opened at once, before anything slow is asked.
-    auto closing = Heard::Clock::now();
-    if (heard) {
-        OpenMenu menu(
-            [&](HWND) {
-                Sleep(500);
-                closing = Heard::Clock::now();
-            },
-            {VK_ESCAPE});
-        click(options);
-        menu.check("a second menu while an answer waits");
-    }
     if (!under_wine()) {
         require(spoken_name(options) == L"Plot options",
                 "options: Copy Data changed spoken name to " + utf8(spoken_name(options)));
@@ -3733,16 +3718,20 @@ void plot_options(const fs::path& picture) {
         require(said.size() == 1 && said.front() == answer,
                 "options: Copy Data's answer was said " + std::to_string(said.size()) +
                     " times: " + (said.empty() ? "" : utf8(said.front())));
-        require(Heard::Clock::now() - closing >= Heard::Milliseconds(win::after_menu_ms),
-                "options: Copy Data's answer was said while Narrator reads the focus");
-        // Narrator is told that the focus is back on the button. The desktop's
-        // other windows are heard too.
-        const auto focused = heard->focused();
-        const auto chosen = std::ranges::find(focused, L"Copy Data");
-        require(std::find(chosen == focused.end() ? focused.begin() : chosen, focused.end(),
-                          L"Plot options") != focused.end(),
+        // VST3-53: the focus is heard back on the button too. The desktop's
+        // other windows are heard as well.
+        const auto back = [&] {
+            const auto focused = heard->focused();
+            const auto chosen = std::ranges::find(focused, L"Copy Data");
+            return std::find(chosen == focused.end() ? focused.begin() : chosen, focused.end(),
+                             L"Plot options") != focused.end();
+        };
+        if (!Heard::wait(back, std::chrono::seconds(30))) {
+            const auto focused = heard->focused();
+            throw std::runtime_error(
                 "options: the focus was not heard back on the button, last at " +
-                    (focused.empty() ? "nothing" : utf8(focused.back())));
+                (focused.empty() ? "nothing" : utf8(focused.back())));
+        }
         heard.reset();
     }
     tick(shown, win::data_copied_timer);
@@ -3750,12 +3739,6 @@ void plot_options(const fs::path& picture) {
             "options: Copy Data's answer stayed");
     choose_view(L"Frequency");
 
-    // The window closed with an answer still to say.
-    {
-        OpenMenu menu([](HWND) {}, {VK_UP, VK_RETURN});
-        click(options);
-        menu.check("a click before closing");
-    }
     require(view->removed() == kResultOk, "options: remove");
     view->release();
     DestroyWindow(host);

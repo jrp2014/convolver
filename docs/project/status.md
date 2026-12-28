@@ -36,7 +36,7 @@ so that Escape in the Mac's Gain and Mix boxes could be fixed first
 signed and notarized; its Windows packages, a 32-bit one for 32-bit hosts
 among them, are unsigned and checked automatically, and the x64 installer
 passed jrp's checks by hand in REAPER with Narrator, in Audacity and with
-Convolver Doctor, but for one announcement Narrator did not make (VST3-53)
+Convolver Doctor, but for one announcement Narrator drops after a menu (VST3-53)
 and scroll bars REAPER puts around a small window
 ([guide](../use/plugin-hosts.md#reaper))
 ([record](../archive/reviews/2026-12-27-release-evidence-1.5.0.md#windows-by-hand)).

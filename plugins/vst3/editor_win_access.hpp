@@ -17,11 +17,6 @@ struct IAccPropServices;
 struct IRawElementProviderSimple;
 
 namespace convolver::vst3::win {
-// How long after a menu closes Narrator hears nothing but the focus. On
-// Windows 11 it dropped words 1 s after, and said those 2 s after
-// (VST3-53's record, 28 December 2026).
-inline constexpr UINT after_menu_ms = 2500;
-
 // One window's annotations, from attachment until the window closes. The
 // host's UI thread only.
 class ScreenReaders {
@@ -34,9 +29,8 @@ class ScreenReaders {
     ScreenReaders& operator=(const ScreenReaders&) = delete;
 
     // As the window is attached: COM on this thread, for the service, and
-    // the window that holds the controls, whose timer `timer` calls
-    // say_held().
-    void start(HWND window, UINT_PTR timer);
+    // the window that holds the controls.
+    void start(HWND window);
     // As its controls go: clears what was given to each control named,
     // described or announced, and releases the service.
     void stop();
@@ -60,17 +54,12 @@ class ScreenReaders {
     // arrow) is not its name.
     void menu_button(HWND control, const std::wstring& words);
     void menu_open(HWND control, bool open);
-    // VST3-53: any menu of the window's is about to open: what is announced
-    // from now on waits until it has closed.
-    void menu_opening();
-    // The menu has closed. Screen readers are told
+    // VST3-53: any menu of the window's has closed. Screen readers are told
     // that the focus is back on a control with its own element, which
     // Windows says only for its own controls: Narrator otherwise stays at
-    // the item chosen. As it then reads the window and the control, it drops
-    // what is announced meanwhile, so announce() holds that for
-    // after_menu_ms and say_held(), called by the timer, says it.
+    // the item chosen. It still drops what is announced in the second or so
+    // after a menu, such as Copy Data's answer: its limitation (PLUG-111).
     void menu_closed();
-    void say_held();
     // PLUG-102: `words` read at once, as VoiceOver does an announcement.
     // VST3-48: a UI Automation notification, which Narrator says whatever
     // has the focus; where Windows has none (before Windows 10 1709),
@@ -83,7 +72,6 @@ class ScreenReaders {
     void role(HWND control, long role);
 
   private:
-    void say(HWND control, const std::wstring& words, bool whole);
     IAccPropServices* service();
     void remember(HWND control);
     void name_element(HWND control, const std::wstring& words, bool menu);
@@ -94,18 +82,6 @@ class ScreenReaders {
     IAccPropServices* service_ = nullptr;
     std::vector<HWND> named_; // Controls given a property, cleared on stop().
     HWND window_ = nullptr;
-    // Announcements held since a menu opened, until `quiet_until_`, which
-    // is `menu_shows` until the menu closes. The timer runs whenever
-    // something is held and no menu shows.
-    static constexpr ULONGLONG menu_shows = ~ULONGLONG{0};
-    struct Held {
-        HWND control;
-        std::wstring words;
-        bool whole;
-    };
-    std::vector<Held> held_;
-    ULONGLONG quiet_until_ = 0;
-    UINT_PTR timer_ = 0;
     // Each control with its own element, and the element announcements come
     // from (a window of one pixel, made when first needed), each released
     // on stop().
