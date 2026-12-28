@@ -195,6 +195,9 @@ guides and TODO.
 - [The Outputs panel](project/plans/2026-12-26-outputs-panel.md): mute, solo,
   trim, delay and polarity for each output, how they keep a tweeter safe,
   what every surface shows, the steps and the choices for jrp.
+- [Match loudness, Width and Report filter delay](project/plans/2026-12-28-loudness-width-and-delay.md):
+  three settings for reverbs and linear-phase filters: what each does, how
+  they are saved, every surface they reach, their tests and steps.
 - [CLAP plug-in support](project/plans/2026-12-21-clap-adapter.md): what a
   fourth adapter would reuse and add, its latency rule, the window,
   packages, tests and host checks, the steps and the decisions for jrp.
