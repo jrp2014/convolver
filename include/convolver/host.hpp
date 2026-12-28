@@ -694,6 +694,7 @@ enum class HostFailureKind {
     activation,       // The processor could not be built when the host activated.
     saved_failure,    // The restored state records an earlier failed load.
     too_large,        // The filter is too large to save in the plug-in's state (PLUG-12).
+    several_filters,  // The folder chosen holds several filters, not one (EDGE-19).
 };
 // Where a filter came from. Plug-ins cannot tell a preset from a saved
 // session: both arrive as state.
@@ -733,8 +734,22 @@ struct HostFileStamp {
 };
 // How a window loads a file: one the user chose, one to compare with
 // (HostRequest::beside), or the one it chose before, read again by Reload or
-// by Auto-Reload (HostRequest::followed).
-enum class FileLoad : std::uint8_t { chosen, beside, reload, follow };
+// by Auto-Reload (HostRequest::followed). EDGE-19: or the next or previous
+// filter in the folder of the one that plays, as if the user chose it.
+enum class FileLoad : std::uint8_t { chosen, beside, reload, follow, next, previous };
+// EDGE-19: the place a filter reached by stepping through its folder has
+// there, among the filters of its kind.
+struct HostStep {
+    std::size_t position = 0, count = 0; // From 1; 0 for one not reached so.
+    std::string folder;                  // Its name, without the folders it is in.
+    // The ones passed over on the way, which do not suit the host.
+    struct Skipped {
+        std::string name, reason;
+        bool operator==(const Skipped&) const = default;
+    };
+    std::vector<Skipped> skipped;
+    bool operator==(const HostStep&) const = default;
+};
 struct HostRequest {
     HostFilterSource source = HostFilterSource::state;
     std::string path; // The filter file, for HostFilterSource::file.
@@ -819,6 +834,11 @@ struct HostRequest {
     std::optional<HostSettings> before{};
     bool bypassed = false;
     bool aligned = false; // EDGE-20: HostFilter::load() found it to be that copy.
+    // EDGE-19: how stepping reached the file, kept as it is read again; and
+    // whether the system hides the folder it is in from this program.
+    HostStep step{};
+    bool folder_hidden = false;
+    bool is_folder = false; // EDGE-19: the path is a folder, read as one list.
     void loaded_as(FileLoad how) noexcept {
         followed = how == FileLoad::follow;
         reloaded = followed || how == FileLoad::reload;
@@ -1315,6 +1335,8 @@ class HostFilter {
     const std::optional<HostFailure>& rejection() const noexcept {
         return load_failure_;
     }
+    // EDGE-19: stepping found no other filter: `step` says so of the accepted one.
+    void stepped(HostStep step) noexcept;
     // The request that supplied the accepted filter (or the saved failure);
     // number 0 before any was accepted.
     const HostRequest& accepted() const noexcept {

@@ -1570,6 +1570,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 origin.number = request.number;
         } else {
             origin = request;
+            if (origin.reloaded && origin.path == accepted_.path)
+                origin.step = accepted_.step;
             origin.before.reset();
             // The slot says which file it came from; a host names the project's.
             if (state.bank && !in_place && request.source == HostFilterSource::state &&
@@ -2131,6 +2133,11 @@ HostFaultReport HostFilter::observe(const HostFaults& totals) noexcept {
     return report;
 }
 
+void HostFilter::stepped(HostStep step) noexcept {
+    touch();
+    accepted_.step = std::move(step);
+}
+
 void HostFilter::touch() noexcept {
     // Shared by every HostFilter, so a copy's revision is never another
     // state's. Not on the audio thread: only control calls change one.
@@ -2275,6 +2282,8 @@ std::string short_reason(const HostFailure& f, const std::optional<HostLayout>& 
     switch (f.kind) {
     case HostFailureKind::filter_file:
         return "the filter file could not be read.";
+    case HostFailureKind::several_filters:
+        return "the folder holds several filters.";
     case HostFailureKind::state_unreadable:
         return "the saved project or preset could not be read.";
     case HostFailureKind::state_newer:

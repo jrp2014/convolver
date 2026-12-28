@@ -3,10 +3,12 @@
 #include "config_parse.hpp"
 #include "file_pair.hpp"
 #include "host_common.hpp"
+#include "host_report.hpp"
 #include "list_selection.hpp"
 #include "presets.hpp"
 #include "utf8.hpp"
 #include <algorithm>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <iterator>
@@ -376,10 +378,11 @@ std::vector<fs::path> folder_entries(const std::string& directory, std::vector<F
         for (const auto& f : filters)
             lists.push_back(f.name);
         if (lists.size() > 1)
-            refuse({.problem = directory + ": the folder holds " + std::to_string(lists.size()) +
-                               " configuration lists: " + named(lists),
-                    .cause = "A folder is loaded as one filter, and each list is one.",
-                    .fix = "Choose one of the lists itself, or step through them one at a time."});
+            throw AdvisedError<SeveralFilters>(
+                {.problem = directory + ": the folder holds " + std::to_string(lists.size()) +
+                            " configuration lists: " + named(lists),
+                 .cause = "A folder is loaded as one filter, and each list is one.",
+                 .fix = "Choose one of the lists itself, or step through them one at a time."});
         return {utf8_path(filters.front().path)};
     }
     // The names tell how many filters there are, so a large folder of
@@ -393,12 +396,13 @@ std::vector<fs::path> folder_entries(const std::string& directory, std::vector<F
     }
     if (different.size() > 1) {
         std::ranges::replace(different, std::string(), std::string("one without a name"));
-        refuse({.problem = directory + ": the folder holds " + std::to_string(different.size()) +
-                           " different filters: " + named(different),
-                .cause = "A folder is loaded as one filter, with a file for each sample rate, so "
-                         "its files' names may differ only in the rate.",
-                .fix = "Choose a folder with one filter at several rates, or step through these "
-                       "one at a time."});
+        throw AdvisedError<SeveralFilters>(
+            {.problem = directory + ": the folder holds " + std::to_string(different.size()) +
+                        " different filters: " + named(different),
+             .cause = "A folder is loaded as one filter, with a file for each sample rate, so "
+                      "its files' names may differ only in the rate.",
+             .fix = "Choose a folder with one filter at several rates, or step through these "
+                    "one at a time."});
     }
     struct Entry {
         fs::path path;
@@ -539,6 +543,7 @@ FolderStep step_in_folder(const std::string& current, bool forward, const Chosen
                 .fix = "Choose a file with Choose File."});
     FolderStep step;
     step.count = filters.size();
+    step.folder = name_of(directory);
     // Where the file playing is, by either of its names; where it would come
     // if it has gone.
     const auto name = utf8_string(at.filename());
@@ -583,9 +588,71 @@ FolderStep step_in_folder(const std::string& current, bool forward, const Chosen
         }
         step.path = f.path;
         step.position = i + 1;
-        break;
+        return step;
     }
+    if (present)
+        step.position = place + 1;
     return step;
+}
+
+bool folder_hidden(const std::string& chosen) {
+    const auto pair = detail::split_pair(chosen);
+    const auto directory = utf8_path(pair ? pair->left : chosen).parent_path();
+#ifdef __APPLE__
+    // Only a sandbox can let a program read the file and not its folder. In
+    // any other, opening the folder could make macOS ask the user about it.
+    const char* program = getprogname();
+    if (!std::getenv("APP_SANDBOX_CONTAINER_ID") &&
+        !(program && std::string_view(program).starts_with("AUHostingService")))
+        return false;
+#endif
+    std::error_code ec;
+    const fs::directory_iterator files(directory, ec);
+    return detail::access_refused(ec);
+}
+
+StepStart step_start(const HostFilter& filter, const std::string& asked) {
+    StepStart start{asked, true};
+    if (!asked.empty())
+        return start;
+    start.allowed = step_refusal(filter).empty();
+    start.from = filter.accepted().path;
+    // Past a file that could not be loaded, rather than to it again.
+    if (const auto& refusal = filter.rejection();
+        refusal && refusal->request.step.position && !refusal->request.path.empty())
+        start.from = refusal->request.path;
+    return start;
+}
+
+ChosenFile read_step(const StepStart& start, bool forward, const ChosenFileCheck& check,
+                     const detail::SoundFiles& reader) {
+    const bool into = folder(utf8_path(start.from));
+    ChosenFile none{chosen_file_request(start.from), std::nullopt, {}};
+    try {
+        auto step = step_in_folder(start.from, forward, check, reader);
+        if (!step.path.empty()) {
+            auto chosen = read_chosen_request(step.path, check, reader);
+            chosen.request.step = std::move(step);
+            return chosen;
+        }
+        if (into)
+            refuse({.problem = start.from + ": none of its " + std::to_string(step.count) +
+                               " filters suits the host",
+                    .cause = step.skipped.front().name + " is " + step.skipped.front().reason +
+                             (step.count > 1 ? ", for example." : "."),
+                    .fix = "Choose a folder with filters made for the host's sample rate and "
+                           "channels."});
+        none.request.step = std::move(step);
+    } catch (const std::exception& e) {
+        // Of the folder, not of the file that plays.
+        if (!into) {
+            const auto pair = detail::split_pair(start.from);
+            none.request.path =
+                utf8_string(utf8_path(pair ? pair->left : start.from).parent_path());
+        }
+        none.failure.message = detail::advice_of(e);
+    }
+    return none;
 }
 
 namespace {

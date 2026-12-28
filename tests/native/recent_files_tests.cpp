@@ -174,6 +174,32 @@ void run(const fs::path& dir) {
     require(files.size() == recent_files_kept && files.front() == "/filters/11.cfg" &&
                 files.back() == "/filters/2.cfg",
             "ten kept: " + joined(files));
+    // EDGE-19: a run of steps leaves one entry, and a file it only passed
+    // through keeps the place it had.
+    require(remember_recent_step("/filters/new.cfg", "") &&
+                remember_recent_step("/filters/5.cfg", "/filters/new.cfg") &&
+                recent_files().front() == "/filters/5.cfg" && recent_files().size() == 10,
+            "a step to a file further down: " + joined(recent_files()));
+    require(remember_recent_step("/filters/end.cfg", "/filters/5.cfg"), "the last step");
+    auto expected = files;
+    expected.insert(expected.begin(), "/filters/end.cfg");
+    expected.resize(recent_files_kept);
+    require(recent_files() == expected, "after a run of steps: " + joined(recent_files()));
+    // Back to the file the run began at, and on.
+    require(forget_recent_files() && remember_recent_file("/filters/a.cfg") &&
+                remember_recent_step("/filters/b.cfg", "") &&
+                remember_recent_step("/filters/a.cfg", "/filters/b.cfg") &&
+                recent_files() == std::vector<std::string>{"/filters/a.cfg"} &&
+                remember_recent_step("/filters/c.cfg", "/filters/a.cfg") &&
+                recent_files() == std::vector<std::string>{"/filters/c.cfg", "/filters/a.cfg"},
+            "a run past where it began: " + joined(recent_files()));
+    // Another window's file since the step before stays.
+    require(remember_recent_file("/filters/other.cfg") &&
+                remember_recent_step("/filters/d.cfg", "/filters/c.cfg") &&
+                recent_files() == std::vector<std::string>{"/filters/d.cfg", "/filters/other.cfg",
+                                                           "/filters/c.cfg", "/filters/a.cfg"},
+            "two windows: " + joined(recent_files()));
+    require(!remember_recent_step("", "/filters/d.cfg"), "a step to no file");
     // Nothing left beside the list from its replacement.
     std::size_t entries = 0;
     for (const auto& entry : fs::directory_iterator(dir / "logs"))

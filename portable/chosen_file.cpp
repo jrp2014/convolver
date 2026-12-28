@@ -163,6 +163,16 @@ ChosenFile read_chosen_request(const std::string& path, const ChosenFileCheck& c
             r.stamps.push_back(found != first.end() ? found->second : HostFileStamp{});
             r.changed = std::max(r.changed, detail::modified_seconds(r.stamps.back()));
         }
+        r.is_folder = static_cast<bool>(observed.entries);
+        r.folder_hidden = !r.is_folder && folder_hidden(path);
+    } else if (observed.entries) {
+        try {
+            static_cast<void>(observed.entries(detail::utf8_path(path)));
+        } catch (const SeveralFilters&) {
+            chosen.failure.kind = HostFailureKind::several_filters;
+        } catch (const std::exception&) {
+            // Refused for another reason, which the failure has.
+        }
     }
     return chosen;
 }

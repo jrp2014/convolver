@@ -10,8 +10,11 @@
 // files: control or worker thread only, never audio processing.
 #include "advice.hpp"
 #include "chosen_file.hpp"
+#include "convolver/host.hpp"
 #include "sound_files.hpp"
 #include <cstddef>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -23,18 +26,22 @@ namespace convolver {
 // for one filter is refused when it is read, saying why.
 detail::SoundFiles chosen_reader(const detail::SoundFiles& reader, const std::string& chosen);
 
+// What reading a folder that holds several filters throws (as an
+// AdvisedError): they can be stepped through instead.
+struct SeveralFilters : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+// Whether the system lets this program read a chosen file but not list the
+// folder it is in, so that there is nothing to step through.
+bool folder_hidden(const std::string& chosen);
+
 // The filter files of a folder: one kind of them, in the order the windows
 // step through them (names in natural order, letter case aside).
-struct FolderStep {
-    std::string path; // The filter to load; empty where no other one suits.
-    // Its place among the folder's filters of that kind, from 1.
-    std::size_t position = 0, count = 0;
-    // The ones passed over on the way, which do not suit the host.
-    struct Skipped {
-        std::string name, reason;
-        bool operator==(const Skipped&) const = default;
-    };
-    std::vector<Skipped> skipped;
+struct FolderStep : HostStep {
+    // The filter to load; empty where no other one suits, and the place is
+    // then that of `current`.
+    std::string path;
 };
 // The filter after `current` (or before it), of its kind, in its folder,
 // going round at the end; the first or last of a folder where `current` is a
@@ -44,6 +51,21 @@ struct FolderStep {
 // Throws an AdvisedError where the folder cannot be read or holds none.
 FolderStep step_in_folder(const std::string& current, bool forward, const ChosenFileCheck& check,
                           const detail::SoundFiles& reader);
+
+// A window's step (FileLoad::next and previous), in the parts the adapters
+// take: where it starts and whether it may be made (step_refusal(),
+// host_report.hpp), under the control lock; then the file read, as
+// read_chosen_request() reads it. `asked`: the path the window gave, empty for
+// the filter that plays, or the folder to step through from its first.
+struct StepStart {
+    std::string from;
+    bool allowed = false;
+};
+StepStart step_start(const HostFilter&, const std::string& asked);
+// With no state and no failure's message, there is no other filter to step
+// to: HostFilter::stepped() then takes the request's step.
+ChosenFile read_step(const StepStart&, bool forward, const ChosenFileCheck& check,
+                     const detail::SoundFiles& reader);
 
 // What a window does with the files or folder just chosen or dropped: load
 // `path`, ask `title` and `text` first and load the answer's path, or refuse.

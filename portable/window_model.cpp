@@ -178,6 +178,8 @@ WindowContent window_content(const HostReport* report, bool can_load, Examples e
         }
         if (r.action == "choose filter" && can_load)
             c.action = WindowAction::choose_filter;
+        else if (r.action == "step through" && can_load)
+            c.action = WindowAction::step_through;
         else if (r.action == "copy diagnostics")
             c.action = WindowAction::copy_diagnostics;
         if (silent && r.filter_rate.empty())
@@ -432,12 +434,14 @@ double least_height(const LeastParts& p) {
     return p.top_line + top + p.three_lines + least_workspace + p.playback;
 }
 
-TopLineFit top_line_fit(double room, double choose, double status, double bypass) {
+TopLineFit top_line_fit(double room, double choose, double steps, double status, double bypass) {
     const double end = bypass > 0 ? layout::before_bypass + bypass : 0;
     TopLineFit f;
     f.choose = choose > 0 && choose + end <= room;
-    const double start = f.choose ? choose + layout::after_choose : 0;
-    f.status = status > 0 && (f.choose || !(choose > 0)) && start + status + end <= room;
+    f.steps = steps > 0 && f.choose && choose + steps + end <= room;
+    const double start = f.choose ? choose + (f.steps ? steps : 0) + layout::after_choose : 0;
+    f.status = status > 0 && (f.choose || !(choose > 0)) && (f.steps || !(steps > 0)) &&
+               start + status + end <= room;
     return f;
 }
 
@@ -512,6 +516,12 @@ const char* const reload_help = "Reads the filter file again, for example after 
                                 "not for a filter from the saved project or a preset.";
 const char* const watch_help = "While this window is open, reads the filter again when its file, "
                                "or a file a .cfg or list names, changes.";
+const char* const folder_help =
+    "Loads a folder that holds the same filter at several sample rates. The file for the host's "
+    "rate plays, as from a configuration list.";
+const char* const step_through_help =
+    "Loads the first filter in the folder. Next and Previous beside Choose Filter then go through "
+    "the others.";
 const char* const choose_prompt = "Choose an IR file, .cfg, configuration list or Convolver "
                                   ".vstpreset to use as the filter";
 const char* const choose_button = "Load";
@@ -532,10 +542,47 @@ std::string reload_title(const std::string& path) {
     return path.empty() ? "Reload" : "Reload " + file_name(path);
 }
 
-std::string watch_note(const std::string& path, bool watching) {
+std::string watch_note(const std::string& path, const std::vector<std::string>& files,
+                       bool watching) {
     if (!watching || path.empty())
         return {};
+    if (!files.empty() && std::ranges::find(files, path) == files.end())
+        return "Reloads when its files change.";
     return "Reloads when " + file_name(path) + " changes.";
+}
+
+StepControls step_controls(const HostWindowFacts& facts) {
+    const auto& why = facts.step_refused;
+    if (!why.empty())
+        return {false, why, why};
+    const char* const rest = " filter in this folder and loads it. Files that do not suit the "
+                             "track are skipped.";
+    return {true, std::string("Goes to the previous") + rest,
+            std::string("Goes to the next") + rest};
+}
+StepNote step_note(const HostWindowFacts& facts) {
+    const auto& step = facts.step;
+    if (!step.position)
+        return {};
+    StepNote note{std::to_string(step.position) + " of " + std::to_string(step.count) +
+                      (step.folder.empty() ? "" : " in " + step.folder),
+                  {}};
+    if (step.skipped.empty()) {
+        note.help = note.text;
+        return note;
+    }
+    note.text += " · " + std::to_string(step.skipped.size()) + " skipped";
+    // A tooltip as long as the folder would not fit the screen.
+    constexpr std::size_t most = 12;
+    note.help = "Skipped, as they do not suit the track:";
+    for (std::size_t i = 0; i < std::min(step.skipped.size(), most); ++i)
+        note.help += "\n" + step.skipped[i].name + ": " + step.skipped[i].reason;
+    if (step.skipped.size() > most)
+        note.help += "\nand " + std::to_string(step.skipped.size() - most) + " more";
+    return note;
+}
+std::string last_step(const HostWindowFacts& facts) {
+    return facts.step.position ? facts.filter_path : std::string();
 }
 
 GainDisplay gain_display(double choice, GainMode reported) {
@@ -1205,6 +1252,8 @@ const char* fix_title(WindowAction action) {
         return words::choose_file;
     case WindowAction::copy_diagnostics:
         return words::copy_diagnostics;
+    case WindowAction::step_through:
+        return words::step_through;
     case WindowAction::clear_solo:
         return words::clear_solo;
     case WindowAction::show_speakers:
@@ -1224,7 +1273,11 @@ bool message_announced(const std::optional<TopMessage>& before, const TopMessage
 std::string filter_description(const WindowContent& c) {
     if (!c.facts_shown)
         return {};
-    auto text = c.filter_channels + " · " + c.filter_rate + " · " + c.filter_length + " long";
+    // EDGE-19: the entry of a list that plays, and how many rates it has.
+    const auto of = c.list_rates > 1 && std::ranges::any_of(c.list, &HostListRow::plays)
+                        ? ", 1 of " + std::to_string(c.list_rates) + " rates"
+                        : std::string();
+    auto text = c.filter_channels + " · " + c.filter_rate + of + " · " + c.filter_length + " long";
     if (c.status == HostStatus::mismatch)
         text = "Filter: " + text;
     if (!c.filter_speakers.empty())

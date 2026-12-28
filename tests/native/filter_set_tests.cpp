@@ -13,6 +13,7 @@
 #include "file_stamp.hpp"
 #include "filter_set.hpp"
 #include "host_report.hpp"
+#include "host_report_codec.hpp"
 #include "require.hpp"
 #include "sound_files.hpp"
 #include "temp_path.hpp"
@@ -589,7 +590,7 @@ void steps(const fs::path& root) {
     fs::remove(dir / "all.txt");
     fs::remove(dir / "own.lst");
     // One of its kind: nowhere to go.
-    goes(step(dir / "Desk.cfg", true), "", 0, {}, 1);
+    goes(step(dir / "Desk.cfg", true), "", 1, {}, 1);
     // Into a folder: its first and its last, of the kind a folder is taken for.
     goes(step(dir, true), "Desk.cfg", 1, {}, 1);
     fs::remove(dir / "Desk.cfg");
@@ -676,6 +677,175 @@ void choices(const fs::path& root) {
     require(choose({}).path.empty(), "nothing chosen");
 }
 
+// What a window shows of a filter that a step or a folder brought, from the
+// adapters' steps with a filter of their own.
+struct Instance {
+    HostFilter filter{16};
+    std::optional<HostLayout> host = stereo;
+    HostReport report() const {
+        HostReportFacts facts;
+        facts.format = "Test";
+        facts.host = host;
+        facts.max_frames = 512;
+        facts.running = host.has_value();
+        facts.chooses_files = true;
+        return host_report(filter, facts);
+    }
+    view::WindowContent window() const {
+        const auto r = report();
+        require(decode_report(encode_report(r)) == r, "the encoded report differs");
+        return view::window_content(&r, true, view::Examples::listed);
+    }
+    bool take(ChosenFile chosen, FileLoad how) {
+        chosen.request.loaded_as(how);
+        if (!chosen.state) {
+            filter.reject(chosen.failure.kind, chosen.failure.message, chosen.request,
+                          chosen.failure.filter(), chosen.failure.host);
+            return false;
+        }
+        filter.load(
+            std::move(*chosen.state), host, [](const HostPlayback&) {}, chosen.request, nullptr);
+        return true;
+    }
+    bool load(const fs::path& path, FileLoad how = FileLoad::chosen) {
+        return take(read(text_of(path), {host, host.has_value(), false}), how);
+    }
+    // Whether it loaded another filter.
+    bool step(bool forward = true, const std::string& asked = {}) {
+        const auto from = step_start(filter, asked);
+        if (!from.allowed)
+            return false;
+        auto next =
+            read_step(from, forward, {host, host.has_value(), false}, detail::libsndfile_files());
+        if (!next.state && next.failure.message.empty()) {
+            filter.stepped(next.request.step);
+            return false;
+        }
+        return take(std::move(next), forward ? FileLoad::next : FileLoad::previous);
+    }
+};
+
+void window(const fs::path& root) {
+    const auto dir = root / "Window";
+    sound(dir / "A.wav", 48000, {.5f, .5f});
+    sound(dir / "B.wav", 44100, {.5f, .5f});
+    sound(dir / "C.wav", 48000, {.5f, .5f});
+    write(dir / "D.wav", "damaged");
+    const auto shows = [](const Instance& i, const std::string& name, const std::string& note) {
+        const auto c = i.window();
+        same(c.filter_name, name, "the name");
+        same(view::step_note(c).text, note, "the note after " + name);
+    };
+    Instance i;
+    require(!view::step_controls(i.window()).enabled && !i.step(), "stepped from nothing");
+    require(has(view::step_controls(i.window()).next_help, "Choose a filter first"), "why not");
+    require(i.load(dir / "A.wav"), "the first file");
+    shows(i, "A.wav", "");
+    require(view::step_controls(i.window()).enabled && view::last_step(i.window()).empty(),
+            "cannot step from a chosen file");
+    require(i.step(), "the first step");
+    shows(i, "C.wav", "3 of 4 in Window · 1 skipped");
+    same(view::step_note(i.window()).help,
+         "Skipped, as they do not suit the track:\nB.wav: made for 44100 Hz", "the tooltip");
+    same(view::last_step(i.window()), text_of(dir / "C.wav"), "the last step");
+    // The damaged one says what is wrong, what played plays on, and the next
+    // press goes past it, either way round.
+    require(!i.step(), "a damaged file loaded");
+    shows(i, "C.wav", "3 of 4 in Window · 1 skipped");
+    same(i.window().filter_refused, "Could not load “D.wav”.", "the refusal");
+    require(view::step_controls(i.window()).enabled && i.step(), "stuck at the damaged file");
+    shows(i, "A.wav", "1 of 4 in Window");
+    require(i.window().filter_refused.empty() && !i.step(false) && i.step(false), "backwards");
+    shows(i, "C.wav", "3 of 4 in Window");
+    // Read again, it is the same place; chosen, it is not a step.
+    require(i.load(dir / "C.wav", FileLoad::reload), "Reload");
+    shows(i, "C.wav", "3 of 4 in Window");
+    require(i.load(dir / "C.wav"), "chosen again");
+    shows(i, "C.wav", "");
+    // No other one suits: it says so, and plays on.
+    const auto number = i.filter.accepted().number;
+    fs::remove(dir / "A.wav");
+    fs::remove(dir / "D.wav");
+    require(!i.step() && i.filter.accepted().number == number && i.window().filter_refused.empty(),
+            "stepped with nowhere to go");
+    shows(i, "C.wav", "2 of 2 in Window · 1 skipped");
+    // A folder that has gone is refused by its own name.
+    fs::rename(dir, root / "Moved");
+    require(!i.step(), "stepped in a folder that has gone");
+    same(i.window().filter_refused, "Could not load “Window”.", "a folder that has gone");
+    fs::rename(root / "Moved", dir);
+    require(!i.step() && i.window().step.position == 2, "not from the file again");
+    // As a project keeps the filter alone, there is no folder to step through.
+    Instance opened;
+    opened.filter.load(*read(text_of(dir / "C.wav")).state, stereo);
+    require(!opened.step() &&
+                has(view::step_controls(opened.window()).previous_help, "not the folder it came"),
+            "stepped from a project's filter: " + opened.window().step_refused);
+
+    // A folder of rates: the entry that plays among them, and its table.
+    const auto room = root / "Listening room";
+    sound(room / "Room 44k.wav", 44100, {.5f, .5f});
+    sound(room / "Room 48k.wav", 48000, {.5f, .5f}, 480);
+    sound(room / "Room 96k.wav", 96000, {.5f, .5f});
+    require(i.load(room), "the folder: " + i.report().explanation);
+    auto c = i.window();
+    same(c.filter_name, "Listening room", "the folder's name");
+    same(view::filter_description(c), "2 in → 2 out · 48000 Hz, 1 of 3 rates · 10.0 ms long",
+         "the line under the name");
+    require(
+        c.list ==
+            std::vector<HostListRow>{{"Room 44k.wav", "44100 Hz", "2 in, 2 out", "0.2 ms", false},
+                                     {"Room 48k.wav", "48000 Hz", "2 in, 2 out", "10.0 ms", true},
+                                     {"Room 96k.wav", "96000 Hz", "2 in, 2 out", "0.1 ms", false}},
+        "the table of rates");
+    require(!i.step() && has(c.step_refused, "This folder plays as one filter"),
+            "stepped from a folder of rates: " + c.step_refused);
+    same(view::watch_note(c.filter_path, c.filter_files, true), "Reloads when its files change.",
+         "the note while watched");
+    // Before the host's settings are known, none of them plays yet.
+    Instance waiting;
+    waiting.host.reset();
+    require(waiting.load(room), "the folder before the host starts");
+    c = waiting.window();
+    require(c.list.size() == 3 && std::ranges::none_of(c.list, &HostListRow::plays) &&
+                !has(view::filter_description(c), "1 of"),
+            "an entry plays before the host starts: " + view::filter_description(c));
+
+    // A folder of several filters offers to step through them, and what plays
+    // plays on until then.
+    const auto several = root / "Several";
+    for (const char* name : {"Church.wav", "Hall.wav", "Plate.wav"})
+        sound(several / name, 48000, {.5f, .5f});
+    require(!i.load(several), "several filters as one");
+    c = i.window();
+    const auto message = view::top_message(c);
+    require(message && message->action == view::WindowAction::step_through &&
+                c.several_filters == text_of(several),
+            "no offer to step through them");
+    same(message->headline, "Could not load the folder “Several” as one filter.", "the headline");
+    same(message->reason, "It holds 3 different filters: Church, Hall and Plate.", "the reason");
+    same(message->fix,
+         "Choose a folder with one filter at several rates, or step through these one at a time.",
+         "the fix");
+    require(message->cause.empty() && has(message->plays, "Still playing “"), "what plays");
+    require(i.step(true, c.several_filters), "Step Through Them");
+    shows(i, "Church.wav", "1 of 3 in Several");
+    // With nothing loaded before, too; and where none of them suits.
+    Instance empty;
+    require(!empty.load(several), "several filters as one, first");
+    c = empty.window();
+    require(c.action == view::WindowAction::step_through && !c.start &&
+                !view::step_controls(c).enabled && empty.step(true, c.several_filters),
+            "Step Through Them with nothing loaded");
+    shows(empty, "Church.wav", "1 of 3 in Several");
+    Instance slow;
+    slow.host = HostLayout{32000, 2, 2};
+    require(!slow.step(true, text_of(several)), "stepped to a filter for another rate");
+    require(has(slow.window().problem, "none of its 3 filters suits the host") &&
+                has(slow.window().cause, "Church.wav is made for 48000 Hz"),
+            "none suits: " + slow.window().problem + " " + slow.window().cause);
+}
+
 // Recent Filters keeps one path a line, and a pair or a folder is one path.
 void recent(const fs::path& root) {
     const auto dir = root / "Recent";
@@ -706,6 +876,7 @@ int main() {
         {"folders", [&] { folders(dir); }},
         {"steps", [&] { steps(dir); }},
         {"choices", [&] { choices(dir); }},
+        {"window", [&] { window(dir); }},
         {"recent", [&] { recent(dir); }},
     });
     std::error_code ec;

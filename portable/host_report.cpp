@@ -1044,6 +1044,46 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
 }
 } // namespace
 
+// EDGE-19: the list's entries; with none chosen, none of them plays.
+namespace {
+void list_rows(HostReport& r, const HostFilter& filter, bool unchosen) {
+    std::vector<int> rates;
+    for (const auto& e : *filter.list()) {
+        const bool plays = !unchosen && filter.list_entry() == &e;
+        // The one that plays as it is routed for the host (EDGE-3).
+        const auto& f = plays ? *filter.filter() : *e.filter;
+        if (std::ranges::find(rates, f.sample_rate) == rates.end())
+            rates.push_back(f.sample_rate);
+        const auto length = duration(longest_taps(f), f.sample_rate);
+        r.list.push_back({e.label, std::to_string(f.sample_rate) + " Hz",
+                          std::to_string(f.input_channels) + " in, " +
+                              std::to_string(f.output_channels) + " out",
+                          length, plays});
+    }
+    r.list_rates = rates.size();
+}
+} // namespace
+
+std::string step_refusal(const HostFilter& filter) {
+    const auto& refusal = filter.rejection();
+    if (refusal && refusal->request.step.position)
+        return {}; // A step that was refused: the next goes past it.
+    const auto& playing = filter.accepted();
+    if (!filter.filter())
+        return "Choose a filter first. These then step through the filters in its folder.";
+    if (no_filter(filter.slot()))
+        return "No filter plays, so there is no folder to step through.";
+    if (playing.source != HostFilterSource::file || playing.path.empty())
+        return "The project keeps the filter, not the folder it came from. Choose the file again "
+               "to step through its folder.";
+    if (playing.folder_hidden)
+        return "The host does not let Convolver see the other files in this folder. Choose each "
+               "with Choose Filter.";
+    if (playing.is_folder)
+        return "This folder plays as one filter, with a file for each sample rate.";
+    return {};
+}
+
 HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     reports_built.fetch_add(1, std::memory_order_relaxed);
     // PLUG-27: a chosen filter awaiting validation is not judged against a
@@ -1133,7 +1173,11 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         r.filter_path = accepted.path;
         r.filter_files = watched.files;
         r.filter_stamps = watched.stamps;
+        r.step = accepted.step;
     }
+    r.step_refused = step_refusal(filter); // EDGE-19
+    if (c && filter.list())
+        list_rows(r, filter, describe_list);
     // A refused request (not a failure found when the host started the
     // accepted filter, which names no new file). Named even while a kept
     // filter's wait is the failure shown, so a file refused then is not
@@ -1154,6 +1198,16 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         auto note = refusal_note(request, filter, playing, denied);
         r.filter_refused = std::move(note.refused);
         r.filter_playing = std::move(note.playing);
+        if (refusal->kind == HostFailureKind::several_filters) { // EDGE-19
+            r.several_filters = request.path;
+            r.action = facts.chooses_files ? "step through" : "";
+            r.filter_refused =
+                "Could not load the folder “" + file_name(request.path) + "” as one filter.";
+            // "FOLDER: the folder holds 3 different filters: ..."
+            if (const auto at = r.problem.find("he folder holds "); at != std::string::npos)
+                r.problem.replace(0, at + std::string_view("he folder").size(), "It");
+            r.cause.clear();
+        }
         if (playing)
             r.plays.clear(); // Now beside the refused file. The explanation retains both.
         auto remedy = first_remedy(*refusal, facts.host, r.fix);
@@ -1229,6 +1283,8 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     r.mix_note = c && no_filter(filter.slot()) ? no_filter_note()
                                                : mix_note(dry); // PLUG-23 (dry_signal_rule()).
     r.sample_rate = host ? host->sample_rate : 0;
+    r.host_inputs = host ? host->inputs : 0;
+    r.host_outputs = host ? host->outputs : 0;
     r.latency_waits = latency_waits(facts);
     r.latency_next_start = !facts.running && !r.latency_waits;
 

@@ -75,7 +75,9 @@ std::filesystem::path earlier_recent_files_path() {
 }
 
 namespace {
-std::vector<std::string> read_list(const std::filesystem::path& path, std::error_code& error) {
+// `repeated`: with a file a step added that is also further down.
+std::vector<std::string> read_list(const std::filesystem::path& path, std::error_code& error,
+                                   bool repeated = false) {
     std::vector<std::string> files;
     error.clear();
     auto in = detail::open_input_file(path, error);
@@ -85,7 +87,7 @@ std::vector<std::string> read_list(const std::filesystem::path& path, std::error
         throw std::runtime_error("cannot open Recent Filters" + detail::system_detail(error));
     std::string line;
     std::size_t bytes = 0;
-    while (files.size() < recent_files_kept) {
+    while (files.size() < recent_files_kept + (repeated ? 1 : 0)) {
         errno = 0;
         const int ch = std::fgetc(in.get());
         if (ch != EOF && ++bytes > max_list_bytes)
@@ -98,7 +100,8 @@ std::vector<std::string> read_list(const std::filesystem::path& path, std::error
             throw std::runtime_error("cannot read Recent Filters" + detail::system_detail(failure));
         if (!line.empty() && line.back() == '\r')
             line.pop_back();
-        if (valid_entry(line) && std::ranges::find(files, line) == files.end())
+        const auto same = std::ranges::find(files, line);
+        if (valid_entry(line) && (same == files.end() || (repeated && same == files.begin())))
             files.push_back(line);
         if (ch == EOF)
             break;
@@ -107,12 +110,12 @@ std::vector<std::string> read_list(const std::filesystem::path& path, std::error
     return files;
 }
 
-std::vector<std::string> read_recent() {
+std::vector<std::string> read_recent(bool repeated = false) {
     const auto path = recent_files_path();
     if (path.empty())
         return {};
     std::error_code missing;
-    auto files = read_list(path, missing);
+    auto files = read_list(path, missing, repeated);
     if (missing != std::errc::no_such_file_or_directory)
         return files;
     // PLUG-29: no list yet where it now belongs; take 1.2's once, saving it
@@ -172,6 +175,27 @@ bool remember_recent_file(const std::string& path) noexcept {
         files.insert(files.begin(), path);
         if (files.size() > recent_files_kept)
             files.resize(recent_files_kept);
+        return save(files);
+    } catch (const std::exception& error) {
+        recent_error(error);
+        return false;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool remember_recent_step(const std::string& path, const std::string& last) noexcept {
+    if (!valid_entry(path))
+        return false;
+    try {
+        auto files = read_recent(true);
+        if (!last.empty() && !files.empty() && files.front() == last)
+            files.erase(files.begin());
+        else // Its one entry, wherever it is, unless this run has just added it.
+            files = read_recent();
+        if (files.size() > recent_files_kept)
+            files.resize(recent_files_kept);
+        files.insert(files.begin(), path);
         return save(files);
     } catch (const std::exception& error) {
         recent_error(error);

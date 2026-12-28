@@ -8,6 +8,7 @@
 #include "core_foundation.hpp"
 #include "effect.hpp"
 #include "file_pair.hpp"
+#include "filter_set.hpp"
 #include "host_log.hpp"
 #include "presets.hpp"
 #include "utf8.hpp"
@@ -419,9 +420,17 @@ OSStatus Effect::load_file(const std::string& path, FileLoad how) {
     // them (read_filter_file()), as in VST3. PLUG-42: settled, with nothing
     // suiting playing, a single filter that does not suit is kept as a
     // preset would be, not refused. PLUG-71: read as VST3 reads it.
+    // EDGE-19: or the filter after or before the one that plays in its folder.
+    const bool step = how == FileLoad::next || how == FileLoad::previous;
+    StepStart from;
     ChosenFileCheck check;
     {
         const Locked lock(*this);
+        if (step) {
+            from = step_start(core_.filter, path);
+            if (!from.allowed)
+                return kAudioUnitErr_InvalidPropertyValue; // As the window's buttons say.
+        }
         check = chosen_file_check(core_.filter, core_.settling.check(HostRequestKind::chosen_file),
                                   known_layout());
         if (how == FileLoad::beside && !core_.filter.filter())
@@ -429,14 +438,25 @@ OSStatus Effect::load_file(const std::string& path, FileLoad how) {
     }
     // PLUG-53: a chosen .vstpreset's filter file name, shown beside the
     // preset's own name (HostState::preset_name).
-    auto chosen = read_chosen_request(path, check, sound_files());
+    auto chosen = step ? read_step(from, how == FileLoad::next, check, sound_files())
+                       : read_chosen_request(path, check, sound_files());
     auto& request = chosen.request;
     request.loaded_as(how);
     const bool beside = request.beside;
+    const std::string chosen_path = request.path;
     auto& next = chosen.state;
     const auto& why = chosen.failure;
     std::string preset_name;
     bool accepted = false;
+    if (!next && step && why.message.empty()) {
+        // No other filter to step to: the window says so, and nothing changed.
+        {
+            const Locked lock(*this);
+            core_.filter.stepped(std::move(request.step));
+        }
+        notify_status();
+        return kAudioUnitErr_InvalidPropertyValue;
+    }
     if (!next) {
         reject(why.kind, why.message, request, why.filter(), why.host);
     } else {
@@ -468,8 +488,8 @@ OSStatus Effect::load_file(const std::string& path, FileLoad how) {
     if (accepted && beside) {
         notices |= notice_present_preset;
     } else if (accepted) {
-        const auto name = preset_name.empty() ? detail::chosen_name(path) : preset_name;
-        if (const auto present = cf_string(name.empty() ? path : name)) {
+        const auto name = preset_name.empty() ? detail::chosen_name(chosen_path) : preset_name;
+        if (const auto present = cf_string(name.empty() ? chosen_path : name)) {
             static_cast<void>(NewCustomPresetSet(AUPreset{-1, present.get()}));
             notices |= notice_present_preset;
         }

@@ -37,6 +37,11 @@ std::vector<std::string> recent_files() noexcept;
 // at once can lose one of the two new entries. A path holding a line break
 // is not kept. Returns whether the list was saved.
 bool remember_recent_file(const std::string& path) noexcept;
+// EDGE-19: the same for a file reached by stepping through its folder, in
+// place of `last`, the one the step before reached (empty for the first), so
+// that a run of steps leaves one entry. A file already further down the list
+// keeps its place there in case the run goes on.
+bool remember_recent_step(const std::string& path, const std::string& last) noexcept;
 // Empties the list (the Choose Filter menu's Clear Recent). Returns whether it was saved.
 bool forget_recent_files() noexcept;
 } // namespace convolver

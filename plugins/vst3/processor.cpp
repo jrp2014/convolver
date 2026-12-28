@@ -7,6 +7,7 @@
 #include "convolver/io.hpp"
 #include "convolver_sdk.hpp"
 #include "editor.hpp"
+#include "filter_set.hpp"
 #include "host_log.hpp"
 #include "host_report_text.hpp"
 #include "pluginterfaces/base/ibstream.h"
@@ -988,7 +989,8 @@ bool Processor::load_file(const ChosenLoad& chosen, LoadAnswer& answer) {
         }
     }();
     if (!accepted) {
-        refused();
+        if (!answer.nowhere)
+            refused();
         return false;
     }
     return true;
@@ -1008,9 +1010,22 @@ bool Processor::install_chosen(const ChosenLoad& load, LoadAnswer& answer) {
     // PLUG-26: a Convolver .vstpreset too. PLUG-53: a chosen .vstpreset's
     // filter file name, shown beside the preset's own name
     // (HostState::preset_name).
-    auto chosen = read_chosen_request(load.path, check, *files_);
+    // EDGE-19: or the filter after or before it in its folder.
+    const bool step = load.how == FileLoad::next || load.how == FileLoad::previous;
+    const auto from = step ? step_start(core_.filter, load.path) : StepStart{};
+    if (step && !from.allowed) { // As the window's buttons say.
+        answer.nowhere = true;
+        return false;
+    }
+    auto chosen = step ? read_step(from, load.how == FileLoad::next, check, *files_)
+                       : read_chosen_request(load.path, check, *files_);
     if (!chosen.state) {
         const auto& why = chosen.failure;
+        if (step && why.message.empty()) {
+            core_.filter.stepped(std::move(chosen.request.step));
+            answer.nowhere = true;
+            return false;
+        }
         core_.filter.reject(why.kind, why.message, chosen.request, why.filter(), why.host);
         return false;
     }
