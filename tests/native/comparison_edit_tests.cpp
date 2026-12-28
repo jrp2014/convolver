@@ -7,6 +7,7 @@
 #include "comparison_edit.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
+#include "host_report_codec.hpp"
 #include "pair_instance.hpp"
 #include "require.hpp"
 #include "response_view.hpp"

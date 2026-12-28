@@ -6,6 +6,8 @@
 #include "core_foundation.hpp"
 #include "effect.hpp"
 #include "host_log.hpp"
+#include "host_report_codec.hpp"
+#include "host_report_text.hpp"
 #include "response_codec.hpp"
 #include <AudioToolbox/AudioUnitUtilities.h>
 #include <algorithm>

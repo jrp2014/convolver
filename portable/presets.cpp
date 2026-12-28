@@ -4,7 +4,7 @@
 #include "bounded_read.hpp"
 #include "bytes.hpp"
 #include "file.hpp"
-#include "host_report.hpp"
+#include "host_report_text.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <array>

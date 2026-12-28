@@ -34,6 +34,7 @@
 #endif
 #include "host_log.hpp"
 #include "host_report.hpp"
+#include "host_report_codec.hpp"
 #include "kernel_faults.hpp"
 #include "linux_host.hpp"
 #include "messages.hpp"
