@@ -82,8 +82,9 @@ are optional: a host may leave them unconnected, and the audio is the same.
 
 Load failed stays shown until a filter loads successfully, also after the
 host reactivates the plug-in. Mismatch means nothing failed: Convolver has
-kept a filter that does not fit the session's rate or channels, and plays
-silence until you open the session with ones that suit it
+kept a filter that does not fit the session's rate or the plug-in's channels,
+and plays silence. Choose a filter that fits, open the session at the kept
+filter's rate, or use the Convolver plug-in with its channel counts
 ([when a filter does not fit](plugin-filters.md#when-a-filter-does-not-fit)).
 Loading is shown while the newest file choice
 is being loaded. While a new Latency is applied, the filter plays on and

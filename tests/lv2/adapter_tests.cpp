@@ -2699,7 +2699,7 @@ void estimate_offline(host::World& world, const fs::path& work) {
           "estimate offline: Estimated played Clip-safe's level, " + std::to_string(cold.back()));
 }
 
-// DIAG-10 (jrp, 21 November 2026): the status port keeps its five values.
+// DIAG-10 (jrp, 21 November 2026): a pending setting has no value on the status port.
 // With a filter playing, a Latency being applied leaves it at Active, as the
 // filter plays on, and the host's log says what is happening. The worker
 // pauses there, after logging. A new Gain mode plays at once (PLUG-87).
