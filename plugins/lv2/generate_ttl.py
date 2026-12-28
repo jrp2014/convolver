@@ -54,6 +54,8 @@ LATENCIES = [0, 64, 128, 256, 512, 1024, 2048, 4096]
 # PLUG-10's Gain modes, as in convolver/host.hpp's GainMode and gain_mode_name.
 # DIAG-28: as gain_mode_label() names them.
 GAIN_MODES = [(0, 'Manual'), (1, 'Auto (Estimated)'), (2, 'Clip-safe (Static)')]
+# EDGE-4: which filter of a saved bank plays, as in plugin.hpp's filter_slot_port().
+FILTER_SLOTS = [(0, 'As saved')] + [(i + 1, letter) for i, letter in enumerate('ABCDEFGH')]
 
 
 def lv2_version(major, minor, patch):
@@ -225,6 +227,7 @@ def plugin(base, layout, vendor, version):
     # PLUG-44: the same names as the other formats' Latency values.
     latency_points = ' ,\n'.join(f'\t\t\t[ rdfs:label "{frames} frames" ; rdf:value {frames} ]' for frames in LATENCIES)
     mode_points = ' ,\n'.join(f'\t\t\t[ rdfs:label "{name}" ; rdf:value {value} ]' for value, name in GAIN_MODES)
+    slot_points = ' ,\n'.join(f'\t\t\t[ rdfs:label "{name}" ; rdf:value {value} ]' for value, name in FILTER_SLOTS)
     # DIAG-26: with unequal counts there is no dry signal, so Mix does nothing;
     # with equal ones the filter's routes decide (PLUG-130).
     mix_comment = (
@@ -243,6 +246,10 @@ def plugin(base, layout, vendor, version):
         'started the plug-in. They clip where the audio becomes fixed point: lower Gain or choose '
         f'Gain mode {GAIN_MODES[2][1]}. Gain does not reach the unfiltered input that bypass or a Mix '
         'below 100% plays: if that is over full scale, lower the level coming into the plug-in.'
+    )
+    slot_comment = (
+        'Which filter plays, for a preset or project that holds several to compare. As saved plays the one it was '
+        'saved with. Choosing an empty slot changes nothing.'
     )
     settings = [
         f"""\t[
@@ -320,6 +327,21 @@ def plugin(base, layout, vendor, version):
 \t\tlv2:portProperty lv2:integer , lv2:connectionOptional ;
 \t\tlv2:minimum 0 ;
 \t\tlv2:maximum {MOST_OVERS}
+\t]""",
+        # EDGE-4, optional too. "As saved" by default, as a host hands over every
+        # port's value whether or not anyone chose it.
+        f"""\t[
+\t\ta lv2:ControlPort , lv2:InputPort ;
+\t\tlv2:index {first_setting + 6} ;
+\t\tlv2:symbol "filter_slot" ;
+\t\tlv2:name "Filter Slot" ;
+\t\trdfs:comment "{slot_comment}" ;
+\t\tlv2:portProperty lv2:integer , lv2:enumeration , lv2:connectionOptional ;
+\t\tlv2:default {FILTER_SLOTS[0][0]} ;
+\t\tlv2:minimum {FILTER_SLOTS[0][0]} ;
+\t\tlv2:maximum {FILTER_SLOTS[-1][0]} ;
+\t\tlv2:scalePoint
+{slot_points}
 \t]""",
     ]
     ports = ' ,\n'.join(control + audio_ports(base, layout, 3) + atoms + settings)

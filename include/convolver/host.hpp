@@ -355,12 +355,6 @@ bool storable_preset_name(std::string_view name) noexcept;
 inline constexpr std::size_t max_host_state_bytes = 64U * 1024 * 1024;
 // The newest version of the state the plug-ins and convolver-preset read.
 inline constexpr std::uint32_t plugin_state_version = 7;
-// EDGE-4: whether a decoder refuses as newer a bank that this version does not
-// play (plays_bank()), or reads every one.
-enum class HostBanks { refuse, read };
-// EDGE-4: whether this version plays the bank: one filter, or two to compare,
-// in any slots; either may be No filter. Three or more come with what chooses them.
-bool plays_bank(const HostBank&) noexcept;
 // Whether a saved state can hold it, as storable_host_list().
 bool storable_host_bank(const HostBank&, bool validated = false);
 // PLUG-13: the room a filter's state keeps free for the settings, more than
@@ -424,14 +418,13 @@ bool storable_host_list(const HostList&, bool validated = false);
 // Throws NewerHostState for state from a newer Convolver, std::length_error
 // above the size limit, and std::invalid_argument for anything else malformed.
 // `banks`: a bank is NewerHostState too, unless the caller plays one.
-HostState decode_host_state(std::span<const std::byte>, HostBanks banks = HostBanks::refuse);
+HostState decode_host_state(std::span<const std::byte>);
 // PERF-53: a state of `size` bytes read through `read`, which fills each
 // span it is given with the next bytes or throws (a truncated stream), so
 // a stream is decoded without first holding all of it. Refuses what the
 // other overload refuses; it may stop reading at the first fault.
 using HostStateRead = std::function<void(std::span<std::byte>)>;
-HostState decode_host_state(std::size_t size, const HostStateRead& read,
-                            HostBanks banks = HostBanks::refuse);
+HostState decode_host_state(std::size_t size, const HostStateRead& read);
 // PLUG-58 (jrp's review of 7bd024f, §2.2): what a saved state says before
 // its filter, for a reader that needs only that (a VST3 controller restored
 // off the UI thread keeps only the settings and bypass). `filter` says
@@ -458,8 +451,7 @@ inline constexpr std::size_t host_state_header_bytes = 4224;
 // host_state_header_bytes (or the whole state, when shorter). Throws as
 // decode_host_state() does for the same parts, and for bytes after the
 // header of a state without a filter.
-HostStateHeader decode_host_state_header(std::span<const std::byte> start, std::size_t size,
-                                         HostBanks banks = HostBanks::refuse);
+HostStateHeader decode_host_state_header(std::span<const std::byte> start, std::size_t size);
 // Host state with a version this build does not read; what() explains.
 class NewerHostState : public std::invalid_argument {
   public:
@@ -527,14 +519,16 @@ struct HostPlayback {
     // PLUG-10: what Estimated and Clip-safe play for this filter
     // (HostFilter fills them in from the accepted filter's filter_gains()).
     FilterGains gains;
-    // PLUG-38: HostFilter::load() found `filter` to be the one it had
-    // accepted and was playing, compared in full, so an adapter may keep the
-    // processor and its history (HostProcessor::keep()) instead of replacing
-    // it. False everywhere else, and for a session the host is opening
-    // (HostRequestKind::session), which keeps nothing from before.
-    bool playing = false;
-    // EDGE-4: the same for the filter it was compared with (`partner`).
-    bool compared = false;
+    // EDGE-4: the filter's slot, 0 (A) to 7 (H), which HostProcessor::select()
+    // names; each filter of a playback has its own.
+    std::size_t slot = 0;
+    // PLUG-38, EDGE-4: HostFilter::load() found `filter`, compared in full, to
+    // be one it had accepted and held in this slot, perhaps another than
+    // `slot`, so an adapter may keep the processor and its history
+    // (HostProcessor::keep()) instead of replacing it. Empty everywhere else,
+    // and for a session the host is opening (HostRequestKind::session), which
+    // keeps nothing from before.
+    std::optional<std::size_t> held{};
     // EDGE-3, PLUG-57: 0, or the number of channels a filter with one input
     // and one output plays on, each through the filter (on_each_channel()).
     // `filter` stays the accepted one, shared; a processor lays it out only
@@ -576,6 +570,18 @@ struct HostPlayback {
     // the moment it is chosen; it has no partner of its own. Null for one
     // filter alone.
     std::shared_ptr<const HostPlayback> partner{};
+    // EDGE-4: with a partner, the other filters of a bank. Each is prepared to
+    // be selected, and hears nothing until then.
+    std::vector<HostPlayback> idle{};
+    // EDGE-4: one of `idle` that is not prepared, for its size or because it
+    // does not suit the host. It takes part in Match levels and cannot be
+    // selected.
+    bool unprepared = false;
+    // EDGE-4: whether the host may select it (HostProcessor::host_select()).
+    bool offered = false;
+    // EDGE-4: HostProcessor::requests() when HostFilter::load() began. A slot
+    // selected since then stays selected.
+    std::optional<std::uint64_t> asked{};
     // EDGE-4: what the user left of a comparison. It plays at `settings`, if any
     // come with it, from its first frame and before the adapter gives them, so
     // its level never jumps; the filter that goes keeps its own.
@@ -962,8 +968,8 @@ struct HostChange {
     std::optional<bool> bypass;
 };
 
-// EDGE-4: how much later the filter compared arrives than the one that plays,
-// and what was compared, so that nothing is worked out twice.
+// EDGE-4: how much later a filter of a bank, `other`, arrives than the bank's
+// first, and what was compared, so that nothing is worked out twice.
 struct HostLag {
     std::shared_ptr<const Configuration> first{}, other{};
     HostLayout host{};
@@ -979,13 +985,25 @@ struct HostSideLevel {
         return gain_db ? std::optional(*gain_db + offset_db + match_db) : std::nullopt;
     }
 };
+// What a bank's filters play at, by their order in HostFilter::levels().
+using HostLevels = std::array<HostSideLevel, max_bank_slots>;
+// EDGE-4: whether the host may switch a bank (HostFilter::host_switching()):
+// the sizes that decide, which nothing but its filters and the host's channels
+// change, and why not when it may not.
+struct HostSwitching {
+    std::uint64_t prepared_bytes = 0, taps = 0; // Of every slot together.
+    Advice refused{};
+    bool on = false;
+};
+inline constexpr std::uint64_t max_switched_bytes = std::uint64_t(256) << 20;
+inline constexpr std::uint64_t max_switched_taps = 6'000'000;
 // EDGE-4: the comparison the user last removed a filter from.
 struct HostPutBack {
     std::shared_ptr<const HostBank> bank;
-    std::string preset;                 // Its own name.
-    HostSettings settings;              // From before.
-    std::array<HostRequest, 2> sources; // Of the filter that played, and its partner's.
-    std::uint32_t removed = 0;          // Its letter.
+    std::string preset;                              // Its own name.
+    HostSettings settings;                           // From before.
+    std::array<HostRequest, max_bank_slots> sources; // Of each slot's filter.
+    std::uint32_t removed = 0;                       // Its letter.
 };
 
 // ROBUST-8: what HostFilter::activation() found for the host, which
@@ -1002,19 +1020,19 @@ struct HostActivation {
     // when nothing in the list fits or no list is kept.
     std::optional<std::size_t> entry;
     bool true_stereo = false;
-    // EDGE-4: what the start worked out for the two filters compared, the one
-    // that plays first; empty for one alone.
+    // EDGE-4: what the start worked out for a bank: for the one that plays, its
+    // partner and the others in turn; empty for one filter alone.
     struct Side {
         std::optional<std::size_t> entry; // As `entry` above.
         bool true_stereo = false;
         HostLoudness loudness{};       // Of what plays.
         std::uint32_t timed_entry = 0; // HostSlotHead::entry.
         double delay_ms = 0;
-        Advice unsuited{}; // HostFilter::partner_unsuited().
+        Advice unsuited{}; // HostFilter::unsuited().
+        HostLag lag{};
     };
     std::vector<Side> compared{};
     bool delays_known = false;
-    HostLag lag{};
 };
 
 // PERF-16: how long HostFilter::load() spent in each stage on the thread
@@ -1094,6 +1112,37 @@ class HostFilter {
     const Advice& partner_unsuited() const noexcept {
         return partner_ ? partner_->unsuited : held_.unsuited; // Only a partner has one.
     }
+    // EDGE-4: the other filters of a bank, in letter order: every one that is
+    // neither filter() nor partner().
+    std::size_t others() const noexcept {
+        return others_.size();
+    }
+    const HostSlotHead& other(std::size_t i) const noexcept {
+        return others_[i].slot;
+    }
+    // The slot with this letter, whichever filter() or partner() it is, or
+    // null; and why its filter cannot play on the host as last checked.
+    const HostSlotHead* slot(std::uint32_t letter) const noexcept;
+    const Advice& unsuited(std::uint32_t letter) const noexcept;
+    // EDGE-4: whether the host's own controls may switch the bank on `host`:
+    // every slot is then prepared inside the load. Decided from sizes alone, so
+    // a bank qualifies or not the same way on every machine and in every
+    // render. Off, with no reason, for one filter alone.
+    HostSwitching host_switching(const HostLayout& host) const;
+    // EDGE-4, under the adapter's control lock: takes over which filter plays
+    // from `processor`, where the host's own controls switch it. Every control
+    // call does this first, so that what is saved, shown and edited is what is
+    // heard. `asked`: the slot the host's control is at, if it has said. With no
+    // processor that one is taken here, where the host may choose it. Returns
+    // whether another filter plays; if memory runs out nothing changes, and the
+    // next call tries again.
+    bool follow(const HostProcessor* processor, const std::optional<HostLayout>& host,
+                std::optional<std::uint32_t> asked) noexcept;
+    // EDGE-4: the slot the host's control is at where that cannot play, so what
+    // played goes on; none where it can. slot_refusal() says why.
+    const std::optional<std::uint32_t>& refused_slot() const noexcept {
+        return refused_slot_;
+    }
     // Which slot plays, its partner, and what is matched.
     const HostBankHead& comparison() const noexcept {
         return comparison_;
@@ -1106,10 +1155,11 @@ class HostFilter {
     // Match timing; none without a partner, before the host's configuration is
     // known, or when the two share no route or cannot play there.
     std::optional<double> partner_lag_ms() const noexcept;
-    // What filter() and partner() play at under `settings`, as the processor
-    // works it out; the second is empty without a partner.
-    std::array<HostSideLevel, 2> levels(const HostSettings& settings,
-                                        std::size_t inputs) const noexcept;
+    // How far apart the first and the last of all the filters arrive, as above.
+    double widest_lag_ms() const;
+    // What filter(), partner() and the others play at under `settings`, as the
+    // processor works it out; empty past the last.
+    HostLevels levels(const HostSettings& settings, std::size_t inputs) const noexcept;
     // Why No filter cannot be compared with filter(), or where it is one of the
     // two, cannot play; empty when it can.
     Advice no_filter_refusal() const;
@@ -1437,6 +1487,9 @@ class HostFilter {
 
   private:
     void touch() noexcept;
+    // EDGE-4: follow()'s steps.
+    bool follow_slots(std::size_t plays, std::optional<std::size_t> beside,
+                      const std::optional<HostLayout>& host) noexcept;
     // EDGE-20: makes `next` outputs(), for the processor that plays too, if
     // the instance could still be saved; otherwise says why not.
     Advice take_outputs(HostOutputs next, HostProcessor* playing);
@@ -1461,8 +1514,10 @@ class HostFilter {
         std::shared_ptr<const Configuration> filter; // filter()
         double peak = 0;                             // filter_peak()
         std::size_t tail = 0;                        // filter_tail()
-        FilterGains gains;                           // gains()
-        std::uint64_t identity = 0;                  // filter_identity()
+        // EDGE-4, for host_switching(): what it takes prepared, and its taps.
+        std::uint64_t bytes = 0, taps = 0;
+        FilterGains gains;          // gains()
+        std::uint64_t identity = 0; // filter_identity()
         // PERF-47: the figure cache's keyed hash of `filter`, beside identity.
         std::uint64_t keyed = 0;
         bool silent = false; // filter_plays_silence()
@@ -1489,7 +1544,7 @@ class HostFilter {
         }
     };
     // EDGE-4: a filter this instance holds, in a slot of its own: the one that
-    // plays or its partner().
+    // plays, its partner() or another of the bank.
     struct HeldFilter {
         // The filter or, of a list kept whole, the entry chosen last.
         AcceptedFilter chosen;
@@ -1501,8 +1556,9 @@ class HostFilter {
         HostSlotHead slot;
         // Of the filter, or of each entry; empty without a filter.
         std::vector<HostLoudness> loudness;
-        Advice unsuited;  // partner_unsuited().
-        HostRequest from; // partner_accepted().
+        Advice unsuited;  // unsuited(), but for the one that plays.
+        HostRequest from; // partner_accepted(), likewise.
+        HostLag lag{};    // Behind the bank's first filter.
         void take(std::size_t entry_, bool true_stereo_) noexcept;
         // No filter: `chosen` is the input unchanged, for the host's channels.
         bool none() const noexcept {
@@ -1511,8 +1567,10 @@ class HostFilter {
     };
     HeldFilter held_;
     std::optional<HeldFilter> partner_;
+    std::vector<HeldFilter> others_; // In letter order; only with a partner.
     HostBankHead comparison_;
-    HostLag lag_; // Empty for one filter alone.
+    std::optional<std::uint64_t> asked_; // HostPlayback::asked, as follow() last saw it.
+    std::optional<std::uint32_t> refused_slot_;
     std::optional<HostPutBack> put_back_;
     std::uint64_t filters_number_ = 0;
     HostRequest accepted_; // The request that supplied held_.chosen.filter (or the saved failure).
@@ -1553,26 +1611,29 @@ class HostFilter {
     std::shared_ptr<const HostBank> in_its_slot(HostState&, const HostRequest&) const;
     // Whether what is held needs a bank to be saved.
     bool in_a_bank() const noexcept;
-    // Chooses what `other` plays on `host` beside `one`, or says why nothing,
-    // and of which kind that is.
-    static HostFailureKind fit_partner(HeldFilter& other, const HeldFilter& one,
-                                       const HostLayout& host, const char* name);
-    // Says which filters of a playback() for `one` and `other` play already
-    // (HostPlayback::playing, compared).
-    void mark_held(HostPlayback&, const HeldFilter& one, const HeldFilter* other,
-                   const HostLayout&) const;
-    // Measures what comparing the two needs and no state gave: the loudness of
-    // each, their lag and, for Match timing, their delays. `timed`: both suit
+    // Chooses what `other` plays on `host`, or says why nothing, and of which
+    // kind that is. `beside_dry`: every filter beside it has a dry signal.
+    static HostFailureKind fit_other(HeldFilter& other, bool beside_dry, const HostLayout& host,
+                                     const char* name);
+    // Says which filters of a playback() this instance holds already
+    // (HostPlayback::held). `all`: they, in its order.
+    void mark_held(HostPlayback&, std::span<const HeldFilter* const> all, const HostLayout&) const;
+    // Measures what comparing filters needs and no state gave: the loudness of
+    // each, their lags and, for Match timing, their delays. `timed`: all suit
     // the host.
-    static void compare(HeldFilter& one, HeldFilter& other, HostBankHead&, HostLag&,
-                        const HostLayout&, bool timed);
+    static void compare(std::span<HeldFilter* const> all, HostBankHead&, const HostLayout&,
+                        bool timed);
     // The loudness of a held filter on `inputs` channels, or none.
     static std::optional<double> level_db(const HeldFilter&, std::size_t inputs) noexcept;
+    // host_switching() for these.
+    static HostSwitching switching(std::span<const HeldFilter* const> all, const HostLayout&);
+    // Every filter held: the one that plays, its partner, then the others.
+    template <class Self> static auto all_of(Self& self);
     // What a held filter plays: silence, at the filter's gain, unless it
     // `suits` the host.
     static HostPlayback side(const HeldFilter&, const HostBankHead&, const HostLayout&, bool suits);
-    // Both, or `one` alone.
-    static HostPlayback playback(const HeldFilter& one, bool one_suits, const HeldFilter* other,
+    // The whole bank, the one that plays first, or that alone.
+    static HostPlayback playback(std::span<const HeldFilter* const> all, bool one_suits,
                                  const HostBankHead&, const HostLayout&);
     // The fault records: why the newest request was refused (or the saved
     // failure it restored), and why the last start does not play, which is
@@ -1797,36 +1858,57 @@ class HostProcessor {
     // newer filter plays at once), so a filter published before audio resumes
     // is installed directly.
     //
-    // EDGE-4: a processor can hold a second filter, in slot 1 beside slot 0's,
-    // to compare the two. Both then hear everything all the time, at twice the
-    // work, and one plays. replace() fills or replaces a slot; the slot that
-    // plays is replaced as above, and the other without a change to what
-    // plays. It is heard once it has heard its whole declared tail, however
-    // long, so that the comparison is fair.
+    // EDGE-4: a processor can hold a bank of up to eight filters, in slots 0 to
+    // 7, to compare them. The one that plays and the one it is compared with
+    // hear everything all the time, at twice the work; the others are
+    // prepared and idle. replace() fills or replaces a slot; the slot that
+    // plays is replaced as above, and another without a change to what plays.
+    // It is heard once it has heard its whole declared tail, however long, so
+    // that the comparison is fair.
     //
     // Without a slot, a playback is all there is to play: the filter to be
-    // heard, with its partner. A filter it says is held already
-    // (HostPlayback::playing and compared) keeps its engine where the other
-    // allows it, and a slot it says nothing of is emptied.
+    // heard, with its partner and the rest of its bank. A filter it says is held
+    // already (HostPlayback::held) keeps its engine where the others allow it,
+    // and a slot it does not name is emptied.
     void replace(const HostPlayback&);
     void replace(const HostPlayback&, std::size_t slot);
     // EDGE-4, any thread: the filter in `slot` plays from the audio thread's
     // next call, crossfading over 5.33 ms, or once it has heard its tail
-    // (waiting_frames()). The newest request wins: one during that wait takes
-    // its place, or cancels it by asking for the filter that plays, and one
-    // during a crossfade starts at the frame after it. False, and nothing
-    // changes, for an empty slot.
+    // (waiting_frames()). The one compared does so at once. An idle one first
+    // hears the last of the input, which a processor that holds one keeps, at
+    // 16 times the speed it goes on: a tail of 65,536 frames then takes 4,370,
+    // the same number in every render, and it plays as if it had always run.
+    // The one that played is what it is compared with from then on. The newest
+    // request wins: one during that wait takes its place, or cancels it by
+    // asking for the filter that plays, and one during a crossfade starts at the
+    // frame after it. False, and nothing changes, for an empty slot.
     bool select(std::size_t slot) noexcept;
+    // EDGE-4, audio thread: the same for the host's own controls, which may
+    // select only what was prepared for them (HostPlayback::offered).
+    bool host_select(std::size_t slot) noexcept;
+    // EDGE-4, any thread: how many requests for a slot there were so far, and
+    // the slot asked for last.
+    std::uint64_t requests() const noexcept;
+    std::size_t chosen_slot() const noexcept;
+    // EDGE-4, control thread, serialized with replace() and publish(): the slot
+    // to be heard and the one it is compared with, as select() leaves them.
+    struct Slots {
+        std::size_t plays;
+        std::optional<std::size_t> beside;
+        bool operator==(const Slots&) const = default;
+    };
+    Slots slots() const noexcept;
     // EDGE-4, control thread, serialized with replace() and publish(): empties
-    // a slot; the other plays on, or takes over as if selected. False, and no
-    // change, for an empty slot or the only filter.
+    // a slot; if it played, the one it is compared with takes over as if
+    // selected. False, and no change, for an empty slot or the only filter.
     bool remove(std::size_t slot) noexcept;
     // EDGE-4, any thread: the slot heard now.
     std::size_t playing_slot() const noexcept;
-    // EDGE-4, any thread: Match levels. While on, with two filters that have a
-    // loudness, the one that would be louder at its gain is turned down to
-    // the other: each keeps its own through a crossfade, and the match follows
-    // Gain and Gain mode at the same frame. Ramps over 1.33 ms.
+    // EDGE-4, any thread: Match levels. While on, every filter held that has a
+    // loudness is turned down to the one that is quietest at its gain, idle or
+    // not, so that changing the partner changes no level. Each keeps its own
+    // through a crossfade, and the match follows Gain and Gain mode at the same
+    // frame. Ramps over 1.33 ms.
     void set_match_levels(bool) noexcept;
     // replace() in two steps, so an adapter can check between them that the
     // request is still the newest (LV2-2). prepare() builds and plans the
@@ -1930,24 +2012,23 @@ class HostProcessor {
     // Control thread, serialized with set_outputs().
     void set_never_unfiltered(bool, std::uint64_t after = 0) noexcept;
     // PLUG-38, control thread, serialized with replace() and publish(): for a
-    // `playback` whose `playing` says HostFilter found its filter to be the
-    // one this processor already plays, and a processor that has counted no
-    // faults since the last clear_faults(), passes its gains to
-    // update_gains() and returns true: the filter plays on with its history,
-    // and settings applied afterwards ramp as usual. Otherwise changes
+    // playback whose filters HostFilter found to be ones this processor holds
+    // (HostPlayback::held), and a processor that has counted no faults since the
+    // last clear_faults(), passes their gains and levels to update_gains() and
+    // update_level() and returns true: the filter plays on with its history,
+    // and settings applied afterwards ramp as usual. The one to be heard is
+    // selected, as by select(), the one to compare runs beside it, and a slot
+    // the playback does not name is emptied (EDGE-4). Otherwise changes
     // nothing and returns false, and the adapter calls replace(). Adapters
     // call it where a restored state or preset may hold the filter already
     // playing (docs/develop/plugin-contract.md#scope-of-each-change). Does
     // not allocate or block.
-    // EDGE-4: without a slot, for all there is to play: true when every filter
-    // it names is held (HostPlayback::playing, compared), so the one to be
-    // heard is selected, as by select(), and a slot it does not name emptied.
-    // It refuses to change which one plays when `playback` changes a level or
-    // brings settings other than those in use: they would act on the one that
-    // plays now, until the other is heard. Nor does it change anything while
-    // a filter waits.
+    // EDGE-4: it refuses to change which one plays when `playback` changes a
+    // level or brings settings other than those in use: they would act on the
+    // one that plays now, until the other is heard. Nor does it change anything
+    // while a filter waits. HostPlayback::left_alone allows both, as what is left
+    // of a comparison keeps its level.
     bool keep(const HostPlayback& playback) noexcept;
-    bool keep(const HostPlayback& playback, std::size_t slot) noexcept;
     // PLUG-39: what an install callback does with what HostFilter::load()
     // gives it: keep() when it can, otherwise replace(), which may throw.
     void play(const HostPlayback& playback);

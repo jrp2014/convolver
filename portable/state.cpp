@@ -917,13 +917,9 @@ template <class Slot> bool plain(const HostBankHead& bank, const std::vector<Slo
     return slots.size() == 1 && bank == HostBankHead{} &&
            s == plain_slot(s.kind == HostSlotHead::Kind::list);
 }
-// EDGE-4: what a processor holds: one filter, or two to compare.
-template <class Slots> bool played(const Slots& slots) noexcept {
-    return std::size(slots) <= 2;
-}
 // Everything before the filter, or version 7's output settings, for both
 // decoders.
-HostStateHeader read_header(Reader& r, HostBanks banks) {
+HostStateHeader read_header(Reader& r) {
     constexpr auto version = plugin_state_version;
     if (r.word() != magic)
         throw std::invalid_argument("it was not saved by Convolver");
@@ -993,19 +989,16 @@ HostStateHeader read_header(Reader& r, HostBanks banks) {
         header.never_unfiltered = (flags & never_unfiltered_ticked) != 0;
     if (flags & slots_flag)
         read_slots(r, header);
-    if (banks == HostBanks::refuse && !played(header.slots)) // Before a filter is read.
-        throw detail::AdvisedError<NewerHostState>(detail::newer_bank());
     return header;
 }
 } // namespace
-HostStateHeader decode_host_state_header(std::span<const std::byte> start, std::size_t size,
-                                         HostBanks banks) {
+HostStateHeader decode_host_state_header(std::span<const std::byte> start, std::size_t size) {
     if (size > max_host_state_bytes)
         throw std::length_error(too_large());
     if (start.size() > size)
         throw std::invalid_argument("host state header beyond the state");
     Reader r{start.first(std::min(start.size(), host_state_header_bytes))};
-    auto header = read_header(r, banks);
+    auto header = read_header(r);
     // With no filter the state ends with its header, as decode_host_state()
     // requires.
     const auto read = std::min(start.size(), host_state_header_bytes) - r.left;
@@ -1138,8 +1131,8 @@ void read_version_7(Reader& r, HostStateHeader& header, HostState& state) {
     else
         state.list = bank.slots.front().list;
 }
-HostState decode(Reader& r, HostBanks banks) {
-    auto header = read_header(r, banks);
+HostState decode(Reader& r) {
+    auto header = read_header(r);
     HostState state;
     state.bypass = header.bypass;
     state.failed = header.failed;
@@ -1156,20 +1149,17 @@ HostState decode(Reader& r, HostBanks banks) {
     return state;
 }
 } // namespace
-bool plays_bank(const HostBank& bank) noexcept {
-    return played(bank.slots);
-}
-HostState decode_host_state(std::span<const std::byte> bytes, HostBanks banks) {
+HostState decode_host_state(std::span<const std::byte> bytes) {
     if (bytes.size() > max_host_state_bytes)
         throw std::length_error(too_large());
     Reader r{bytes};
-    return decode(r, banks);
+    return decode(r);
 }
-HostState decode_host_state(std::size_t size, const HostStateRead& read, HostBanks banks) {
+HostState decode_host_state(std::size_t size, const HostStateRead& read) {
     if (size > max_host_state_bytes)
         throw std::length_error(too_large());
     Reader r{{}, &read, size};
-    return decode(r, banks);
+    return decode(r);
 }
 // In state.cpp, beside the codec it matches, so the state's fuzz target
 // needs nothing of HostFilter (CI-34).

@@ -371,8 +371,8 @@ void StreamControl::remove(State& state, std::size_t slot) {
     alone.level_db = held.level_db; // For the next filter beside it.
     alone.match_levels = true;
     alone.offset_db = held.offset_db;
-    alone.playing = kept == state.plays;
-    alone.compared = !alone.playing;
+    alone.slot = kept;
+    alone.held = kept;
     alone.left_alone = true;
     state.slots[slot].reset();
     state.plays = kept;
@@ -407,8 +407,7 @@ void StreamControl::begin_block() noexcept {
         processor_.keep(*left_alone_);
         settled_ = std::exchange(left_alone_, std::nullopt);
         settled_->settings.reset();
-        settled_->playing = true;
-        settled_->compared = settled_->left_alone = false;
+        settled_->left_alone = false;
     }
     if (replacement_) {
         processor_.publish(std::move(*replacement_));

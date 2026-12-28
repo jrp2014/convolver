@@ -498,6 +498,9 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
             take(silent);
         else if (host && !filter.notice().empty())
             take(filter.notice());
+        // EDGE-4
+        if (filter.refused_slot())
+            detail::append(m.note, detail::as_sentence(slot_refusal(filter)));
         // DIAG-40: a filter that plays no sound, with Mix letting the dry
         // signal through, is Active, not Silent: the message says so.
         if (status == HostStatus::active && filter.filter() &&
@@ -994,11 +997,7 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
         auto& side = to.sides[(plays.letter < other->letter) == (i == 0) ? 0 : 1];
         side.letter = slot.letter;
         side.none = no_filter(slot);
-        side.title = slot_title(slot);
-        // A filter that came from a preset, or a project without its name.
-        if (!i && !side.none && slot.name.empty() && slot.source.empty())
-            if (auto name = filter_file_name(filter.accepted()); !name.empty())
-                side.title = std::move(name);
+        side.title = held_title(filter, slot);
         side.plays = i == 0;
         side.reference = slot.reference;
         side.silent = !levels[i].level_db;
@@ -1209,6 +1208,10 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
                                                       : filter_reference(accepted));
     if (auto words = comparison_words(filter); !words.empty()) // EDGE-4.
         r.reference.emplace_back("Comparison", std::move(words));
+    if (host && filter.partner())
+        r.reference.emplace_back("Host switching", host_switching_words(filter, *host));
+    for (std::uint32_t letter = 0; letter < max_bank_slots; ++letter)
+        r.slot_labels[letter] = slot_label(filter, letter);
     // EDGE-1: which of a list's entries this start chose, and how many the
     // list keeps, so names that repeat can be told apart.
     if (unchosen)

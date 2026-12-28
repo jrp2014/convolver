@@ -2206,6 +2206,95 @@ void pair_state() {
     reopened.uninitialize();
 }
 
+// EDGE-4: Filter Slot switches a bank from the next render on, crossfaded, and
+// names its filters. A slot that cannot be chosen leaves what plays, and what
+// ClassInfo records plays when it is restored, with the parameter following.
+void filter_slot() {
+    constexpr std::array<float, 3> gains{1.f, .5f, -.25f};
+    HostBank bank;
+    bank.playing = 0;
+    bank.partner = 1;
+    for (std::uint32_t letter = 0; letter < gains.size(); ++letter) {
+        HostSlot s;
+        s.letter = letter;
+        s.source = "filter " + std::to_string(letter + 1) + ".cfg";
+        const auto gain = gains[letter];
+        s.filter = std::make_shared<const Configuration>(Configuration{
+            48000, 2, 2, 0, {}, {}, {{{gain}, {{0, 1}}, {{0, 1}}}, {{gain}, {{1, 1}}, {{1, 1}}}}});
+        bank.slots.push_back(std::move(s));
+    }
+    HostState state;
+    state.bank = std::make_shared<const HostBank>(bank);
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "bank formats");
+    const auto info = parameter_info(unit, au::filter_slot_parameter);
+    require(info.unit == kAudioUnitParameterUnit_Indexed && info.minValue == 0 &&
+                info.maxValue == 7 && info.defaultValue == 0 &&
+                (info.flags & kAudioUnitParameterFlag_IsWritable) &&
+                (info.flags & kAudioUnitParameterFlag_ValuesHaveStrings) &&
+                !(info.flags & kAudioUnitParameterFlag_NonRealTime),
+            "Filter Slot's range and flags");
+    const auto name = [&](std::optional<AudioUnitParameterValue> value) {
+        return value_name(unit, au::filter_slot_parameter, value);
+    };
+    require(name(std::nullopt) == "A · (empty)", "Filter Slot without a filter: " + name({}));
+    Notifications seen;
+    check(AudioUnitAddPropertyListener(unit.get(), kAudioUnitProperty_ParameterValueStrings,
+                                       &Notifications::listener, &seen),
+          "names listener");
+    check(unit.load(state), "a bank of three");
+    drain_main();
+    require(seen.of(kAudioUnitProperty_ParameterValueStrings) > 0, "nobody was told of the names");
+    require(name(2) == "C · filter 3.cfg" && name(3) == "D · (empty)", "names: " + name(2));
+    check(unit.initialize(), "bank initialization");
+    const auto plays = [&](std::size_t slot, const std::string& what) {
+        const auto level = steady_output(unit, 4);
+        require(std::abs(level - .5f * gains[slot]) < 1e-3f, what + ": " + std::to_string(level));
+    };
+    const auto shown = [&] { return parameter(unit, au::filter_slot_parameter); };
+    plays(0, "as saved");
+    set_parameter(unit, au::filter_slot_parameter, 2);
+    {
+        // One crossfade of 256 frames, from the render's first frame.
+        Buffers b(2, 2, 512);
+        for (auto& channel : b.in)
+            channel.assign(channel.size(), .5f);
+        bool silent = false;
+        allocations = 0;
+        counting = true;
+        const auto status = render(unit, b, 512, false, silent);
+        counting = false;
+        check(status, "a switch");
+        require(allocations == 0, "a switch allocates while rendering");
+        require(b.out[0][0] > .49f && b.out[0][255] < -.12f, "not one crossfade from the start");
+        float before = .5f;
+        for (const auto v : b.out[0])
+            require(std::abs(std::exchange(before, v) - v) < .005f, "a switch clicked");
+    }
+    plays(2, "slot C");
+    require(shown() == 2 && unit.saved().bank->playing == 2, "slot C is not recorded");
+    set_parameter(unit, au::filter_slot_parameter, 6);
+    plays(2, "an empty slot was chosen");
+    require(shown() == 6 && unit.saved().bank->playing == 2 &&
+                report(unit).note.find("Filter Slot chose G, which is empty; C plays") !=
+                    std::string::npos,
+            "the empty slot: " + report(unit).note);
+    // Chosen while the unit does not run, it plays from the first render.
+    unit.uninitialize();
+    set_parameter(unit, au::filter_slot_parameter, 1);
+    check(unit.initialize(), "bank initialization");
+    plays(1, "chosen while uninitialized");
+    const auto project = unit.class_info_now();
+    set_parameter(unit, au::filter_slot_parameter, 0);
+    plays(0, "slot A");
+    const auto restored = unit.restore(project);
+    CFRelease(project);
+    check(restored, "restoring a bank");
+    require(shown() == 1, "Filter Slot does not follow the restored project");
+    plays(1, "the restored project");
+    unit.uninitialize();
+}
+
 // EDGE-20: ClassInfo keeps the speaker settings and "Never play unfiltered
 // sound" (state version 7), and a preset without them leaves them alone.
 void output_settings_state() {
@@ -2590,10 +2679,11 @@ void status_parameter() {
                                &size),
           "parameter list");
     // AU-7: the settings first, as generic views list them, then Status.
-    require(size == 5 * sizeof(AudioUnitParameterID) && ids[0] == au::gain_parameter &&
+    require(size == 6 * sizeof(AudioUnitParameterID) && ids[0] == au::gain_parameter &&
                 ids[1] == au::gain_mode_parameter && ids[2] == au::mix_parameter &&
-                ids[3] == au::latency_parameter && ids[4] == au::status_parameter,
-            "the parameters should be Gain, Gain mode, Mix, Latency and Status");
+                ids[3] == au::latency_parameter && ids[4] == au::filter_slot_parameter &&
+                ids[5] == au::status_parameter,
+            "the parameters should be Gain, Gain mode, Mix, Latency, Filter Slot and Status");
     const auto info = parameter_info(unit, au::status_parameter);
     require(info.unit == kAudioUnitParameterUnit_Indexed && info.minValue == 0 &&
                 info.maxValue == 7 &&
@@ -3441,6 +3531,7 @@ int main(int argc, char** argv) {
             {"chosen_loud_file", chosen_loud_file},
             {"preset_name_heading", preset_name_heading},
             {"pair_state", pair_state},
+            {"filter_slot", filter_slot},
             {"output_settings_state", output_settings_state},
             {"window_output_edits", window_output_edits},
             {"window_aligned_copy", window_aligned_copy},

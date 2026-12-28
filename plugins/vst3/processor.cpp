@@ -162,6 +162,14 @@ ParamValue normalized_gain_mode(GainMode mode) noexcept {
     const auto i = std::min(static_cast<std::size_t>(mode), gain_mode_count - 1);
     return static_cast<ParamValue>(i) / static_cast<ParamValue>(gain_mode_count - 1);
 }
+std::uint32_t filter_slot(ParamValue v) noexcept {
+    if (std::isnan(v))
+        return 0;
+    return static_cast<std::uint32_t>(std::lround(std::clamp(v, 0.0, 1.0) * (max_bank_slots - 1)));
+}
+ParamValue normalized_slot(std::uint32_t slot) noexcept {
+    return std::min<ParamValue>(slot, max_bank_slots - 1) / (max_bank_slots - 1);
+}
 double gain_reduction_db(const HostFilter& filter, bool running,
                          const std::optional<HostLayout>& host, const HostSettings& settings,
                          bool bypassed) noexcept {
@@ -645,8 +653,8 @@ PairView Processor::view_locked(std::uint64_t report_shown) {
     std::optional<HostReport> report;
     if (count != report_shown)
         report = host_report(core_.filter, facts);
-    return {std::move(report),    count,       core_.tag(),         settings(),
-            shown_bypass_.load(), generation_, getLatencySamples(), restored_at_.load()};
+    return {std::move(report), count,        core_.tag(), settings(),          shown_bypass_.load(),
+            generation_,       shown_slot(), slot_moves_, getLatencySamples(), restored_at_.load()};
 }
 void Processor::chosen_latency(std::size_t frames) {
     {
@@ -713,6 +721,7 @@ ComparisonAnswer Processor::edit_comparison(const ComparisonEdit& edit, double g
             settle(*installed, mode_before);
             answer.load.accepted = true;
             answer.load.settings = installed->change.settings;
+            answer.load.slot = shown_slot();
         } else {
             publish_timing(); // As refused().
         }
@@ -942,6 +951,7 @@ void Processor::settle(const HostInstance::Installed& installed, GainMode mode_b
     // VST3-26: the controller takes these settings and bypass.
     if (change.bypass || change.settings)
         ++generation_;
+    ++slot_moves_;
     if (!installed.restarted) // Restarted: taken before the processor was offered.
         take(installed);
     if (const auto& saved = change.settings) {
@@ -1027,6 +1037,7 @@ bool Processor::install_chosen(const ChosenLoad& load, LoadAnswer& answer) {
     const auto installed = install(std::move(*chosen.state), chosen.request, loud);
     answer.settings = installed.change.settings;
     answer.turned_down = installed.too_loud_db.has_value();
+    answer.slot = shown_slot();
     return true;
 }
 Advice Processor::notice() {
@@ -1197,21 +1208,33 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
                                                  : segment<double>(*host, d, first, count);
     };
     int32 position = 0;
+    // EDGE-4: a new processor starts at the slot the host last chose.
+    if (host)
+        core_.take_slot(*host);
     if (d.inputParameterChanges) {
         // VST3-4: Gain and Mix take the last value of the block, as the
         // SDK's examples do; HostProcessor ramps each change over 1.33 ms.
         // Latency is not read here: the controller gives it to the processor.
         const auto queues = d.inputParameterChanges->getParameterCount();
-        int32 first_bypass = std::max<int32>(0, queues), last_bypass = -1;
+        // Bypass and Filter Slot are followed point by point, so each reads its
+        // queues again, in host order, within the range that holds them.
+        struct Points {
+            ParamID id;
+            int32 queue, last = -1, point = -1, offset = 0;
+            ParamValue value = 0;
+        };
+        std::array<Points, 2> followed{Points{bypass_id, std::max<int32>(0, queues)},
+                                       Points{slot_id, std::max<int32>(0, queues)}};
         for (int32 i = 0; i < queues; ++i) {
             auto* queue = d.inputParameterChanges->getParameterData(i);
             if (!queue)
                 continue;
             const auto id = queue->getParameterId();
-            if (id == bypass_id) {
-                first_bypass = std::min(first_bypass, i);
-                last_bypass = i;
-            }
+            for (auto& p : followed)
+                if (id == p.id) {
+                    p.queue = std::min(p.queue, i);
+                    p.last = i;
+                }
             if (id != gain_id && id != mix_id)
                 continue;
             int32 offset = 0;
@@ -1230,24 +1253,44 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
                 shown_mix_.store(std::clamp(value, 0.0, 1.0));
             }
         }
-        // Gain and Mix apply from the first sample even if bypass came first.
-        // Revisit only the range containing bypass automation, in host order.
-        for (int32 i = first_bypass; i <= last_bypass; ++i) {
-            auto* queue = d.inputParameterChanges->getParameterData(i);
-            if (!queue || queue->getParameterId() != bypass_id)
-                continue;
-            for (int32 j = 0; j < queue->getPointCount(); ++j) {
-                int32 offset = 0;
-                ParamValue value = 0;
-                if (queue->getPoint(j, offset, value) != kResultOk || !std::isfinite(value))
+        // The next point of `p`; false after its last.
+        const auto next = [&](Points& p) {
+            for (; p.queue <= p.last; ++p.queue, p.point = -1) {
+                auto* queue = d.inputParameterChanges->getParameterData(p.queue);
+                if (!queue || queue->getParameterId() != p.id)
                     continue;
-                offset = std::clamp(offset, position, d.numSamples);
+                while (++p.point < queue->getPointCount())
+                    if (queue->getPoint(p.point, p.offset, p.value) == kResultOk &&
+                        std::isfinite(p.value))
+                        return true;
+            }
+            return false;
+        };
+        // Gain and Mix apply from the first sample even if bypass came first.
+        auto &bypasses = followed[0], &slots = followed[1];
+        bool bypass = next(bypasses), slot = next(slots);
+        while (bypass || slot) {
+            const bool bypasses_now = bypass && (!slot || bypasses.offset <= slots.offset);
+            auto& p = bypasses_now ? bypasses : slots;
+            const auto chosen = filter_slot(p.value);
+            // The slot that plays, sent again, changes nothing.
+            if (bypasses_now || (host && chosen != host->chosen_slot())) {
+                const auto offset = std::clamp(p.offset, position, d.numSamples);
                 if (!render(position, offset - position))
                     return signal_faults(host, d), kInvalidArgument;
                 position = offset;
-                bypass_trace_.receive(value);
-                bypass_.store(value >= .5);
-                shown_bypass_.store(value >= .5);
+            }
+            if (bypasses_now) {
+                bypass_trace_.receive(p.value);
+                bypass_.store(p.value >= .5);
+                shown_bypass_.store(p.value >= .5);
+                bypass = next(bypasses);
+            } else {
+                if (host)
+                    core_.host_slot(*host, chosen);
+                else
+                    core_.ask_slot(chosen);
+                slot = next(slots);
             }
         }
     }

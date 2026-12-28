@@ -100,6 +100,14 @@ inline constexpr Steinberg::Vst::ParamID latency_id = identity::vst3_latency_par
 // like a Gain change. Saved in the component state (host state version 4
 // when not Set).
 inline constexpr Steinberg::Vst::ParamID gain_mode_id = identity::vst3_gain_mode_parameter_id;
+// EDGE-4 and VST3-2: which filter of a bank plays, slot A to H, automatable and
+// flagged as the program change of the list Filter Bank, over the same slots.
+// process() reads every point of it, as Bypass's, so a switch starts at its
+// sample. The parameter always says what plays, unless it chose a slot that
+// cannot: a restored state's slot and a switch in the window move it.
+inline constexpr Steinberg::Vst::ParamID slot_id = identity::vst3_filter_slot_parameter_id;
+inline constexpr Steinberg::Vst::ProgramListID filter_bank_id =
+    identity::vst3_filter_bank_program_list_id;
 inline constexpr std::size_t default_latency_index = 0;
 static_assert(host_latencies[default_latency_index] == default_host_latency);
 // The settings' normalized values (0 to 1), as the host and the controller
@@ -110,6 +118,8 @@ std::size_t latency_frames(Steinberg::Vst::ParamValue) noexcept;
 Steinberg::Vst::ParamValue normalized_latency(std::size_t frames) noexcept;
 GainMode gain_mode(Steinberg::Vst::ParamValue) noexcept;
 Steinberg::Vst::ParamValue normalized_gain_mode(GainMode) noexcept;
+std::uint32_t filter_slot(Steinberg::Vst::ParamValue) noexcept;
+Steinberg::Vst::ParamValue normalized_slot(std::uint32_t slot) noexcept;
 // VST3-45: the gain reduction a host's meter shows (presonus.hpp), in
 // decibels: the cut the gain that plays (applied_gain_db(): Manual's Gain,
 // or Estimated's or Clip-safe's figure; jrp, 21 December 2026) makes to the
@@ -251,6 +261,10 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     void signal_faults(HostProcessor*, Steinberg::Vst::ProcessData&) noexcept;
     Steinberg::tresult arrange(Steinberg::Vst::SpeakerArrangement*, Steinberg::int32,
                                Steinberg::Vst::SpeakerArrangement*, Steinberg::int32);
+    // EDGE-4: the slot Filter Slot shows. Under the control lock.
+    std::uint32_t shown_slot() const noexcept {
+        return core_.asked_slot().value_or(core_.filter.slot().letter);
+    }
     HostStatusLine status_locked() const;
     Steinberg::tresult load_state(Steinberg::IBStream*);
     Steinberg::tresult activate(Steinberg::TBool);
@@ -442,7 +456,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     Steinberg::Vst::SpeakerArrangement input_arrangement_ = Steinberg::Vst::SpeakerArr::kStereo,
                                        output_arrangement_ = Steinberg::Vst::SpeakerArr::kStereo;
     // VST3-26, under the control lock: PairView::generation. PairView::restored_at.
-    std::uint64_t generation_ = 0;
+    std::uint64_t generation_ = 0, slot_moves_ = 0; // PairView::slot_moves.
     std::atomic<std::uint64_t> restored_at_{0};
     std::shared_ptr<Bridge> bridge_;
     std::uint64_t bridge_key_ = 0;
@@ -464,6 +478,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
 // UI thread (the thread that initialized the controller).
 class Controller final : public Steinberg::Vst::EditController,
                          public Steinberg::Vst::IParameterFunctionName,
+                         public Steinberg::Vst::IUnitInfo,
                          public Presonus::IGainReductionInfo {
   public:
     static Steinberg::FUnknown* create(void*) noexcept {
@@ -487,6 +502,53 @@ class Controller final : public Steinberg::Vst::EditController,
     Steinberg::tresult PLUGIN_API getParamValueByString(Steinberg::Vst::ParamID,
                                                         Steinberg::Vst::TChar*,
                                                         Steinberg::Vst::ParamValue&) override;
+    // VST3-2, IUnitInfo: one unit, the root, whose program list, Filter Bank, is
+    // the slots under their present labels, as Filter Slot's values. The host
+    // chooses a program with that parameter. Not the SDK's EditControllerEx1,
+    // whose lists leave themselves registered in a controller the host drops
+    // without terminate().
+    Steinberg::int32 PLUGIN_API getUnitCount() override {
+        return 1;
+    }
+    Steinberg::tresult PLUGIN_API getUnitInfo(Steinberg::int32 index,
+                                              Steinberg::Vst::UnitInfo&) override;
+    Steinberg::int32 PLUGIN_API getProgramListCount() override {
+        return 1;
+    }
+    Steinberg::tresult PLUGIN_API getProgramListInfo(Steinberg::int32 index,
+                                                     Steinberg::Vst::ProgramListInfo&) override;
+    Steinberg::tresult PLUGIN_API getProgramName(Steinberg::Vst::ProgramListID,
+                                                 Steinberg::int32 index,
+                                                 Steinberg::Vst::String128) override;
+    Steinberg::tresult PLUGIN_API getProgramInfo(Steinberg::Vst::ProgramListID, Steinberg::int32,
+                                                 Steinberg::Vst::CString,
+                                                 Steinberg::Vst::String128) override {
+        return Steinberg::kResultFalse;
+    }
+    Steinberg::tresult PLUGIN_API hasProgramPitchNames(Steinberg::Vst::ProgramListID,
+                                                       Steinberg::int32) override {
+        return Steinberg::kResultFalse;
+    }
+    Steinberg::tresult PLUGIN_API getProgramPitchName(Steinberg::Vst::ProgramListID,
+                                                      Steinberg::int32, Steinberg::int16,
+                                                      Steinberg::Vst::String128) override {
+        return Steinberg::kResultFalse;
+    }
+    Steinberg::Vst::UnitID PLUGIN_API getSelectedUnit() override {
+        return Steinberg::Vst::kRootUnitId;
+    }
+    Steinberg::tresult PLUGIN_API selectUnit(Steinberg::Vst::UnitID unit) override {
+        return unit == Steinberg::Vst::kRootUnitId ? Steinberg::kResultOk : Steinberg::kResultFalse;
+    }
+    Steinberg::tresult PLUGIN_API getUnitByBus(Steinberg::Vst::MediaType,
+                                               Steinberg::Vst::BusDirection, Steinberg::int32,
+                                               Steinberg::int32, Steinberg::Vst::UnitID&) override {
+        return Steinberg::kResultFalse;
+    }
+    Steinberg::tresult PLUGIN_API setUnitProgramData(Steinberg::int32, Steinberg::int32,
+                                                     Steinberg::IBStream*) override {
+        return Steinberg::kResultFalse;
+    }
     // VST3-11: the window (editor.hpp) for ViewType::kEditor; none on
     // systems without one yet.
     Steinberg::IPlugView* PLUGIN_API createView(Steinberg::FIDString name) override;
@@ -596,6 +658,7 @@ class Controller final : public Steinberg::Vst::EditController,
     OBJ_METHODS(Controller, EditController)
     DEFINE_INTERFACES
     DEF_INTERFACE(IParameterFunctionName)
+    DEF_INTERFACE(IUnitInfo)
     DEF_INTERFACE(Presonus::IGainReductionInfo)
     END_DEFINE_INTERFACES(EditController)
     REFCOUNT_METHODS(EditController)
@@ -622,8 +685,10 @@ class Controller final : public Steinberg::Vst::EditController,
     ResponseAnalysis::Answer response_read_;
     // VST3-29: what a restore sets while unpaired.
     struct RestoredSettings {
+        explicit RestoredSettings(const HostStateHeader&);
         HostSettings settings;
-        bool bypass = false;
+        bool bypass;
+        std::uint32_t slot;
     };
     Steinberg::tresult adopt_restore(const RestoredSettings&);
     // What refresh() tells the host (restartComponent). Everything: values
@@ -695,25 +760,26 @@ class Controller final : public Steinberg::Vst::EditController,
     };
     std::optional<Unsent<std::size_t>> unsent_latency_;
     std::optional<Unsent<GainMode>> unsent_gain_mode_;
-    // Gain, Mix or Bypass the host set while unpaired: kept by the first read
-    // after pairing if it counts, then cleared.
-    Made gain_edit_, mix_edit_, bypass_edit_;
+    // Gain, Mix, Bypass or Filter Slot the host set while unpaired: kept by the
+    // first read after pairing if it counts, then cleared.
+    Made gain_edit_, mix_edit_, bypass_edit_, slot_edit_;
     // VST3-32 (pre-1.0 review of 0.19.21): what the controller learned from
     // the processor it is paired with, on the UI thread. One record, started
     // afresh at each pairing (finish_pairing()), so nothing read from one
     // processor is taken for another's after a reconnection.
     struct Paired {
-        // The processor's generation when it was last read.
-        std::uint64_t generation = 0;
+        // The processor's generation and slot_moves when it was last read.
+        std::uint64_t generation = 0, slot_moves = 0;
         // The latency the host was last asked to read (none before the
         // first read after pairing, which only records it).
         std::optional<std::uint32_t> latency_told;
         // What a parameter read (Announce::nothing) found and has not told
         // the host: values (kParamValuesChanged; VST3-31) or a new latency
         // (kLatencyChanged). The next call that may tell it does.
-        bool values_untold = false, latency_untold = false;
+        // EDGE-4: or that a slot has another name (notifyProgramListChange()).
+        bool values_untold = false, latency_untold = false, names_untold = false;
         bool untold() const noexcept {
-            return values_untold || latency_untold;
+            return values_untold || latency_untold || names_untold;
         }
     };
     Paired paired_;
@@ -737,6 +803,8 @@ class Controller final : public Steinberg::Vst::EditController,
     // VST3-3, under status_lock_: the report read last, from which the
     // Status text and Copy diagnostics come (PLUG-39 step 5), and its log tag.
     std::optional<HostReport> report_;
+    // Under status_lock_: a slot's name from the report, or as an empty one.
+    std::string slot_label(std::uint32_t slot) const;
     // Window thread only. The host accepting an edit and the processor
     // receiving it are separate observations.
     struct EditResult {

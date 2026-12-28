@@ -213,8 +213,13 @@ void pair_restored() {
         require(host.playing_slot() == (plays ^ 1), "the slot after a restore");
         // The same pair again plays on with its history.
         auto same = playback(plays ? c : d);
-        same.playing = true;
-        require(host.keep(same, plays ^ 1) && !host.keep(same, 2), "a running filter was not kept");
+        same.held = same.slot = plays ^ 1;
+        auto beside = playback(plays ? d : c);
+        beside.held = beside.slot = plays;
+        same.partner = std::make_shared<const HostPlayback>(beside);
+        require(host.keep(same), "a running pair was not kept");
+        same.held = 2;
+        require(!host.keep(same), "a filter was kept that is not held");
     }
     HostProcessor host(filter_playback(a), 61);
     require(!host.publish(host.prepare(playback(c), 0), host.prepare(playback(d), 0), 0) &&
