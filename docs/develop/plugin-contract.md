@@ -1488,8 +1488,8 @@ draws it.
   - The window follows the version now, whichever plays
     (`HostReport::filter_watched`), so listening to Before does not hide a
     save. A switch, Match levels or a Keep reads nothing again
-    (`HostRequest::read_as`), and leaves the reason a save was refused in place
-    until one is accepted.
+    (`HostRequest::read_as`), and leaves the reason a save was refused in place.
+    Another file refused after it gives its own reason instead.
   - **Keep Now** and **Keep Before** are the removal of the other. The one kept
     takes the slot both stood for. After Keep Before the file holds a version
     that was set aside: `HostRequest::newer` keeps its time and

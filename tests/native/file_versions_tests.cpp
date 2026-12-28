@@ -399,6 +399,16 @@ void restored_from_before_the_save() {
     w.settled();
     w.load(decode_host_state(bytes));
     alone(w, .5, "the state from before the save");
+    // Match levels leaves the quieter as it is, so before a louder save
+    // nothing has to end.
+    Window louder;
+    choose(louder, state(level(.5f)), noon);
+    louder.settled();
+    follow(louder, state(level(1)), noon + 60);
+    louder.settled();
+    louder.load(decode_host_state(bytes));
+    is(louder.settled(), .5, "before a louder save");
+    versions(louder, true, noon, noon + 60, "before a louder save");
 }
 
 void timing() {

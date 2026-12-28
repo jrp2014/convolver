@@ -615,8 +615,8 @@ except in these details:
   track's rate or channels had silenced, or one too large for a project to hold
   with an offset: each loads as a reload does today.
 - A host's restore of either version brings the comparison back with that one
-  playing, but one from before the save ends it, since Match levels had not
-  turned that version down.
+  playing. One from before the save ends it where Match levels has turned that
+  version down since, so that it plays as loud as it was saved.
 - With Auto-Reload off, Reload replaces the filter, as before, unless two
   versions are being compared or one was set aside.
 - Pausing Auto-Reload in a blind round comes with blind comparison, and

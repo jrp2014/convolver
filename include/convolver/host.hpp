@@ -1272,7 +1272,8 @@ class HostFilter {
     // A failure found at activation comes first; it clears at the next
     // activation that suits the filter. A rejected request's failure stays
     // until a later request succeeds, also across activations; that of a file
-    // read again outlasts what is done to a comparison it is part of (EDGE-4).
+    // read again outlasts an edit of the comparison while that file is the one
+    // the window follows, version_now() (EDGE-4).
     const std::optional<HostFailure>& failure() const noexcept {
         return start_failure_ ? start_failure_ : load_failure_;
     }
