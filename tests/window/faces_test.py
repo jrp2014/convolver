@@ -1997,13 +1997,31 @@ def check(args, env, scratch, notes, host_libraries):
         require(button('Cancel') is None, 'a notice offers Cancel')
         # The keyboard stays on OK while something else changes: the next
         # Space is for the notice, not for the box that protects speakers.
-        wait_for(with_focus, 'the keyboard back after the file dialog')
+        # The window takes the keyboard back a tenth of a second after its
+        # dialog closed (KeyboardWait), and a key before that is the
+        # host's: the X server says when, not the toolkit, since Qt 6.2
+        # tells a screen reader that a control has the keyboard while the
+        # host still has it. (Three Qt journeys of one run with Qt 6.2.4
+        # each lost their first Tab here to the host, 28 December 2026.)
+        wait_for(
+            lambda: keyboard_x() == str(own_window[0]) and with_focus(),
+            lambda: (
+                f'the keyboard to come back to the window ({own_window[0]}) after the file dialog: the X server '
+                f'says window {keyboard_x()}, and the window says {with_focus()}'
+            ),
+            limit=5,
+        )
         for _ in range(20):
             if with_keyboard_on('OK'):
                 break
             xdo('key', 'Tab')
             time.sleep(0.1)
         require(with_keyboard_on('OK'), f'Tab does not reach OK: {with_focus()}')
+        require(
+            host.count('host-key') == 0,
+            f'the host got a Tab meant for the notice: the X server says window {keyboard_x()}, '
+            f'the window is {own_window[0]}',
+        )
         one.done('set gain -6', 'host-set ')
         wait_for(lambda: one.state('gain') == '-6.0', lambda: f'the gain the host set: {one.last("state ")}')
         wait_for(lambda: says(gain_box, -6), 'the gain the host set, in the window')

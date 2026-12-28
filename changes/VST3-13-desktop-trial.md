@@ -51,3 +51,15 @@
   the Linux window programs, which is why GCC 16 was first met on a
   desktop. Here both programs, the plug-in and their tests were built with
   GCC 16 in an Ubuntu 26.04 copy, with warnings as errors.
+- VST3-13: the Qt journeys of one run with Qt 6.2.4 (`candidates
+  (ubuntu-22.04, linux-x86_64)`, on `main` at v1.5.5 and on this change,
+  28 December 2026) each stopped at "the host got the file dialog's keys",
+  with one Tab at the host; the same job passed ten minutes earlier. The
+  window takes the keyboard back a tenth of a second after its file dialog
+  closes, as designed, and a key before that is the host's. The step for
+  the speakers' notice pressed Tab once the toolkit said a control had the
+  keyboard, which Qt 6.2 says while the host still has it. It now waits for
+  the X server to say so, as the step for the keyboard after a dialog does,
+  and requires at once that the host got no key. With the wait taken out
+  and Qt 6.4, a Tab pressed at once went to the host in one run of two.
+  Not shown with Qt 6.2 itself, which no machine here has.
