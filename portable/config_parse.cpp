@@ -215,9 +215,7 @@ bool binary_byte(unsigned char c) noexcept {
 // starts "VST3", as a .vstpreset does. The name chooses the words, and lets
 // a cut-short .aupreset (no </plist>) be named as one.
 std::optional<Advice> plugin_preset(std::string_view text, const std::filesystem::path& source) {
-    auto extension = utf8_string(source.extension());
-    std::ranges::transform(extension, extension.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const auto extension = ascii_lower(utf8_string(source.extension()));
     auto start = text;
     if (start.starts_with("\xef\xbb\xbf"))
         start.remove_prefix(3);

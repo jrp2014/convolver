@@ -56,11 +56,8 @@ std::string named(const std::vector<std::string>& names, std::size_t most = 6) {
     return text;
 }
 // ASCII alone, whatever the locale.
-std::string lowered(std::string text) {
-    std::ranges::transform(text, text.begin(), [](char c) {
-        return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c;
-    });
-    return text;
+std::string lowered(std::string_view text) {
+    return detail::ascii_lower(text);
 }
 std::string channels(std::size_t count) {
     return std::to_string(count) + (count == 1 ? " channel" : " channels");
@@ -719,7 +716,7 @@ FilterChoice choose_side(const std::string& path, const std::optional<HostLayout
         choice.text = name + " has one channel, its name says it is the " + side_words(name) +
                       " side, and " +
                       (present && stereo ? other + ", beside it, does not match it. "
-                       : present ? other + " is beside it. "
+                       : present         ? other + " is beside it. "
                                  : "no " + side_words(name, true) + " side is beside it. ") +
                       (two ? "The left and right channels would both get this one response."
                            : "Every channel would get this one response.");

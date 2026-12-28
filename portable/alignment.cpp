@@ -10,9 +10,6 @@ namespace {
 std::size_t delay_at(const std::vector<std::size_t>& delays, std::size_t c) noexcept {
     return c < delays.size() ? delays[c] : 0;
 }
-HostOutputPlay play_at(std::span<const HostOutputPlay> plays, std::size_t c) noexcept {
-    return c < plays.size() ? plays[c] : HostOutputPlay{};
-}
 // How far the gain of a route to channel `c` may be from the one wanted: a
 // route's number holds the channel too, as a float.
 double route_rounding(std::size_t c) noexcept {
@@ -117,18 +114,19 @@ AlignmentTaken take_alignment(const HostFilter& filter, const HostState& next,
             among = among || listed(slot.list.get());
         }
     const bool chosen = request.kind == HostRequestKind::chosen_file;
-    taken.copy = copy(one) || (chosen && among);
+    const bool among_chosen = chosen && among;
+    taken.copy = copy(one) || among_chosen;
     if (!taken.copy)
         return taken;
     const auto refuse = [&](std::string cause, std::string fix) {
-        taken.refused = {.problem = std::string(among ? "it holds" : "it is") +
+        taken.refused = {.problem = std::string(among_chosen ? "it holds" : "it is") +
                                     " an aligned copy, which has the trims, delays and "
                                     "polarities set in Speakers already",
                          .cause = std::move(cause),
                          .fix = std::move(fix)};
         return taken;
     };
-    if (among)
+    if (among_chosen)
         return refuse("Its other filters may need the settings, so they cannot go back to "
                       "neutral for all.",
                       "Choose the copy itself, or reset the alignment first.");

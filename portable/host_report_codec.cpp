@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "host_report_codec.hpp"
+#include "bytes.hpp"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -19,8 +20,7 @@ constexpr std::uint64_t report_encoding = 14; // The first number; bump on any c
 class ReportWriter {
   public:
     bool number(std::uint64_t n) {
-        for (int i = 0; i < 8; ++i)
-            bytes += static_cast<char>((n >> (8 * i)) & 0xff);
+        detail::append_le64(bytes, n);
         return true;
     }
     bool text(const std::string& t) {
@@ -138,9 +138,7 @@ class ReportReader {
     bool number(std::uint64_t& n) {
         if (rest_.size() < 8)
             return false;
-        n = 0;
-        for (std::size_t i = 0; i < 8; ++i)
-            n |= static_cast<std::uint64_t>(static_cast<unsigned char>(rest_[i])) << (8 * i);
+        n = detail::read_le64(rest_);
         rest_.remove_prefix(8);
         return true;
     }

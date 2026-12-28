@@ -57,7 +57,7 @@ HostFileStamp observe(const std::filesystem::path& path) noexcept {
         stamp.available = true;
     }
 #else
-    struct stat info{};
+    struct stat info {};
     if (::stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode))
         return stamp;
 #ifdef __APPLE__
@@ -65,8 +65,10 @@ HostFileStamp observe(const std::filesystem::path& path) noexcept {
 #else
     const timespec modified = info.st_mtim;
 #endif
-    stamp.modified = static_cast<std::uint64_t>(modified.tv_sec) * 1000000000U +
-                     static_cast<std::uint64_t>(modified.tv_nsec);
+    stamp.modified = modified.tv_sec < 0
+                         ? 0
+                         : static_cast<std::uint64_t>(modified.tv_sec) * 1000000000U +
+                               static_cast<std::uint64_t>(modified.tv_nsec);
     stamp.size = static_cast<std::uint64_t>(info.st_size);
     stamp.volume = static_cast<std::uint64_t>(info.st_dev);
     stamp.file = static_cast<std::uint64_t>(info.st_ino);

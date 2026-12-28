@@ -431,6 +431,32 @@ int main() {
             require(rejects([&] { presets::PresetData(three, all, "Room"); }, "3->3 in LV2")
                             .find("no LV2 plug-in takes") != std::string::npos,
                     "PresetData does not give the LV2 layout's refusal");
+            // A bank whose playing slot is No filter still validates its partner slot.
+            HostState bank_none;
+            auto bank = std::make_shared<HostBank>();
+            bank->playing = 0;
+            HostSlot empty_slot;
+            empty_slot.letter = 0;
+            empty_slot.kind = HostSlot::Kind::none;
+            HostSlot wide_slot;
+            wide_slot.letter = 1;
+            wide_slot.kind = HostSlot::Kind::filter;
+            wide_slot.filter = std::make_shared<Configuration>(*routed(17, 17).configuration);
+            bank->slots = {empty_slot, wide_slot};
+            bank_none.bank = bank;
+            rejects([&] { presets::check_writable(Format::vst3, bank_none, "Room"); },
+                    "17->17 partner slot when playing slot is No filter");
+            // An LV2 preset with a valid partner and a No filter slot resolves the layout.
+            HostState lv2_with_none;
+            auto lv2_bank = std::make_shared<HostBank>();
+            lv2_bank->playing = 0;
+            HostSlot stereo_slot;
+            stereo_slot.letter = 1;
+            stereo_slot.kind = HostSlot::Kind::filter;
+            stereo_slot.filter = std::make_shared<Configuration>(*stereo.configuration);
+            lv2_bank->slots = {empty_slot, stereo_slot};
+            lv2_with_none.bank = lv2_bank;
+            presets::check_writable(Format::lv2, lv2_with_none, "Room");
             std::filesystem::remove_all(folder);
         }
         std::cout << "Preset containers: VST3, AU and LV2 from one host state\n";

@@ -320,9 +320,7 @@ std::string_view container_text(convolver::Container container) {
 // DIAG-14: the container an output's extension names, if it names one.
 std::optional<convolver::Container> named_container(const std::filesystem::path& path) {
     using convolver::Container;
-    auto extension = utf8_string(path.extension());
-    for (auto& c : extension)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const auto extension = convolver::detail::ascii_lower(utf8_string(path.extension()));
     constexpr std::pair<std::string_view, Container> extensions[]{
         {".wav", Container::wav},   {".wave", Container::wav}, {".rf64", Container::rf64},
         {".w64", Container::w64},   {".aif", Container::aiff}, {".aiff", Container::aiff},
@@ -434,7 +432,8 @@ bool same_descriptor_file(const std::filesystem::path& a, const std::filesystem:
             return fstat(*descriptor, &info) == 0;
         return stat(path.c_str(), &info) == 0;
     };
-    struct stat a_info{}, b_info{};
+    struct stat a_info {
+    }, b_info{};
     // Only a regular file can be overwritten; a terminal or pipe on both is not.
     return (convolver::cli::named_descriptor(a) || convolver::cli::named_descriptor(b)) &&
            identity(a, a_info) && S_ISREG(a_info.st_mode) && identity(b, b_info) &&

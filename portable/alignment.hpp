@@ -15,6 +15,9 @@ namespace convolver {
 // The trim, delay and polarity of the first `outputs` outputs at `rate`,
 // without mute and solo, which a copy never holds.
 std::vector<HostOutputPlay> alignment_of(const HostOutputs&, std::size_t outputs, int rate);
+inline HostOutputPlay play_at(std::span<const HostOutputPlay> plays, std::size_t c) noexcept {
+    return c < plays.size() ? plays[c] : HostOutputPlay{};
+}
 // Whether any of them does something.
 bool aligns(std::span<const HostOutputPlay>) noexcept;
 // `outputs` with those settings neutral on the first `count` outputs. Names,

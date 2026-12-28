@@ -220,9 +220,12 @@ Places this_account_places(const Computer& computer) {
     // as Sysnative.
     if (computer.windows_64) {
         places.system_32 = fs::path(system_folder(GetSystemWow64DirectoryW));
-        places.system_64 = doctor_64
-                               ? fs::path(system_folder(GetSystemDirectoryW))
-                               : fs::path(system_folder(GetSystemWindowsDirectoryW)) / "Sysnative";
+        if (doctor_64) {
+            places.system_64 = fs::path(system_folder(GetSystemDirectoryW));
+        } else if (const auto windows = system_folder(GetSystemWindowsDirectoryW);
+                   !windows.empty()) {
+            places.system_64 = fs::path(windows) / "Sysnative";
+        }
     } else
         places.system_32 = fs::path(system_folder(GetSystemDirectoryW));
     for (const auto& [name, shown] :

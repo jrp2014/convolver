@@ -65,6 +65,14 @@ struct ResponseAnalysis::Shared {
     }
     void keep(Kept k) {
         k.occupied = true;
+        const auto at = std::ranges::find_if(results, [&](const Kept& existing) {
+            return existing.occupied && existing.identity == k.identity;
+        });
+        if (at != results.end()) {
+            *at = std::move(k);
+            std::rotate(results.begin(), at, at + 1);
+            return;
+        }
         std::shift_right(results.begin(), results.end(), 1);
         results.front() = std::move(k);
     }
@@ -135,12 +143,15 @@ void ResponseAnalysis::close(Registry& r) noexcept {
         s.stopping = true;
         s.pending.reset();
         s.cancel = true;
-#if !(defined(_WIN32) && defined(_MSC_VER)) // There the C runtime holds the library.
         auto thread = std::move(a->thread_);
         own.unlock();
-        if (thread.joinable())
+        if (thread.joinable()) {
+#if defined(_WIN32) && defined(_MSC_VER) // There the C runtime holds the library.
+            thread.detach();
+#else
             thread.join(); // One transform at most.
 #endif
+        }
     }
 }
 
@@ -245,6 +256,8 @@ void ResponseAnalysis::run() {
     while (s.pending && !s.stopping) {
         const auto filter = std::exchange(s.pending, nullptr);
         const auto identity = s.pending_identity;
+        if (s.find(identity))
+            continue;
         s.working = identity;
         s.cancel = false;
         lock.unlock();

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "comparison_edit.hpp"
+#include "bytes.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -162,8 +163,7 @@ std::optional<HostSettings> into_gain(double& own_offset_db, const HostSideLevel
 std::string encode_comparison_edit(const ComparisonEdit& edit) {
     std::string bytes{edit_encoding, static_cast<char>(edit.kind),
                       static_cast<char>(std::min(edit.letter, 0xffU)), edit.on ? '\1' : '\0'};
-    for (std::size_t i = edit_number; i < edit_head; ++i)
-        bytes += static_cast<char>(edit.filters >> 8 * (i - edit_number) & 0xff);
+    detail::append_le64(bytes, edit.filters);
     bytes += edit.name;
     return bytes;
 }
@@ -176,9 +176,7 @@ std::optional<ComparisonEdit> decode_comparison_edit(std::string_view bytes) {
                letter = static_cast<unsigned char>(bytes[2]);
     if (kind > static_cast<unsigned char>(Kind::blind_reveal) || letter >= max_bank_slots)
         return std::nullopt;
-    std::uint64_t filters = 0;
-    for (std::size_t i = edit_number; i < edit_head; ++i)
-        filters |= std::uint64_t{static_cast<unsigned char>(bytes[i])} << 8 * (i - edit_number);
+    const auto filters = detail::read_le64(bytes.substr(edit_number));
     return ComparisonEdit{static_cast<Kind>(kind), letter, bytes[3] != 0,
                           std::string(bytes.substr(edit_head)), filters};
 }
