@@ -14,12 +14,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'scripts' / 'apt_install.sh'
 
-# apt-get's stand-in: logs its arguments, and for each --download-only fetch
+# apt-get's stand-in: logs its arguments, fails while an earlier one it left
+# running still holds the lock, as apt's does, and for each --download-only fetch
 # does what the next line of $PLAN says: ok, fail, or hang (sleep past the
 # time limit). Its update fails, as apt's does, while a source file still
 # names $BLOCKED, a host answering 403 (CI-123).
 APT_GET = """#!/usr/bin/env bash
 echo "${TIMED_FETCH:-}$*" >> "$LOG"
+if [[ -s $LOCK ]] && kill -0 "$(<"$LOCK")" 2>/dev/null; then
+  echo "E: Could not get lock $LOCK. It is held by process $(<"$LOCK") (apt-get)" >&2
+  exit 100
+fi
+echo $$ > "$LOCK"
 if [[ " $* " == *" update "* && -n ${BLOCKED:-} ]] &&
   cat "$APT_SOURCES_DIR"/*.list "$APT_SOURCES_DIR"/*.sources 2>/dev/null |
   grep -q -i -E "://${BLOCKED//./[.]}([:/[:space:]]|$)"; then
@@ -40,7 +46,19 @@ if [[ " $* " == *" --download-only "* ]]; then
 fi
 exit 0
 """
-SUDO = '#!/usr/bin/env bash\nexec "$@"\n'
+# sudo's stand-in, as Ubuntu 22.04's sudo 1.9.9 treats a time limit around it
+# (CI-145): it passes no TERM on to its command, which a KILL of sudo leaves
+# running.
+SUDO = """#!/usr/bin/env bash
+trap : TERM
+set -m
+"$@" &
+while true; do
+  wait $!
+  status=$?
+  kill -0 $! 2>/dev/null || exit "$status"
+done
+"""
 
 
 @unittest.skipUnless(shutil.which('bash') and shutil.which('timeout'), 'needs bash and timeout')
@@ -77,6 +95,7 @@ class AptInstall(unittest.TestCase):
             PATH=f'{bin_folder}{os.pathsep}{os.environ["PATH"]}',
             LOG=str(self.log),
             PLAN=str(self.plan),
+            LOCK=str(self.folder / 'lock'),
             APT_MIRRORS_FILE=str(self.mirrors),
             APT_FETCH_SECONDS='1',
         )
