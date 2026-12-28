@@ -10,6 +10,7 @@ import json
 import math
 import os
 import select
+import shutil
 import signal
 import socket
 import struct
@@ -704,6 +705,133 @@ class Stream(unittest.TestCase):
         self.assertEqual(status['mix'], 0)
         self.assertEqual(status['levels'], [0.5])
         self.assertIn('half.wav', status['files'][0])
+
+    def pages(self, count):
+        """Open the browser page `count` times; the answer takes one step in one of them."""
+        node = shutil.which('node')
+        if not node:
+            self.skipTest('Needs Node.js to run the page')
+        self.start(web=True)
+        url = self.player.stderr.readline().decode().strip()
+        browser = subprocess.Popen(
+            [node, Path(__file__).with_name('stream_page.mjs'), *[url] * count],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        )
+
+        def close():
+            browser.stdin.close()
+            self.assertEqual(browser.wait(10), 0)
+            browser.stdout.close()
+
+        self.addCleanup(close)
+
+        def step(page, **what):
+            browser.stdin.write(json.dumps({'page': page, **what}).encode() + b'\n')
+            browser.stdin.flush()
+            return json.loads(browser.stdout.readline())
+
+        return step
+
+    def test_two_pages(self):
+        # Nothing one page does brings back what the other has changed since,
+        # Gain and Never play unfiltered sound above all.
+        step = self.pages(2)
+
+        def settle():
+            self.last(2)
+            return [step(page, refresh=True) for page in [0, 1]]
+
+        settle()
+        step(0, set={'load': '1', 'into': 'beside'}, submit=True)
+        settle()
+        # What page 0 does before it has looked again: Apply among them.
+        for own in [
+            {'click': 'playB'},
+            {'set': {'match': False}, 'change': 'match'},
+            {'set': {'gain': '-3'}, 'submit': True},
+            {'set': {'load': '0'}, 'submit': True},
+            {'click': 'removeA'},
+        ]:
+            with self.subTest(own=own):
+                step(1, set={'gain': '-24', 'never': True}, submit=True)
+                self.last(2)
+                step(0, **own)
+                self.last(2)
+                shown = step(0, refresh=True)
+                self.assertEqual((shown['gain'], shown['never']), (-24, True))
+                self.assertIn('Changed from another page', shown['message'])
+                step(0, submit=True)
+                self.assertLessEqual(abs(self.last(2)), 0.25 * 10 ** (-24 / 20) + 1e-6)
+                # Its next change is made on what it shows, and works.
+                settle()
+                step(0, **own)
+                self.last(2)
+                shown = step(0, refresh=True)
+                self.assertIn('Applied revision', shown['message'])
+                step(0, set={'gain': '0', 'never': False}, submit=True)
+                self.assertEqual({page['gain'] for page in settle()}, {0})
+
+    def test_a_page_keeps_what_is_typed(self):
+        # Its own changes at once leave the rest of the form alone, but for the
+        # Gain that a removal sets, once.
+        step = self.pages(1)
+        step(0, set={'load': '1', 'into': 'beside'}, submit=True)
+        self.last(2)
+        step(0, refresh=True)
+        step(0, set={'gain': '-3'}, click='playB')
+        self.last(2)
+        self.assertEqual(step(0, refresh=True)['gain'], -3)
+        shown = step(0, click='playA')
+        # Apply waits for what the player says of the change.
+        self.assertFalse(shown['ready'])
+        self.last(2)
+        step(0, refresh=True)
+        # Nor does an answer from before the change let Apply go, with the Gain
+        # of before the removal.
+        shown = step(0, click='removeB', late=True)
+        self.assertEqual((shown['ready'], shown['message']), (False, 'Queued revision 4'))
+        self.last(2)
+        shown = step(0, refresh=True)
+        self.assertAlmostEqual(shown['gain'], -DECIBELS, places=4)
+        self.assertTrue(shown['ready'])
+        step(0, set={'gain': '-20'})
+        self.assertEqual(step(0, refresh=True)['gain'], -20)
+        step(0, submit=True)
+        self.assertAlmostEqual(self.last(2), 0.025, places=6)
+        # The same when another change of its own follows before it looks: the
+        # matched Gain is taken from the status that has both.
+        step(0, refresh=True)
+        step(0, set={'gain': '0', 'load': '1', 'into': 'beside'}, submit=True)
+        self.last(2)
+        step(0, refresh=True)
+        step(0, click='removeB')
+        self.last(2)
+        step(0, set={'match': False}, change='match')
+        self.last(2)
+        shown = step(0, refresh=True)
+        self.assertAlmostEqual(shown['gain'], -DECIBELS, places=4)
+        step(0, submit=True)
+        self.assertAlmostEqual(self.last(2), 0.125, places=6)
+
+    def test_a_revision_already_changed(self):
+        self.start()
+        self.block()
+        self.assertTrue(self.ask(gain_db=-DECIBELS, revision=0)['ok'])
+        self.assertEqual(self.last(), 0.125)
+        for revision in [0, 2, -1, 0.5, '1', None]:
+            self.assertFalse(self.ask(gain_db=0, revision=revision)['ok'], revision)
+            self.assertFalse(self.ask(load=1, slot='B', revision=revision)['ok'], revision)
+        self.assertFalse(self.ask(revision=1)['ok'])
+        self.assertEqual(self.last(), 0.125)
+        # It does not count as another field of a group that goes alone.
+        self.assertTrue(self.ask(load=1, slot='B', revision=1)['ok'])
+        self.block()
+        self.assertTrue(self.ask(play='B', revision=2)['ok'])
+        self.block()
+        self.assertTrue(self.ask(remove='A', revision=3)['ok'])
+        self.block()
+        self.assertEqual((self.ask(status=True)['revision'], self.last()), (4, -0.0625))
 
     def test_partial_frame(self):
         # The complete frames before a partial one at the end still play,
