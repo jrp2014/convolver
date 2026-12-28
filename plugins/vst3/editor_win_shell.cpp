@@ -112,7 +112,16 @@ void FileDialog::run(IFileDialog& dialog, HWND owner, Chosen& chosen) {
 void FileDialog::close() {
     if (IFileDialog* dialog = dialog_) {
         dialog_ = nullptr;
-        dialog->Close(HRESULT_FROM_WIN32(ERROR_CANCELLED));
+        // Its Cancel button: Close(), called while the dialog's loop ran a
+        // timer, left it on the screen (Windows Server 2025; not in Wine).
+        HWND window = nullptr;
+        IOleWindow* shown = nullptr;
+        if (SUCCEEDED(dialog->QueryInterface(IID_IOleWindow, reinterpret_cast<void**>(&shown)))) {
+            shown->GetWindow(&window);
+            shown->Release();
+        }
+        if (!window || !PostMessageW(window, WM_COMMAND, IDCANCEL, 0))
+            dialog->Close(HRESULT_FROM_WIN32(ERROR_CANCELLED));
     }
 }
 

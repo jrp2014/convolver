@@ -14,6 +14,12 @@
   twice. Where it cannot take over at the same sound, it is refused with what
   to do first.
 
+## Fixed
+
+- VST3 plug-in on Windows (EDGE-20): a file dialog of Convolver's window, such
+  as **Choose File…**'s, now closes with the window. When a host closed the
+  window under it, the dialog stayed on the screen.
+
 ## For contributors
 
 - EDGE-20: `native.aligned_copy` checks the copy's text, that it sounds as the
