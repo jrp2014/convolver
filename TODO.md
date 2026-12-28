@@ -59,6 +59,7 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-119** | Simpler first use, Response disclosure and visually de-emphasised Latency | Gain and layout are done; an undo check in Logic and new guide screenshots remain |
 | **PLUG-132** | Whole curve names beside the plot | Small; seen in 1.5.0's smoke test |
 | **VST3-53**, **PLUG-133** | Narrator after Copy Data, and REAPER's scroll bars around a small window | Found on Windows in 1.5.0's host checks; each needs its cause shown first |
+| **VST3-54** | A Gain change lost in a JUCE host when Status changes | Cause shown in pluginval; whether a real host meets it is not known |
 | **TEST-8** | Finish window usability checks on a 2x macOS screen | Needs a 2x display |
 
 ### Order after 1.0
@@ -157,6 +158,19 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
 - [ ] **TEST-8 — Window tests that check usability, not only size.**
   `usable_everywhere` runs at 1x on macOS CI and 100–250% on Windows.
   **Remains:** macOS at 2x on a 2x display. **Done when** that runs too.
+- [ ] **VST3-54 — A Gain change lost in a JUCE host when Status changes.**
+  Found by pluginval 1.0.4 with `--randomise --random-seed 0x6a2c5a9`, with or
+  without the window: `Plugin state restoration` says Gain was not restored,
+  in most runs, because the host shows a Gain that the plug-in is not playing.
+  **Cause shown:** it needs Convolver's `restartComponent(kParamValuesChanged)`,
+  made when Status changes; with that call ignored in pluginval it passed 18
+  of 18 runs. JUCE 8.0.3 reads every value again on that call, but passes a
+  change made off its main thread to the controller up to 1/60 s late, so it
+  takes the old Gain back. Not known: whether a real JUCE host's automation
+  meets this, and whether Convolver should ask for less. (Seed 0x1818499 fails
+  the same check for a reason of pluginval's own; the SDK's `adelay` sample
+  does too.) **Done when** the host and the plug-in agree on that seed, or the
+  reason it stays is a documented limitation.
 - [ ] **PLUG-119 — Simpler first use, Response and playback ergonomics.**
   jrp agreed the pictures on 26 December 2026 ([plan](docs/project/plans/2026-12-26-simpler-first-use.md)).
   Its Gain part (Manual takes over the calculated gain, and a file that is far

@@ -733,9 +733,9 @@ add:
   (10 seconds of parameter changes) and in `Background thread state` (a
   state restored), no line about the window in the Convolver log, and no
   window program left afterwards. On Linux, pluginval's other editor tests
-  close the view about 20 ms after opening it, before a window program can
+  close the view within about 0.1 s of opening it, before a window program can
   show a window, so they test only that starting and stopping one is safe.
-  Needs `xdotool`. CI's Linux window job runs both.
+  Needs `Xvfb` and `xdotool`. CI's Linux window job runs both.
 - `vst3.pluginval.acceptance`: makes presets from a stereo impulse WAV (block
   size 300) and a cross-feed `.cfg` (block size 61), loads each through the
   host's state call, renders noise with `pluginval test`, and compares the
