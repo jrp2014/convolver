@@ -7,6 +7,7 @@
 // the cursor, Copy Data, Plot options and the remembered preferences.
 #include "cases.hpp"
 #include "require.hpp"
+#include "response_comparison.hpp"
 #include "response_fixtures.hpp"
 #include "response_view.hpp"
 #include "temp_path.hpp"
@@ -15,9 +16,11 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <numbers>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace convolver;
@@ -359,7 +362,11 @@ void source_from_report() {
     report = {};
     report.reported_gain_mode = GainMode::set;
     report.comparison.active = true;
+    report.comparison.sides[0].letter = 0;
+    report.comparison.sides[0].title = "room.cfg";
     report.comparison.sides[0].reduction_db = -1;
+    report.comparison.sides[1].letter = 1;
+    report.comparison.sides[1].title = "hall.wav";
     report.comparison.sides[1].plays = true;
     report.comparison.sides[1].reduction_db = -10;
     report.comparison.sides[1].delay_ms = 5;
@@ -378,9 +385,44 @@ void source_from_report() {
                 std::string("matched levels and timing: ") + response_view_name(view));
         require(matched.caption == "As each speaker receives it, at the gain it plays at "
                                    "(\u221212.0 dB, with what matches the levels) and the delay "
-                                   "that matches the timing.",
+                                   "that matches the timing." +
+                                       std::string(view == ResponseView::routing
+                                                       ? ""
+                                                       : " Solid: B, hall.wav, which plays. "
+                                                         "Dashed: A, room.cfg."),
                 matched.caption);
     }
+    // The other as it plays: Manual's Gain as the window's control holds it,
+    // and its own figure in the other modes.
+    require(s.compared && s.playing.name == "B" && s.other.name == "A" && !s.about_playing,
+            "the two, and which the words are about");
+    require(s.other.level_db == -3 && s.other.delay_ms == 0 && s.playing.level_db == -12,
+            "both levels in Manual");
+    report.reported_gain_mode = GainMode::no_clipping;
+    report.gain_played_db = -7;
+    report.comparison.sides[0].total_db = -5.5;
+    s = response_source(a, &report, -2, 2, 100);
+    require(s.other.level_known && s.other.level_db == -5.5, "the other's own Clip-safe figure");
+    report.comparison.sides[0].total_db.reset();
+    require(!response_source(a, &report, -2, 2, 100).other.level_known, "one it does not have");
+    // What the words are about: the filter beside No filter or the reference,
+    // and the version now.
+    auto& sides = report.comparison.sides;
+    sides[0].none = true;
+    require(response_source(a, &report, -2, 0, 100).about_playing, "the filter, not No filter");
+    require(response_source(a, &report, -2, 0, 100).other.level_db == 0 ||
+                !response_source(a, &report, -2, 0, 100).other.level_known,
+            "No filter takes no Gain");
+    sides[0].none = false;
+    sides[1].reference = true;
+    require(!response_source(a, &report, -2, 0, 100).about_playing, "not the reference");
+    sides[1].reference = false;
+    report.comparison.versions = true;
+    sides[0].title = "Before (19:42)";
+    sides[1].title = "Now (19:47)";
+    s = response_source(a, &report, -2, 0, 100);
+    require(s.about_playing && s.playing.name == "Now" && s.other.title == "Before (19:42)",
+            "the version now");
     report.comparison = {};
     report.comparison.own_offset_db = -3;
     s = response_source(a, &report, -2, 0, 100);
@@ -636,6 +678,354 @@ void routing_view() {
     require(f.input_numbers == std::vector<std::size_t>{0, 1}, "the menu's inputs");
 }
 
+// A bell of `db` at `hz` (a peaking biquad's response), which starts after
+// `delay` frames.
+std::vector<float> bell(double hz, double db, std::size_t delay = 0) {
+    const double w = 2 * std::numbers::pi * hz / rate, q = 1.5;
+    const double g = std::pow(10, db / 40), alpha = std::sin(w) / (2 * q);
+    const double b0 = 1 + alpha * g, b1 = -2 * std::cos(w), b2 = 1 - alpha * g;
+    const double a0 = 1 + alpha / g, a1 = b1, a2 = 1 - alpha / g;
+    std::vector<float> taps(16384);
+    double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (std::size_t n = delay; n < taps.size(); ++n) {
+        const double x = n == delay ? 1 : 0;
+        const double y = (b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2) / a0;
+        x2 = std::exchange(x1, x);
+        y2 = std::exchange(y1, y);
+        taps[n] = static_cast<float>(y);
+    }
+    return taps;
+}
+
+// Two filters on two speakers, and the version before: the left's bass is
+// 4 dB louder there, and it plays 24 frames later.
+struct Versions {
+    FilterResponse now, before;
+    Versions() {
+        const auto stereo = [](std::vector<float> left, std::vector<float> right) {
+            Configuration c;
+            c.sample_rate = rate;
+            c.input_channels = 1;
+            c.output_channels = 2;
+            c.paths.push_back({std::move(left), {{0, 1}}, {{0, 1}}});
+            c.paths.push_back({std::move(right), {{0, 1}}, {{1, 1}}});
+            return c;
+        };
+        now = analyse_response(stereo({1}, {1}));
+        before = analyse_response(stereo(bell(63, 4, 24), {1}));
+    }
+    // With Now playing, or Before.
+    ResponseSource source(bool now_plays = true) const {
+        auto s = ready(now_plays ? now : before);
+        s.outputs = {{"Out 1", "Left", ""}, {"Out 2", "Right", ""}};
+        s.compared = true;
+        s.about_playing = now_plays;
+        s.other_response = now_plays ? &before : &now;
+        s.playing = {.name = "Now", .title = "Now (19:47)"};
+        s.other = {.name = "Before", .title = "Before (19:42)"};
+        if (!now_plays)
+            std::swap(s.playing, s.other);
+        return s;
+    }
+};
+
+// EDGE-4 with EDGE-2: every view draws both filters, and says how they differ
+// in the same words whichever plays.
+void compared_frequency() {
+    const Versions v;
+    ResponseChoices ch;
+    const auto c = response_content(v.source(), ch);
+    require(c.compared && c.panels.size() == 2, "the plot and the difference under it");
+    const auto& curves = c.panels[0].curves;
+    std::string drawn;
+    for (const auto& k : curves)
+        drawn += k.label + (k.dash == LineDash::solid ? " solid" : " dashed") +
+                 (k.named ? "" : " unnamed") + (k.faint ? " faint" : "") + "; ";
+    require(drawn == "Right, Before dashed unnamed faint; Right, Now solid faint; "
+                     "Left, Before dashed; Left, Now solid; ",
+            drawn);
+    require(curves[2].colour == curves[3].colour && curves[2].width < curves[3].width &&
+                curves[2].output == curves[3].output,
+            "one colour a speaker, the one that plays heavier");
+    require(std::ranges::all_of(c.legend, [](auto& e) { return e.dash == LineDash::solid; }),
+            "the legend's lines are the playing filter's");
+    const auto& strip = c.panels[1];
+    require(strip.y.from == -6 && strip.y.to == 6 && strip.curves.size() == 1 &&
+                strip.curves[0].colour == CurveColour::text && strip.x == c.panels[0].x,
+            "a strip of 6 dB either way under the same frequencies");
+    require(strip.y.title == "Difference (dB, Now \u2212 Before)", strip.y.title);
+    const auto& d = strip.curves[0];
+    const auto lowest = std::ranges::min_element(d.y) - d.y.begin();
+    const auto at = d.x[static_cast<std::size_t>(lowest)];
+    require(std::abs(d.y[static_cast<std::size_t>(lowest)] + 4) < 0.1 && at > 58 && at < 68,
+            "the difference at the bell: " + std::to_string(at));
+    const auto& headline = c.finding.headline;
+    require(headline.starts_with("Left: Now is 3.9 dB quieter than Before at 6") &&
+                headline.find(" Hz, and within ") != std::string::npos &&
+                headline.find(" dB of it above ") != std::string::npos,
+            headline);
+    require(c.panels[0].marks.size() == 1 &&
+                c.panels[0].marks[0].text.starts_with("Now is 3.9 dB quieter at 6"),
+            "the mark: " + c.panels[0].marks.at(0).text);
+    require(c.finding.try_line.starts_with("Switch between Now and Before during music with "
+                                           "plenty of sound near 6"),
+            c.finding.try_line);
+    require(c.finding.more_title == "More about this difference" &&
+                c.finding.more.at(0).starts_with("Left, Now: ") &&
+                c.finding.more.at(1).starts_with("Left, Before: "),
+            "each one's own figures behind More: " + c.finding.more.at(0));
+    const auto has = [](const ResponseContent& in, const std::string& line) {
+        return std::ranges::find(in.finding.more, line) != in.finding.more.end();
+    };
+    require(has(c, "Left: Now arrives 0.500 ms earlier than Before.") &&
+                has(c, "Right: Now is as loud as Before at every frequency."),
+            "the other views and speakers: " + c.summary);
+    require(c.accessible_name == "Frequency response, In 1 to Left and Right, Now compared with "
+                                 "Before",
+            c.accessible_name);
+    require(c.caption.ends_with(" Solid: Now (19:47), which plays. Dashed: Before (19:42)."),
+            c.caption);
+    require(c.heard.empty(), "no more words in the first view: " + c.heard);
+
+    // A switch: the words, the sign and the axes stay; solid changes hands.
+    const auto swapped = response_content(v.source(false), ch);
+    require(swapped.finding.headline == headline && swapped.panels[1] == strip &&
+                swapped.panels[0].y == c.panels[0].y,
+            "after a switch: " + swapped.finding.headline);
+    require(swapped.panels[0].curves.back().label == "Left, Before" &&
+                swapped.panels[0].curves.back().dash == LineDash::solid,
+            "Before now solid and on top");
+
+    // The cursor names both and the difference, and Copy Data has them.
+    const auto cursor = cursor_text(c, 63);
+    require(cursor.starts_with("Cursor at 63.0 Hz: Left, Now ") &&
+                cursor.find(" \u00b7 Left, Before +3.9 dB \u00b7 Difference "
+                            "\u22123.9 dB \u00b7 Right, Now ") != std::string::npos &&
+                cursor.find("Right, Before") == std::string::npos,
+            cursor);
+    const auto data = copy_data(c);
+    require(data.find("\tRight, Before Level (dB, relative to the input)") != std::string::npos &&
+                data.find("\tDifference (dB, Now \u2212 Before)\n") != std::string::npos,
+            data.substr(0, 600));
+
+    require(least_plot_height(c) == least_difference_plot, "room for the strip in a short window");
+    // Without the strip the plot has the room.
+    ch.preferences.difference = false;
+    const auto plain = response_content(v.source(), ch);
+    require(plain.panels.size() == 1 && plain.panels[0].share == 1 &&
+                plain.finding.headline == headline,
+            "Show Difference off");
+    require(least_plot_height(plain) == least_plot, "and gives up height as it does alone");
+    ch.preferences.difference = true;
+    const auto menu = plot_menu(c, ch.preferences);
+    const auto item = std::ranges::find(menu, PlotOption::difference, &PlotMenuItem::option);
+    require(item != menu.end() && item->ticked && item->enabled, "Show Difference applies");
+
+    // Each at the level it plays at, unless the plot shows the filters only.
+    auto s = v.source();
+    s.gain_db = -3;
+    s.other.level_db = -9;
+    const auto levels = response_content(s, ch);
+    require(levels.finding.headline.starts_with("Left: Now is 6.0 dB louder than Before at") &&
+                levels.panels[1].y.to == 6,
+            levels.finding.headline);
+    ch.preferences.filter_only = true;
+    require(response_content(s, ch).finding.headline == headline, "Filter only");
+    ch.preferences.filter_only = false;
+    s.other.level_known = false;
+    require(response_content(s, ch).finding.headline == headline &&
+                response_content(s, ch).caption.starts_with("The filter as designed: waiting"),
+            "neither level counts until both are known");
+}
+
+// The other filter still being analysed, or not analysed for a reason: the
+// strip keeps its place and the words are the playing filter's own.
+void compared_with_one_to_come() {
+    const Versions v;
+    ResponseChoices ch;
+    auto s = v.source();
+    s.other_response = nullptr;
+    const auto c = response_content(s, ch);
+    require(c.panels.size() == 2 && c.panels[1].curves.empty() &&
+                c.panels[0].share == response_content(v.source(), ch).panels[0].share,
+            "the strip has its place before the difference is known");
+    require(c.panels[0].curves.back().dash == LineDash::solid &&
+                c.panels[0].curves.back().label == "Left, Now",
+            "the curves already as they will be");
+    require(c.finding.headline.starts_with("Left, Now: ") &&
+                c.finding.more_title == "More about this difference",
+            c.finding.headline);
+    s.other_failure = "Convolver ran out of memory analysing this filter. It still plays.";
+    const auto failed = response_content(s, ch);
+    require(failed.heard.starts_with("Before is not drawn: Convolver ran out of memory"),
+            failed.heard);
+    // At another rate the two have no frequencies in common.
+    s = v.source();
+    const auto slower = analyse_response(mono(16000, {1}));
+    s.other_response = &slower;
+    require(response_content(s, ch).panels[0].curves.size() == 2, "another rate is not drawn");
+}
+
+void compared_views() {
+    const Versions v;
+    ResponseChoices ch;
+    ch.view = ResponseView::impulse;
+    auto c = response_content(v.source(), ch);
+    require(c.panels.at(0).curves.size() == 4 &&
+                c.finding.headline == "Left: Now arrives 0.500 ms earlier than Before.",
+            c.finding.headline);
+    // Match timing delays the earlier one: they arrive together, and the
+    // whole view's envelopes start there.
+    auto s = v.source();
+    s.matched_ms = s.playing.delay_ms = 0.5;
+    require(response_content(s, ch).finding.headline ==
+                "Left: Now and Before arrive at the same moment.",
+            response_content(s, ch).finding.headline);
+    s.other.delay_ms = 2;
+    ch.preferences.impulse = ImpulseScale::whole;
+    c = response_content(s, ch);
+    require(c.panels[0].curves.at(3).x.front() == 0.0005 &&
+                c.panels[0].curves.at(2).x.front() == 0.002,
+            "each from its own delay");
+    ch.view = ResponseView::phase;
+    c = response_content(v.source(), ch);
+    require(c.panels.size() == 2 && c.panels[0].curves.size() == 4 &&
+                c.panels[1].curves.size() == 4 &&
+                c.finding.headline.starts_with("Left: Apart from when they arrive, Now delays "),
+            c.finding.headline);
+    ch.output = 1;
+    require(response_content(v.source(), ch).finding.headline ==
+                "Right: Apart from when they arrive, Now delays every frequency as Before does.",
+            response_content(v.source(), ch).finding.headline);
+
+    // Two reverbs.
+    const auto now = analyse_response(mono(16000, decaying_noise(16000, 3.0, 1.2, -400)));
+    const auto before = analyse_response(mono(16000, decaying_noise(16000, 3.0, 0.8, -400)));
+    s = v.source();
+    s.response = &now;
+    s.other_response = &before;
+    s.outputs = {{"Out 1", "", ""}};
+    ch = {};
+    ch.view = ResponseView::decay;
+    c = response_content(s, ch);
+    require(c.panels.at(0).curves.size() == 2 &&
+                c.finding.headline ==
+                    "Out 1: Now fades by 60 dB in 1.2 s. Before fades by 60 dB in 0.80 s.",
+            c.finding.headline);
+    require(c.decay_times.at(0).starts_with("All frequencies, Now: T30 ") &&
+                c.decay_times.at(1).starts_with("All frequencies, Before: T30 ") &&
+                c.decay_times.back() == "8.0 kHz: above the Nyquist frequency.",
+            "the decay times of both: " + c.decay_times.at(1));
+    ch.preferences.bands = true;
+    c = response_content(s, ch);
+    require(c.panels[0].curves.front().label == "Out 1, Before" &&
+                c.panels[0].curves.back().label == "Out 1, Now, all frequencies" &&
+                std::ranges::count(c.panels[0].curves, LineDash::dashed, &PlotCurve::dash) == 1,
+            "the bands of the one that plays, and the other's whole decay");
+    ch.view = ResponseView::phase;
+    require(response_content(s, ch).finding.headline.starts_with("Out 1: A decay longer than"),
+            "phase of two reverbs");
+
+    // A speaker that only one of them reaches.
+    const auto one = analyse_response(mono(rate, {1}));
+    s = v.source();
+    s.other_response = &one;
+    ch = {};
+    ch.output = 1;
+    c = response_content(s, ch);
+    require(c.finding.headline == "Right: Before plays nothing here from this input." &&
+                c.panels.at(1).curves.empty(),
+            c.finding.headline);
+    std::swap(s.response, s.other_response);
+    std::swap(s.playing, s.other);
+    c = response_content(s, ch);
+    require(c.output == 0 && c.finding.more.back() ==
+                                 "From this input Now also plays at Right, where Before plays "
+                                 "nothing.",
+            c.finding.more.back());
+}
+
+void compared_routing() {
+    const auto two = [](float gain, std::vector<float> taps, bool crossed) {
+        Configuration c;
+        c.sample_rate = rate;
+        c.input_channels = c.output_channels = 2;
+        c.paths.push_back({{1}, {{0, 1}}, {{0, gain}}});
+        c.paths.push_back({std::move(taps), {{1, 1}}, {{1, 1}}});
+        if (crossed)
+            c.paths.push_back({{1}, {{1, 1}}, {{0, 1}}});
+        return analyse_response(c);
+    };
+    const auto now = two(0.5f, {1}, false), before = two(1, {1, 0.5f}, true);
+    const Versions v;
+    auto s = v.source();
+    s.response = &now;
+    s.other_response = &before;
+    ResponseChoices ch;
+    ch.view = ResponseView::routing;
+    auto c = response_content(s, ch);
+    require(c.routing.cells ==
+                std::vector<std::vector<std::string>>{{"\u2260 Path 1, \u22126.0 dB", ""},
+                                                      {"\u2260 Not routed", "\u2260 Path 2"}},
+            "a gain, a route and an impulse response that differ: " + c.routing.cells[1][0]);
+    require(c.heard == "\u2260 marks the routes where Now and Before differ.", c.heard);
+    require(c.summary.starts_with("Where Now and Before differ:\n"
+                                  "In 1 to Out 1: Now path 1, \u22126.0 dB; Before path 1\n"
+                                  "In 2 to Out 1: Now not routed; Before path 3\n"
+                                  "In 2 to Out 2: another impulse response, path 2\n"
+                                  "Now, 2 pairs from 2 routes:"),
+            c.summary);
+    s.other_response = &now;
+    c = response_content(s, ch);
+    require(c.heard == "Now and Before have the same routes and impulse responses." &&
+                c.routing.cells[1][1] == "Path 2",
+            c.heard);
+}
+
+// The words and the figures behind them, on levels written out by hand.
+void level_differences() {
+    std::vector<double> centres;
+    std::vector<std::size_t> cells;
+    for (std::size_t i = 0; i < 480; ++i) { // Ten octaves from 20 Hz.
+        centres.push_back(20 * std::pow(2, static_cast<double>(i) / 48));
+        cells.push_back(i);
+    }
+    const ComparedNames names{"A", "B"};
+    std::vector<double> a(480, 0), b(480, 0);
+    const auto words = [&] {
+        return level_words(names, level_difference(a, b, cells), centres, cells);
+    };
+    require(words() == "A is as loud as B at every frequency.", words());
+    a[100] = 0.21;
+    require(words() == "A is within 0.3 dB of B at every frequency.", words());
+    for (std::size_t i = 0; i < 96; ++i) // Below 80 Hz.
+        a[i] = 3;
+    require(words() == "A is 3.0 dB louder than B at 20.0 Hz, and within 0.3 dB of it above 80.0 "
+                       "Hz.",
+            words());
+    std::ranges::reverse(a);
+    require(words().find("within 0.3 dB of it below ") != std::string::npos, words());
+    // The foot of a slope, 30 dB down: apart by 9 dB, and little of it heard.
+    a.assign(480, 0);
+    b.assign(480, 0);
+    for (std::size_t i = 300; i < 480; ++i) {
+        a[i] = -30;
+        b[i] = -39;
+    }
+    a[100] = 2;
+    auto d = level_difference(a, b, cells);
+    require(d.largest == 100u && d.weight == 2 && d.db[400] == 9, "a slope's foot counts less");
+    // One of them silent there, and both more than 40 dB down.
+    constexpr double silent = -std::numeric_limits<double>::infinity();
+    a.assign(480, silent);
+    b.assign(480, silent);
+    require(words() == "A and B have no level to compare here.", words());
+    a[10] = 0;
+    b[11] = -50;
+    d = level_difference(a, b, cells);
+    require(d.largest == 10u && d.weight == 20 && std::isnan(d.db[11]), "a silent one");
+}
+
 void cursor_and_data() {
     const auto r = analyse_response(crossover());
     ResponseChoices ch;
@@ -812,7 +1202,7 @@ void bass_advisory() {
             "none for a filter 12 dB louder everywhere");
 }
 
-// PLUG-111: Plot options' menu holds the same four items in every view,
+// PLUG-111: Plot options' menu holds the same items in every view,
 // greyed where they do not apply, Smoothing named with its choice, which
 // the Frequency view's note also gives.
 void plot_options_menu() {
@@ -830,16 +1220,18 @@ void plot_options_menu() {
         return e;
     };
     auto f = items(ResponseView::frequency);
-    require(f.size() == 5 && f[0].option == PlotOption::shows &&
+    require(f.size() == 6 && f[0].option == PlotOption::shows &&
                 f[1].option == PlotOption::smoothing && f[2].option == PlotOption::cursor &&
-                f[3].option == PlotOption::paths && f[4].option == PlotOption::copy,
-            "the five items, in order");
+                f[3].option == PlotOption::difference && f[4].option == PlotOption::paths &&
+                f[5].option == PlotOption::copy,
+            "the six items, in order");
     require(f[0].title == "Plot shows: Effective response" &&
                 f[1].title == "Smoothing: 1/6 octave" && f[2].title == "Show Cursor" &&
-                f[3].title == "Show Paths" && f[4].title == "Copy Data",
+                f[3].title == "Show Difference" && f[4].title == "Show Paths" &&
+                f[5].title == "Copy Data",
             "their titles: " + f[0].title + ", " + f[1].title);
-    require(enabled(f) == "11101", "Frequency, one path a pair: " + enabled(f));
-    require(!f[2].ticked && !f[3].ticked, "nothing ticked by default");
+    require(enabled(f) == "111001", "Frequency, one path a pair: " + enabled(f));
+    require(!f[2].ticked && f[3].ticked && !f[4].ticked, "Show Difference alone ticked");
     require(response_content(s, ch).note == "Smoothing: 1/6 octave.",
             "the plot says its smoothing: " + response_content(s, ch).note);
     ch.preferences.smoothing = Smoothing::none;
@@ -852,10 +1244,10 @@ void plot_options_menu() {
     ch.preferences.filter_only = false;
     require(response_content(s, ch).note == "Smoothing: None.", response_content(s, ch).note);
     for (const auto& [view, wanted] :
-         {std::pair{ResponseView::impulse, "10101"}, std::pair{ResponseView::phase, "10101"},
-          std::pair{ResponseView::decay, "10101"}, std::pair{ResponseView::routing, "00001"}}) {
+         {std::pair{ResponseView::impulse, "101001"}, std::pair{ResponseView::phase, "101001"},
+          std::pair{ResponseView::decay, "101001"}, std::pair{ResponseView::routing, "000001"}}) {
         const auto m = items(view);
-        require(m.size() == 5 && enabled(m) == wanted,
+        require(m.size() == 6 && enabled(m) == wanted,
                 std::string(response_view_name(view)) + ": " + enabled(m));
         require(response_content(s, ch).note.find("Smoothing") == std::string::npos,
                 "only Frequency names its smoothing");
@@ -867,11 +1259,11 @@ void plot_options_menu() {
     const auto r2 = analyse_response(two);
     ch.view = ResponseView::frequency;
     const auto c2 = response_content(ready(r2), ch);
-    require(c2.paths_available && enabled(plot_menu(c2, ch.preferences)) == "11111",
+    require(c2.paths_available && enabled(plot_menu(c2, ch.preferences)) == "111011",
             "Show Paths with several paths to a speaker");
     // A message instead of a plot: no menu.
     const auto none = response_content(ResponseSource{}, ch);
-    require(!plot_options_shown(none) && enabled(plot_menu(none, ch.preferences)) == "00000",
+    require(!plot_options_shown(none) && enabled(plot_menu(none, ch.preferences)) == "000000",
             "no menu without a plot");
 }
 
@@ -884,6 +1276,7 @@ void preferences() {
     p.smoothing = Smoothing::third;
     p.impulse = ImpulseScale::whole;
     p.filter_only = p.cursor = p.paths = p.bands = p.decay_times = true;
+    p.difference = false;
     p.window_width = 760;
     p.window_height = 680;
     require(write_response_preferences(file, p), "saved");
@@ -957,6 +1350,11 @@ int main(int argc, char** argv) {
             {"phase_view", phase_view},
             {"decay_view", decay_view},
             {"routing_view", routing_view},
+            {"compared_frequency", compared_frequency},
+            {"compared_with_one_to_come", compared_with_one_to_come},
+            {"compared_views", compared_views},
+            {"compared_routing", compared_routing},
+            {"level_differences", level_differences},
             {"cursor_and_data", cursor_and_data},
             {"window_layout", window_layout},
             {"shared_smoothing", shared_smoothing},

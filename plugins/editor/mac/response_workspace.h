@@ -111,6 +111,7 @@ typedef void (^ConvolverResponseStop)(void);
 @property(readonly, nonatomic) NSMenuItem* showsItem;
 @property(readonly, nonatomic) NSMenuItem* smoothingItem;
 @property(readonly, nonatomic) NSMenuItem* cursorItem;
+@property(readonly, nonatomic) NSMenuItem* differenceItem;
 @property(readonly, nonatomic) NSMenuItem* pathsItem;
 @property(readonly, nonatomic) NSMenuItem* dataCopyItem;
 @property(readonly, nonatomic) NSTextField* captionField;

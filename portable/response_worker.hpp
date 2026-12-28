@@ -33,14 +33,20 @@ class ResponseAnalysis {
         ready,     // `response` holds the analysis.
         failed,    // `failure` says why, in plain words.
     };
-    struct Answer {
+    struct Result {
         State state = State::none;
         std::shared_ptr<const FilterResponse> response;
         std::string failure;
         std::uint64_t identity = 0; // The filter's, as asked.
     };
-    // How many analyses are kept: the playing filter's and the one before it,
-    // so a switch between two list entries or two versions redraws at once.
+    // The playing filter's, and of the filter it is compared with (EDGE-4),
+    // which is none while there is no comparison.
+    struct Answer : Result {
+        Result other;
+    };
+    // How many analyses are kept: the playing filter's and the one compared
+    // with it or, without a comparison, the one before it, so a switch
+    // between two list entries or two versions redraws at once.
     static constexpr std::size_t kept = 2;
 
     ResponseAnalysis();
@@ -51,8 +57,13 @@ class ResponseAnalysis {
     // The response of `filter`, whose configuration_identity() is
     // `identity`: ready when it is kept, otherwise analysing, and the
     // thread starts on it, in place of any other filter's analysis (newest
-    // request first). A null filter is none.
-    Answer request(const std::shared_ptr<const Configuration>& filter, std::uint64_t identity);
+    // request first). A null filter is none. `other` is the filter compared
+    // with it, whose analysis starts only once the playing one's is ready,
+    // so it never delays or cancels that; what is kept of either stays kept
+    // while both are asked for.
+    Answer request(const std::shared_ptr<const Configuration>& filter, std::uint64_t identity,
+                   const std::shared_ptr<const Configuration>& other = nullptr,
+                   std::uint64_t other_identity = 0);
     // The window closed or stopped showing Response: the analysis in
     // progress stops and nothing waits. What is kept stays kept.
     void cancel();
@@ -77,6 +88,10 @@ class ResponseAnalysis {
   private:
     struct Shared;
     static Registry& registry() noexcept;
+    // Under the lock: what is known of one filter, and the thread started on
+    // it when nothing is. Whether it is still being analysed is in the state.
+    Result ask(const std::shared_ptr<const Configuration>& filter, std::uint64_t identity,
+               bool start);
     void run();
     std::unique_ptr<Shared> shared_;
     std::thread thread_;

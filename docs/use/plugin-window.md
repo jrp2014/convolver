@@ -240,6 +240,10 @@ otherwise it has the current layout. From the top, the window has:
     it allowed through the file dialog; the explanation then gives the
     system's reason, and Choose File… works.
 
+  With Auto-Reload on, the version before an edit is kept, so that you can
+  switch between the two
+  ([compare a file before and after an edit](compare-two-filters.md#compare-a-file-before-and-after-an-edit)).
+
   **Auto-Reload While Window Is Open** works even behind other windows.
   Convolver records each file’s size, modification time and identity
   before reading it, so the first background check can detect an edit
@@ -440,8 +444,9 @@ otherwise it has the current layout. From the top, the window has:
       [`--inspect --response`](command-line-checks.md#what-a-filter-does).
     - **Smoothing** (Frequency only) is 1/6 octave unless you choose
       otherwise; the finding under the plot names it.
-    - **Show Cursor** is described below, and **Show Paths** (Frequency)
-      draws each path when the filter has several to a speaker.
+    - **Show Cursor** is described below, **Show Difference** (Frequency)
+      belongs to [two filters](#two-filters-in-response), and **Show Paths**
+      (Frequency) draws each path when the filter has several to a speaker.
     - **Copy Data** copies the curves shown as tab-separated values with
       their units, for a spreadsheet, with the caption that says what they
       are. **Copied** (or **Copy failed**) then appears for two seconds, at
@@ -680,6 +685,37 @@ with names for VoiceOver, and they follow the system's light or dark appearance.
 window updates twice a second while it is on screen. While the host restores
 a project or preset on another thread, it shows what plays until the
 filter is ready.
+
+### Two filters in Response
+
+While you [compare two filters](compare-two-filters.md), every view shows both,
+so you can see what you are listening for:
+
+| View | What is added |
+| --- | --- |
+| **Frequency** | The other filter's curve, dashed, and a strip under the plot with the difference between the two at the selected speaker. The strip reaches 6 dB either way, or 12 or 24 dB when it needs to. **Show Difference** in **Plot options** gives its room to the plot |
+| **Impulse**, **Phase**, **Decay** | The other filter's curve, dashed. With **Show Bands**, the bands are those of the filter that plays, beside the other's whole decay |
+| **Routing** | `≠` in each cell where the two differ, by their impulse response, gain or delay; the lines under the table say how |
+
+- Each speaker keeps its colour, and names at the ends of the curves say which
+  filter is which: `Left, Now` and `Left, Before`, or `Left, A` and `Left, B`.
+  The curves of speakers that are not selected are faint, and only the filter
+  that plays is named there.
+- Both are drawn as you would hear them: at their own gains, with what **Match
+  levels** and **Match timing** do to each. With **Plot shows: Filter only**, both
+  are drawn as designed.
+- The finding says how the two differ: in level, in when they arrive, in group
+  delay, or in how long they take to fade. **More about this difference** gives
+  each filter's own figures, the other views' differences and the other
+  speakers'.
+- The difference is always the same way round, whichever plays: Now less Before,
+  the filter less **No filter** or the one you marked as the uncorrected
+  reference, and otherwise A less B. Levels more than 40 dB below the highest
+  are left out, because neither filter is heard there.
+- The cursor's line and **Copy Data** give both filters and the difference.
+
+The other filter is analysed after the one that plays, so its curve can come a
+moment later. A switch then draws at once.
 
 ## In VST3
 

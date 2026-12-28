@@ -81,14 +81,11 @@ struct TakenGain {
 // A file the window loads.
 struct ChosenLoad {
     std::string path;
-    // PLUG-119: read again by Reload or Auto-Reload rather than chosen, which
-    // never changes Gain mode.
-    bool reloaded = false;
+    FileLoad how = FileLoad::chosen;
     // PLUG-119: the Gain the window shows, which decides whether the default
     // still stands: an edit reaches the processor only at its next block,
     // which may not come while the host is stopped.
     double gain_db = 0;
-    bool beside = false; // EDGE-4: HostRequest::beside.
 };
 // The outcome of a file the window chose, or of a waiting configuration list
 // read again.

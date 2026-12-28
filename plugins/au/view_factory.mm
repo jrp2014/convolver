@@ -171,11 +171,10 @@ CONVOLVER_SETTING* choice(AudioUnit unit, AudioUnitParameterID parameter_id,
         [settings addObject:latency];
     // A chosen or dropped file goes to the unit by path, as a property: the
     // unit reads it, so this also works when the host runs it in another process.
-    ConvolverFileLoader loader = ^BOOL(NSString* path, BOOL reloaded) {
+    ConvolverFileLoader loader = ^BOOL(NSString* path, convolver::FileLoad how) {
       CFStringRef value = (__bridge CFStringRef)path;
-      return AudioUnitSetProperty(
-                 unit, reloaded ? convolver::au::reload_property : convolver::au::load_property,
-                 kAudioUnitScope_Global, 0, &value, sizeof value) == noErr;
+      return AudioUnitSetProperty(unit, convolver::au::loading_property(how),
+                                  kAudioUnitScope_Global, 0, &value, sizeof value) == noErr;
     };
     // No Bypass checkbox: Audio Unit hosts show their own bypass button
     // (kAudioUnitProperty_BypassEffect).
@@ -247,14 +246,9 @@ CONVOLVER_SETTING* choice(AudioUnit unit, AudioUnitParameterID parameter_id,
             refused.problem = "the plug-in could not write it";
         return refused;
     };
-    // EDGE-4: a file to compare with the filter, by path as above, and what the
-    // user does to the two, as bytes. The report says beforehand what the unit
-    // would refuse, so its answer needs no words here either.
-    view.compareLoader = ^BOOL(NSString* path) {
-      CFStringRef value = (__bridge CFStringRef)path;
-      return AudioUnitSetProperty(unit, convolver::au::compare_property, kAudioUnitScope_Global, 0,
-                                  &value, sizeof value) == noErr;
-    };
+    // EDGE-4: what the user does to the filters compared, as bytes. The report
+    // says beforehand what the unit would refuse, so its answer needs no words
+    // here either.
     view.comparisonEdit = ^convolver::Advice(const convolver::ComparisonEdit& edit) {
         const std::string bytes = convolver::encode_comparison_edit(edit);
         NSData* data = [NSData dataWithBytes:bytes.data() length:bytes.size()];
@@ -266,47 +260,26 @@ CONVOLVER_SETTING* choice(AudioUnit unit, AudioUnitParameterID parameter_id,
                 .fix = "Reload the filter and try again."};
     };
     // EDGE-2 step 7: Response reads the analysis's state each refresh
-    // (response_state_property), and the response itself only when it is
-    // ready for a filter it has not read (response_property), as values, so
+    // (response_state_property), and a response itself only when it is
+    // ready for a filter it has not read (response_property, and
+    // other_response_property for the one compared with it), as values, so
     // this works with the unit in another process too. While a load holds
     // the unit it shows what it read last.
     auto response = std::make_shared<convolver::ResponseAnalysis::Answer>();
     view.responseSource = ^convolver::ResponseAnalysis::Answer(void) {
-        id value = CFBridgingRelease(property_value(unit, convolver::au::response_state_property));
-        if (![value isKindOfClass:[NSData class]])
-            return *response;
-        NSData* data = value;
+        const auto bytes_of = [unit](AudioUnitPropertyID property) {
+            id value = CFBridgingRelease(property_value(unit, property));
+            if (![value isKindOfClass:[NSData class]])
+                return std::string();
+            NSData* data = value;
+            return std::string(static_cast<const char*>(data.bytes), data.length);
+        };
         try {
-            auto state = convolver::decode_response_state(
-                std::string_view(static_cast<const char*>(data.bytes), data.length));
-            if (!state)
-                return *response;
-            auto& kept = *response;
-            const bool same = kept.state == convolver::ResponseAnalysis::State::ready &&
-                              kept.response && kept.identity == state->identity;
-            if (state->state == convolver::ResponseAnalysis::State::ready && !same) {
-                id bytes =
-                    CFBridgingRelease(property_value(unit, convolver::au::response_property));
-                if (![bytes isKindOfClass:[NSData class]])
-                    return kept;
-                NSData* body = bytes;
-                std::uint64_t identity = 0;
-                auto read = convolver::decode_response(
-                    std::string_view(static_cast<const char*>(body.bytes), body.length), &identity);
-                if (read && identity != state->identity)
-                    return kept; // Another filter's: the filter changed between the reads.
-                if (!read) {
-                    state->state = convolver::ResponseAnalysis::State::failed;
-                    state->failure = "Convolver could not read this filter's analysis from the "
-                                     "plug-in. It still plays.";
-                } else {
-                    state->response =
-                        std::make_shared<const convolver::FilterResponse>(std::move(*read));
-                }
-            } else if (same) {
-                state->response = kept.response;
-            }
-            kept = std::move(*state);
+            *response = convolver::read_answer(
+                *response, bytes_of(convolver::au::response_state_property), [&](bool other) {
+                    return bytes_of(other ? convolver::au::other_response_property
+                                          : convolver::au::response_property);
+                });
         } catch (...) { // Out of memory: what was read last.
         }
         return *response;

@@ -199,6 +199,8 @@ COLORREF ResponsePlot::colour(CurveColour c, std::size_t shade) const {
         return RGB(142, 86, 46);
     case CurveColour::grey:
         return RGB(105, 112, 120);
+    case CurveColour::text:
+        return GetSysColor(COLOR_WINDOWTEXT);
     case CurveColour::band:
         break;
     }
@@ -229,7 +231,7 @@ std::vector<RECT> ResponsePlot::panel_rects(HDC dc, const RECT& all) const {
         for (const auto& t : p.y.ticks)
             left = std::max(left, text_width(dc, wide(t.label)));
         for (const auto& k : p.curves)
-            if (k.output || k.colour == CurveColour::band)
+            if (k.named)
                 right = std::max(right, text_width(dc, wide(k.label)));
     }
     left += round_px(12 * scale_);
@@ -370,7 +372,7 @@ void ResponsePlot::paint(HDC dc, const RECT& all) const {
                     end = y;
                 }
                 flush();
-                if (end && !k.label.empty() && (k.output || k.colour == CurveColour::band)) {
+                if (end && !k.label.empty() && k.named) {
                     ends.push_back(*end - text_line / 2);
                     labelled.push_back(&k);
                 }

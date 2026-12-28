@@ -14,7 +14,7 @@ namespace {
 // same order by the two classes below, so the encoding cannot drift from
 // the decoding. Numbers are 8 bytes, least significant first; a text is its
 // length then its bytes; a list is its count then its items.
-constexpr std::uint64_t report_encoding = 11; // The first number; bump on any change.
+constexpr std::uint64_t report_encoding = 12; // The first number; bump on any change.
 
 class ReportWriter {
   public:
@@ -271,9 +271,11 @@ template <class Io, class Comparison> bool comparison_io(Io& io, Comparison& c) 
                                           io.decibels(s.later_ms) && io.decibels(s.delay_ms) &&
                                           io.text(s.unavailable);
                                }) &&
-           io.flag(c.match_levels) && io.flag(c.match_timing) && io.flag(c.can_compare) &&
-           io.text(c.no_filter_refused) && io.text(c.reference_refused) && io.text(c.put_back) &&
-           io.decibels(c.own_offset_db) && io.flag(c.clearing_is_louder);
+           io.flag(c.match_levels) && io.flag(c.match_timing) && io.flag(c.versions) &&
+           io.text(c.changed_at) && io.flag(c.newer) && io.text(c.kept_title) &&
+           io.text(c.newer_at) && io.flag(c.can_compare) && io.text(c.no_filter_refused) &&
+           io.text(c.reference_refused) && io.text(c.put_back) && io.decibels(c.own_offset_db) &&
+           io.flag(c.clearing_is_louder);
 }
 // Every field, in one order, for either class. Report is HostReport or
 // const HostReport.
@@ -285,7 +287,8 @@ template <class Io, class Report> bool report_io(Io& io, Report& r) {
            io.text(r.filter_rate) && io.text(r.filter_channels) && io.text(r.filter_length) &&
            io.text(r.filter_speakers) && io.text(r.filter_taps) && io.text(r.filter_identity) &&
            io.text(r.filter_saved_name) && io.text(r.filter_path) && io.texts(r.filter_files) &&
-           io.number(r.filter_request) && io.stamps(r.filter_stamps) &&
+           io.number(r.filter_request) && io.number(r.filter_watched) &&
+           io.stamps(r.filter_stamps) &&
            (r.filter_stamps.empty() || r.filter_stamps.size() == r.filter_files.size()) &&
            io.facts(r.audio) && io.text(r.settings) && io.rate(r.sample_rate) &&
            io.flag(r.latency_waits) && io.flag(r.latency_next_start) && io.text(r.mix_note) &&

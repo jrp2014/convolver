@@ -505,6 +505,11 @@ void frame_tests() {
     require(f.forced && f.explanation == 150 && f.plot == least_plot && f.workspace == f.content &&
                 f.content == 230 && f.body == 60 + 150 + 230 + 150,
             "a forced window scrolls under the top line");
+    n.plot_least = least_difference_plot;
+    f = frame_layout(n);
+    require(f.plot == least_difference_plot && f.content == 280,
+            "EDGE-4: with the difference between two filters under it, the plot keeps more");
+    n.plot_least = least_plot;
     // The least height leaves the workspace its least with a problem of a
     // two-line headline and three lines of explanation, and is never
     // forced: the top line 40, the bar 24, a box of 26 round headline

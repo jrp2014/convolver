@@ -636,7 +636,8 @@ OSStatus Effect::GetPropertyInfo(AudioUnitPropertyID id, AudioUnitScope scope,
         return noErr;
     }
     if (id == report_property || id == diagnostics_property || id == report_count_property ||
-        id == meters_property || id == response_state_property || id == response_property) {
+        id == meters_property || id == response_state_property || id == response_property ||
+        id == other_response_property) {
         size = sizeof(CFTypeRef);
         writable = false;
         return noErr;
@@ -646,8 +647,7 @@ OSStatus Effect::GetPropertyInfo(AudioUnitPropertyID id, AudioUnitScope scope,
         writable = true;
         return noErr;
     }
-    if (id == load_property || id == reload_property || id == compare_property ||
-        id == save_aligned_copy_property) {
+    if (loads_file(id) || id == save_aligned_copy_property) {
         size = sizeof(CFStringRef);
         writable = true;
         return noErr;
@@ -732,15 +732,19 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         }
         return hand_over(value, data);
     }
-    if (id == response_state_property || id == response_property) {
+    if (id == response_state_property || id == response_property || id == other_response_property) {
         CFDataRef value = nullptr;
         try {
-            const auto answer = response();
+            auto answer = response();
             std::string bytes;
             if (answer && id == response_state_property)
                 bytes = encode_response_state(*answer);
-            else if (answer && answer->response)
-                bytes = encode_response(*answer->response, answer->identity);
+            else if (answer)
+                if (const auto& of = id == other_response_property
+                                         ? answer->other
+                                         : static_cast<ResponseAnalysis::Result&>(*answer);
+                    of.response)
+                    bytes = encode_response(*of.response, of.identity);
             if (!bytes.empty())
                 value = data_of(bytes);
         } catch (...) { // Out of memory.
@@ -937,8 +941,7 @@ OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
             return kAudioUnitErr_InvalidPropertyValue;
         }
     }
-    if (id == load_property || id == reload_property || id == compare_property ||
-        id == save_aligned_copy_property) {
+    if (loads_file(id) || id == save_aligned_copy_property) {
         CFStringRef path = nullptr;
         if (!data || size < sizeof path)
             return kAudioUnitErr_InvalidPropertyValue;
@@ -955,7 +958,7 @@ OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
             }
         }
         try {
-            return load_file(file_path(path), id == reload_property, id == compare_property);
+            return load_file(file_path(path), *loads_file(id));
         } catch (...) {
             // Out of memory before the failure could be recorded (ROBUST-7);
             // an accepted file has a filter, which this leaves playing.

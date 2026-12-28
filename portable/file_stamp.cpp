@@ -97,4 +97,15 @@ HostFileStamp file_stamp(const std::filesystem::path& path) {
     }
     return error ? HostFileStamp{} : stamp;
 }
+
+std::int64_t modified_seconds(const HostFileStamp& stamp) noexcept {
+    if (!stamp.available)
+        return 0;
+#ifdef _WIN32
+    // Tenths of a microsecond since 1601.
+    return static_cast<std::int64_t>(stamp.modified / 10000000U) - 11644473600;
+#else
+    return static_cast<std::int64_t>(stamp.modified / 1000000000U);
+#endif
+}
 } // namespace convolver::detail

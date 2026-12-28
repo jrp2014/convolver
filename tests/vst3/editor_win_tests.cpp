@@ -4436,7 +4436,8 @@ void comparison(const fs::path& picture) {
 
     // The second, beside the first, which plays on.
     const auto two = session.two.u8string();
-    require(c.load_file({two.begin(), two.end()}, false, true), "comparison: the second");
+    require(c.load_file({two.begin(), two.end()}, convolver::FileLoad::beside),
+            "comparison: the second");
     settle();
     require(IsWindowVisible(question) && session.plays() == "A" &&
                 text(question) == L"Which do you prefer?" &&
@@ -4548,7 +4549,8 @@ void comparison(const fs::path& picture) {
     // One that cannot be read is refused: both filters stay.
     const auto broken = fs::path("vst3-window-comparison") / "broken.wav";
     std::ofstream(broken) << "no sound";
-    require(!c.load_file(broken.string(), false, true), "comparison: a broken file was taken");
+    require(!c.load_file(broken.string(), convolver::FileLoad::beside),
+            "comparison: a broken file was taken");
     tick(shown, win::refresh_timer);
     require(IsWindowVisible(item(shown, win::problem_headline)) && session.plays() == "A" &&
                 session.held().sides[1].title == "two.wav",
@@ -4658,6 +4660,222 @@ void comparison(const fs::path& picture) {
         require(!Closing::open && !IsWindow(shown) && session.held().own_offset_db == -12.,
                 "comparison: the window closed under Clear Matching");
     }
+    DestroyWindow(host);
+    fs::remove(convolver::view::response_preferences_path(), ignored);
+    session.close();
+}
+
+// EDGE-4: a file saved again while the window is open. Auto-Reload plays the
+// new version and keeps the one before: each is heard by pressing its side and
+// kept by the button under it, and the version set aside can be compared again.
+// file_versions() in editor_tests.mm is the Mac window's.
+void file_versions(const fs::path& picture) {
+    std::error_code ignored;
+    fs::remove(convolver::view::response_preferences_path(), ignored);
+    TwoFilters session(fs::path("vst3-window-versions"));
+    IPlugView* view = session.c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "versions: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "versions: attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "versions: no window");
+    const auto settle = [&] {
+        play(session.p, .25f, 40, 2);
+        tick(shown, win::refresh_timer);
+    };
+    const auto both = [&](int first) {
+        return std::array<HWND, 2>{item(shown, first), item(shown, first + 1)};
+    };
+    const auto play_side = both(win::compare_play_first);
+    const auto playing = both(win::compare_playing_first);
+    const auto detail = both(win::compare_detail_first);
+    const auto kept = both(win::compare_keep_first);
+    const auto line = [&] { return text(item(shown, win::description)); };
+    const auto says = [&](const std::string& what) {
+        return "versions: " + what + ": " + utf8(text(playing[0])) + " | " +
+               utf8(text(play_side[0])) + " | " + utf8(text(playing[1])) + " | " +
+               utf8(text(play_side[1])) + " | " + utf8(line());
+    };
+    const auto keep = [&](const char* part) {
+        if (!picture.empty())
+            keep_picture(host, beside(picture, part));
+    };
+    const auto command = [&](int id) {
+        SendMessageW(shown, WM_COMMAND, static_cast<WPARAM>(id), 0);
+        pump();
+        settle();
+    };
+    // Saved, and read once it has stayed the same for one check.
+    const auto save = [&](int held, int minutes) {
+        const auto before = session.c.report()->filter_watched;
+        session.save_again(held, minutes);
+        for (int i = 0; i < 500 && session.c.report()->filter_watched == before; ++i) {
+            Sleep(2);
+            tick(shown, win::files_timer);
+        }
+        require(session.c.report()->filter_watched != before, says("not read again"));
+        settle();
+    };
+    settle();
+    HWND bar = item(shown, win::workspace_first);
+    save(4, 1);
+    require(session.held().versions && text(playing[1]).starts_with(L"\u2713 Playing Now (") &&
+                IsWindowVisible(playing[1]) && text(play_side[0]).starts_with(L"Play Before (") &&
+                IsWindowVisible(play_side[0]) && IsWindowEnabled(play_side[0]),
+            says("saved"));
+    require(text(kept[0]) == L"Keep Before" && text(kept[1]) == L"Keep Now" &&
+                IsWindowVisible(kept[0]) && IsWindowVisible(kept[1]) &&
+                !tip_text(shown, kept[0]).empty(),
+            says("the buttons that keep one"));
+    require(line().starts_with(L"Changed at ") && line().ends_with(L"Each save replaces Now."),
+            says("why there are two"));
+    require(checked(item(shown, win::match_levels)) &&
+                text(detail[1]).starts_with(L"matched \u2212"),
+            says("matched: " + utf8(text(detail[1]))));
+    // Response draws both, and says how they differ in the same words
+    // whichever plays.
+    const auto headline = [&] { return text(item(shown, win::response_headline)); };
+    HWND plot = item(shown, win::response_plot);
+    const auto compared = [&] {
+        for (int i = 0; i < 500 && headline().find(L"than Before") == std::wstring::npos; ++i) {
+            Sleep(10);
+            tick(shown, win::refresh_timer);
+        }
+        return headline();
+    };
+    const auto differs = compared();
+    require(differs.starts_with(L"Front left: Now is ") &&
+                differs.find(L" than Before at ") != std::wstring::npos &&
+                text(item(shown, win::response_more_toggle)) == L"More about this difference" &&
+                text(item(shown, win::response_try))
+                    .starts_with(L"Try: Switch between Now and Before during "),
+            "versions: how they differ: " + utf8(differs));
+    keep("-versions");
+    {
+        const RECT plot_at = own_rect(plot);
+        const auto difference = [] {
+            return convolver::view::read_response_preferences(
+                       convolver::view::response_preferences_path())
+                .difference;
+        };
+        command(win::plot_difference);
+        keep("-versions-no-difference");
+        require(!difference(), "versions: Show Difference did nothing");
+        require(same_rect(own_rect(plot), plot_at) && headline() == differs,
+                "versions: Show Difference moved the plot");
+        command(win::plot_difference);
+        require(difference() && same_rect(own_rect(plot), plot_at), "versions: and back");
+        for (int view_at = 0; view_at < 5; ++view_at) {
+            select_response_view(shown, item(shown, win::response_view),
+                                 static_cast<WPARAM>(view_at));
+            settle();
+            keep(("-versions-view" + std::to_string(view_at)).c_str());
+        }
+        select_response_view(shown, item(shown, win::response_view), 1);
+        settle();
+        require(same_rect(own_rect(plot), plot_at) && headline() == differs, "versions: Frequency");
+    }
+    // Everything has its room, in the least window too, without scrolling.
+    const auto room = [&] {
+        std::vector<HWND> parts{item(shown, win::compare_question), item(shown, win::match_levels),
+                                item(shown, win::description), bar};
+        for (std::size_t i = 0; i < 2; ++i) {
+            parts.push_back(IsWindowVisible(playing[i]) ? playing[i] : play_side[i]);
+            parts.push_back(detail[i]);
+            parts.push_back(kept[i]);
+        }
+        for (HWND part : parts) {
+            const RECT at = own_rect(part), whole = own_rect(shown);
+            require(at.left >= whole.left && at.right <= whole.right && at.bottom <= whole.bottom &&
+                        needs(part).cx <= at.right - at.left,
+                    "versions: cut: " + utf8(text(part)));
+            for (HWND other : parts) {
+                const RECT next = own_rect(other);
+                RECT shared{};
+                require(part == other || !IntersectRect(&shared, &at, &next),
+                        "versions: overlap: " + utf8(text(part)) + " and " + utf8(text(other)));
+            }
+        }
+    };
+    room();
+    const RECT bar_at = own_rect(bar), keep_at = own_rect(kept[0]);
+    {
+        ViewRect least(0, 0, size.getWidth(), 10);
+        require(view->checkSizeConstraint(&least) == kResultTrue &&
+                    view->onSize(&least) == kResultTrue,
+                "versions: the least height");
+        pump();
+        room();
+        require(!scrolls(item(shown, win::body_pane)), "versions: the least window scrolls");
+        keep("-versions-least");
+        require(view->onSize(&size) == kResultTrue && same_rect(own_rect(bar), bar_at),
+                "versions: the height back");
+        pump();
+    }
+
+    // Before, which plays on as the file is saved again; nothing moves.
+    click(play_side[0]);
+    settle();
+    require(text(playing[0]).starts_with(L"\u2713 Playing Before (") &&
+                text(play_side[1]).starts_with(L"Play Now (") && GetFocus() == play_side[1],
+            says("Before"));
+    require(headline() == differs, "versions: a switch changed the words: " + utf8(headline()));
+    const auto now = text(play_side[1]);
+    save(8, 3);
+    require(IsWindowVisible(playing[0]) && text(play_side[1]) != now, says("saved as it plays"));
+    require(same_rect(own_rect(bar), bar_at) && same_rect(own_rect(kept[0]), keep_at),
+            says("moved"));
+    {
+        const FilterMenu menu(shown);
+        const auto* add = menu.find(L"Compare With Another Filter\u2026");
+        require(add && !add->enabled && menu.find(L"Choose File\u2026") && !menu.find(L"Rename") &&
+                    !menu.find(L"Remove"),
+                says("the menu"));
+    }
+    command(win::menu_watch); // Off.
+    require(line().ends_with(L"Each reload replaces Now."), says("without Auto-Reload"));
+    command(win::menu_watch);
+
+    // Kept with the keyboard. The focus goes where the file can be read again.
+    SetFocus(kept[0]);
+    SendMessageW(kept[0], WM_KEYDOWN, VK_SPACE, 1);
+    SendMessageW(kept[0], WM_KEYUP, VK_SPACE, 1);
+    settle();
+    require(!session.held().active && !IsWindowVisible(kept[0]) && !IsWindowVisible(kept[1]) &&
+                line().starts_with(L"Playing Before (") &&
+                line().ends_with(L" is on disk: Reload compares it again.") &&
+                GetFocus() == item(shown, win::choose),
+            says("Keep Before"));
+    keep("-versions-kept");
+    // Not read again by itself, and compared again when asked.
+    const auto loads = session.handler.dirty;
+    for (int i = 0; i < 3; ++i)
+        tick(shown, win::files_timer);
+    require(session.handler.dirty == loads, says("the version set aside came back"));
+    command(win::menu_reload);
+    require(session.held().versions && IsWindowVisible(playing[1]) && IsWindowVisible(kept[0]),
+            says("Reload"));
+    click(kept[1]);
+    settle();
+    require(!session.held().active && !session.held().newer &&
+                line().starts_with(L"The version now plays on."),
+            says("Keep Now"));
+    {
+        const FilterMenu menu(shown);
+        require(menu.find(L"Put Back Before ("), says("Put Back"));
+    }
+    // Another filter chosen ends a comparison.
+    save(2, 5);
+    require(session.held().versions, says("saved after Keep Now"));
+    const auto two = session.two.u8string();
+    require(session.c.load_file({two.begin(), two.end()}), "versions: another filter");
+    settle();
+    require(!session.held().active && !IsWindowVisible(kept[0]) && !line().starts_with(L"Changed"),
+            says("another filter"));
+    require(view->removed() == kResultOk && view->release() == 0, "versions: remove");
     DestroyWindow(host);
     fs::remove(convolver::view::response_preferences_path(), ignored);
     session.close();
@@ -5266,6 +5484,7 @@ int main(int argc, char** argv) {
         step("outputs_panel", [&] { outputs_panel(picture); });
         step("outputs_closed_by_the_host", outputs_closed_by_the_host);
         step("comparison", [&] { comparison(picture); });
+        step("file_versions", [&] { file_versions(picture); });
         step("aligned_copy", [&] { aligned_copy(picture); });
         step("gain_note_in_opening_size", gain_note_in_opening_size);
         step("gain_from_the_window", gain_from_the_window);

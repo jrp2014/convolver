@@ -58,7 +58,6 @@ and what only a person can check afterwards joins the
 
 | Group | Items | What is taken together | Starts |
 | --- | --- | --- | --- |
-| Linux window's comparison | **EDGE-4** (Linux part) | Switch between two filters, match them and keep one, in both window programs | Now. Auto-Reload's Before and Now follow with the group below |
 | Linux window in pluginval | **TEST-32** | pluginval's editor tests on Linux CI | Now |
 
 **One after another:** these share the macOS and Windows windows, where only
@@ -66,9 +65,8 @@ one pull request is open at a time (jrp, 24 December 2026).
 
 | Order | Group | Items | What is taken together | Starts after |
 | --- | --- | --- | --- | --- |
-| 1 | Before and Now | **EDGE-4** with **EDGE-2**'s overlay | Auto-Reload keeps the version before to compare with, and Response draws the other filter's curve and the difference ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#auto-reload-keeps-the-version-before)) | Now |
-| 2 | Blind comparison | **EDGE-4** | Rounds that hide which filter plays, with a tally at the end (step 3 of the [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery)) | Group 1, whose curves it hides |
-| 3 | Response and Speakers together | **EDGE-2**, **EDGE-20** (input peak) | Speakers beside Response where both fit, annotations for several speakers, the input's peak and clip indicator, Audio Unit resize checks | Group 2 |
+| 1 | Blind comparison | **EDGE-4** | Rounds that hide which filter plays, with a tally at the end (step 3 of the [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery)) | Now |
+| 2 | Response and Speakers together | **EDGE-2**, **EDGE-20** (input peak) | Speakers beside Response where both fit, annotations for several speakers, the input's peak and clip indicator, Audio Unit resize checks | Group 1 |
 
 ### Decisions that start the next groups
 
@@ -241,9 +239,9 @@ and preserves its
   engine holds two filters, matched in level and time. Projects and presets
   keep both, `convolver-preset --bank` makes such a preset, and the window on
   macOS, Windows and Linux adds, switches, matches and removes one, or compares
-  with **No filter**.
-  **Remains:** Before/Now for Auto-Reload, the other filter's curve in
-  Response, banks of three or more, host switching, automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.
+  with **No filter**. On macOS and Windows a file saved again is compared with
+  the version before, and Response draws both filters and their difference.
+  **Remains:** banks of three or more, host switching, automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.
 - [ ] **VST3-2 — Switch filters from the host without an editor.** Program
   list (`IUnitInfo`, `IProgramListData`) named Filter Bank over the Filter
   Slot parameter, paired with EDGE-4.
@@ -267,8 +265,7 @@ and preserves its
 - [ ] **EDGE-2 — Finish the filter display.** `--inspect --response` and
   both windows' Response views are built. **Remains:** Speakers beside
   Response where both fit (decision 21), multi-speaker annotations in wider
-  windows, Audio Unit resize checks, bank comparison overlay (needs EDGE-4),
-  and screen-reader checks (tracked in HOST-1).
+  windows, Audio Unit resize checks, and screen-reader checks (tracked in HOST-1).
 - [ ] **EDGE-19 — Effortless IR browsing and collection import.** Prev/next
   stepping through IR files in the current folder without reopening file
   dialogs, plus dropping split true-stereo pairs (`_L`/`_R`), `left.wav`/

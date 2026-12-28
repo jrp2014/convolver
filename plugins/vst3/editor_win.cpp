@@ -550,7 +550,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void reset_setting(std::size_t i);
     bool choose_manual();
     void apply_typed(std::size_t i);
-    bool load(const std::string& path, bool reloaded = false, bool beside = false);
+    bool load(const std::string& path, FileLoad how = FileLoad::chosen);
     void choose_filter(bool beside = false); // EDGE-4: one to compare with.
     // EDGE-20: Save Aligned Copy…, which then asks whether to use it.
     void save_aligned_copy();
@@ -614,7 +614,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // EDGE-4: the filters compared, and what they show (comparison_view.hpp).
     struct ComparisonControls {
         HWND question = nullptr, levels = nullptr, timing = nullptr;
-        std::array<HWND, 2> play{}, playing{}, detail{};
+        std::array<HWND, 2> play{}, playing{}, detail{}, keep{};
     };
     ComparisonControls c_;
     ComparisonContent comparison_;
@@ -1946,6 +1946,8 @@ void Editor::create_controls() {
         c_.detail[side] =
             make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::compare_detail_first + i);
         colours_[c_.detail[side]] = grey_;
+        c_.keep[side] =
+            make(L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON, win::compare_keep_first + i);
     }
     // The filter described, with the watch note (PLUG-76) at the end of the
     // same line, its whole text in its tooltip.
@@ -2159,7 +2161,7 @@ void Editor::create_controls() {
     add_tip(c_.levels, wide(match_levels_help()));
     add_tip(c_.timing, L"");
     for (std::size_t i = 0; i < 2; ++i)
-        for (HWND control : {c_.play[i], c_.playing[i], c_.detail[i]})
+        for (HWND control : {c_.play[i], c_.playing[i], c_.detail[i], c_.keep[i]})
             add_tip(control, L"");
     // EDGE-2 step 7: Response's, as on macOS.
     add_tip(r_.view, L"What the plot shows: the impulse, the frequency response, the phase, "
@@ -2357,6 +2359,7 @@ void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
             font(c_.play[i], body_);
             font(c_.playing[i], strong_);
             font(c_.detail[i], small_);
+            font(c_.keep[i], body_);
         }
         for (HWND control : {choose_, bypass_, message_, problem_fix_, description_, show_label_,
                              reference_toggle_, diagnostics_, log_})
@@ -2707,18 +2710,20 @@ int Editor::arrange(bool place_controls, bool defer) {
     const FrameChange change = frame_change(laid_key_, key);
     const bool held = laid_ && keeps_layout(change);
     const bool refill = held && change == FrameChange::choice;
-    const auto f = frame_layout({.height = height_given / scale_,
-                                 .top_line = p.top_line_end / scale_,
-                                 .top = (p.top_end - m.keep_needs) / scale_,
-                                 .explanation = m.explanation_needs / scale_,
-                                 .keep = m.keep_needs / scale_,
-                                 .least_keep = m.least_keep / scale_,
-                                 .workspace = p.content_end / scale_,
-                                 .plot = p.plot_h / scale_,
-                                 .list = m.on_speakers,
-                                 .playback = playback_h / scale_,
-                                 .held = held ? &*laid_ : nullptr,
-                                 .refill = refill});
+    const auto f =
+        frame_layout({.height = height_given / scale_,
+                      .top_line = p.top_line_end / scale_,
+                      .top = (p.top_end - m.keep_needs) / scale_,
+                      .explanation = m.explanation_needs / scale_,
+                      .keep = m.keep_needs / scale_,
+                      .least_keep = m.least_keep / scale_,
+                      .workspace = p.content_end / scale_,
+                      .plot = p.plot_h / scale_,
+                      .plot_least = m.on_response ? least_plot_height(response_) : least_plot,
+                      .list = m.on_speakers,
+                      .playback = playback_h / scale_,
+                      .held = held ? &*laid_ : nullptr,
+                      .refill = refill});
     // In whole pixels, rounded down, so the parts never take more room
     // than the window has.
     const auto down = [&](double units) {
@@ -2729,7 +2734,7 @@ int Editor::arrange(bool place_controls, bool defer) {
     if (m.on_speakers)
         p.plot_h = down(f.plot);
     else if (p.plot_h > 0)
-        p.plot_h = std::max(down(f.plot), down(least_plot));
+        p.plot_h = std::max(down(f.plot), down(least_plot_height(response_)));
     lay(p, m);
     const int body_h = std::max(height_given - p.top_line_end, 0);
     int workspace_h = 0;
@@ -3014,16 +3019,22 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
             if (p.placing && plays)
                 playing_box_ = RECT{x, y, x + across, y + button};
             p.put(c_.detail[i], x, y + button + px(2), across, small_line);
+            // In the middle of its side, away from the button that only plays.
+            const int keep = button_wide(wide(comparison_.keep[i].title));
+            p.put(c_.keep[i], x + (across - keep) / 2, y + button + px(2) + small_line + px(6),
+                  keep, button, comparison_.versions);
         }
         if (p.placing)
             write_comparison(); // Cut to the width they now have.
+        if (comparison_.versions)
+            y += px(6) + button;
         y += button + px(2) + small_line + px(layout::under_description);
     } else {
         p.put(c_.question, 0, 0, 0, 0, false);
         p.put(c_.levels, 0, 0, 0, 0, false);
         p.put(c_.timing, 0, 0, 0, 0, false);
         for (std::size_t i = 0; i < 2; ++i)
-            for (HWND control : {c_.play[i], c_.playing[i], c_.detail[i]})
+            for (HWND control : {c_.play[i], c_.playing[i], c_.detail[i], c_.keep[i]})
                 p.put(control, 0, 0, 0, 0, false);
     }
 
@@ -3272,7 +3283,7 @@ int Editor::lay_response(Pass& p, const Measures& m, int y) {
     const std::wstring decay = response_decay(rc);
     const bool decay_toggle = on && drawn && !decay.empty();
     // The two disclosures side by side, then what is open of them.
-    const int more_wide = small_check(wide(words::more_about_filter));
+    const int more_wide = small_check(wide(rc.finding.more_title));
     const int decay_wide = small_check(wide(words::decay_times_by_band));
     const int decay_x = left + more_wide + px(24);
     const bool one_row = decay_x + decay_wide <= left + full;
@@ -3907,7 +3918,7 @@ void Editor::refresh() {
     // Enable first: a disabled watch drops the loader's stamps, and every
     // attach starts disabled (forget_controls).
     watch_.enable(hwnd_ && watching_);
-    watch_.follow(c.filter_path, c.filter_files, c.filter_request, c.filter_stamps, examples_);
+    watch_.follow(c.filter_path, c.filter_files, c.filter_watched, c.filter_stamps, examples_);
     EnableWindow(log_, !c.log_path.empty());
     // The settings once a refresh (PLUG-73): show() reads them for new
     // content, once content_ holds it (the Latency row's note uses the rate).
@@ -3999,6 +4010,7 @@ bool Editor::apply_response() {
     set_text(r_.advisory,
              c.finding.advisory.empty() ? std::wstring() : L"\u26A0 " + wide(c.finding.advisory));
     set_text(r_.more, response_more(c));
+    set_text(r_.more_toggle, wide(c.finding.more_title));
     SendMessageW(r_.more_toggle, BM_SETCHECK, more_open_ ? BST_CHECKED : BST_UNCHECKED, 0);
     set_text(r_.decay, response_decay(c));
     SendMessageW(r_.decay_toggle, BM_SETCHECK,
@@ -4138,7 +4150,7 @@ void Editor::response_chosen(bool remember) {
 
 // What the user does in Response; false for another control's command.
 bool Editor::response_command(int id, int code, HWND control) {
-    if (id >= win::plot_smoothing_first && id <= win::plot_filter_only) {
+    if (id >= win::plot_smoothing_first && id <= win::plot_difference) {
         if (code == BN_CLICKED)
             plot_command(id);
         return true;
@@ -4250,6 +4262,10 @@ void Editor::plot_options_menu() {
         case PlotOption::cursor:
             AppendMenuW(menu.handle, MF_STRING | state, win::plot_cursor, wide(item.title).c_str());
             break;
+        case PlotOption::difference:
+            AppendMenuW(menu.handle, MF_STRING | state, win::plot_difference,
+                        wide(item.title).c_str());
+            break;
         case PlotOption::paths:
             AppendMenuW(menu.handle, MF_STRING | state, win::plot_paths, wide(item.title).c_str());
             break;
@@ -4292,6 +4308,8 @@ void Editor::plot_command(int id) {
         preferences_.filter_only = id == win::plot_filter_only;
     } else if (id == win::plot_cursor && applies(PlotOption::cursor)) {
         preferences_.cursor = !preferences_.cursor;
+    } else if (id == win::plot_difference && applies(PlotOption::difference)) {
+        preferences_.difference = !preferences_.difference;
     } else if (id == win::plot_paths && applies(PlotOption::paths)) {
         preferences_.paths = !preferences_.paths;
     } else {
@@ -4669,7 +4687,8 @@ void Editor::show_comparison() {
     const auto before = std::exchange(comparison_, std::move(now));
     const auto& c = comparison_;
     const auto placed = [](const ComparisonContent& of) {
-        return std::tuple(of.shown, of.timing_shown, of.sides[0].plays, of.sides[1].plays);
+        return std::tuple(of.shown, of.timing_shown, of.sides[0].plays, of.sides[1].plays,
+                          of.versions);
     };
     // A side whose filter now plays loses its button: the focus goes to the
     // other's, so a key pressed again switches back.
@@ -4719,6 +4738,13 @@ void Editor::write_comparison() {
         set_text(c_.detail[i], wide(side.detail));
         for (HWND control : {c_.play[i], c_.playing[i], c_.detail[i]})
             set_tip(control, crlf(wide(side.help)));
+        if (c.versions) {
+            set_text(c_.keep[i], wide(c.keep[i].title));
+            screen_readers_.name(c_.keep[i], wide(c.keep[i].spoken));
+            screen_readers_.describe(c_.keep[i], wide(c.keep[i].help));
+            enable(c_.keep[i], c.keep[i].enabled);
+            set_tip(c_.keep[i], crlf(wide(c.keep[i].help)));
+        }
     }
 }
 
@@ -4736,6 +4762,9 @@ void Editor::send_comparison(const ComparisonEdit& edit) {
     using Kind = ComparisonEdit::Kind;
     const Held held{*this};
     edits_.close();
+    // One of two versions is kept, by a button that then goes.
+    const bool keeps = edit.kind == Kind::remove && comparison_.versions;
+    const bool focused = keeps && std::ranges::count(c_.keep, GetFocus());
     if (edit.kind == Kind::remove || edit.kind == Kind::clear_matching)
         manual_note_.ending();
     const auto refused = controller ? owner().edit_comparison(edit) : Advice{};
@@ -4746,10 +4775,12 @@ void Editor::send_comparison(const ComparisonEdit& edit) {
     write_comparison(); // A box that was clicked and changed nothing.
     show_description();
     relayout(); // For its width.
-    if (!refused.empty()) {
+    if (focused && !comparison_.shown)
+        SetFocus(choose_); // Where Put Back and Reload are.
+    if (!refused.empty())
         MessageBeep(MB_OK);
+    if (!refused.empty() || keeps)
         screen_readers_.announce(description_, window_text(description_), true);
-    }
 }
 
 // What an item of the Choose Filter menu does (comparison_items()).
@@ -4807,6 +4838,12 @@ bool Editor::comparison_command(int id) {
         send_comparison({.kind = id == win::match_levels ? Kind::match_levels : Kind::match_timing,
                          .on = SendMessageW(box, BM_GETCHECK, 0, 0) == BST_CHECKED,
                          .filters = comparison_.filters});
+        return true;
+    }
+    if ((id == win::compare_keep_first || id == win::compare_keep_first + 1) &&
+        comparison_.versions) {
+        send_comparison(
+            comparison_.keeping(static_cast<std::size_t>(id - win::compare_keep_first)));
         return true;
     }
     if (id < win::compare_play_first || id > win::compare_play_first + 1)
@@ -4893,6 +4930,7 @@ bool Editor::output_command(int id, int code, HWND control) {
 void Editor::show(const WindowContent& c) {
     const bool opened = opening_; // What a window opens with is not announced.
     opening_ = false;
+    const bool versions = content_.comparison.versions;
     content_ = c;
     shown_ = c;
     // One layout for all the parts a new report changes.
@@ -4907,7 +4945,7 @@ void Editor::show(const WindowContent& c) {
     }
     set_text(name_, wide(c.filter_name));
     set_tip(name_, wide(c.filter_name)); // PLUG-73: all of a long name, as on macOS.
-    comparison_note_.read(c);
+    comparison_note_.read(c, watching_);
     show_description();
     show_message(message_now(), !opened);
     // PLUG-23: Mix has no effect without a dry signal: its controls dim and
@@ -4930,6 +4968,9 @@ void Editor::show(const WindowContent& c) {
     read_settings();   // The Latency row's note uses the rate.
     arrange_held_ = false;
     relayout();
+    // Auto-Reload brings them while the user is elsewhere, so they are said.
+    if (c.comparison.versions && !versions && !opened)
+        screen_readers_.announce(description_, window_text(description_), true);
 }
 
 // PLUG-102: the problems area, from the report alone (top_message()), set
@@ -5134,7 +5175,9 @@ std::wstring Editor::line_note() const {
         return {};
     const bool bypassed = controller && controller->getParamNormalized(bypass_id) >= 0.5;
     const auto aligned = bypass_note(content_, bypassed);
-    return wide(aligned.empty() ? watch_note(watch_.path(), watching_) : aligned);
+    return wide(!aligned.empty()            ? aligned
+                : content_.comparison.newer ? newer_note(content_)
+                                            : watch_note(watch_.path(), watching_));
 }
 
 void Editor::show_line_note() {
@@ -5405,8 +5448,8 @@ void Editor::command(int id, int code, HWND control) {
     }
 }
 
-bool Editor::load(const std::string& path, bool reloaded, bool beside) {
-    const bool accepted = controller && !path.empty() && owner().load_file(path, reloaded, beside);
+bool Editor::load(const std::string& path, FileLoad how) {
+    const bool accepted = controller && !path.empty() && owner().load_file(path, how);
     // PLUG-45: not the examples, which Try an Example always lists.
     if (accepted && !is_try_example(path, examples_))
         remember_recent_file(path);
@@ -5462,7 +5505,7 @@ void Editor::choose_filter(bool beside) {
         ask_file(beside ? compare_title : words::choose_filter, [&](const auto& title) {
             return dialog_.show(hwnd_, title, wide(choose_button));
         });
-    if (path && !load(*path, false, beside))
+    if (path && !load(*path, beside ? FileLoad::beside : FileLoad::chosen))
         MessageBeep(MB_OK);
 }
 
@@ -5722,7 +5765,7 @@ void Editor::menu_command(int id) {
 
 void Editor::reload() {
     const std::string path = watch_.path();
-    if (path.empty() || !load(path, true))
+    if (path.empty() || !load(path, FileLoad::reload))
         MessageBeep(MB_OK);
 }
 
@@ -5735,7 +5778,7 @@ void Editor::check_files() {
     // window was not reading the report: reload_due() reads it again and
     // gives only the file that still plays.
     if (const auto path = watch_.reload_due([this] { refresh(); }))
-        load(*path, true);
+        load(*path, FileLoad::follow);
 }
 
 // PLUG-118: Copy Diagnostics, from its own button or the problem's fix

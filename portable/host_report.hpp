@@ -108,19 +108,27 @@ struct HostCompared {
 };
 // EDGE-4: the comparison, as the window shows it (comparison_view.hpp).
 struct HostComparison {
-    std::uint64_t filters = 0; // HostFilter::filters_number(), for ComparisonEdit.
-    bool active = false;       // Two filters are held, in letter order:
-    std::array<HostCompared, 2> sides{};
-    bool match_levels = false, match_timing = false;
-    // Whether a filter is held that another can be compared with, and why not
-    // with No filter.
-    bool can_compare = false;
-    std::string no_filter_refused;
+    std::uint64_t filters = 0;           // HostFilter::filters_number(), for ComparisonEdit.
+    std::array<HostCompared, 2> sides{}; // While active, in letter order.
+    std::string changed_at;              // The version now ("19:47", or empty).
+    // While newer: the kept version's title and the newer one's time ("19:47",
+    // or empty).
+    std::string kept_title, newer_at;
+    std::string no_filter_refused; // Why No filter cannot be compared with.
     std::string reference_refused; // Of the one that plays.
     std::string put_back;          // What Put Back restores; empty for nothing.
-    // Of one filter alone with an offset of its own, and whether it cannot go
-    // into Gain, so that clearing it makes the filter that much louder.
+    // Of one filter alone with an offset of its own.
     std::optional<double> own_offset_db;
+    bool active = false; // Two filters are held.
+    bool match_levels = false, match_timing = false;
+    // The sides are the version before of a file and the one now, in that order.
+    bool versions = false;
+    // One filter alone, kept from such a comparison while its file holds a
+    // newer version.
+    bool newer = false;
+    bool can_compare = false; // A filter is held that another can be compared with.
+    // The offset cannot go into Gain, so that clearing it makes the filter that
+    // much louder.
     bool clearing_is_louder = false;
     bool operator==(const HostComparison&) const = default;
 };
@@ -156,6 +164,9 @@ struct HostWindowFacts {
     // The accepted request's number, whatever it came from: a reload can have
     // exactly the same paths, and two projects' filters none at all.
     std::uint64_t filter_request = 0;
+    // EDGE-4: the request filter_files were read for, which the window
+    // watches: of two versions of a file the one read last, whichever plays.
+    std::uint64_t filter_watched = 0;
     std::vector<HostFileStamp> filter_stamps;
     // The Audio section, in the order the window lists it: host sample
     // rate, host channels, routing, ring-out, loudest peak, host block size

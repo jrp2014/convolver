@@ -332,7 +332,7 @@ FrameLayout frame_layout(const FrameNeeds& n) {
     const auto within = [&](double plot) { return n.list ? std::min(plot, n.plot) : plot; };
     const auto fill = [&](double shown) {
         if (n.plot > 0)
-            f.plot = within(std::max(least_plot, n.plot + shown - n.workspace));
+            f.plot = within(std::max(n.plot_least, n.plot + shown - n.workspace));
         f.content = n.workspace - n.plot + f.plot;
     };
     if (n.held && !n.held->forced && n.height > 0 && room - keep >= shortest_workspace) {
@@ -344,7 +344,7 @@ FrameLayout frame_layout(const FrameNeeds& n) {
             fill(f.workspace);
         } else {
             if (n.plot > 0)
-                f.plot = within(std::max(least_plot, n.held->plot > 0 ? n.held->plot : n.plot));
+                f.plot = within(std::max(n.plot_least, n.held->plot > 0 ? n.held->plot : n.plot));
             f.content = n.workspace - n.plot + f.plot;
         }
         f.body = n.height - n.top_line;

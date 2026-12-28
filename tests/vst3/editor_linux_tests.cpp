@@ -3277,7 +3277,7 @@ void compared_ends() {
                         << files.good.string() << "\n0\n0.5\n0.0\n"
                         << files.good.string() << "\n1\n1.5\n1.0\n";
     require(plug.c.load_file(files.good.string()), "the first filter");
-    require(plug.c.load_file(half.string(), false, true), "one to compare with");
+    require(plug.c.load_file(half.string(), convolver::FileLoad::beside), "one to compare with");
     Scripted script("hello\nshown\nexpect summary\ncompared Play\nact item 6\ncompared none\n"
                     "until the level you compared at\nnote removed\n");
     IPlugView* view = open(plug, host);
@@ -3303,7 +3303,7 @@ void compared_asks() {
                          << files.good.string() << "\n0\n0.1\n0.0\n"
                          << files.good.string() << "\n1\n1.1\n1.0\n";
     require(plug.c.load_file(files.good.string()), "the first filter");
-    require(plug.c.load_file(quiet.string(), false, true), "one to compare with");
+    require(plug.c.load_file(quiet.string(), convolver::FileLoad::beside), "one to compare with");
     // Gain at its lowest, as a host's own control sets it.
     require(plug.c.setParamNormalized(gain_id, 0) == kResultOk, "Gain, to the controller");
     ParameterChanges changes;

@@ -280,8 +280,7 @@ class Effect final : public ausdk::AUBase {
                  bool settings_unreadable);
     // AU-6: a filter file chosen in the window (load_property); PLUG-26: or
     // a Convolver .vstpreset, whose settings apply too.
-    // `reloaded`: reload_property; `beside`: compare_property.
-    OSStatus load_file(const std::string& path, bool reloaded, bool beside);
+    OSStatus load_file(const std::string& path, FileLoad how);
     // Tells parameter listeners that Gain, Mix and Latency (and Status) may
     // have new values, after a restored state or a chosen preset set them.
     void settings_changed() noexcept;
