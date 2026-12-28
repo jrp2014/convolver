@@ -546,8 +546,9 @@ and memory. The same budget covers every rate kept by EDGE-1 and both
 filters held by EDGE-4. Nobody was found citing this limit; it is
 Convolver's own, and long reverbs reach it.
 
-**jrp decides first.** The storage, and what a project carries when it
-moves to another machine.
+**Decided.** The limit and its refusal stay, and no storage above the limit
+is built: the compact packing is what this item delivered
+([decisions](../decisions.md#identities-and-file-formats)).
 
 ### 7. Delays finer than a sample
 
