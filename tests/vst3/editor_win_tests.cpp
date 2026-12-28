@@ -4940,15 +4940,14 @@ struct Dialogs {
             PostMessageW(dialog, TDM_CLICK_BUTTON, static_cast<WPARAM>(answers[seen.size() - 1]),
                          0);
         else {
-            if (!typed.empty())
-                type(dialog);
-            PostMessageW(dialog, WM_COMMAND, IDOK, 0);
+            if (typed.empty() || type(dialog))
+                PostMessageW(dialog, WM_COMMAND, IDOK, 0);
         }
     }
     // Puts `typed` in the dialog's box. Windows' folder dialog goes into a
     // folder typed there, and takes it at the next press unless the box still
-    // holds the whole path.
-    static void type(HWND dialog) {
+    // holds the whole path. False while the box is not there yet.
+    static bool type(HWND dialog) {
         struct Parts {
             HWND box = nullptr;
             bool inside = false; // The address bar has the folder.
@@ -4966,10 +4965,12 @@ struct Dialogs {
                 return TRUE;
             },
             reinterpret_cast<LPARAM>(&parts));
-        if (parts.inside && text(parts.box) != typed)
-            return;
-        SendMessageW(parts.box, WM_SETTEXT, 0,
-                     reinterpret_cast<LPARAM>(parts.inside ? L"" : typed.c_str()));
+        if (!parts.box)
+            return false;
+        if (!parts.inside || text(parts.box) == typed)
+            SendMessageW(parts.box, WM_SETTEXT, 0,
+                         reinterpret_cast<LPARAM>(parts.inside ? L"" : typed.c_str()));
+        return true;
     }
     static constexpr int press_return = 0;
     [[noreturn]] static void stuck() {
