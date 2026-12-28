@@ -96,6 +96,67 @@ def decode_state(data):
     return state
 
 
+def decode_bank(data):
+    """A version 7 state with two filters (EDGE-4), read as
+    docs/develop/plugin-state-format.md lays it out: its name, the slot that
+    plays, its partner, the matching bits and each slot."""
+    position = 0
+
+    def words(count):
+        nonlocal position
+        position += 4 * count
+        return struct.unpack_from(f'<{count}I', data, position - 4 * count)
+
+    def word():
+        return words(1)[0]
+
+    def double():
+        nonlocal position
+        position += 8
+        return struct.unpack_from('<d', data, position - 8)[0]
+
+    def text():
+        nonlocal position
+        size = word()
+        position += (size + 3) // 4 * 4
+        raw = data[position - (size + 3) // 4 * 4 : position]
+        assert not any(raw[size:]), 'zero padding'
+        return raw[:size].decode('utf-8')
+
+    def impulse():
+        nonlocal position
+        count, encoding = words(2)
+        width = (4, 2, 3)[encoding]
+        raw = data[position : position + count * width]
+        position += (count * width + 3) // 4 * 4
+        if encoding == 0:
+            return list(struct.unpack(f'<{count}f', raw))
+        whole = [int.from_bytes(raw[i : i + width], 'little', signed=True) for i in range(0, len(raw), width)]
+        return [n / 2 ** (8 * width - 1) for n in whole]
+
+    assert data[:4] == REGISTRY['host_state']['magic'].encode() and words(3)[1:] == (7, 32), 'slots and nothing else'
+    bank = {'preset_name': text(), 'slots': {}}
+    count = word()
+    bank['playing'], bank['partner'], bank['matching'] = words(3)
+    for _ in range(count):
+        letter, kind, marks, entry = words(4)
+        assert kind == 1 and entry == 0, 'a filter'
+        slot = {'marks': marks, 'offset': double(), 'delay': double(), 'name': text(), 'source': text()}
+        bank['slots']['ABCDEFGH'[letter]] = slot
+    for slot in bank['slots'].values():
+        slot['measured'] = (word(), double())
+        slot['rate'], slot['inputs'], slot['outputs'], _ = words(4)
+        assert words(1 + slot['inputs'])[1:] == (0,) * slot['inputs'], 'no delays'
+        assert words(1 + slot['outputs'])[1:] == (0,) * slot['outputs'], 'no delays'
+        slot['impulses'] = []
+        for _ in range(word()):
+            slot['impulses'].append(impulse())
+            for _ in range(2):
+                words(2 * word())
+    assert position == len(data), 'no trailing bytes'
+    return bank
+
+
 def vstpreset_chunks(path):
     """The chunks of a .vstpreset as convolver-preset writes it: 'Comp', then
     'Cont' (PLUG-31) when it names the filter, back to back after the header."""
@@ -413,7 +474,71 @@ def main():
             (root / 'Named.aupreset').unlink()
         run(root / 'three.cfg', root / 'three.vstpreset', root / 'three.aupreset')
         default_name_tests(root)
+        bank_tests(root)
         print('Refusals: LV2 layouts, existing paths, unknown formats, names, other plug-ins')
+
+
+def bank_tests(root):
+    """EDGE-4: one preset of two filters, in every format."""
+    work = root / 'bank'
+    work.mkdir()
+    write_pcm16(work / 'reference.wav', 48000, [[16384, 8192], [16384, 0]])
+    write_pcm16(work / 'corrected.wav', 48000, [[-8192, 1], [8192, 0]])
+    write_pcm16(work / 'mono.wav', 48000, [[4096]])
+    write_pcm16(work / 'cd.wav', 44100, [[16384], [16384]])
+    write_pcm16(work / 'three.wav', 48000, [[16384]] * 3)
+    pair = ('--slot', f'A={work / "reference.wav"}', '--slot', f'B={work / "corrected.wav"}')
+    names = [work / n for n in ('Both.vstpreset', 'Both.aupreset', 'Both.preset.lv2')]
+    run('--bank', *pair, '--name', 'Living room', *names)
+    state = read_vstpreset(names[0])
+    assert vstpreset_filter_name(names[0]) == 'reference.wav', 'the name of the filter that plays'
+    assert read_aupreset(names[1], 'Living room', 'reference.wav') == state
+    assert read_lv2(names[2], 'Living room', 'discrete-2-2') == state
+    bank = decode_bank(state)
+    assert (bank['preset_name'], bank['playing'], bank['partner'], bank['matching']) == ('Living room', 0, 1, 1), bank
+    plain = {'marks': 0, 'offset': 0.0, 'delay': 0.0, 'name': '', 'measured': (0, 0.0)}
+    shape = {'rate': 48000, 'inputs': 2, 'outputs': 2}
+    assert bank['slots'] == {
+        'A': {**plain, **shape, 'source': 'reference.wav', 'impulses': [[0.5, 0.25], [0.5, 0.0]]},
+        'B': {**plain, **shape, 'source': 'corrected.wav', 'impulses': [[-0.25, 1 / 32768], [0.25, 0.0]]},
+    }, bank['slots']
+    # The first one given plays, whatever its letter.
+    run('--bank', *pair[2:], *pair[:2], work / 'Other way.vstpreset')
+    other = decode_bank(read_vstpreset(work / 'Other way.vstpreset'))
+    assert (other['playing'], other['partner'], other['slots']) == (1, 0, bank['slots']), other
+    # Converted, it is the same comparison under a new name.
+    run(names[0], work / 'Copy.aupreset')
+    copy = decode_bank(read_aupreset(work / 'Copy.aupreset', 'Copy', 'reference.wav'))
+    assert copy == {**bank, 'preset_name': 'Copy'}, copy
+    # A preset of one filter brings its name and its file's; a mono one plays
+    # beside a stereo one, which decides the LV2 plug-in.
+    run('--name', 'Old one', work / 'reference.wav', work / 'one.vstpreset')
+    mixed = work / 'Mixed.preset.lv2'
+    run('--bank', '--slot', f'C={work / "mono.wav"}', '--slot', f'H={work / "one.vstpreset"}', mixed)
+    slots = decode_bank(read_lv2(mixed, 'Mixed', 'discrete-2-2'))['slots']
+    assert (slots['H']['name'], slots['H']['marks'], slots['H']['source']) == ('Old one', 2, 'reference.wav'), slots
+    assert (slots['C']['name'], slots['C']['inputs']) == ('', 1), slots
+    before = sorted(p.name for p in work.iterdir())
+    a, new = pair[:2], work / 'new.vstpreset'
+    for args, status, text in (
+        (('--bank', *a, new), 2, '--bank needs two --slot options'),
+        (('--bank', *pair, '--slot', f'C={work / "mono.wav"}', new), 2, '--bank needs two --slot options'),
+        ((*pair, new), 2, '--slot needs --bank'),
+        (('--bank', *a, *a, new), 2, 'two --slot options have the same letter'),
+        (('--bank', *a, '--slot', 'I=x.wav', new), 2, '--slot needs a letter from A to H and a file'),
+        (('--bank', *a, '--slot', 'B=', new), 2, '--slot needs a letter from A to H and a file'),
+        (('--bank', *a, new, '--slot'), 2, '--slot needs a value'),
+        (('--bank', *pair), 2, 'Usage: convolver-preset'),
+        (('--bank', *a, '--slot', f'B={names[0]}', new), 1, 'holds filters to compare already'),
+        (('--bank', *a, '--slot', f'B={work / "none.wav"}', new), 1, 'none.wav'),
+        (('--bank', *a, '--slot', f'B={work / "cd.wav"}', new), 1, 'cannot play on the same track'),
+        (('--bank', *a, '--slot', f'B={work / "three.wav"}', new), 1, 'cannot play on the same track'),
+    ):
+        message = run(*args, ok=False, status=status).stderr
+        assert text in message, (args, text, message)
+    assert sorted(p.name for p in work.iterdir()) == before, 'refusals wrote nothing'
+    shutil.rmtree(work)
+    print('Two filters in one preset: the same state in every format, converted, and refusals')
 
 
 def default_name_tests(root):

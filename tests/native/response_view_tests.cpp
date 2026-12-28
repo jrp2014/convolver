@@ -353,6 +353,38 @@ void source_from_report() {
     require(!s.mix_applies && s.bypass && s.filter_name == "room.cfg" &&
                 s.outputs.at(0).speaker == "Front left" && s.response == r.get(),
             "the rest from the report");
+
+    // EDGE-4: what a comparison takes off the filter that plays, and delays
+    // it by, is drawn as a speaker's own trim and delay are.
+    report = {};
+    report.reported_gain_mode = GainMode::set;
+    report.comparison.active = true;
+    report.comparison.sides[0].reduction_db = -1;
+    report.comparison.sides[1].plays = true;
+    report.comparison.sides[1].reduction_db = -10;
+    report.comparison.sides[1].delay_ms = 5;
+    s = response_source(a, &report, -2, 0, 100);
+    require(s.gain_db == -2 && s.matched_db == -10 && s.matched_ms == 5, "the comparison's part");
+    auto aligned = s;
+    aligned.matched_db = aligned.matched_ms = 0;
+    aligned.speakers.settings = std::vector<HostOutputSettings>{{.trim_db = -10, .delay_ms = 5}};
+    for (const auto view : response_views) {
+        if (view == ResponseView::decay) // Of a single sample: none.
+            continue;
+        ResponseChoices ch;
+        ch.view = view;
+        const auto matched = response_content(s, ch), wanted = response_content(aligned, ch);
+        require(matched.panels == wanted.panels && matched.summary == wanted.summary,
+                std::string("matched levels and timing: ") + response_view_name(view));
+        require(matched.caption == "As each speaker receives it, at the gain it plays at "
+                                   "(\u221212.0 dB, with what matches the levels) and the delay "
+                                   "that matches the timing.",
+                matched.caption);
+    }
+    report.comparison = {};
+    report.comparison.own_offset_db = -3;
+    s = response_source(a, &report, -2, 0, 100);
+    require(s.matched_db == -3 && s.matched_ms == 0, "an offset kept from a comparison");
 }
 
 // EDGE-20: a speaker's trim, polarity and delay drawn on the analysis read

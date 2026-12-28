@@ -238,6 +238,8 @@ class Effect final : public ausdk::AUBase {
     bool reset_meters();
     // EDGE-20: edit_outputs_property; false when it was refused.
     bool edit_outputs(const OutputEdit&);
+    // EDGE-4: edit_comparison_property; false when it was refused.
+    bool edit_comparison(const ComparisonEdit&);
     // EDGE-2 step 7, for the window (response_state_property): the playing
     // filter's response, nullopt while the control lock is held.
     std::optional<ResponseAnalysis::Answer> response();
@@ -275,8 +277,8 @@ class Effect final : public ausdk::AUBase {
                  bool settings_unreadable);
     // AU-6: a filter file chosen in the window (load_property); PLUG-26: or
     // a Convolver .vstpreset, whose settings apply too.
-    // `reloaded`: reload_property.
-    OSStatus load_file(const std::string& path, bool reloaded);
+    // `reloaded`: reload_property; `beside`: compare_property.
+    OSStatus load_file(const std::string& path, bool reloaded, bool beside);
     // Tells parameter listeners that Gain, Mix and Latency (and Status) may
     // have new values, after a restored state or a chosen preset set them.
     void settings_changed() noexcept;

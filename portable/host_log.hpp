@@ -101,6 +101,10 @@ inline constexpr const char* kept_restored_sentence =
 std::string accepted_line(const HostFilter&, const std::optional<HostLayout>& known,
                           const HostLayout& current, HostRequestKind, HostLoadCheck,
                           bool settings_applied, const HostSettings& settings, bool bypassed);
+// EDGE-4: which slot plays, the one compared with it and why that would be
+// silent, what is matched, and each slot's own offset and delay; empty for a
+// filter alone that its slot says nothing of. For the log and the report.
+std::string comparison_words(const HostFilter&);
 // PERF-16: " Preparing it took 41.3 ms (checks 0.3 ms, gain figures 15.0 ms,
 // building the playback 26.0 ms)." from HostFilter::load_times(), for the
 // line after an accepted load (accepted_line() ends with it); empty before

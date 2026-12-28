@@ -353,11 +353,38 @@ void restored_latency_unchanged() {
     core.stop(true);
 }
 
+// EDGE-4: a preset to compare with brings no Latency either: the processor
+// playing goes on, and prepares the filter beside the one it plays.
+void latency_kept_beside() {
+    HostInstance core(8, "Test #8");
+    const HostInstance::Locked lock(core);
+    require(core.start(mono_host, 256, at_latency(256), false), "the start failed");
+    core.settling.played();
+    const auto offer = [&](std::unique_ptr<HostProcessor> built,
+                           const HostInstance::Installed&) noexcept {
+        core.playing.offer(std::move(built));
+    };
+    const HostInstance::Restart restart{.max_frames = 256, .bypassed = false};
+    HostRequest request;
+    request.kind = HostRequestKind::chosen_file;
+    request.source = HostFilterSource::file;
+    request.path = "/music/one.vstpreset";
+    core.install(restored(.5f, 256), request, mono_host, restart, offer);
+    const auto* first = core.host();
+    request.path = "/music/two.vstpreset";
+    request.beside = true;
+    const auto installed = core.install(restored(.25f, 1024), request, mono_host, restart, offer);
+    require(!installed.restarted && !installed.change.settings && core.host() == first &&
+                first->latency_frames() == 256 && core.filter.bank()->slots.size() == 2,
+            "a preset to compare with changed the Latency");
+    core.stop(true);
+}
+
 // PERF-72: a new Latency whose processor cannot be built: the processor
 // playing prepares the filter at its own Latency, and the adapter's Latency
 // change then says why the new one is not in use.
 void restored_latency_unbuildable() {
-    HostInstance core(8, "Test #8");
+    HostInstance core(8, "Test #9");
     const HostInstance::Locked lock(core);
     require(core.start(mono_host, 256, at_latency(256), false), "the start failed");
     core.settling.played();
@@ -415,9 +442,11 @@ struct LoudCase {
         return static_cast<float>(std::pow(10, (estimate_db(1) - db) / 20));
     }
     HostInstance::Installed load(HostState state, bool reloaded = false,
-                                 HostRequestKind kind = HostRequestKind::chosen_file) {
+                                 HostRequestKind kind = HostRequestKind::chosen_file,
+                                 bool beside = false) {
         HostRequest request;
         request.kind = kind;
+        request.beside = beside;
         request.reloaded = reloaded;
         const auto installed = core.install(
             std::move(state), request, mono_host, {.max_frames = 256, .bypassed = false},
@@ -698,6 +727,17 @@ void loud_file_rule() {
     c.load(HostState{LoudCase::tap(1)});
     require(!c.core.turned_down_db() && c.now.gain_mode == GainMode::estimate,
             "loud: the note outlived its file, or the mode went back");
+    // EDGE-4: one to compare with leaves the mode of the filter that plays,
+    // also when that is a loud one the user set to Manual again.
+    c.load(HostState{LoudCase::tap(LoudCase::tap_for(-30))});
+    c.now.gain_mode = GainMode::set;
+    c.play(1);
+    require(!c.load(HostState{LoudCase::tap(LoudCase::tap_for(-30))}, false,
+                    HostRequestKind::chosen_file, true)
+                    .too_loud_db &&
+                c.now.gain_mode == GainMode::set && c.core.filter.partner(),
+            "loud: a file to compare with changed the mode");
+    c.load(HostState{LoudCase::tap(1)});
     // A file refused changes nothing.
     c.now.gain_mode = GainMode::set;
     c.play(1);
@@ -726,6 +766,7 @@ int main(int argc, char** argv) {
         {"faults_explained_once", faults_explained_once},
         {"restored_latency_prepared_once", restored_latency_prepared_once},
         {"restored_latency_unchanged", restored_latency_unchanged},
+        {"latency_kept_beside", latency_kept_beside},
         {"restored_latency_unbuildable", restored_latency_unbuildable},
         {"waits_and_says_so", waits_and_says_so},
         {"loud_file_turned_down", loud_file_turned_down},

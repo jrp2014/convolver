@@ -136,6 +136,15 @@ enum Control : int {
     adjust_delay,
     adjust_delay_unit,
     adjust_delay_other,
+    // EDGE-4: the two filters compared, over the description: the question with
+    // its boxes, then for each side its button, the status shown in its place
+    // while its filter plays, and the line under both (+ 0 and + 1).
+    compare_question = 900,
+    match_levels,
+    match_timing,
+    compare_play_first,
+    compare_playing_first = 905,
+    compare_detail_first = 907,
     outputs_first = 2000,
 };
 enum OutputPart : int { output_select = 0, output_mute, output_solo };
@@ -148,6 +157,7 @@ inline constexpr int setting_stride = 10;
 // Auto-Reload While Window Is Open (ticked by default), Clear Recent Filters, and the
 // recent files from menu_recent_first in the menu's order. PLUG-45: the
 // Try an Example submenu's examples from menu_example_first, in its order.
+// EDGE-4: what comparison_items() lists, from menu_compare_first in its order.
 enum MenuCommand : int {
     menu_choose = 990,
     menu_reload,
@@ -155,6 +165,7 @@ enum MenuCommand : int {
     menu_clear_recent,
     menu_recent_first = 1000,
     menu_example_first = 1100,
+    menu_compare_first = 1300, // Under Auto-Reload.
 };
 
 // PLUG-111: Plot options' menu's commands, which the window also takes as

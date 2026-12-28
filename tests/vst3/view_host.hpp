@@ -153,4 +153,77 @@ struct SurroundCrossover {
 };
 
 using ::convolver::test::write_impulse_wav;
+
+// EDGE-4: a stereo processor that plays with one filter loaded, and another
+// that plays louder to compare it with; close() as SurroundCrossover's.
+struct TwoFilters {
+    explicit TwoFilters(const std::filesystem::path& folder)
+        : one(folder / "one.wav"), two(folder / "two.wav") {
+        std::filesystem::create_directories(folder);
+        write_impulse_wav(one, 48000, 2, 4800);
+        write_impulse_wav(two, 48000, 2, 4800, 4);
+        require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
+                    c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
+                    c.connect(&p) == kResultOk,
+                "two filters: initialize");
+        SpeakerArrangement stereo = SpeakerArr::kStereo;
+        require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk, "two filters: buses");
+        p.activateBus(kAudio, kInput, 0, true);
+        p.activateBus(kAudio, kOutput, 0, true);
+        ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+        require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
+                "two filters: activate");
+        const auto path = one.u8string();
+        require(c.load_file({path.begin(), path.end()}), "two filters: the first");
+    }
+    TwoFilters(const TwoFilters&) = delete;
+    TwoFilters& operator=(const TwoFilters&) = delete;
+    // The filters compared, as the processor reports them.
+    HostComparison held() {
+        const auto report = c.report();
+        require(report.has_value(), "two filters: no report");
+        return report->comparison;
+    }
+    // Which plays: "A" or "B".
+    std::string plays() {
+        const auto now = held();
+        return now.active ? std::string(1, static_cast<char>('A' + (now.sides[0].plays ? 0 : 1)))
+                          : std::string();
+    }
+    // The first alone, below what Gain can be set to, as after a comparison.
+    void below_gain() {
+        Configuration filter{48000, 2, 2, 0, {}, {}, {}};
+        for (std::size_t i = 0; i < 2; ++i)
+            filter.paths.push_back({{1.f}, {{i, 1}}, {{i, 1}}});
+        HostBank bank;
+        bank.playing = 0;
+        bank.slots.emplace_back();
+        bank.slots.front().filter = std::make_shared<const Configuration>(filter);
+        bank.slots.front().offset_db = -12;
+        HostState below;
+        below.bank = std::make_shared<const HostBank>(std::move(bank));
+        below.settings.emplace();
+        below.settings->gain_db = -98;
+        Steinberg::MemoryStream state;
+        require(write_state(&state, below) &&
+                    state.seek(0, IBStream::kIBSeekSet, nullptr) == kResultOk &&
+                    p.setState(&state) == kResultOk &&
+                    state.seek(0, IBStream::kIBSeekSet, nullptr) == kResultOk &&
+                    c.setComponentState(&state) == kResultOk && held().clearing_is_louder,
+                "two filters: one below Gain");
+    }
+    void close() {
+        p.setActive(false);
+        p.disconnect(&c);
+        c.disconnect(&p);
+        c.terminate();
+        p.terminate();
+    }
+    std::filesystem::path one, two;
+    HostApplication context;
+    Handler handler;
+    Frame frame;
+    Processor p;
+    Controller c;
+};
 } // namespace convolver::vst3::test

@@ -210,6 +210,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     bool chosen_manual_gain(const TakenGain&) override;
     LoadAnswer load_chosen(const ChosenLoad&) override;
     OutputEdited edit_outputs(const OutputEdit&) override;
+    ComparisonAnswer edit_comparison(const ComparisonEdit&, double gain_db) override;
     std::uint64_t restored_at() const noexcept override {
         return restored_at_.load();
     }
@@ -301,6 +302,9 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // recorded. `loud`: PLUG-119, for a file chosen in the window.
     HostInstance::Installed install(HostState next, const HostRequest&,
                                     const HostInstance::LoudFile& loud = {});
+    // What follows an accepted install(): the timing, and the settings and
+    // bypass it changed.
+    void settle(const HostInstance::Installed&, GainMode mode_before) noexcept;
     // install()'s settings and bypass, stored where process() reads them at
     // every block; with a processor built for a restored Latency
     // (PERF-72), before that processor is offered, so it plays them from
@@ -567,11 +571,13 @@ class Controller final : public Steinberg::Vst::EditController,
     // project changed (IComponentHandler2::setDirty); a host without setDirty
     // is shown an edit of Latency that keeps its value instead (VST3-17).
     // `reloaded`: ChosenLoad::reloaded.
-    bool load_file(const std::string& path, bool reloaded = false);
+    bool load_file(const std::string& path, bool reloaded = false, bool beside = false);
     // EDGE-20: what the user did to the outputs in the window. Why it changed
     // nothing, for the window to say; empty when it was carried out. The host
     // is told that the project changed, but for solo, which is never saved.
     Advice edit_outputs(const OutputEdit&);
+    // EDGE-4: what the user did to the filters compared, as above.
+    Advice edit_comparison(const ComparisonEdit&);
     // PLUG-112: the processor's stamp of the last restore it accepted
     // (PairView::restored_at); 0 before any, and for an unpaired controller.
     // The Linux window's requests arrive later than they were made, and one

@@ -719,11 +719,11 @@ void sizes() {
     require(adjusted.outputs().settings == Outputs{trimmed(-1)}, "a refusal lost the settings");
     require(!refuses(adjusted, HostState{taps(most, .1f)}, HostRequestKind::session),
             "a session counted settings it does not keep");
-    // EDGE-12: one that fits only with its samples packed is not accepted
-    // for its settings, as it could not be opened again without them.
-    HostFilter packed(16);
-    require(refuses(packed, state(taps(20U * 1024 * 1024, .5f), Outputs{trimmed(-1)}),
-                    HostRequestKind::restore),
+    // EDGE-12: one that fits only with its samples packed is accepted, with
+    // settings and, as it must open again, without them.
+    const auto packed = taps(20U * 1024 * 1024, .5f);
+    require(!refuses(f, state(packed, Outputs{trimmed(-1)}), HostRequestKind::restore) &&
+                !refuses(f, HostState{packed}, HostRequestKind::session),
             "a filter that fits only packed");
 }
 

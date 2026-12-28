@@ -56,20 +56,23 @@ std::string level_text_plain(double db) {
 // --- Effective response ------------------------------------------------------
 
 // The frames by which an instance delays output `c`.
-std::size_t added_delay(const HostOutputs& speakers, std::size_t c, int rate) {
-    return speakers.play(c, rate).delay;
+std::size_t added_delay(const ResponseSource& source, std::size_t c, int rate) {
+    return source.speakers.play(c, rate).delay +
+           static_cast<std::size_t>(std::llround(source.matched_ms * rate / 1000));
 }
-// The response as it plays: the gain and each output's trim, polarity and
+// The response as it plays: the gain, what matches it to the filter it is
+// compared with, and each output's trim, polarity and
 // delay applied (a scale and a shift, so a change redraws without analysing
 // again). The envelope and the decay curves are relative to their own peaks
 // and stay as they are: what draws them starts them after added_delay().
-FilterResponse as_played(const FilterResponse& r, double gain_db, const HostOutputs& speakers) {
+FilterResponse as_played(const FilterResponse& r, const ResponseSource& source) {
+    const auto& speakers = source.speakers;
     FilterResponse e = r;
     for (auto& p : e.pairs) {
         const auto setting = speakers.settings && p.output < speakers.settings->size()
                                  ? (*speakers.settings)[p.output]
                                  : HostOutputSettings{};
-        const double db = gain_db + setting.trim_db;
+        const double db = source.gain_db + source.matched_db + setting.trim_db;
         const double g = std::pow(10.0, db / 20) * (setting.inverted ? -1 : 1);
         const auto shift = [&](std::vector<float>& levels) {
             for (auto& v : levels)
@@ -87,7 +90,7 @@ FilterResponse as_played(const FilterResponse& r, double gain_db, const HostOutp
         if (setting.inverted)
             for (auto& v : p.phase_deg)
                 v += v > 0 ? -180 : 180;
-        if (const auto delay = added_delay(speakers, p.output, r.sample_rate)) {
+        if (const auto delay = added_delay(source, p.output, r.sample_rate)) {
             for (auto* frame : {&p.delay_frames, &p.frames, &p.start_frame, &p.first_arrival_frame,
                                 &p.peak_frame, &p.end_60_db_frame})
                 *frame += delay;
@@ -549,6 +552,19 @@ ResponseSource response_source(const ResponseAnalysis::Answer& answer, const Hos
         s.gain_known = false;
         break;
     }
+    // EDGE-4: a filter alone may keep an offset from the comparison it was in.
+    const auto& compared = report->comparison;
+    if (!compared.active)
+        s.matched_db = compared.own_offset_db.value_or(0);
+    for (const auto& side : compared.sides)
+        if (compared.active && side.plays) {
+            s.matched_db = side.reduction_db.value_or(0);
+            s.matched_ms = side.delay_ms.value_or(0);
+            if (side.none) { // Gain, its mode and Mix leave it alone.
+                s.gain_known = true;
+                s.gain_db = 0;
+            }
+        }
     s.mix = std::isfinite(mix_percent) ? std::clamp(mix_percent / 100, 0.0, 1.0) : 1;
     s.mix_applies = report->mix_note.empty();
     s.bypass = report->status.status == HostStatus::bypassed;
@@ -636,8 +652,7 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
     }
     // The mode shown and what the caption says of it.
     const bool effective = !prefs.filter_only && source.gain_known;
-    const FilterResponse shown =
-        effective ? as_played(*source.response, source.gain_db, source.speakers) : *source.response;
+    const FilterResponse shown = effective ? as_played(*source.response, source) : *source.response;
     // Why a speaker that would play is not heard; empty when it is.
     const auto silenced = [&](std::size_t o) -> std::string {
         const auto& own = source.speakers;
@@ -659,7 +674,10 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         c.caption =
             std::string("As each speaker receives it, ") +
             (detail::outputs_words(source.speakers, 0).empty() ? "" : "with its alignment, ") +
-            "at the gain it plays at (" + level(source.gain_db) + ").";
+            "at the gain it plays at (" + level(source.gain_db + source.matched_db) +
+            // EDGE-4: Gain and the Gain mode do not say this part of it.
+            (source.matched_db != 0 ? ", with what matches the levels" : "") + ")" +
+            (source.matched_ms != 0 ? " and the delay that matches the timing" : "") + ".";
     // What is heard, where it is not what the plot shows. A Gain mode's
     // figure is pending for a moment only and the Gain row says so, so it
     // brings no words into the first view.
@@ -965,9 +983,10 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
             double to = 0, low = 0;
             for (const auto* p : drawn) {
                 auto k = curve(*p);
-                const double from = effective ? static_cast<double>(added_delay(
-                                                    source.speakers, p->output, shown.sample_rate))
-                                              : 0;
+                const double from =
+                    effective
+                        ? static_cast<double>(added_delay(source, p->output, shown.sample_rate))
+                        : 0;
                 for (std::size_t n = 0; n < p->envelope_db.size(); ++n) {
                     k.x.push_back((from + static_cast<double>(n) * p->envelope_frames_per_column) /
                                   rate);
@@ -992,8 +1011,7 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         double to = 0, low = 0, high = 0;
         const auto add = [&](const PairResponse& p, std::size_t band, PlotCurve k) {
             const auto& curve_db = p.decay_db[band];
-            const auto from =
-                effective ? added_delay(source.speakers, p.output, shown.sample_rate) : 0;
+            const auto from = effective ? added_delay(source, p.output, shown.sample_rate) : 0;
             const auto limit = p.decay[band].limit_frames - from;
             if (curve_db.empty() || !p.decay[band].analysed)
                 return;

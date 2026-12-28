@@ -834,7 +834,7 @@ Outcome load_request(Instance& p, const Request& r, const std::string& path, boo
                 // and its history, as in VST3 and the Audio Unit; HostFilter
                 // compared the decoded filter in full, never the name.
                 std::optional<HostProcessor::Replacement> prepared;
-                if (!c.playing)
+                if (!c.playing && !c.compared)
                     prepared.emplace(prepare());
                 pause_at(p, WorkerPoint::prepared);
                 // 2. The last check, after preparation.
@@ -1458,8 +1458,9 @@ LV2_State_Status save(LV2_Handle handle, LV2_State_Store_Function store, LV2_Sta
         }
         embedded = true;
         // EDGE-20: nor beside a version 7 state, which an earlier Convolver
-        // refuses and would then play the file instead, without its mutes.
-        if (source.empty() || saved.outputs || saved.never_unfiltered)
+        // refuses and would then play the file instead, without its mutes;
+        // EDGE-4: nor would one file stand for two.
+        if (source.empty() || saved.bank || saved.outputs || saved.never_unfiltered)
             return status;
         // The file the filter came from, mapped so the session can move.
         // Restore prefers the embedded copy above, so the filter is saved
@@ -1620,6 +1621,7 @@ LV2_State_Status restore_locked(Instance& p, LV2_State_Retrieve_Function retriev
     std::optional<HostState> next;
     if (embedded)
         next = read_state(p, embedded, state_size, state_type, from_state, status);
+    // EDGE-4: filters to compare never do: the file would replace them all.
     const bool embedded_suits =
         next && (next->list ? suits_host(*next->list, p.layout)
                             : !next->configuration || suits_host(*next->configuration, p.layout));

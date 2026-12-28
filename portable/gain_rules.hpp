@@ -42,23 +42,35 @@ struct ManualGain {
 };
 ManualGain manual_gain(GainMode from, const std::optional<double>& played_db, double stored_db);
 
+// EDGE-4: the note under Gain once a filter was kept at the level it was
+// compared at, from the Gain mode and Gain before that:
+// "Gain is −1.1 dB, the level you compared at. It was 0.0 dB."
+std::string kept_gain_note(double gain_db, GainMode mode_before, double gain_before_db);
+
 // The longest notes above, for the window's slot (gain_note_texts()).
 std::vector<std::string> gain_rule_texts();
 
-// The note a window shows under Gain after Manual was chosen in it. It goes
+// The note a window shows under Gain after Manual was chosen in it, or after
+// a comparison that ended there set Gain. It goes
 // when Gain, Gain mode or the filter changes, and with the window; it is
 // never saved.
 class ManualGainNote {
   public:
     // What the window has just read: the filter's request
     // (HostWindowFacts::filter_request), the mode that gained
-    // `played_db`, and the host's Gain mode and Gain parameters (NaN when
-    // they cannot be read).
+    // `played_db` (HostWindowFacts::manual_gain_db), and the host's Gain mode and Gain parameters
+    // (NaN when they cannot be read).
     void read(std::uint64_t filter, GainMode reported, const std::optional<double>& played_db,
               double mode, double gain_db);
     // The user chose Manual: what to do, from the values read last. The
     // note shows from now on, for the mode and Gain that result.
     ManualGain choose();
+    // EDGE-4: the user is about to end a comparison, or its matching, after
+    // which the window reads again at once: kept_gain_note() if that shows
+    // another Gain or Gain mode.
+    void ending() noexcept {
+        before_ = now_;
+    }
     const std::string& text() const noexcept {
         return note_;
     }
@@ -69,7 +81,8 @@ class ManualGainNote {
         double mode = 0, gain_db = 0;
     };
     Shown now_{};
-    Shown for_{}; // What the note is about.
+    Shown for_{};                 // What the note is about.
+    std::optional<Shown> before_; // ending()
     GainMode reported_ = GainMode::set;
     std::optional<double> played_db_;
     std::string note_;

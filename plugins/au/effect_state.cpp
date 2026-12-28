@@ -172,7 +172,7 @@ OSStatus Effect::SaveState(CFPropertyListRef* out) {
             // PERF-26: the filter shared, not copied; the preset's own name
             // (PLUG-53) and the filter file's from the same moment.
             state = core_.filter.snapshot();
-            if (state.configuration || state.list)
+            if (state.configuration || state.list || state.bank)
                 filter_name = filter_file_name(core_.filter.accepted());
             if (host())
                 host()->collect();
@@ -378,7 +378,7 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
 // brings them, and one without them (from convolver-preset) leaves them. The file is read before
 // the control lock is taken; preparing the filter runs under it, on the host's thread that set the
 // property, as a state restore does.
-OSStatus Effect::load_file(const std::string& path, bool reloaded) {
+OSStatus Effect::load_file(const std::string& path, bool reloaded, bool beside) {
     // PLUG-27: a file that does not suit the unit's formats is refused only
     // while the host renders audio through it; otherwise a single filter is
     // read as it is and kept until an initialization checks it, and a list
@@ -391,6 +391,7 @@ OSStatus Effect::load_file(const std::string& path, bool reloaded) {
         const Locked lock(*this);
         check = chosen_file_check(core_.filter, core_.settling.check(HostRequestKind::chosen_file),
                                   known_layout());
+        beside = beside && core_.filter.filter(); // As HostFilter::load() has it.
     }
     // macOS's reader, not libsndfile, so the component needs nothing beyond
     // macOS (jrp's decision, 30 October 2026); CONVOLVER_AU_FILE_READER=LIBSNDFILE
@@ -405,6 +406,7 @@ OSStatus Effect::load_file(const std::string& path, bool reloaded) {
     auto chosen = read_chosen_request(path, check, reader);
     auto& request = chosen.request;
     request.reloaded = reloaded;
+    request.beside = beside;
     auto& next = chosen.state;
     const auto& why = chosen.failure;
     std::string preset_name;
@@ -413,8 +415,9 @@ OSStatus Effect::load_file(const std::string& path, bool reloaded) {
         reject(why.kind, why.message, request, why.filter(), why.host);
     } else {
         preset_name = next->preset_name;
-        // PLUG-26: a preset's Gain, Mix and Latency apply with its filter.
-        const bool has_settings = next->settings.has_value();
+        // PLUG-26: a preset's Gain, Mix and Latency apply with its filter, but
+        // not with one to compare (EDGE-4).
+        const bool has_settings = next->settings.has_value() && !beside;
         accepted = install(std::move(*next), request, nullptr, false);
         if (accepted && has_settings) {
             request_latency(); // Plays at once, as a restored Latency does.
@@ -435,7 +438,10 @@ OSStatus Effect::load_file(const std::string& path, bool reloaded) {
     // names the filter after reopening (RestoreState). PLUG-53: a chosen
     // .vstpreset is named by its own name instead, as a preset from the
     // host's menu is; SaveState keeps the filter file's name beside it.
-    if (accepted) {
+    // EDGE-4: one that came beside it leaves the name as it is.
+    if (accepted && beside) {
+        notices |= notice_present_preset;
+    } else if (accepted) {
         const auto name = preset_name.empty()
                               ? detail::utf8_string(detail::utf8_path(path).filename())
                               : preset_name;
@@ -479,7 +485,7 @@ OSStatus Effect::RestoreState(CFPropertyListRef plist) {
     try {
         const auto dict = static_cast<CFDictionaryRef>(plist);
         request.name = utf8_text(CFDictionaryGetValue(dict, filter_name_key()));
-        if (request.name.empty() && next.preset_name.empty()) {
+        if (request.name.empty() && next.preset_name.empty() && !next.bank) {
             request.name = utf8_text(CFDictionaryGetValue(dict, CFSTR(kAUPresetNameKey)));
             if (request.name == "Untitled")
                 request.name.clear();

@@ -87,7 +87,7 @@ std::optional<HostState> read_chosen_file(const std::string& path,
         }
         return std::nullopt;
     }
-    if (!state.configuration && !state.list) {
+    if (!state.configuration && !state.list && !state.bank) {
         failure.kind = HostFailureKind::state_unreadable;
         failure.message = {.problem = path + " holds no filter",
                            .cause =

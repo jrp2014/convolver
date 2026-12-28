@@ -44,7 +44,8 @@ window or for a host's preset library. You will make a preset from an IR or
   `convolver-preset` with the same arguments, naming the output `.vstpreset`
   (it chooses the format from the extension).
 
-Contents: [make a preset](#make-a-preset) · [convert a VST3 preset](#convert-a-vst3-preset) ·
+Contents: [make a preset](#make-a-preset) ·
+[two filters in one preset](#two-filters-in-one-preset) · [convert a VST3 preset](#convert-a-vst3-preset) ·
 [load it in a host](#load-it-in-a-host) · [save one in your host](#save-one-in-your-host) ·
 [preset folders](#preset-folders) ·
 [when a preset does not fit](#when-a-preset-does-not-fit) ·
@@ -131,6 +132,45 @@ mono-ir.wav
 It makes a VST3 or AU preset for a plug-in with one input and two outputs, and
 an LV2 preset for the `discrete-1-2` LV2 plug-in.
 
+## Two filters in one preset
+
+One preset can hold two filters to compare, such as a correction and the one
+it replaces:
+
+```sh
+convolver-preset --bank --slot A=reference.cfg --slot B=corrected.cfg --name "Living room" comparison.vstpreset
+```
+
+The plug-in plays the first filter given and keeps the second ready beside
+it, so both take processor time. In Convolver's window on macOS and Windows you
+switch between them with a click, and you can add the second filter there
+without a preset ([compare two filters by ear](compare-two-filters.md)).
+On Linux and in LV2 there is no control for it: make a second preset with the
+`--slot` options the other way round, which
+plays the other filter. Loading one after the other while the music plays
+switches between them with no gap: at once when the Gain, Mix and output
+settings stay the same, otherwise after up to 3 seconds, as for any new
+filter. An LV2 preset or an `.aupreset` made this way always takes that
+long, as it holds no settings to compare.
+
+- **Level:** the louder filter is turned down until both are equally loud
+  for pink noise, a test sound with the balance of music, so that neither
+  seems better only because it is louder. A preset of one filter alone plays
+  it at its own level.
+- **Slots:** `--slot` takes a letter from A to H and a file, exactly two of
+  them. The file is anything [make a preset](#make-a-preset) accepts, or a
+  `.vstpreset` that holds one filter, of which the filter and its name are
+  used and not its settings. `--sample-rate`, `--input-channels` and
+  `--output-channels` choose the entry of each list.
+- **Both must fit the same track:** the same sample rate and the same
+  channels, except that a mono filter fits beside any with as many inputs as
+  outputs. In an LV2 preset both must fit one LV2 plug-in.
+- **Choose Filter** in the window replaces the filter that plays, and the
+  other stays. To go back to one filter alone, remove the other in the window,
+  or load a preset that holds one.
+- **Older versions:** Convolver 1.5.0 and earlier refuse such a preset, and
+  a project saved with one, as made by a newer version.
+
 ## Convert a VST3 preset
 
 Give an existing `.vstpreset` as the input to make the other formats from it,
@@ -145,8 +185,8 @@ The filter is copied byte for byte, and the new presets take the name
 describes. The preset must be one of Convolver's: a
 preset for another plug-in is refused. Presets saved by a host (which add the
 host's own data) are accepted. The list options do not apply, since the preset
-is converted as it is: one filter, or a whole configuration list the plug-in
-kept, which converts to an `.aupreset` but not to an LV2 preset. A preset a host saved also keeps the VST3 plug-in's
+is converted as it is: one filter, two filters to compare, or a whole
+configuration list the plug-in kept, which converts to an `.aupreset` but not to an LV2 preset. A preset a host saved also keeps the VST3 plug-in's
 Gain, Gain mode, Mix and Latency: a `.vstpreset` made from it applies them, while
 an `.aupreset` or LV2 preset made from it carries them but its plug-in
 ignores them there.
@@ -269,6 +309,9 @@ The problems, with what lies behind them:
 | `NAME: it is not a VST3 preset`, `… is damaged` | Only a `.vstpreset` that holds a Convolver filter can be converted: one saved from Convolver's VST3 plug-in, or made by this tool |
 | `NAME: a VST3 preset, not a filter …`, `… an Audio Unit preset (.aupreset), not a filter …` | `convolver` and the plug-in windows take an IR file, `.cfg` or configuration list as the filter. Load a `.vstpreset` through the host's preset menu (or Convolver's window, for one whose name ends in `.vstpreset`), and an `.aupreset` through the host's Audio Unit preset menu |
 | `--sample-rate, --input-channels and --output-channels cannot choose from a .vstpreset` | A `.vstpreset` is converted as it is, one filter or a whole list: leave out those options |
+| `--bank needs two --slot options`, `two --slot options have the same letter` | [Two filters in one preset](#two-filters-in-one-preset) shows the command |
+| `the two filters cannot play on the same track`, `the filters to compare are not for the same sample rate and channels …` | No host plays both at once. Choose two filters made for the same rate and channels |
+| `NAME holds filters to compare already` | Each `--slot` takes a file with one filter |
 | `the preset name given with --name is N bytes long; a preset keeps at most 200` | Every preset stores its name with the filter, for Convolver's window. Give a shorter one with `--name` |
 | `the preset name given with --name contains control characters`, `… cannot be stored` | Give a plain name, without tabs or line breaks, with `--name` |
 | `the preset name (by default the file name) contains control characters`, `… cannot be stored` | AU and LV2 presets store a name, by default the first AU or LV2 file name. Give a plain one with `--name` |

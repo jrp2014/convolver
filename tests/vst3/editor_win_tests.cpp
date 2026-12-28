@@ -4096,6 +4096,375 @@ void outputs_panel(const fs::path& picture) {
     session.close();
 }
 
+// The Choose Filter menu's items, each as it reads and is; a separator is
+// empty.
+struct FilterMenu {
+    struct Item {
+        int id = 0;
+        std::wstring title;
+        bool enabled = false, ticked = false;
+    };
+    std::vector<Item> items;
+    explicit FilterMenu(HWND shown) {
+        OpenMenu open(
+            [this](HWND menu) {
+                const auto handle = reinterpret_cast<HMENU>(SendMessageW(menu, MN_GETHMENU, 0, 0));
+                for (int i = 0; i < GetMenuItemCount(handle); ++i) {
+                    wchar_t title[256] = {};
+                    const UINT at = static_cast<UINT>(i);
+                    GetMenuStringW(handle, at, title, 256, MF_BYPOSITION);
+                    const UINT state = GetMenuState(handle, at, MF_BYPOSITION);
+                    items.push_back({static_cast<int>(GetMenuItemID(handle, i)), title,
+                                     !(state & (MF_GRAYED | MF_DISABLED)),
+                                     (state & MF_CHECKED) != 0});
+                }
+            },
+            {VK_ESCAPE});
+        // As the split button's arrow does.
+        NMBCDROPDOWN arrow{};
+        arrow.hdr = {item(shown, win::choose), win::choose, BCN_DROPDOWN};
+        SendMessageW(shown, WM_NOTIFY, win::choose, reinterpret_cast<LPARAM>(&arrow));
+        open.check("comparison: Choose Filter's arrow");
+    }
+    // The item whose title starts so, or null.
+    const Item* find(const std::wstring& title) const {
+        const auto found = std::ranges::find_if(
+            items, [&](const Item& each) { return each.title.starts_with(title); });
+        return found == items.end() ? nullptr : &*found;
+    }
+};
+
+// Types `name` in the box for a filter's name once it shows, and presses
+// `button`; `was` is what it held.
+struct NameBox {
+    NameBox(std::wstring name, int button) {
+        typed = std::move(name);
+        pressed = button;
+        was.clear();
+        timer = SetTimer(nullptr, 0, 20, answer);
+    }
+    ~NameBox() {
+        KillTimer(nullptr, timer);
+    }
+    NameBox(const NameBox&) = delete;
+    NameBox& operator=(const NameBox&) = delete;
+    static void CALLBACK answer(HWND, UINT, UINT_PTR, DWORD) {
+        HWND box = nullptr;
+        EnumThreadWindows(
+            GetCurrentThreadId(),
+            [](HWND window, LPARAM found) -> BOOL {
+                HWND edit = FindWindowExW(window, nullptr, L"EDIT", nullptr);
+                if (!edit || GetParent(edit) != window || !IsWindowVisible(window) ||
+                    !GetDlgItem(window, IDCANCEL))
+                    return TRUE;
+                *reinterpret_cast<HWND*>(found) = edit;
+                return FALSE;
+            },
+            reinterpret_cast<LPARAM>(&box));
+        if (!box || !was.empty())
+            return;
+        was = text(box);
+        focused = GetFocus() == box;
+        SetWindowTextW(box, typed.c_str());
+        // Return presses the button that names, Escape Cancel.
+        PostMessageW(box, WM_KEYDOWN, pressed == IDOK ? VK_RETURN : VK_ESCAPE, 1);
+    }
+    UINT_PTR timer = 0;
+    static inline std::wstring typed, was;
+    static inline int pressed = 0;
+    static inline bool focused = false;
+};
+
+// EDGE-4: two filters compared in the window a host opens, from the menu that
+// adds the second to the one that removes it: each is heard by pressing its
+// side, what the window says is what the processor reports, a refusal says
+// why, and nothing is cut or moves as they switch. editor_tests.mm has the
+// Mac window's.
+void comparison(const fs::path& picture) {
+    std::error_code ignored;
+    fs::remove(convolver::view::response_preferences_path(), ignored);
+    TwoFilters session(fs::path("vst3-window-comparison"));
+    Controller& c = session.c;
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "comparison: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "comparison: attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "comparison: no window");
+    const auto settle = [&] {
+        play(session.p, .25f, 40, 2);
+        tick(shown, win::refresh_timer);
+    };
+    settle();
+    const std::array<HWND, 2> play_side{item(shown, win::compare_play_first),
+                                        item(shown, win::compare_play_first + 1)};
+    const std::array<HWND, 2> playing{item(shown, win::compare_playing_first),
+                                      item(shown, win::compare_playing_first + 1)};
+    const std::array<HWND, 2> detail{item(shown, win::compare_detail_first),
+                                     item(shown, win::compare_detail_first + 1)};
+    HWND question = item(shown, win::compare_question), levels = item(shown, win::match_levels);
+    HWND timing = item(shown, win::match_timing);
+    const auto line = [&] { return text(item(shown, win::description)); };
+    const auto says = [&](const std::string& what) {
+        return "comparison: " + what + ": " + utf8(text(playing[0])) + " | " +
+               utf8(text(play_side[0])) + " | " + utf8(text(playing[1])) + " | " +
+               utf8(text(play_side[1])) + " | " + utf8(line());
+    };
+    const auto choose = [&](const std::wstring& title) {
+        const FilterMenu menu(shown);
+        const auto* found = menu.find(title);
+        require(found && found->enabled, "comparison: no item " + utf8(title));
+        SendMessageW(shown, WM_COMMAND, static_cast<WPARAM>(found->id), 0);
+        pump();
+    };
+    const auto keep = [&](const char* part) {
+        if (!picture.empty())
+            keep_picture(host, beside(picture, part));
+    };
+    {
+        const FilterMenu menu(shown);
+        const auto* add = menu.find(L"Compare With Another Filter\u2026");
+        const auto* none = menu.find(L"Compare With No Filter");
+        require(add && add->enabled && none && none->enabled && !menu.find(L"Remove") &&
+                    menu.find(L"Choose File\u2026"),
+                "comparison: the menu with one filter");
+    }
+    const RECT opened = own_rect(shown);
+    require(!IsWindowVisible(question) && !IsWindowVisible(play_side[1]),
+            "comparison: shown with one filter");
+
+    // The second, beside the first, which plays on.
+    const auto two = session.two.u8string();
+    require(c.load_file({two.begin(), two.end()}, false, true), "comparison: the second");
+    settle();
+    require(IsWindowVisible(question) && session.plays() == "A" &&
+                text(question) == L"Which do you prefer?" &&
+                text(playing[0]) == L"\u2713 Playing A \u00B7 one.wav" &&
+                IsWindowVisible(playing[0]) && !IsWindowVisible(play_side[0]) &&
+                text(play_side[1]) == L"Play B \u00B7 two.wav" && IsWindowVisible(play_side[1]) &&
+                IsWindowEnabled(play_side[1]) && !IsWindowVisible(playing[1]),
+            says("two filters"));
+    require(line().starts_with(L"Click A or B to hear it."), says("what to do"));
+    require(checked(levels) && !IsWindowVisible(timing) &&
+                text(detail[1]).starts_with(L"matched \u2212"),
+            "comparison: matched: " + utf8(text(detail[1])));
+    require(tip_text(shown, play_side[1]).find(L"two.wav") != std::wstring::npos &&
+                !tip_text(shown, levels).empty(),
+            "comparison: tooltips");
+    keep("-comparison");
+
+    // Everything has its room, and keeps its place as the filters switch.
+    HWND bar = item(shown, win::workspace_first);
+    const auto room = [&] {
+        std::vector<HWND> parts{question, levels, item(shown, win::description), bar};
+        for (std::size_t i = 0; i < 2; ++i) {
+            parts.push_back(IsWindowVisible(playing[i]) ? playing[i] : play_side[i]);
+            parts.push_back(detail[i]);
+        }
+        for (HWND part : parts) {
+            const RECT at = own_rect(part), whole = own_rect(shown);
+            require(at.left >= whole.left && at.right <= whole.right && at.bottom <= whole.bottom &&
+                        needs(part).cx <= at.right - at.left,
+                    "comparison: cut: " + utf8(text(part)));
+            for (HWND other : parts) {
+                const RECT next = own_rect(other);
+                RECT both{};
+                require(part == other || !IntersectRect(&both, &at, &next),
+                        "comparison: overlap: " + utf8(text(part)) + " and " + utf8(text(other)));
+            }
+        }
+    };
+    room();
+    const RECT side = own_rect(play_side[1]), bar_at = own_rect(bar);
+
+    // So it does in the least window, without scrolling.
+    {
+        ViewRect least(0, 0, size.getWidth(), 10);
+        require(view->checkSizeConstraint(&least) == kResultTrue &&
+                    view->onSize(&least) == kResultTrue,
+                "comparison: the least height");
+        pump();
+        room();
+        require(!scrolls(item(shown, win::body_pane)), "comparison: the least window scrolls");
+        keep("-comparison-least");
+        require(view->onSize(&size) == kResultTrue && same_rect(own_rect(bar), bar_at),
+                "comparison: the height back");
+        pump();
+    }
+
+    // Pressing a side plays it, with the keyboard too. The focus stays on the
+    // pair, so pressing again goes back.
+    SetFocus(play_side[1]);
+    SendMessageW(play_side[1], WM_KEYDOWN, VK_SPACE, 1);
+    SendMessageW(play_side[1], WM_KEYUP, VK_SPACE, 1);
+    settle();
+    require(session.plays() == "B" && text(playing[1]) == L"\u2713 Playing B \u00B7 two.wav" &&
+                IsWindowVisible(playing[1]) && text(play_side[0]) == L"Play A \u00B7 one.wav" &&
+                GetFocus() == play_side[0],
+            says("B"));
+    require(text(item(shown, win::filter_name)) == L"two.wav" && !line().empty() &&
+                !line().starts_with(L"Click"),
+            says("the name and the line once pressed"));
+    room();
+    const RECT other_side = own_rect(play_side[0]);
+    require(same_rect(own_rect(bar), bar_at) && other_side.top == side.top &&
+                other_side.right - other_side.left == side.right - side.left &&
+                other_side.right < side.left,
+            "comparison: moved as it switched");
+    keep("-comparison-b");
+    click(play_side[0]);
+    settle();
+    require(session.plays() == "A" && GetFocus() == play_side[1], says("A again"));
+
+    // Match levels, off and on.
+    click(levels);
+    require(!session.held().match_levels && !checked(levels) &&
+                text(detail[1]).starts_with(L"plays at"),
+            "comparison: not matched: " + utf8(text(detail[1])));
+    click(levels);
+    require(session.held().match_levels && checked(levels), "comparison: matched again");
+
+    // A name, in a box of its own: Escape leaves it, Return sets it.
+    for (const int button : {IDCANCEL, IDOK}) {
+        const NameBox box(L" Night & Day ", button);
+        choose(L"Rename A");
+        require(NameBox::was == L"one.wav" && NameBox::focused,
+                "comparison: the box for a name held " + utf8(NameBox::was));
+        require(text(playing[0]) == (button == IDCANCEL ? L"\u2713 Playing A \u00B7 one.wav"
+                                                        : L"\u2713 Playing A \u00B7 Night & Day"),
+                says("named"));
+    }
+    // The uncorrected reference changes the question.
+    choose(L"Mark A as Uncorrected Reference");
+    {
+        const FilterMenu menu(shown);
+        const auto* marked = menu.find(L"Mark A as Uncorrected Reference");
+        require(text(question) == L"Which correction do you prefer?" && marked && marked->ticked &&
+                    menu.find(L"Replace This Filter\u2026") && !menu.find(L"Choose File"),
+                "comparison: the reference: " + utf8(text(question)));
+    }
+
+    // One that cannot be read is refused: both filters stay.
+    const auto broken = fs::path("vst3-window-comparison") / "broken.wav";
+    std::ofstream(broken) << "no sound";
+    require(!c.load_file(broken.string(), false, true), "comparison: a broken file was taken");
+    tick(shown, win::refresh_timer);
+    require(IsWindowVisible(item(shown, win::problem_headline)) && session.plays() == "A" &&
+                session.held().sides[1].title == "two.wav",
+            "comparison: a broken file");
+    // So is a change the processor cannot take.
+    session.p.disconnect(&c);
+    c.disconnect(&session.p);
+    click(play_side[1]);
+    require(text(playing[0]) == L"\u2713 Playing A \u00B7 Night & Day" &&
+                line().find(L"connection") != std::wstring::npos,
+            says("refused"));
+    click(levels);
+    require(checked(levels), "comparison: a refused box stayed as clicked");
+    require(session.p.connect(&c) == kResultOk && c.connect(&session.p) == kResultOk,
+            "comparison: connecting again");
+    settle();
+
+    // Removing A leaves B as loud as it was, which Gain then says; Put Back
+    // undoes both. A button takes an ampersand for the letter to press.
+    click(play_side[1]);
+    settle();
+    require(text(play_side[0]) == L"Play A \u00B7 Night && Day", says("an ampersand"));
+    choose(L"Remove A \u00B7 Night && Day");
+    HWND gain_note = setting(shown, 1, win::value);
+    require(!IsWindowVisible(question) && !session.held().active &&
+                same_rect(own_rect(shown), opened) &&
+                text(item(shown, win::filter_name)) == L"two.wav" &&
+                text(gain_note).find(L"the level you compared at") != std::wstring::npos,
+            "comparison: removed: " + utf8(text(gain_note)));
+    keep("-comparison-kept");
+    choose(L"Put Back Night && Day");
+    require(IsWindowVisible(question) && session.plays() == "B" &&
+                text(gain_note).find(L"compared") == std::wstring::npos,
+            says("Put Back"));
+    // No filter takes the other side's place.
+    choose(L"Compare With No Filter");
+    require(text(play_side[0]).find(L"No filter") != std::wstring::npos, says("No filter"));
+    settle();
+    click(play_side[0]);
+    settle();
+    require(session.plays() == "A" && !FilterMenu(shown).find(L"Rename A"),
+            says("No filter plays"));
+
+    // A name too long for its side is cut in the middle, and read whole.
+    click(play_side[1]);
+    settle();
+    {
+        const std::wstring name = L"A very long name for a filter, with what matters at its end";
+        const NameBox box(name, IDOK);
+        choose(L"Rename B");
+        const auto cut = text(playing[1]);
+        require(cut.starts_with(L"\u2713 Playing B \u00B7 A ") && cut.ends_with(L"its end") &&
+                    cut.find(L'\u2026') != std::wstring::npos &&
+                    tip_text(shown, playing[1]).find(name) != std::wstring::npos,
+                says("a long name"));
+        room();
+    }
+
+    // Closing the window under the box for a name answers it with Cancel.
+    {
+        const FilterMenu menu(shown);
+        const auto* rename = menu.find(L"Rename B");
+        require(rename != nullptr, "comparison: Rename B");
+        Closing::open = view;
+        SetTimer(nullptr, 0, 200, Closing::close);
+        SendMessageW(shown, WM_COMMAND, static_cast<WPARAM>(rename->id), 0);
+        pump();
+        require(!Closing::open && session.held().sides[1].title.starts_with("A very"),
+                "comparison: the window closed under a question");
+    }
+    // One opened with two filters says nothing of how to compare. The host may
+    // close it as it is told of a switch.
+    view = c.createView(ViewType::kEditor);
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->attached(host, kPlatformTypeHWND) == kResultOk,
+            "comparison: attach again");
+    shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    tick(shown, win::refresh_timer);
+    require(IsWindowVisible(item(shown, win::compare_question)) && !line().starts_with(L"Click"),
+            "comparison: opened with two");
+    uint32 left = 0;
+    session.handler.on_dirty = [&] {
+        require(view->removed() == kResultOk, "comparison: remove in an edit");
+        left = view->release();
+    };
+    SendMessageW(item(shown, win::compare_play_first), BM_CLICK, 0, 0);
+    require(!session.handler.on_dirty && left > 0 && !IsWindow(shown),
+            "comparison: the view went under its own switch");
+    play(session.p, .25f, 40, 2);
+    require(session.plays() == "A", "comparison: the switch was lost");
+
+    // And under the question before Clear Matching, which then clears nothing.
+    session.below_gain();
+    view = c.createView(ViewType::kEditor);
+    require(view && view->attached(host, kPlatformTypeHWND) == kResultOk,
+            "comparison: attach for a question");
+    shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    tick(shown, win::refresh_timer);
+    {
+        const FilterMenu menu(shown);
+        const auto* clear = menu.find(L"Clear Matching");
+        require(clear && clear->enabled, "comparison: Clear Matching");
+        Closing::open = view;
+        SetTimer(nullptr, 0, 200, Closing::close);
+        SendMessageW(shown, WM_COMMAND, static_cast<WPARAM>(clear->id), 0);
+        pump();
+        require(!Closing::open && !IsWindow(shown) && session.held().own_offset_db == -12.,
+                "comparison: the window closed under Clear Matching");
+    }
+    DestroyWindow(host);
+    fs::remove(convolver::view::response_preferences_path(), ignored);
+    session.close();
+}
+
 // A host told that the project changed may close the window at once: the view
 // lives until the edit that told it is done.
 void outputs_closed_by_the_host() {
@@ -4535,6 +4904,7 @@ int main(int argc, char** argv) {
         step("radio_keys", radio_keys);
         step("outputs_panel", [&] { outputs_panel(picture); });
         step("outputs_closed_by_the_host", outputs_closed_by_the_host);
+        step("comparison", [&] { comparison(picture); });
         step("gain_note_in_opening_size", gain_note_in_opening_size);
         step("gain_from_the_window", gain_from_the_window);
         step("window_resizing", window_resizing);

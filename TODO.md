@@ -21,8 +21,8 @@ and a quieter Latency row), get a real independent newcomer walkthrough
 until after PLUG-119, EDGE-4 and EDGE-20, and keep resampling (IO-2), Windows signing (REL-42) and scoped
 `main` CI (#818) parked for now. On 27 December 2026 he agreed the next full
 release: simpler first use (PLUG-119), the Outputs panel (EDGE-20) and the
-Linux window (VST3-13), all on `main`; saving a pair of filters
-(EDGE-4, #909) waits until its tag is made.
+Linux window (VST3-13), all on `main`; comparing a pair
+of filters (EDGE-4, #909) follows it.
 [Status](docs/project/status.md) tracks host verification and what users can
 run now, [decisions](docs/project/decisions.md) records what jrp has decided,
 and the [limitations table](#documented-limitations) lists current constraints.
@@ -236,19 +236,20 @@ and preserves its
   level-matched comparison against bypass), switched with the crossfade from
   the window, host automation and program lists (VST3-2). A filter replaced
   during playback already waits until it can play without a gap, and the
-  engine can hold two filters, matched in level and time, for the plug-ins
-  to use.
-  **Remains:** "plays in 1.4 s" beside its name in the windows, the bank's
-  window, host switching, saving a bank (the CNVS 7 codec is built, and no
-  plug-in uses it yet), automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.
+  engine holds two filters, matched in level and time. Projects and presets
+  keep both, `convolver-preset --bank` makes such a preset, and the macOS and
+  Windows windows add, switch, match and remove one, or compare with **No
+  filter**.
+  **Remains:** Before/Now for Auto-Reload, the other filter's curve in
+  Response, the Linux window's rows, banks of three or more, host switching, automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.
 - [ ] **VST3-2 — Switch filters from the host without an editor.** Program
   list (`IUnitInfo`, `IProgramListData`) named Filter Bank over the Filter
   Slot parameter, paired with EDGE-4.
 - [ ] **EDGE-12 — Filters larger than the saved-state limit and compact
   packing.** Compact lossless or narrow-width sample encoding in CNVS 7 so
   multi-rate lists and filter banks fit comfortably under 64 MiB, plus
-  storage for filters above the limit if needed. **Remains:** the packing is
-  built in the CNVS 7 codec, for the plug-ins to use with EDGE-4; storage
+  storage for filters above the limit if needed. The packing is built, and
+  the plug-ins use it for what would not fit otherwise. **Remains:** storage
   above the limit needs jrp's decision.
 - [ ] **EDGE-20 — An Outputs panel: mute, solo, trim, delay, polarity and
   meters.** Per-output controls after the filter (ramped, tweeter-safe,
@@ -382,6 +383,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | Closing LV2 in a JUCE-based host can still let queued work reach the freed instance | Upstream (JUCE) | [Format notes](docs/develop/plugin-contract.md#format-notes) |
 | Bypass, and Mix below 100%, send unfiltered sound through a crossover that sums its inputs into every output, or a filter that feeds each driver from its own input: the filter alone does not show that it protects a driver. **Never play unfiltered sound** stops both, but LV2, which has no window, cannot tick it | LV2-6 | [The tick box](docs/use/crossovers-and-bypass.md#never-play-unfiltered-sound) |
 | On Linux, and in LV2, each speaker's mute, trim, delay and polarity play as a project or preset holds them, but nothing there can change one; the VST3 window on Linux lists them and can clear them all | EDGE-20 (Linux window), LV2-6 | [Line up speakers while listening](docs/use/line-up-speakers.md) |
+| On Linux, and in LV2, two filters to compare play as a project or preset holds them, but nothing there switches between them | EDGE-4 (Linux window), VST3-2 (host switching) | [Compare two filters by ear](docs/use/compare-two-filters.md) |
 | A host rate that is not a whole number of hertz plays silence or is refused | None | [When a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit) |
 | A WAV with unfilled sizes is read to the end of the file, so one left by an interrupted write reads as complete; one of 4 GiB or more is refused | None | [Input files](docs/use/command-line.md#input-files) |
 | An input from a pipe must be WAV or AIFF and is not checked for a cut-short end; `--inspect` reads a filter from a pipe only when it is a WAV or AIFF IR file needing no default routing; a configuration from a pipe must name its files by full path | None | [Input files](docs/use/command-line.md#input-files) |

@@ -7,15 +7,19 @@
 #include "convolver_version.hpp"
 #include "file.hpp"
 #include "filter_file.hpp"
+#include "host_common.hpp"
 #include "presets.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
+#include <cstdint>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -34,6 +38,8 @@ constexpr const char* program = "convolver-preset: ";
 constexpr const char* usage =
     "Usage: convolver-preset [--sample-rate HZ] [--input-channels N] [--output-channels N]\n"
     "                        [--name NAME] INPUT NEW_PRESET [NEW_PRESET...]\n"
+    "       convolver-preset --bank --slot LETTER=FILE --slot LETTER=FILE\n"
+    "                        [the options above] NEW_PRESET [NEW_PRESET...]\n"
     "Writes a self-contained plug-in preset: the filter is embedded, so the preset\n"
     "keeps working if the original files move or are deleted. A .vstpreset and an\n"
     ".aupreset also keep the filter file's name, not its folder, which the\n"
@@ -51,6 +57,11 @@ constexpr const char* usage =
     "               (at most 200 bytes of UTF-8; default: the first AU or LV2 file\n"
     "               name, or with only .vstpreset outputs the first one's, without\n"
     "               its extension)\n"
+    "  --bank       a preset of two filters to compare: both play all the time, and a\n"
+    "               switch between them has no gap. Match levels is on\n"
+    "  --slot LETTER=FILE\n"
+    "               one of the two, in slot A to H; FILE is as INPUT. The first one\n"
+    "               given plays\n"
     "  --help, -h   show this help\n"
     "  --version    show this program's version\n"
     "Options may come before or after the file names.\n"
@@ -110,14 +121,136 @@ void check_given_name(const std::string& name) {
          .cause = "It is not valid Unicode text (UTF-8).",
          .fix = "Give a plain name with --name."});
 }
-int make_presets(const fs::path& named_input, const std::vector<fs::path>& outputs,
-                 const convolver::ConfigurationSelection& selection, bool selected,
-                 std::string name) {
-    std::vector<fs::path> created;
+// A filter to make a preset from, read as the plug-in windows read one.
+struct Input {
+    convolver::HostState state;
+    // PLUG-31: the name a .vstpreset keeps for the window, as a file chosen
+    // there gives it (PLUG-22): the file's name with its extension.
+    std::string file_name;
+};
+Input read_input(const fs::path& named, const convolver::ConfigurationSelection& selection,
+                 bool selected) {
     // IO-23: /dev/stdin or /dev/fd/N open on a file is read by the file's own
     // path, as rendering and --inspect read it (IO-17): on macOS a second
     // read through the descriptor starts where the first stopped.
-    const auto input = convolver::cli::readable_path(named_input);
+    const auto input = convolver::cli::readable_path(named);
+    Input result;
+    auto& [state, filter_file_name] = result;
+    if (convolver::presets::format_for(input) == Format::vst3) {
+        if (selected)
+            throw convolver::detail::UsageError(
+                {.problem = "--sample-rate, --input-channels and --output-channels cannot "
+                            "choose from a .vstpreset",
+                 .cause = "A .vstpreset is converted as it is, whether it holds one filter or "
+                          "a whole "
+                          "list; these options choose an entry from a configuration list file.",
+                 .fix = "Leave out those options, or make the preset from the configuration "
+                        "list."});
+        try {
+            // PLUG-26: the reader the plug-in windows use for a chosen preset.
+            auto read = convolver::presets::read_vst3_preset_file(input);
+            state = std::move(read.state);
+            filter_file_name = std::move(read.filter_name);
+        } catch (const convolver::NewerHostState& e) {
+            // Its own advice, to update Convolver (Codex's review of #538).
+            auto read = advice_of(e);
+            read.problem = utf8_string(input) + ": " + read.problem;
+            throw convolver::detail::AdvisedError<convolver::NewerHostState>(std::move(read));
+        } catch (const std::invalid_argument& e) {
+            // The reader's own cause where it knows one (DIAG-29: cut short).
+            auto read = advice_of(e);
+            throw convolver::detail::AdvisedError<std::invalid_argument>(
+                {.problem = utf8_string(input) + ": " + read.problem,
+                 .cause = read.cause.empty()
+                              ? "The preset is damaged, or was not saved from Convolver: only "
+                                "a .vstpreset that holds a Convolver filter can be converted."
+                              : std::move(read.cause),
+                 .fix = "Convert a .vstpreset that a VST3 host saved from Convolver, or make the "
+                        "preset from the filter itself (an IR, .cfg or configuration list)."});
+        }
+    } else {
+        std::vector<fs::path> raw_filters;
+        // The step the plug-ins use for a file chosen in their window (PLUG-9).
+        state =
+            convolver::filter_file_state(input, selection, convolver::detail::libsndfile_files(),
+                                         {.raw_filters = &raw_filters, .from_options = true});
+        filter_file_name = utf8_string(input.filename());
+        // Presets embed the decoded taps, so say what a raw filter was taken to be.
+        for (const auto& raw_filter : raw_filters)
+            std::cerr << program << "raw filter '" << utf8_string(raw_filter.filename())
+                      << "' read as mono f32le at " << state.configuration->sample_rate
+                      << " Hz; convert raw filters in other sample types to WAV first\n";
+    }
+    return result;
+}
+// EDGE-4: a filter for one of a bank's slots.
+struct Slot {
+    std::uint32_t letter;
+    fs::path file;
+};
+char letter_of(const convolver::HostSlotHead& s) {
+    return static_cast<char>('A' + s.letter);
+}
+// The comparison a preset with --bank holds: the first slot given plays.
+Input compared(const std::vector<Slot>& slots, const convolver::ConfigurationSelection& selection,
+               bool selected) {
+    convolver::HostBank bank;
+    for (const auto& given : slots) {
+        auto input = read_input(given.file, selection, selected);
+        auto& state = input.state;
+        if (!state.configuration && !state.list)
+            throw convolver::detail::AdvisedError<std::invalid_argument>(
+                {.problem = utf8_string(given.file) +
+                            (state.bank ? " holds filters to compare already" : " holds no filter"),
+                 .fix = "Give each --slot a file with one filter: an IR, a .cfg, a configuration "
+                        "list or a .vstpreset."});
+        convolver::HostSlot slot;
+        slot.letter = given.letter;
+        slot.name = state.preset_name;
+        slot.preset_name = !slot.name.empty();
+        slot.source = convolver::slot_source_name(input.file_name);
+        if (state.list) {
+            slot.kind = convolver::HostSlotHead::Kind::list;
+            slot.list = std::move(state.list);
+        } else {
+            slot.filter =
+                std::make_shared<const convolver::Configuration>(std::move(*state.configuration));
+        }
+        bank.slots.push_back(std::move(slot));
+    }
+    // No host plays both unless one filter suits the other's rate and channels.
+    const auto beside = [](const convolver::HostSlot& one, const convolver::HostSlot& other) {
+        const auto& c = *one.filter;
+        return convolver::suits_host(*other.filter,
+                                     {c.sample_rate, c.input_channels, c.output_channels});
+    };
+    if (const auto &a = bank.slots[0], &b = bank.slots[1];
+        a.filter && b.filter && !beside(a, b) && !beside(b, a)) {
+        const auto made_for = [](const convolver::HostSlot& s) {
+            return std::string(1, letter_of(s)) + " is for " +
+                   std::to_string(s.filter->sample_rate) + " Hz with " +
+                   convolver::detail::counts(s.filter->input_channels, s.filter->output_channels);
+        };
+        throw convolver::detail::AdvisedError<std::invalid_argument>(
+            {.problem = "the two filters cannot play on the same track",
+             .cause = made_for(a) + ", and " + made_for(b) + ".",
+             .fix = "Choose two filters for the same sample rate and channels."});
+    }
+    bank.playing = bank.slots[0].letter;
+    bank.partner = bank.slots[1].letter;
+    bank.match_levels = true;
+    Input result;
+    result.file_name = bank.slots[0].source;
+    std::ranges::sort(bank.slots, {}, &convolver::HostSlot::letter);
+    result.state.bank = std::make_shared<const convolver::HostBank>(std::move(bank));
+    return result;
+}
+// `slots`: with --bank, in place of `input`.
+int make_presets(const fs::path& input, const std::vector<Slot>& slots,
+                 const std::vector<fs::path>& outputs,
+                 const convolver::ConfigurationSelection& selection, bool selected,
+                 std::string name) {
+    std::vector<fs::path> created;
     try {
         if (!name.empty())
             check_given_name(name);
@@ -157,56 +290,8 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
         } catch (const std::invalid_argument& e) {
             throw convolver::detail::UsageError(advice_of(e));
         }
-        convolver::HostState state;
-        // PLUG-31: the name a .vstpreset keeps for the window, as a file chosen
-        // there gives it (PLUG-22): the file's name with its extension.
-        std::string filter_file_name;
-        if (convolver::presets::format_for(input) == Format::vst3) {
-            if (selected)
-                throw convolver::detail::UsageError(
-                    {.problem = "--sample-rate, --input-channels and --output-channels cannot "
-                                "choose from a .vstpreset",
-                     .cause = "A .vstpreset is converted as it is, whether it holds one filter or "
-                              "a whole "
-                              "list; these options choose an entry from a configuration list file.",
-                     .fix = "Leave out those options, or make the preset from the configuration "
-                            "list."});
-            try {
-                // PLUG-26: the reader the plug-in windows use for a chosen preset.
-                auto read = convolver::presets::read_vst3_preset_file(input);
-                state = std::move(read.state);
-                filter_file_name = std::move(read.filter_name);
-            } catch (const convolver::NewerHostState& e) {
-                // Its own advice, to update Convolver (Codex's review of #538).
-                auto read = advice_of(e);
-                read.problem = utf8_string(input) + ": " + read.problem;
-                throw convolver::detail::AdvisedError<convolver::NewerHostState>(std::move(read));
-            } catch (const std::invalid_argument& e) {
-                // The reader's own cause where it knows one (DIAG-29: cut short).
-                auto read = advice_of(e);
-                throw convolver::detail::AdvisedError<std::invalid_argument>(
-                    {.problem = utf8_string(input) + ": " + read.problem,
-                     .cause = read.cause.empty()
-                                  ? "The preset is damaged, or was not saved from Convolver: only "
-                                    "a .vstpreset that holds a Convolver filter can be converted."
-                                  : std::move(read.cause),
-                     .fix =
-                         "Convert a .vstpreset that a VST3 host saved from Convolver, or make the "
-                         "preset from the filter itself (an IR, .cfg or configuration list)."});
-            }
-        } else {
-            std::vector<fs::path> raw_filters;
-            // The step the plug-ins use for a file chosen in their window (PLUG-9).
-            state = convolver::filter_file_state(
-                input, selection, convolver::detail::libsndfile_files(),
-                {.raw_filters = &raw_filters, .from_options = true});
-            filter_file_name = utf8_string(input.filename());
-            // Presets embed the decoded taps, so say what a raw filter was taken to be.
-            for (const auto& raw_filter : raw_filters)
-                std::cerr << program << "raw filter '" << utf8_string(raw_filter.filename())
-                          << "' read as mono f32le at " << state.configuration->sample_rate
-                          << " Hz; convert raw filters in other sample types to WAV first\n";
-        }
+        auto [state, filter_file_name] = slots.empty() ? read_input(input, selection, selected)
+                                                       : compared(slots, selection, selected);
         // PLUG-53: the preset's own name in its state, the same in every
         // format, which heads the plug-in window: that name, or with only
         // .vstpreset outputs the first one's file name. A name from a file
@@ -279,6 +364,8 @@ int convolver::cli::native_run(int argc, std::filesystem::path::value_type** arg
     int i = 1;
     // Options may come anywhere; an option's value is the next argument.
     std::vector<int> positional;
+    bool bank = false;
+    std::vector<Slot> slots;
     for (; i < argc; ++i) {
         auto option = ascii(argv[i]);
         if (option == "--help" || option == "-h") {
@@ -293,17 +380,37 @@ int convolver::cli::native_run(int argc, std::filesystem::path::value_type** arg
             positional.push_back(i);
             continue;
         }
-        const bool rate = option == "--sample-rate", named = option == "--name";
-        if (!rate && !named && option != "--input-channels" && option != "--output-channels")
+        if (option == "--bank") {
+            bank = true;
+            continue;
+        }
+        const bool rate = option == "--sample-rate", named = option == "--name",
+                   slot = option == "--slot";
+        if (!rate && !named && !slot && option != "--input-channels" &&
+            option != "--output-channels")
             return usage_error({.problem = "invalid option: " + option,
                                 .fix = "Use one of the options listed below."});
         if (i + 1 >= argc)
             return usage_error({.problem = option + " needs a value",
                                 .fix = "Write the value after it, such as " + option +
                                        (named  ? " \"Room\""
+                                        : slot ? " A=room.wav"
                                         : rate ? " 48000"
                                                : " 2") +
                                        "."});
+        if (slot) {
+            const std::basic_string_view given(argv[++i]);
+            const auto letter = given.empty() ? 0U : static_cast<std::uint32_t>(given[0]) - 'A';
+            if (given.size() < 3 || given[1] != '=' || letter >= convolver::max_bank_slots)
+                return usage_error({.problem = "--slot needs a letter from A to H and a file",
+                                    .fix = "Write both with = between them, such as --slot "
+                                           "A=room.wav."});
+            if (std::ranges::find(slots, letter, &Slot::letter) != slots.end())
+                return usage_error({.problem = "two --slot options have the same letter",
+                                    .fix = "Give each filter its own letter from A to H."});
+            slots.push_back({letter, fs::path(given.substr(2))});
+            continue;
+        }
         auto value_text = ascii(argv[++i]);
         if (named) {
             try {
@@ -333,12 +440,19 @@ int convolver::cli::native_run(int argc, std::filesystem::path::value_type** arg
             selection.output_channels = value;
         selected = true;
     }
-    if (positional.size() < 2) {
+    if (bank ? slots.size() != 2 : !slots.empty())
+        return usage_error(
+            {.problem = bank ? "--bank needs two --slot options" : "--slot needs --bank",
+             .fix = "Give the two filters to compare, such as --bank --slot A=reference.cfg "
+                    "--slot B=corrected.cfg comparison.vstpreset."});
+    const std::size_t first = bank ? 0 : 1;
+    if (positional.size() <= first) {
         std::cerr << usage;
         return 2;
     }
     std::vector<fs::path> outputs;
-    for (std::size_t k = 1; k < positional.size(); ++k)
+    for (std::size_t k = first; k < positional.size(); ++k)
         outputs.emplace_back(argv[positional[k]]);
-    return make_presets(argv[positional.front()], outputs, selection, selected, name);
+    return make_presets(bank ? fs::path() : fs::path(argv[positional.front()]), slots, outputs,
+                        selection, selected, name);
 }

@@ -64,6 +64,9 @@ enum class ConvolverSettingKind { gain, gainMode, mix, latency, bypass };
 // PLUG-50: whether setting `i` (Gain mode) sits in the row before it, which
 // `rows` then holds at both indexes; the window shows that row once.
 - (BOOL)joinsRowBefore:(NSUInteger)i;
+// EDGE-4: what the user is about to do ends a comparison, or its matching:
+// the next reading says what that made of Gain (ManualGainNote::ending()).
+- (void)endingComparison;
 // Setting `i` back to its default, as Option-click on its slider does.
 - (void)resetSetting:(NSUInteger)i;
 // Ends an edit still open (a drag the window stopped seeing), as when the

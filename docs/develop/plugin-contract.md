@@ -564,6 +564,7 @@ place.
 | Gain, Mix, Gain mode or a calculated gain; bypass | Updates the value and ramps: `set_gain_db()`, `set_mix()`, `set_gain_mode()`, `update_gains()`, `set_bypass()` | The filter, its history, the latency and the tail |
 | An output's trim, polarity, mute, solo or delay; **Never play unfiltered sound** | Gives the processor a new set and ramps, or crossfades a delay: `set_outputs()`, `set_never_unfiltered()` ([output settings](#output-settings)) | The filter, its history, the latency, the settings and every other output |
 | Filter name, diagnostics, the window | Updates what is shown only | Everything the audio thread uses |
+| The other filter of the pair that is held, in restored state or a preset (EDGE-4) | Switches to it, a 5.33 ms crossfade: `keep()` without a slot | Both filters, their histories, the latency and the settings |
 | A different filter | Prepares it off the audio thread, lets it hear the music while the old one plays on, and crossfades (`HostProcessor::replace`, [replacement and threads](#replacement-and-threads)) | The settings and the latency |
 | The filter already playing, in restored state or a preset | Keeps the processor (`HostProcessor::keep()`, below); the state's settings take their rows | The filter, its history, the latency and the tail |
 | Latency, or the host's rate or channels | Builds a new `HostProcessor`, only when the value differs (Latency) or at activation (the host's) | The filter and the settings |
@@ -1334,7 +1335,7 @@ again (PLUG-39 step 6).
 ### Two filters in one processor
 
 A comparison (EDGE-4) keeps two filters in one `HostProcessor`, in slots 0
-and 1, and no adapter does so yet. Both engines hear every sample all the
+and 1. Both engines hear every sample all the
 time and one is heard, so `select()` crossfades between them in 5.33 ms from
 the frame it is taken, with each filter's own gain, dry signal and history.
 One filter alone runs one engine, and its output is unchanged.
@@ -1360,6 +1361,118 @@ One filter alone runs one engine, and its output is unchanged.
 - **Slot 1's schedule of large blocks** is half a period from slot 0's, so
   the pair's largest work is not in one callback (PERF-55). Its output
   differs from the same filter's in slot 0 by float rounding only.
+
+### Restoring and saving a pair
+
+`HostFilter` holds the filter that plays and, beside it, its **partner**
+(`partner()`), each with the letter of its slot, its name, its own offset and
+its timing delay (`HostSlotHead`), and what is matched (`HostBankHead`). A
+state from a project, preset or `convolver-preset` brings both, and
+[the window](#comparing-from-the-window) adds, chooses and removes one
+(EDGE-4). The rules are the same in all three formats:
+
+- **Nothing is heard before it is matched.** The load measures the loudness a
+  state does not hold, and works the delays out where the state says they are
+  not known or a list plays another entry than the one they were for. The
+  start of a host does the same for its rate and channels.
+- **The pair reaches the processor in one step.** `HostPlayback::partner`
+  carries the second filter, and `play()`, `prepare()` and `keep()` without a
+  slot take the whole. A filter equal in every stored value to one that is
+  held already, whichever of the two it was, keeps its engine and its
+  history; a restore of the running pair publishes nothing and at most
+  switches (`select()`). It switches only when nothing else changes: a
+  restore that chooses the other filter and brings other settings, output
+  settings or levels, or settings nobody can compare (LV2), prepares both
+  again, because the engine that plays would take them at once; so does any
+  that changes something while a filter waits already. That filter
+  then plays on unchanged for [the usual wait](#settings-during-a-wait).
+- **A filter that does not suit the track** is kept and saved. It is silence
+  if it is the one that plays, and the other still plays at the level it
+  would have beside it (`partner_unsuited()` says why). It silences all that
+  was published before it, so its partner is prepared again even if it is
+  held. A bank never gives way to the file LV2 saves beside a state, so LV2
+  saves no path beside one.
+- **A file chosen** while there are two takes the place of the one that
+  plays, in its slot; its partner stays, and what is matched is worked out
+  again. The same file reloaded also keeps the slot's name, offset and
+  reference mark. A preset of one filter gives that slot its name, and the
+  preset name the instance shows stays the comparison's; one saved after a
+  comparison ended (a bank of one) gives its offset and mark too, unless the
+  other filter is the marked one. A preset of two
+  replaces both, as any state restored by the host replaces everything.
+- **A state of one filter that was compared** keeps its letter, offset and
+  delay, and plays with them. Removing the other in the window leaves less:
+  no delay, and an offset only where Gain cannot take it over
+  ([below](#comparing-from-the-window)).
+- **The whole state is measured** (`host_state_size_error()`) before any part
+  of it is accepted: a file that fits alone may be refused beside a large
+  partner.
+
+`snapshot()` writes a bank only for a pair, or for a filter alone whose slot
+says something. The log and Copy Diagnostics say which slot plays, what it is
+compared with and what is matched (`comparison_words()`).
+
+### Comparing from the window
+
+EDGE-4. What a window shows and what an action there means are shared
+(`portable/comparison_view.*`, `portable/comparison_edit.*`); each window only
+draws it.
+
+- **A window sends what the user did** (`ComparisonEdit`: play, match, rename,
+  mark, remove, compare with No filter, put back), as it does for
+  [the outputs](#output-settings), and `HostInstance::edit_comparison()` works
+  the new state out from the filters held when it arrives (`edited()`). It goes
+  through `Controller::edit_comparison()` in VST3 and
+  `edit_comparison_property` in the Audio Unit. An edit that changes nothing
+  loads nothing; a refusal changes nothing and comes back in words.
+- **An edit is about the filters shown.** A menu, the box for a name or a
+  question can stay open while the host restores a project or a file finishes
+  loading. So each edit carries the number of the report it was made from
+  (`HostComparison::filters`), and is refused once other filters have come
+  (`HostFilter::filters_number()`). The user's own edits and a file read again
+  do not count.
+- **A file to compare with is a load of its own** (`HostRequest::beside`,
+  `Controller::load_file()`'s third argument, `compare_property` in the Audio
+  Unit). It takes the place of the filter that does not play. Without a
+  filter it is an ordinary load. Unlike a file that replaces the one that
+  plays, one that does not suit the track is refused, once the host has given its
+  layout. A preset brings its filter and name, and what it records of the
+  outputs, but none of its settings, Latency included, and no offset. One saved
+  after a comparison ended holds a bank of one, which
+  [is taken as its filter](#restoring-and-saving-a-pair); one of two filters is
+  refused.
+- **An edit is a load too,** of a state with the kind
+  `HostRequestKind::edited`, so it reaches the processor, the project, the log
+  and the host's undo as any other does. A switch alone publishes no filter.
+- **The end of a comparison changes no level.** The filter left alone plays as
+  loud as it did: Gain takes over its offset and becomes Manual
+  (`into_gain()`), in the same request. The adapter gives the processor the new
+  settings a moment later, so the filter plays at them from its first frame
+  (`HostPlayback::left_alone`) and the one that goes keeps its own until it has
+  gone, whatever is done meanwhile, but for a Gain the user turns down. If other settings come instead, as when
+  the user moves Gain at that moment, the filter that stays follows them after
+  a twentieth of a second. A removal that changes no setting holds none, so
+  automation goes on through it. The delay of Match timing ends at once,
+  with a small skip. Where Gain cannot go so low, the slot keeps the offset and **Clear
+  Matching** ends it. The window says what Gain was (`ManualGainNote`).
+- **No filter** has no gain: Gain, its mode and Mix leave it alone, so
+  Response, Details and the note under Mix do not count them while it plays.
+  Kept alone it is an empty instance, which has both, so Gain takes the level
+  over and Mix goes to 100%. It is never left alone where it could not play,
+  after a crossover or with Never play unfiltered sound on: such a removal is
+  refused.
+- **Choosing Manual while two filters play** takes over the Gain at which both
+  play as they do now (`manual_takeover_db()`), as
+  [for one filter](#gain-from-the-window).
+- **Put Back** restores the filters, Gain and Gain mode from before the last
+  removal, until any other filter is accepted. It is never saved.
+- **Response** draws the filter with what matches it, in level and time
+  (`ResponseSource::matched_db`, `matched_ms`).
+
+Tests: `native.comparison_edit` (each edit through `HostInstance`, by the
+sound it leaves), `native.comparison_view` (the words, the menu and when the
+note goes), `native.response_view` (the plot), and `comparison()` in both
+windows' tests.
 
 ### Settings during a wait
 

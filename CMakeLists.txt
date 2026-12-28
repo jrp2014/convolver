@@ -322,6 +322,7 @@ if(CONVOLVER_BUILD_NATIVE)
     endif()
     add_library(convolver_host STATIC portable/host.cpp portable/figure_cache.cpp
     portable/host_processor.cpp portable/host_log.cpp portable/host_report.cpp portable/host_instance.cpp
+        portable/comparison_edit.cpp portable/comparison_view.cpp
         portable/output_settings.cpp
         portable/recent_files.cpp portable/state.cpp portable/window_model.cpp portable/file_stamp.cpp
         portable/outputs_view.cpp portable/response_view.cpp portable/gain_rules.cpp)
@@ -679,6 +680,13 @@ if(CONVOLVER_BUILD_NATIVE)
         # EDGE-4: two filters running side by side, and switching between them.
         convolver_native_test(native.pair convolver_pair_tests
             SOURCES tests/native/pair_tests.cpp LIBRARIES Convolver::host Threads::Threads)
+        # EDGE-4: a pair of filters restored, chosen beside and saved.
+        convolver_native_test(native.saved_pair convolver_saved_pair_tests
+            SOURCES tests/native/saved_pair_tests.cpp LIBRARIES Convolver::host)
+        convolver_native_test(native.comparison_edit convolver_comparison_edit_tests
+            SOURCES tests/native/comparison_edit_tests.cpp LIBRARIES Convolver::host)
+        convolver_native_test(native.comparison_view convolver_comparison_view_tests
+            SOURCES tests/native/comparison_view_tests.cpp LIBRARIES Convolver::host)
         # EDGE-20: each output's trim, polarity, mute, solo and delay.
         convolver_native_test(native.output_stage convolver_output_stage_tests
             SOURCES tests/native/output_stage_tests.cpp LIBRARIES Convolver::host Threads::Threads)

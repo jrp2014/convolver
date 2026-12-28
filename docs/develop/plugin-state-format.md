@@ -79,7 +79,7 @@ state has none, clears the name of the preset before it, and every adapter
 saves it again with the filter. Older builds refuse a version-5 state with
 the "newer" message: jrp accepted that previews up to 0.18.29 cannot open
 projects and presets saved with a name, to be said plainly in the release
-notes. Decoders read all of versions 1 to 7, but for a version 7 state that holds a bank; encoders write version 1 whenever nothing
+notes. Decoders read all of versions 1 to 7, but for a bank they cannot play ([version 7](#version-7)); encoders write version 1 whenever nothing
 new is recorded (every state without settings or a name: the Audio Unit's
 and LV2's states for a filter that came from no named preset), so older
 builds still read those. Every published preview reads version 3, since VST3-4 came
@@ -137,21 +137,22 @@ unfiltered sound**, with 16-bit and 24-bit samples stored at their own size.
 Every plug-in and `convolver-preset` read and write the output settings and
 the tick, beside one filter, one list or none
 ([what a plug-in does with them](plugin-contract.md#output-settings)).
-**Nothing plays a bank yet**, so all of them refuse a state with more than one
-slot, or with a slot that says something about itself, as newer
-(`NewerHostState`). The codec reads one only for a caller that passes
-`HostBanks::read`. What a plug-in will do with a bank, and the tests that must
-pass before one writes it, are in the
+They also play and write a bank of one or two filters or lists, or of one with
+**No filter**, in any slots
+([restoring and saving a pair](plugin-contract.md#restoring-and-saving-a-pair)).
+**A bank that holds more is refused as newer**
+(`NewerHostState`, `plays_bank()`), as nothing chooses among those yet. The
+codec reads one only for a caller that passes `HostBanks::read`. The rest of
+the design is in the
 [filter banks plan](../project/plans/2026-12-12-filter-banks-outputs-and-display.md#version-7-byte-by-byte).
 
 `encode_host_state()` writes it only when the state has a `bank`, `outputs`
 or `never_unfiltered`, or holds one filter or list that passes 64 MiB as
 floats and fits packed. Any other state keeps its older version and its bytes.
-`host_state_size_error()` accepts that last kind only from a caller that asks
-for it, which none does yet, so the plug-ins refuse such a filter as before.
-The filter alone must fit without packing beside output settings too, or a
-project whose settings were later taken away could not be opened.
-`HostFilter::load()` refuses a bank. One filter or list beside output settings is
+The plug-ins and `convolver-preset` accept that last kind
+(`host_state_size_error()`), so a filter kept when the settings or the second
+filter beside it have gone can still be saved and opened. One filter or list
+beside output settings is
 written as slot A, and a single slot A that says nothing about itself is read
 back as `HostState::configuration` or `list`.
 
@@ -225,8 +226,9 @@ rename or a trim never makes an accepted state impossible to save
 to this one, so `HostFilter` asks again when one is added, and refuses it when
 the project could no longer be saved.
 
-Convolver 1.4.99 and earlier refuse a version 7 state. A project that opens
-with one plays silence there, and saving it there loses the filter and the
+Convolver 1.4.99 and earlier refuse a version 7 state. Convolver 1.5.0 reads
+one with settings for the speakers, but refuses one with filters to compare. A
+project that opens with a refused state plays silence there, and saving it there loses the filter and the
 settings; a filter already playing goes on
 ([observed with the released VST3 and LV2 plug-ins](../archive/test-results/2026-12-27-state-7-in-1.4.99/README.md)).
 An older LV2 plug-in would go on to load the file named beside the state,

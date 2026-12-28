@@ -65,9 +65,9 @@ with `run_cases()` from [`tests/native/cases.hpp`](../../tests/native/cases.hpp)
 case's name and reason and goes on, and the program fails at the end, so one
 failure does not hide the next. Give `run_cases()` a function to undo what a
 failed case can leave set, such as an allocation guard. `native.engine`,
-`native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.replacement`, `native.pair`, `native.host_settling`,
+`native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.replacement`, `native.pair`, `native.saved_pair`, `native.comparison_edit`, `native.host_settling`,
 `native.host_instance`, `native.playing_processor`,
-`native.host_report`, `native.outputs_view`,
+`native.host_report`, `native.outputs_view`, `native.comparison_view`,
 `native.denormals`, `native.io`, `native.utilities`, `native.filter_file`,
 `native.journeys`, `native.try_examples`,
 `vst3.adapter`, `au.adapter` and `lv2.adapter` use it. To run a long case as a CTest test
@@ -563,6 +563,23 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   Gain mode, with own offsets and for mono, wider and no filters on 1, 2 and
   6 channels; and random orders of changes against a small model. A number
   after its name sets how many random rounds it plays.
+- `native.saved_pair`: a pair of filters through `HostInstance`, as the
+  plug-ins use it ([rules](plugin-contract.md#restoring-and-saving-a-pair),
+  EDGE-4): every field back byte for byte; the two within 0.1 dB of each other
+  from the first block in each Gain mode, by a project, a preset during
+  playback and a start of the host; a restore of the running pair publishing
+  nothing; what plays unchanged until the filter that brings a Gain, output
+  settings or another level is heard, whether that one was ready, still
+  warming up or left alone; a file chosen, reloaded and refused beside
+  another; a filter left alone with its offset of −106 dB and its delay; one
+  or both not suiting the track, and its partner heard once it has gone; lists at another rate; Match timing; the size limit for the two
+  together; figures past what is measured; and the words in the log and report.
+- `native.comparison_edit`: what a window does to the two filters
+  ([rules](plugin-contract.md#comparing-from-the-window), EDGE-4), through
+  `HostInstance` and by the sound it leaves: adding, switching, matching,
+  naming, marking and removing, in each Gain mode; the level kept when one goes,
+  and Put Back; No filter; every refusal, which changes nothing; and the edits
+  as bytes.
 - `native.replacement`: a filter replaced during playback (EDGE-4), against
   processors that were never interrupted, one for each filter, joined by the
   crossfade where the design puts it; it prints the worst error. The wait's
@@ -619,6 +636,10 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   screen reader, more outputs than the levels list, values as people type
   them and why one is refused, the questions asked first, and the notices for
   a solo and for what a load did.
+- `native.comparison_view`: what every system's window shows of two filters
+  compared (EDGE-4): each side's words, help and spoken text in every state,
+  the menu's items and why one is dimmed, the note under the pair and when it
+  goes, and a typed name.
 - `native.playing_processor`: the playing processor's ownership
   (`PlayingProcessor`, PLUG-39 step 3) with a probe that records its own
   destruction: a reader adopts the newest offer; the control side returns
@@ -774,7 +795,7 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   invalid coefficients and bounded decoding. [Version 7](plugin-state-format.md#version-7)
   (EDGE-4, EDGE-20, EDGE-12) has its own cases: a wire fixture written word by
   word that uses every field, the names read from the start alone, the
-  plug-ins' reader refusing its bank as newer, every truncation refused and every
+  plug-ins' reader refusing a bank it cannot play as newer, every truncation refused and every
   changed bit refused or read back as itself, each rule of the slots and
   outputs broken in turn, every field at its ends and figures past them,
   impulses packed bit for bit (every 16-bit value, random 24-bit ones, and
@@ -801,7 +822,7 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   when installed). All three must hold the same encoded state, which a separate
   version-1 and version-5 decoder checks against the fixture's WAV samples, routes, gains and
   delays, and the preset's own name (PLUG-53: `--name`, or the file's). It also converts a `.vstpreset` after its source files are deleted,
-  and checks that refused requests write nothing. Each `.vstpreset` names its
+  and checks that refused requests write nothing, and that `--bank` writes the same two filters in every format (EDGE-4), read by a version 7 decoder of the test's own. Each `.vstpreset` names its
   source file (not `--name`), each `.aupreset` names it under
   `convolver-filter-name`, a conversion keeps the filter and its name and
   takes the new preset's own name, and a name whose identity does not match

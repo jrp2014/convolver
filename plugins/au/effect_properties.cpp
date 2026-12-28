@@ -438,6 +438,32 @@ bool Effect::edit_outputs(const OutputEdit& edit) {
     return done.refused.empty();
 }
 
+bool Effect::edit_comparison(const ComparisonEdit& edit) {
+    HostInstance::Compared done;
+    bool latency = false;
+    {
+        const Locked lock(*this);
+        observe_faults(); // As install().
+        done = core_.edit_comparison(edit, settings(), bypass_.load(), layout_);
+        if (done.installed)
+            if (const auto& applied = done.installed->change.settings) {
+                store(*applied);
+                applied_gain_mode_ = applied->gain_mode; // Logged with the edit.
+            }
+        latency = publish_timing();
+        update_status();
+    }
+    tell_listeners(latency ? notice_tail | notice_latency : notice_tail);
+    core_.write_log();
+    notify_status();
+    if (done.installed) {
+        if (done.installed->change.settings)
+            settings_changed();
+        tell_listeners(notice_class_info | notice_present_preset); // As edit_outputs().
+    }
+    return done.refused.empty();
+}
+
 std::optional<ResponseAnalysis::Answer> Effect::response() {
     // As meters(): a load or the Latency work may hold the lock for a while.
     const HostInstance::TryLocked lock(core_);
@@ -613,12 +639,12 @@ OSStatus Effect::GetPropertyInfo(AudioUnitPropertyID id, AudioUnitScope scope,
         writable = false;
         return noErr;
     }
-    if (id == edit_outputs_property) {
+    if (id == edit_outputs_property || id == edit_comparison_property) {
         size = sizeof(CFDataRef);
         writable = true;
         return noErr;
     }
-    if (id == load_property || id == reload_property) {
+    if (id == load_property || id == reload_property || id == compare_property) {
         size = sizeof(CFStringRef);
         writable = true;
         return noErr;
@@ -876,7 +902,7 @@ OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         }
         return noErr;
     }
-    if (id == edit_outputs_property) {
+    if (id == edit_outputs_property || id == edit_comparison_property) {
         CFDataRef bytes = nullptr;
         if (!data || size < sizeof bytes)
             return kAudioUnitErr_InvalidPropertyValue;
@@ -884,16 +910,22 @@ OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         if (!bytes || CFGetTypeID(bytes) != CFDataGetTypeID())
             return kAudioUnitErr_InvalidPropertyValue;
         try {
-            const auto edit =
-                decode_output_edit({reinterpret_cast<const char*>(CFDataGetBytePtr(bytes)),
-                                    static_cast<std::size_t>(CFDataGetLength(bytes))});
-            return edit && edit_outputs(*edit) ? noErr
-                                               : OSStatus{kAudioUnitErr_InvalidPropertyValue};
+            const std::string_view given{reinterpret_cast<const char*>(CFDataGetBytePtr(bytes)),
+                                         static_cast<std::size_t>(CFDataGetLength(bytes))};
+            bool done = false;
+            if (id == edit_comparison_property) {
+                const auto edit = decode_comparison_edit(given);
+                done = edit && edit_comparison(*edit);
+            } else {
+                const auto edit = decode_output_edit(given);
+                done = edit && edit_outputs(*edit);
+            }
+            return done ? noErr : OSStatus{kAudioUnitErr_InvalidPropertyValue};
         } catch (...) { // Out of memory: nothing changed.
             return kAudioUnitErr_InvalidPropertyValue;
         }
     }
-    if (id == load_property || id == reload_property) {
+    if (id == load_property || id == reload_property || id == compare_property) {
         CFStringRef path = nullptr;
         if (!data || size < sizeof path)
             return kAudioUnitErr_InvalidPropertyValue;
@@ -901,7 +933,7 @@ OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         if (!path || CFGetTypeID(path) != CFStringGetTypeID())
             return kAudioUnitErr_InvalidPropertyValue;
         try {
-            return load_file(file_path(path), id == reload_property);
+            return load_file(file_path(path), id == reload_property, id == compare_property);
         } catch (...) {
             // Out of memory before the failure could be recorded (ROBUST-7);
             // an accepted file has a filter, which this leaves playing.

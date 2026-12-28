@@ -206,6 +206,17 @@ Editor::Editor(Controller& controller) : EditorView(&controller), link_(std::mak
         Controller* c = held->controller;
         return c ? c->edit_outputs(edit) : convolver::Advice{};
     };
+    // EDGE-4: a file to compare with the filter, and what the user does to the
+    // two, as above.
+    view_.compareLoader = ^BOOL(NSString* path) {
+      Controller* c = held->controller;
+      const char* utf8 = path.UTF8String;
+      return c && utf8 && c->load_file(utf8, false, true) ? YES : NO;
+    };
+    view_.comparisonEdit = ^convolver::Advice(const convolver::ComparisonEdit& edit) {
+        Controller* c = held->controller;
+        return c ? c->edit_comparison(edit) : convolver::Advice{};
+    };
     // EDGE-2 step 7: Response asks the processor's analysis of its filter
     // through the controller, in-process, and stops it when not shown.
     view_.responseSource = ^convolver::ResponseAnalysis::Answer(void) {

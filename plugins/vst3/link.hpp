@@ -88,6 +88,7 @@ struct ChosenLoad {
     // still stands: an edit reaches the processor only at its next block,
     // which may not come while the host is stopped.
     double gain_db = 0;
+    bool beside = false; // EDGE-4: HostRequest::beside.
 };
 // The outcome of a file the window chose, or of a waiting configuration list
 // read again.
@@ -97,6 +98,13 @@ struct LoadAnswer {
     // PLUG-119: the file is far too loud for the default Gain, so Gain mode
     // is Estimated now (HostInstance::LoudFile).
     bool turned_down = false;
+};
+
+// EDGE-4: what came of an edit of the filters compared: why it was refused, or
+// as for a chosen file. Neither when it changed nothing.
+struct ComparisonAnswer {
+    Advice refused;
+    LoadAnswer load;
 };
 
 // DIAG-43: sampled only for Copy Diagnostics. A parameter flush may set
@@ -128,6 +136,9 @@ class ProcessorLink {
     virtual LoadAnswer load_chosen(const ChosenLoad&) = 0;
     // EDGE-20: what the user did to the outputs (HostInstance::edit_outputs()).
     virtual OutputEdited edit_outputs(const OutputEdit&) = 0;
+    // EDGE-4: and to the filters compared (HostInstance::edit_comparison()),
+    // with the Gain the window shows, as ChosenLoad has it.
+    virtual ComparisonAnswer edit_comparison(const ComparisonEdit&, double gain_db) = 0;
     // PairView::restored_at alone, for a window whose requests arrive
     // later than they were made (PLUG-112): one made before the last
     // restore is not carried out.

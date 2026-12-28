@@ -30,6 +30,8 @@ host's controls.
    file stops changing, once the new filter has heard enough of the music
    to take over without a gap
    ([Convolver's window](plugin-window.md#what-the-window-shows)).
+   To choose between two versions, load both and switch between them,
+   equally loud ([compare two filters by ear](compare-two-filters.md)).
    The design program stays the place where you shape the filter;
    Convolver plays it, saves the version you settle on in the project and,
    with `convolver --compare`, checks a host's render against the

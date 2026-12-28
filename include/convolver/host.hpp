@@ -146,9 +146,7 @@ std::string list_label(std::string_view name);
 
 // EDGE-4, EDGE-20, EDGE-12 (jrp, 26 December 2026): what version 7 of the
 // state adds: up to eight filters (slots A to H), the output settings, and
-// "Never play unfiltered sound". No plug-in writes or reads it yet: its codec
-// is here first, so that both features build on the same bytes
-// (docs/develop/plugin-state-format.md#version-7).
+// "Never play unfiltered sound" (docs/develop/plugin-state-format.md#version-7).
 inline constexpr std::size_t max_bank_slots = 8;
 inline constexpr std::size_t max_slot_source_bytes = 255;
 inline constexpr double min_slot_offset_db = -200, max_slot_delay_ms = 2000;
@@ -333,13 +331,16 @@ struct HostSnapshot {
     // EDGE-20: HostState::outputs and HostState::never_unfiltered.
     std::optional<std::vector<HostOutputSettings>> outputs = std::nullopt;
     std::optional<bool> never_unfiltered = std::nullopt;
+    std::shared_ptr<const HostBank> bank = nullptr; // EDGE-4: with neither of the two.
     HostStateView view() const noexcept {
-        const void* held = list ? static_cast<const void*>(list.get())
-                                : static_cast<const void*>(configuration.get());
+        const void* held = bank   ? static_cast<const void*>(bank.get())
+                           : list ? static_cast<const void*>(list.get())
+                                  : static_cast<const void*>(configuration.get());
         const auto vouched = validated.lock();
         HostStateView saved{
             configuration.get(),          bypass, failed, settings, preset_name, list.get(),
             held && vouched.get() == held};
+        saved.bank = bank.get();
         saved.outputs = outputs ? &*outputs : nullptr;
         saved.never_unfiltered = never_unfiltered;
         return saved;
@@ -352,15 +353,16 @@ inline constexpr std::size_t max_preset_name_bytes = 200;
 // max_preset_name_bytes, valid UTF-8 and without control characters.
 bool storable_preset_name(std::string_view name) noexcept;
 inline constexpr std::size_t max_host_state_bytes = 64U * 1024 * 1024;
-// The newest version of the state the plug-ins and convolver-preset read,
-// which is the newest there is a codec for. Nothing plays a bank yet, so a
-// state that holds one is refused as newer (HostBanks).
-inline constexpr std::uint32_t plugin_state_version = 7, newest_state_version = 7;
-// EDGE-12: the newest version a filter alone may need. A filter that fits only
-// with its samples packed needs 7, which waits for what plays a bank.
-inline constexpr std::uint32_t filter_state_version = 6;
-// EDGE-4: whether the caller of a decoder can play a bank as saved.
+// The newest version of the state the plug-ins and convolver-preset read.
+inline constexpr std::uint32_t plugin_state_version = 7;
+// EDGE-4: whether a decoder refuses as newer a bank that this version does not
+// play (plays_bank()), or reads every one.
 enum class HostBanks { refuse, read };
+// EDGE-4: whether this version plays the bank: one filter, or two to compare,
+// in any slots; either may be No filter. Three or more come with what chooses them.
+bool plays_bank(const HostBank&) noexcept;
+// Whether a saved state can hold it, as storable_host_list().
+bool storable_host_bank(const HostBank&, bool validated = false);
 // PLUG-13: the room a filter's state keeps free for the settings, more than
 // version 3's 20 bytes so that settings added later (such as PLUG-10's gain
 // mode) fit without changing which filters are accepted. PLUG-70 (jrp, 27
@@ -371,9 +373,6 @@ enum class HostBanks { refuse, read };
 inline constexpr std::size_t host_settings_room_bytes = 4096;
 // Throws std::length_error when the encoding would exceed max_host_state_bytes
 // (encoded_host_state_size()), before allocating it.
-// A filter past that limit whose samples fit packed is written as version 7, so
-// a caller that reads only plugin_state_version asks host_state_size_error()
-// first, as every plug-in and convolver-preset does.
 std::vector<std::byte> encode_host_state(const HostState&);
 std::vector<std::byte> encode_host_state(const HostStateView&);
 // PERF-53: the same bytes, written in order through `write` in pieces, so a
@@ -401,12 +400,10 @@ std::size_t encoded_host_state_size(const HostStateView&) noexcept;
 // host_settings_room_bytes to spare, counted in place of any settings the
 // state holds, so changing a VST3 setting never makes an accepted filter
 // unsaveable.
-// EDGE-12: a filter that fits only with its samples packed is accepted by a
-// caller that takes version 7 for a filter alone (`newest`). For any other a
-// filter must fit without packing beside output settings too, or a project
-// that later held none could not be opened.
-Advice host_state_size_error(const HostState&, std::uint32_t newest = filter_state_version);
-Advice host_state_size_error(HostStateView, std::uint32_t newest = filter_state_version);
+// EDGE-12: a filter that fits only with its samples packed is written as
+// version 7, so one kept when what was beside it goes can still be saved.
+Advice host_state_size_error(const HostState&);
+Advice host_state_size_error(const HostStateView&);
 // EDGE-4, EDGE-20: the most bytes this state can grow to in version 7 without
 // another filter: host_settings_room_bytes for the preset name and settings,
 // each slot's name and source at its longest, and settings for every output
@@ -536,6 +533,8 @@ struct HostPlayback {
     // it. False everywhere else, and for a session the host is opening
     // (HostRequestKind::session), which keeps nothing from before.
     bool playing = false;
+    // EDGE-4: the same for the filter it was compared with (`partner`).
+    bool compared = false;
     // EDGE-3, PLUG-57: 0, or the number of channels a filter with one input
     // and one output plays on, each through the filter (on_each_channel()).
     // `filter` stays the accepted one, shared; a processor lays it out only
@@ -562,6 +561,8 @@ struct HostPlayback {
     // EDGE-4: that as a side of a comparison (No filter), which Gain, Gain
     // mode and Mix leave alone.
     bool plain = false;
+    // EDGE-4: whether the louder of this and `partner` is turned down.
+    bool match_levels = false;
     // EDGE-4, for a filter compared with another (HostProcessor::replace()).
     // Its loudness, pink_level_db() on the channels it plays on, for
     // set_match_levels(); absent for a silent filter, which is not matched.
@@ -571,6 +572,14 @@ struct HostPlayback {
     double offset_db = 0;
     // Whole samples added to every output (Match timing).
     std::size_t delay_frames = 0;
+    // The filter this one is compared with, which runs beside it to be heard
+    // the moment it is chosen; it has no partner of its own. Null for one
+    // filter alone.
+    std::shared_ptr<const HostPlayback> partner{};
+    // EDGE-4: what the user left of a comparison. It plays at `settings`, if any
+    // come with it, from its first frame and before the adapter gives them, so
+    // its level never jumps; the filter that goes keeps its own.
+    bool left_alone = false;
 };
 // A filter that plays: a dry signal only when the filter itself has as many
 // inputs as outputs (PLUG-23), never because the host's counts are equal, and
@@ -696,6 +705,10 @@ enum class HostRequestKind {
     // playing plays on, and the settings apply only when the preset holds
     // them; bypass stays.
     chosen_file,
+    // EDGE-4: what the user did to the comparison in Convolver's window
+    // (edited_state()): filters this instance holds, or held, in other slots.
+    // Bypass stays, and each filter still came from where it came.
+    edited,
 };
 // A transient observation for the editor, never part of saved project state.
 // The times are tick counts used only for equality on the same host.
@@ -771,6 +784,11 @@ struct HostRequest {
     bool reloaded = false;
     // In files order, before the first read of each source.
     std::vector<HostFileStamp> stamps{};
+    // EDGE-4: a chosen_file for the slot compared with, which it fills or
+    // takes over; what plays plays on.
+    bool beside = false;
+    // EDGE-4: for `edited`, the settings before it, which Put Back restores.
+    std::optional<HostSettings> before{};
 };
 inline constexpr std::size_t max_filter_name_bytes = 1024;
 // PLUG-53: the filter file's name a request gives its filter, which is saved
@@ -936,6 +954,32 @@ struct HostChange {
     std::optional<bool> bypass;
 };
 
+// EDGE-4: how much later the filter compared arrives than the one that plays,
+// and what was compared, so that nothing is worked out twice.
+struct HostLag {
+    std::shared_ptr<const Configuration> first{}, other{};
+    HostLayout host{};
+    std::optional<double> ms{}; // None when they share no route.
+};
+// EDGE-4: what one side of a comparison plays at under the settings: the sum
+// of its gain, its own offset and what Match levels takes off.
+struct HostSideLevel {
+    std::optional<double> gain_db{}; // applied_gain_db(); 0 for No filter.
+    double offset_db = 0, match_db = 0;
+    std::optional<double> level_db{}; // Its loudness; none for a silent filter.
+    std::optional<double> total_db() const {
+        return gain_db ? std::optional(*gain_db + offset_db + match_db) : std::nullopt;
+    }
+};
+// EDGE-4: the comparison the user last removed a filter from.
+struct HostPutBack {
+    std::shared_ptr<const HostBank> bank;
+    std::string preset;                 // Its own name.
+    HostSettings settings;              // From before.
+    std::array<HostRequest, 2> sources; // Of the filter that played, and its partner's.
+    std::uint32_t removed = 0;          // Its letter.
+};
+
 // ROBUST-8: what HostFilter::activation() found for the host, which
 // HostFilter::activate() records once the processor built from `playback`
 // will play.
@@ -950,6 +994,19 @@ struct HostActivation {
     // when nothing in the list fits or no list is kept.
     std::optional<std::size_t> entry;
     bool true_stereo = false;
+    // EDGE-4: what the start worked out for the two filters compared, the one
+    // that plays first; empty for one alone.
+    struct Side {
+        std::optional<std::size_t> entry; // As `entry` above.
+        bool true_stereo = false;
+        HostLoudness loudness{};       // Of what plays.
+        std::uint32_t timed_entry = 0; // HostSlotHead::entry.
+        double delay_ms = 0;
+        Advice unsuited{}; // HostFilter::partner_unsuited().
+    };
+    std::vector<Side> compared{};
+    bool delays_known = false;
+    HostLag lag{};
 };
 
 // PERF-16: how long HostFilter::load() spent in each stage on the thread
@@ -988,7 +1045,7 @@ class HostFilter {
     // of this HostFilter an adapter keeps for its diagnostics, so a copy is
     // cheap and stays whole however this one changes later.
     const std::shared_ptr<const Configuration>& filter() const noexcept {
-        return current_.filter;
+        return held_.chosen.filter;
     }
     // EDGE-1 (jrp, 6 December 2026): the configuration list kept whole,
     // which a host saves in place of filter(); null for a single filter or
@@ -996,59 +1053,109 @@ class HostFilter {
     // start, or an accepted load checked against the host: the one that
     // plays, or, while kept_unsuited(), the one the advice suggests.
     const std::shared_ptr<const HostList>& list() const noexcept {
-        return list_;
+        return held_.list;
     }
     // EDGE-1: the entry of list() that filter() is, or null without a list.
     const HostListEntry* list_entry() const noexcept {
-        return list_ && entry_ < list_->size() ? &(*list_)[entry_] : nullptr;
+        return held_.list && held_.entry < held_.list->size() ? &(*held_.list)[held_.entry]
+                                                              : nullptr;
     }
     // EDGE-1: whether filter() is list_entry() routed as true stereo.
     bool entry_true_stereo() const noexcept {
-        return list_ && entry_stereo_;
+        return held_.list && held_.true_stereo;
     }
     // EDGE-1: what a name saved beside the state belongs to (offer_name()):
     // list_identity() of list(), or filter_identity() without a list.
     std::uint64_t saved_identity() const noexcept {
-        return list_ ? list_identity_ : current_.identity;
+        return held_.list ? held_.list_identity : held_.chosen.identity;
     }
+    // EDGE-4: the slot filter() is in: its letter, and what the user or a
+    // comparison made of it. Slot A, which says nothing, for a filter alone;
+    // `source` only for a state that gave it (filter_file_name(accepted())
+    // names the file otherwise).
+    const HostSlotHead& slot() const noexcept {
+        return held_.slot;
+    }
+    // EDGE-4: the slot of the filter compared with filter(), which this
+    // instance holds, plays silently beside it and saves with it; null for
+    // one alone.
+    const HostSlotHead* partner() const noexcept {
+        return partner_ ? &partner_->slot : nullptr;
+    }
+    // Why partner() cannot play on the host as last checked, or empty.
+    const Advice& partner_unsuited() const noexcept {
+        return partner_ ? partner_->unsuited : held_.unsuited; // Only a partner has one.
+    }
+    // Which slot plays, its partner, and what is matched.
+    const HostBankHead& comparison() const noexcept {
+        return comparison_;
+    }
+    // Where partner() came from, as accepted() says of filter().
+    const HostRequest& partner_accepted() const noexcept {
+        return partner_ ? partner_->from : held_.from; // Only a partner's is set.
+    }
+    // How much later partner() arrives than filter(), in milliseconds, without
+    // Match timing; none without a partner, before the host's configuration is
+    // known, or when the two share no route or cannot play there.
+    std::optional<double> partner_lag_ms() const noexcept;
+    // What filter() and partner() play at under `settings`, as the processor
+    // works it out; the second is empty without a partner.
+    std::array<HostSideLevel, 2> levels(const HostSettings& settings,
+                                        std::size_t inputs) const noexcept;
+    // Why No filter cannot be compared with filter(), or where it is one of the
+    // two, cannot play; empty when it can.
+    Advice no_filter_refusal() const;
+    // What Put Back restores; null when there is nothing. An accepted load
+    // of anything else forgets it.
+    const HostPutBack* put_back() const noexcept {
+        return put_back_ ? &*put_back_ : nullptr;
+    }
+    // Another once filters have come that a window may not have shown yet: any
+    // accepted load but the user's own edits and a file read again.
+    std::uint64_t filters_number() const noexcept {
+        return filters_number_;
+    }
+    // What this instance holds as a bank, whether or not saving needs one.
+    // Only with a filter. May throw std::bad_alloc.
+    std::shared_ptr<const HostBank> bank() const;
     // PERF-26: what a host saves now: filter(), the accepted preset name
     // with it, and failed(), without copying the filter.
     HostSnapshot snapshot() const;
     // worst_case_peak() of filter(), found when it was accepted; 0 without one.
     double filter_peak() const noexcept {
-        return current_.peak;
+        return held_.chosen.peak;
     }
     // PLUG-69: whether every tap of filter() is zero or below the smallest
     // normal float (detail::plays_silence()), found once when it was
     // accepted; false without one. Selects filter_notice()'s warning.
     bool filter_plays_silence() const noexcept {
-        return current_.silent;
+        return held_.chosen.silent;
     }
     // PLUG-130: whether filter() has a dry signal where it plays: as many
     // inputs as outputs, and every output fed by the input of its own
     // number (own_input_share in attenuation.hpp). Found once when it was accepted; false
     // without one. dry_signal_rule() adds what the host decides.
     bool filter_dry() const noexcept {
-        return current_.dry;
+        return held_.chosen.dry;
     }
     // The same for some entry of list(), as read or as true stereo.
     bool any_entry_dry() const noexcept {
         return std::ranges::any_of(
-            entries_, [](const ListFilters& e) { return e.as_read.dry || e.true_stereo.dry; });
+            held_.entries, [](const ListFilters& e) { return e.as_read.dry || e.true_stereo.dry; });
     }
     // configuration_tail_frames() of filter(), found when it was accepted; 0
     // without one. The tail an adapter reports while no processor plays; a
     // processor reports its own (HostProcessor::tail_frames()), which also
     // covers a filter it is still fading out (PLUG-39 step 6).
     std::size_t filter_tail() const noexcept {
-        return current_.tail;
+        return held_.chosen.tail;
     }
     // PLUG-10: filter_gains() of filter(), found when it was accepted; 0 dB
     // for both without one. Accepting the same filter again keeps them
     // (PLUG-39).
     // HostPlayback carries them to the processor.
     const FilterGains& gains() const noexcept {
-        return current_.gains;
+        return held_.chosen.gains;
     }
     // PLUG-22, PLUG-39 step 4: a name kept apart from the filter's state
     // (VST3's controller state), offered with the identity of the filter it
@@ -1063,7 +1170,7 @@ class HostFilter {
     // PLUG-22: configuration_identity() of filter(), found when it was
     // accepted, so a report never computes it; 0 without one.
     std::uint64_t filter_identity() const noexcept {
-        return current_.identity;
+        return held_.chosen.identity;
     }
     // True after a failed initial load: nothing accepted, and a load failed.
     bool failed() const noexcept {
@@ -1075,7 +1182,7 @@ class HostFilter {
     // suit; adapters ask it to read a chosen file the same way
     // (read_chosen_file()'s `keep_unsuited`).
     bool plays_suiting() const noexcept {
-        return current_.filter && !start_failure_;
+        return held_.chosen.filter && !start_failure_;
     }
     // The contract's Kept, unsuited state: an accepted filter that does not
     // suit the host's rate or channels, so it plays silence, with no dry
@@ -1337,9 +1444,6 @@ class HostFilter {
     // ROBUST-9: fail_activation()'s record, without allocating, then its
     // message and full request, which may throw (the record stands).
     void fail_activation_unexplained() noexcept;
-    // EDGE-1: makes entry `entry` of list(), as true stereo or as read,
-    // filter(), with its figures; nothing without a list or such an entry.
-    void take_entry(std::size_t entry, bool true_stereo) noexcept;
     HostFailure& record_unexplained(HostFailureKind, const HostRequest&, const Configuration*,
                                     const std::optional<HostLayout>& host) noexcept;
     // PLUG-63: the accepted filter with the figures found for it when it
@@ -1365,8 +1469,45 @@ class HostFilter {
         HostPlayback playback(const HostLayout& host) const;
     };
     std::size_t max_channels_;
-    AcceptedFilter current_;
-    HostRequest accepted_; // The request that supplied current_.filter (or the saved failure).
+    // EDGE-1: for each entry of a list kept whole, the filter as read and, for
+    // a four-channel IR file that is not B-format, as true stereo (else
+    // empty), each with its figures, found when the list was accepted, so a
+    // start only chooses.
+    struct ListFilters {
+        AcceptedFilter as_read, true_stereo;
+        // The one a start plays, as true stereo or as read.
+        const AcceptedFilter& played(bool stereo) const noexcept {
+            return stereo ? true_stereo : as_read;
+        }
+    };
+    // EDGE-4: a filter this instance holds, in a slot of its own: the one that
+    // plays or its partner().
+    struct HeldFilter {
+        // The filter or, of a list kept whole, the entry chosen last.
+        AcceptedFilter chosen;
+        std::shared_ptr<const HostList> list; // list().
+        std::vector<ListFilters> entries;
+        std::size_t entry = 0;
+        bool true_stereo = false;
+        std::uint64_t list_identity = 0;
+        HostSlotHead slot;
+        // Of the filter, or of each entry; empty without a filter.
+        std::vector<HostLoudness> loudness;
+        Advice unsuited;  // partner_unsuited().
+        HostRequest from; // partner_accepted().
+        void take(std::size_t entry_, bool true_stereo_) noexcept;
+        // No filter: `chosen` is the input unchanged, for the host's channels.
+        bool none() const noexcept {
+            return slot.kind == HostSlotHead::Kind::no_filter;
+        }
+    };
+    HeldFilter held_;
+    std::optional<HeldFilter> partner_;
+    HostBankHead comparison_;
+    HostLag lag_; // Empty for one filter alone.
+    std::optional<HostPutBack> put_back_;
+    std::uint64_t filters_number_ = 0;
+    HostRequest accepted_; // The request that supplied held_.chosen.filter (or the saved failure).
     // offer_name(): the name offered last, and the identity of its filter.
     struct OfferedName {
         std::string name;
@@ -1376,7 +1517,7 @@ class HostFilter {
     std::uint64_t requests_ = 0;
     // PLUG-72, PLUG-103: the instance's state, which every predicate above
     // reads, kept once each. What it holds: an accepted filter
-    // (current_.filter set), a failed first load (failed_load_, set only
+    // (held_.chosen.filter set), a failed first load (failed_load_, set only
     // without a filter) or nothing. How the last start, or an accepted load
     // checked against the host, left it: start_failure_ (below) is present
     // exactly while that left it silent for a reason of its own (a Failed
@@ -1390,26 +1531,41 @@ class HostFilter {
     // (memory ran out: fail_request()) still leaves the instance failed.
     bool failed_load_ = false;
     bool awaiting_ = false;
-    // EDGE-1: the list kept whole (list()), and for each of its entries
-    // the filter as read and, for a four-channel IR file that is not
-    // B-format, as true stereo (else empty), each with its figures, found
-    // when the list was accepted, so a start only chooses. current_ is the
-    // one chosen last (entry_, entry_stereo_).
-    struct ListFilters {
-        AcceptedFilter as_read, true_stereo;
-        // The one a start plays, as true stereo or as read.
-        const AcceptedFilter& played(bool stereo) const noexcept {
-            return stereo ? true_stereo : as_read;
-        }
-    };
-    std::shared_ptr<const HostList> list_;
-    std::vector<ListFilters> entries_;
-    std::size_t entry_ = 0;
-    bool entry_stereo_ = false;
-    std::uint64_t list_identity_ = 0;
     // The figures for `filter`: those of a filter this instance holds
     // already when equal in full, else found (find_figures()).
     AcceptedFilter figures_for(std::shared_ptr<const Configuration> filter) const;
+    // A filter or a list with every figure a start needs, `entry` of the list
+    // chosen; its loudness is not measured yet.
+    HeldFilter hold(std::shared_ptr<const Configuration> filter,
+                    std::shared_ptr<const HostList> list, std::size_t entry,
+                    bool true_stereo) const;
+    // EDGE-4: a filter chosen from a file as the bank it is saved in, when it
+    // joins a comparison or keeps what its slot says; null when neither. A
+    // preset may hold a bank of one, which it takes from the state.
+    std::shared_ptr<const HostBank> in_its_slot(HostState&, const HostRequest&) const;
+    // Whether what is held needs a bank to be saved.
+    bool in_a_bank() const noexcept;
+    // Chooses what `other` plays on `host` beside `one`, or says why nothing,
+    // and of which kind that is.
+    static HostFailureKind fit_partner(HeldFilter& other, const HeldFilter& one,
+                                       const HostLayout& host, const char* name);
+    // Says which filters of a playback() for `one` and `other` play already
+    // (HostPlayback::playing, compared).
+    void mark_held(HostPlayback&, const HeldFilter& one, const HeldFilter* other,
+                   const HostLayout&) const;
+    // Measures what comparing the two needs and no state gave: the loudness of
+    // each, their lag and, for Match timing, their delays. `timed`: both suit
+    // the host.
+    static void compare(HeldFilter& one, HeldFilter& other, HostBankHead&, HostLag&,
+                        const HostLayout&, bool timed);
+    // The loudness of a held filter on `inputs` channels, or none.
+    static std::optional<double> level_db(const HeldFilter&, std::size_t inputs) noexcept;
+    // What a held filter plays: silence, at the filter's gain, unless it
+    // `suits` the host.
+    static HostPlayback side(const HeldFilter&, const HostBankHead&, const HostLayout&, bool suits);
+    // Both, or `one` alone.
+    static HostPlayback playback(const HeldFilter& one, bool one_suits, const HeldFilter* other,
+                                 const HostBankHead&, const HostLayout&);
     // The fault records: why the newest request was refused (or the saved
     // failure it restored), and why the last start does not play, which is
     // also how it left the state (above). Set by load()'s commit, activate()
@@ -1636,7 +1792,13 @@ class HostProcessor {
     // plays is replaced as above, and the other without a change to what
     // plays. It is heard once it has heard its whole declared tail, however
     // long, so that the comparison is fair.
-    void replace(const HostPlayback&, std::size_t slot = 0);
+    //
+    // Without a slot, a playback is all there is to play: the filter to be
+    // heard, with its partner. A filter it says is held already
+    // (HostPlayback::playing and compared) keeps its engine where the other
+    // allows it, and a slot it says nothing of is emptied.
+    void replace(const HostPlayback&);
+    void replace(const HostPlayback&, std::size_t slot);
     // EDGE-4, any thread: the filter in `slot` plays from the audio thread's
     // next call, crossfading over 5.33 ms, or once it has heard its tail
     // (waiting_frames()). The newest request wins: one during that wait takes
@@ -1674,7 +1836,8 @@ class HostProcessor {
         explicit Replacement(std::unique_ptr<Data>) noexcept;
         std::unique_ptr<Data> data_;
     };
-    Replacement prepare(const HostPlayback&, std::size_t slot = 0) const;
+    Replacement prepare(const HostPlayback&) const;
+    Replacement prepare(const HostPlayback&, std::size_t slot) const;
     void publish(Replacement&&) noexcept;
     // EDGE-4: a pair at once, one for each slot, with the slot that plays: a
     // restored comparison. False, and nothing published, for anything else.
@@ -1765,7 +1928,15 @@ class HostProcessor {
     // call it where a restored state or preset may hold the filter already
     // playing (docs/develop/plugin-contract.md#scope-of-each-change). Does
     // not allocate or block.
-    bool keep(const HostPlayback& playback, std::size_t slot = 0) noexcept;
+    // EDGE-4: without a slot, for all there is to play: true when every filter
+    // it names is held (HostPlayback::playing, compared), so the one to be
+    // heard is selected, as by select(), and a slot it does not name emptied.
+    // It refuses to change which one plays when `playback` changes a level or
+    // brings settings other than those in use: they would act on the one that
+    // plays now, until the other is heard. Nor does it change anything while
+    // a filter waits.
+    bool keep(const HostPlayback& playback) noexcept;
+    bool keep(const HostPlayback& playback, std::size_t slot) noexcept;
     // PLUG-39: what an install callback does with what HostFilter::load()
     // gives it: keep() when it can, otherwise replace(), which may throw.
     void play(const HostPlayback& playback);
@@ -1808,6 +1979,9 @@ class HostProcessor {
     // Audio thread: how many filters replace() and publish() have handed
     // over so far.
     std::uint64_t publications() const noexcept;
+    // EDGE-4, control thread: which of them the filter to be heard came with,
+    // 0 for the one the processor was built with.
+    std::uint64_t playing_publication() const noexcept;
     // LV2-10: a number no other processor built in the process has, from 1,
     // so a reader that adopts processors from a PlayingProcessor can tell a
     // new one from the one it played before, even if the new one occupies
