@@ -289,6 +289,8 @@ std::string summary(const Summary& s) {
     std::string out;
     put_wide(out, s.request);
     out += flag(s.bypass);
+    out.push_back(static_cast<char>(s.mark));
+    out.push_back(static_cast<char>(s.tone));
     texts(s, [&](const std::string& text, std::size_t most) {
         put_text(out, text, most);
         return true;
@@ -307,7 +309,7 @@ std::string summary(const Summary& s) {
 }
 
 std::optional<Summary> read_summary(std::string_view payload) {
-    if (payload.size() < 9)
+    if (payload.size() < 11)
         return std::nullopt;
     Summary s;
     s.request = get_wide(payload);
@@ -315,7 +317,14 @@ std::optional<Summary> read_summary(std::string_view payload) {
     if (!bypass)
         return std::nullopt;
     s.bypass = *bypass;
-    std::string_view rest = payload.substr(9);
+    const auto mark = static_cast<unsigned char>(payload[9]);
+    const auto tone = static_cast<unsigned char>(payload[10]);
+    if (mark > static_cast<unsigned char>(Mark::empty) ||
+        tone > static_cast<unsigned char>(Tone::warning))
+        return std::nullopt;
+    s.mark = static_cast<Mark>(mark);
+    s.tone = static_cast<Tone>(tone);
+    std::string_view rest = payload.substr(11);
     if (!texts(s,
                [&](std::string& text, std::size_t most) { return get_text(rest, text, most); }) ||
         !get_slider(rest, s.gain) || !get_slider(rest, s.mix) || !get_menu(rest, s.gain_mode) ||
