@@ -258,6 +258,10 @@ void show_button(NSButton* button, const BlindButton& b) {
     if (!next && [_withButtons containsObject:static_cast<id>(focus)] &&
         (!chooses || focus != _withButtons[beside]))
         next = chooses ? _withButtons[beside] : _playButtons[beside];
+    // One of two versions was kept in a bank, whose other filters stay.
+    if (before && before->versions && !content.versions &&
+        [_keepButtons containsObject:static_cast<id>(focus)])
+        next = _playButtons[beside];
     _levelsButton.hidden = _blindButton.hidden = content.blind;
     roundsRow_.hidden = !content.blind;
     show_button(_blindButton, content.start);

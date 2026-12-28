@@ -2853,6 +2853,28 @@ void file_versions(const std::filesystem::path& picture) {
             "versions: another filter");
     settle();
     require(!row.hidden && row.keepButtons[0].hiddenOrHasHiddenAncestor, says("another filter"));
+
+    // Beside another filter, which waits, the two are of one slot.
+    require(c.load_file(session.one.string()), "versions: the first again");
+    session.beside("two.wav", 4);
+    settle();
+    save(16, 7);
+    require(session.held().versions && session.held().others.size() == 1 &&
+                status(1).starts_with("✓ Playing A · Now (") &&
+                button(0).starts_with("Play A · Before (") &&
+                !row.keepButtons[0].hiddenOrHasHiddenAncestor &&
+                row.withButtons[0].hiddenOrHasHiddenAncestor,
+            says("in a bank"));
+    keep("-versions-bank");
+    require([host makeFirstResponder:row.keepButtons[1]], "versions: no focus");
+    [row.keepButtons[1] performClick:nil];
+    settle();
+    require(session.held().active && !session.held().holds_versions &&
+                row.keepButtons[1].hiddenOrHasHiddenAncestor &&
+                status(0) == "✓ Playing A · one.wav" && button(1) == "Play B · two.wav" &&
+                host.firstResponder == row.playButtons[1] &&
+                line().starts_with("The version now plays on."),
+            says("Keep Now in a bank"));
     require(view->removed() == kResultOk, "versions: remove");
     view->release();
     [host close];

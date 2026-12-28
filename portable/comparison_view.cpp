@@ -20,10 +20,13 @@ std::string decibels(double db) {
 std::string milliseconds(double ms) {
     return detail::fixed_text(ms, 1) + " ms";
 }
+template <class Side> std::string shown_letter(const Side& side) {
+    return slot_letter(static_cast<std::uint32_t>(side.slot));
+}
 template <class Side> std::string called(const Side& side, bool versions = false) {
     if (versions)
         return side.title;
-    return slot_letter(static_cast<std::uint32_t>(side.letter)) + " · " + side.title;
+    return shown_letter(side) + " · " + side.title;
 }
 bool is_reference(const HostComparison& c) {
     return c.sides[0].reference || c.sides[1].reference ||
@@ -54,7 +57,7 @@ void compare_with(CompareWith& to, const HostComparison& c) {
     add(now, true);
     for (const auto& other : c.others)
         add(other, false);
-    std::ranges::sort(to.choices, {}, [](const auto& choice) { return choice.edit.letter; });
+    std::ranges::sort(to.choices, {}, &CompareWith::Choice::title); // Which begins with its slot.
     to.help = "Chooses which of the other filters is here. It is not heard until you press Play.";
     to.spoken = "Compare with, now " + called(now);
 }
@@ -138,7 +141,7 @@ ComparisonContent comparison_content(const HostWindowFacts& facts,
         s.letter = static_cast<std::uint32_t>(side.letter);
         s.plays = side.plays;
         s.enabled = !side.plays && side.unavailable.empty();
-        const auto name = called(side, c.versions);
+        const auto name = called(side, c.versions && c.others.empty());
         const auto when = side.plays ? plays_in_words(waiting, sample_rate) : std::string();
         s.title = !side.plays                 ? "Play " + name
                   : !side.unavailable.empty() ? name + " (silent)"
@@ -179,7 +182,7 @@ ComparisonContent comparison_content(const HostWindowFacts& facts,
             to.timing_shown = true;
             to.timing_enabled = *side.later_ms <= max_slot_delay_ms;
             to.timing_help =
-                (c.versions ? side.title : slot_letter(s.letter)) + " arrives " +
+                (c.versions ? side.title : shown_letter(side)) + " arrives " +
                 milliseconds(*side.later_ms) + " later. " +
                 (to.timing_enabled
                      ? "Match timing delays the other by as much, so that a switch skips and "
@@ -195,11 +198,12 @@ ComparisonContent comparison_content(const HostWindowFacts& facts,
     if (!c.versions)
         return to;
     to.keep[0].title = "Keep Before";
-    to.keep[0].help = "Ends the comparison. The version before plays on, as loud as it is now. "
-                      "The file is not changed: it holds the newer version, which Reload "
-                      "compares again.";
+    // The other filters of a bank stay.
+    const std::string ends = c.others.empty() ? "Ends the comparison." : "Ends it for these two.";
+    to.keep[0].help = ends + " The version before plays on, as loud as it is now. The file is not "
+                             "changed: it holds the newer version, which Reload compares again.";
     to.keep[1].title = "Keep Now";
-    to.keep[1].help = "Ends the comparison. The version now plays on, as loud as it is now.";
+    to.keep[1].help = ends + " The version now plays on, as loud as it is now.";
     for (std::size_t i = 0; i < 2; ++i) {
         const auto& side = c.sides[i];
         to.keep[i].spoken = "Keep " + side.title;
@@ -264,7 +268,7 @@ void ComparisonNote::read(const HostWindowFacts& facts, bool watching) {
                     (watching ? "Each save" : "Each reload") + " replaces Now.";
         return;
     }
-    if (compared && ended && !c.put_back.empty()) {
+    if (compared && !c.holds_versions && !c.put_back.empty()) {
         note_ = c.newer ? "Playing " + c.kept_title + ". " + newer_version(c) +
                               " is on disk: Reload compares it again."
                         : "The version now plays on. Put Back in Choose Filter restores the one "
@@ -278,15 +282,14 @@ void ComparisonNote::read(const HostWindowFacts& facts, bool watching) {
     }
     if (!came)
         return;
-    note_ = "Click " + slot_letter(static_cast<std::uint32_t>(c.sides[0].letter)) + " or " +
-            slot_letter(static_cast<std::uint32_t>(c.sides[1].letter)) + " to hear it.";
+    note_ =
+        "Click " + shown_letter(c.sides[0]) + " or " + shown_letter(c.sides[1]) + " to hear it.";
     const auto& plays = playing(c);
     const auto& other = c.sides[c.sides[0].plays ? 1 : 0];
     if (const auto lower = plays.reduction_db.value_or(0); c.match_levels && lower <= -.05) {
         note_ += ' '; // Appended: GCC 12 warns wrongly of " " + a temporary.
-        note_ += slot_letter(static_cast<std::uint32_t>(plays.letter)) + " now plays " +
-                 detail::fixed_text(-lower, 1) + " dB lower, to match " +
-                 slot_letter(static_cast<std::uint32_t>(other.letter)) + ".";
+        note_ += shown_letter(plays) + " now plays " + detail::fixed_text(-lower, 1) +
+                 " dB lower, to match " + shown_letter(other) + ".";
     }
     if (c.host_switches)
         note_in_whole_ = note_ + " The host can switch them too, with Filter Slot.";
@@ -341,12 +344,12 @@ std::vector<ComparisonItem> comparison_items(const HostWindowFacts& facts, bool 
                 full       ? no_room
                 : c.active ? "Adds another filter, beside the one that plays."
                            : "Adds a second filter, so you can switch between them.");
-        file.enabled = !full;
+        file.enabled = !full && !c.holds_versions;
         file.does = ComparisonItem::Does::choose_file;
         file.separated = true;
-        if (c.versions) {
-            file.enabled = false;
-            file.help = "Keep Before or Now first.";
+        if (c.holds_versions) {
+            file.help = c.versions ? "Keep Before or Now first."
+                                   : "Two versions of a filter are held. Remove one first.";
             auto& none = add("Compare With No Filter", file.help, {.kind = Kind::no_filter});
             none.enabled = false;
         } else if (!c.active || (!c.sides[0].none && !c.sides[1].none)) {
@@ -374,13 +377,14 @@ std::vector<ComparisonItem> comparison_items(const HostWindowFacts& facts, bool 
         const auto letter = static_cast<std::uint32_t>(plays.letter);
         bool first = true;
         if (!plays.none) {
-            auto& name = add("Rename " + slot_letter(letter) + "…",
+            auto& name = add("Rename " + shown_letter(plays) + "…",
                              "Gives the filter that plays a name of your own.",
                              {.kind = Kind::rename, .letter = letter, .name = plays.title});
             name.does = ComparisonItem::Does::ask_name;
+            name.question = "Name for " + shown_letter(plays) + ":";
             name.separated = std::exchange(first, false);
             auto& mark =
-                add("Mark " + slot_letter(letter) + " as Uncorrected Reference",
+                add("Mark " + shown_letter(plays) + " as Uncorrected Reference",
                     c.reference_refused.empty()
                         ? "For a filter that keeps the crossover and the speaker alignment and "
                           "has no room correction, which only you can know."
@@ -446,7 +450,7 @@ ClearQuestion clear_question(const HostWindowFacts& facts) {
 }
 
 std::string name_question(const ComparisonItem& item) {
-    return "Name for " + slot_letter(item.edit.letter) + ":";
+    return item.question;
 }
 
 std::string typed_slot_name(std::string_view text) {

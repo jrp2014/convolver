@@ -150,6 +150,7 @@ struct ComparisonItem {
     // clear_question(); or, with none of those, sends `edit`.
     enum class Does : std::uint8_t { edit, choose_file, ask_name, ask_first } does = Does::edit;
     ComparisonEdit edit{};
+    std::string question{}; // name_question(), for ask_name.
     bool operator==(const ComparisonItem&) const = default;
 };
 // None without a filter, but for Put Back. `choices`: CompareWith's too, for a

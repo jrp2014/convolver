@@ -340,7 +340,14 @@ std::string loaded_line(const HostFilter& filter, const std::optional<HostLayout
 }
 
 std::string comparison_words(const HostFilter& filter) {
-    const auto name = [](const HostSlotHead& s) { return "slot " + slot_letter(s.letter); };
+    const auto& versions = filter.comparison();
+    const auto name = [&](const HostSlotHead& s) {
+        if (!versions.is_version(s.letter))
+            return "slot " + slot_letter(s.letter);
+        // Two hold the slot, one as a slot of its own that nothing else shows.
+        return "slot " + slot_letter(*versions.before) + "'s " +
+               (s.letter == *versions.before ? "version before" : "version now");
+    };
     const auto named = [&](const HostSlotHead& s) {
         auto text = name(s);
         if (!s.name.empty())

@@ -158,8 +158,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         auto reopened = decode_host_state(saved);
         check(encode_host_state(reopened) == saved);
         // Two versions of a file are never saved together.
-        check((accepted.partner() && !accepted.versions()) ==
-              (reopened.bank && reopened.bank->slots.size() == 2));
+        const auto held = accepted.others() + (accepted.partner() ? 2 : 1) -
+                          (accepted.comparison().before ? 1 : 0);
+        check((reopened.bank ? reopened.bank->slots.size() : 1) == held);
         // What a host restores is what Convolver saved, with the figures it
         // worked out: the state as first given would have a pair's worked out
         // again at every restore (TEST-36).
@@ -216,7 +217,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     // `blind`: a step of a blind comparison, or a side called 1 or 2.
     const auto edit = [&](bool blind) {
         const auto what = b.next();
-        ComparisonEdit e{static_cast<ComparisonEdit::Kind>(what % 9), 0, (what & 64) != 0,
+        ComparisonEdit e{static_cast<ComparisonEdit::Kind>(what % 10), 0, (what & 64) != 0,
                          what & 128 ? "Night" : "", accepted.filters_number()};
         e.letter = what & 32 ? 7 : accepted.slot().letter;
         if (const auto* other = accepted.partner(); other && what & 16)

@@ -368,7 +368,7 @@ Advice HostFilter::take_outputs(HostOutputs next, HostProcessor* playing) {
     if (auto why = host_state_size_error(saved.view()); !why.empty())
         return why;
     // EDGE-4: the other version of a file may be the one a later save holds.
-    if (versions()) {
+    if (comparison_.before) {
         HostState both;
         both.bank = bank();
         both.outputs = next.settings;

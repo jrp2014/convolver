@@ -92,29 +92,16 @@ ComparisonEdited still_compared(const HostFilter& filter, HostBank bank, std::ui
     }
     if (bank.partner == removed || bank.partner == bank.playing)
         bank.partner = next_slot(filter, bank, bank.playing);
-    if (bank.match_levels) {
-        // In the order of `levels`.
-        std::vector<std::uint32_t> letters{filter.slot().letter, filter.partner()->letter};
-        for (std::size_t i = 0; i < filter.others(); ++i)
-            letters.push_back(filter.other(i).letter);
-        std::vector<HostSideLevel> left;
-        std::optional<double> before;
-        for (std::size_t i = 0; i < letters.size(); ++i) {
-            if (const auto level = matched_to(levels[i]))
-                before = level;
-            if (letters[i] != removed)
-                left.push_back(levels[i]);
-        }
-        match_sides(left);
-        std::optional<double> after;
-        for (const auto& level : left)
-            if (const auto to = matched_to(level))
-                after = to;
-        if (before && after && *before < *after)
-            for (std::size_t i = 0; i < letters.size(); ++i)
-                if (const auto slot = std::ranges::find(bank.slots, letters[i], &HostSlot::letter);
-                    slot != bank.slots.end() && matched_to(levels[i]))
-                    slot->offset_db += *before - *after;
+    if (bank.match_levels)
+        keep_levels(filter, bank, removed, levels);
+    // One version of a file is left: load() gives it the slot both stood for.
+    if (bank.is_version(removed)) {
+        const auto kept = removed == *bank.before ? bank.now : *bank.before;
+        const auto& went = *filter.slot(removed);
+        if (const auto slot = std::ranges::find(bank.slots, kept, &HostSlot::letter);
+            slot != bank.slots.end())
+            slot->reference = slot->reference || went.reference;
+        bank.before.reset();
     }
     bank.delays_known = false;
     return holding(std::move(bank), std::move(preset));
@@ -215,6 +202,44 @@ ComparisonEdited reference(HostBank bank, std::size_t at, bool on, std::string p
 }
 } // namespace
 
+void keep_levels(const HostFilter& filter, HostBank& bank, std::uint32_t removed,
+                 std::span<const HostSideLevel> levels) {
+    // In the order of `levels`.
+    std::vector<std::uint32_t> letters{filter.slot().letter, filter.partner()->letter};
+    for (std::size_t i = 0; i < filter.others(); ++i)
+        letters.push_back(filter.other(i).letter);
+    std::vector<HostSideLevel> left;
+    std::optional<double> before;
+    for (std::size_t i = 0; i < letters.size(); ++i) {
+        if (const auto level = matched_to(levels[i]))
+            before = level;
+        if (letters[i] != removed)
+            left.push_back(levels[i]);
+    }
+    match_sides(left);
+    std::optional<double> after;
+    for (const auto& level : left)
+        if (const auto to = matched_to(level))
+            after = to;
+    if (before && after && *before < *after)
+        for (std::size_t i = 0; i < letters.size(); ++i)
+            if (const auto slot = std::ranges::find(bank.slots, letters[i], &HostSlot::letter);
+                slot != bank.slots.end() && matched_to(levels[i]))
+                slot->offset_db += *before - *after;
+}
+
+std::uint32_t one_version(HostBankHead& head, std::uint32_t kept) noexcept {
+    if (!head.before)
+        return kept;
+    const auto slot = *head.before;
+    if (head.playing == kept)
+        head.playing = slot;
+    if (head.partner == kept)
+        head.partner = slot;
+    head.before.reset();
+    return slot;
+}
+
 void match_sides(std::span<HostSideLevel> sides) noexcept {
     const auto heard = [](const HostSideLevel& s) {
         return s.level_db && s.gain_db ? std::optional(*s.level_db + *s.gain_db + s.offset_db)
@@ -305,6 +330,9 @@ ComparisonEdited edited(const HostFilter& filter, const ComparisonEdit& edit,
         };
         if (none(filter.slot()) || (filter.partner() && none(*filter.partner())))
             return {};
+        if (filter.comparison().before)
+            return refused("Convolver holds two versions of a filter",
+                           "Remove one of them first, then compare with No filter.");
         return beside_no_filter(filter);
     }
     const auto preset = filter.accepted().preset;
@@ -367,8 +395,12 @@ ComparisonEdited edited(const HostFilter& filter, const ComparisonEdit& edit,
                                                           " bytes, without line breaks.");
         if (found->name == edit.name)
             return {};
-        found->name = edit.name;
-        found->preset_name = false;
+        for (auto& slot : bank.slots) // Of two versions of a file, both.
+            if (&slot == &*found ||
+                (bank.is_version(slot.letter) && bank.is_version(edit.letter))) {
+                slot.name = edit.name;
+                slot.preset_name = false;
+            }
         return holding(std::move(bank), preset);
     }
     case Kind::reference: {
@@ -456,14 +488,17 @@ std::string slot_title(const HostSlotHead& slot) {
     return slot.source.empty() ? "Saved filter" : slot.source;
 }
 
+std::string compared_title(const HostFilter& filter, const HostSlotHead& slot) {
+    const auto& head = filter.comparison();
+    if (!head.is_version(slot.letter))
+        return held_title(filter, slot);
+    auto names =
+        version_names(filter.source_of(*head.before).changed, filter.source_of(head.now).changed);
+    return slot.letter == *head.before ? names.before : names.now;
+}
+
 std::array<std::string, 2> compared_titles(const HostFilter& filter) {
-    const auto& plays = filter.slot();
-    if (filter.versions()) {
-        auto names = version_names(filter.version_before().changed, filter.version_now().changed);
-        const bool before = plays.letter == filter.comparison().before.value_or(0);
-        return {before ? names.before : names.now, before ? names.now : names.before};
-    }
-    return {held_title(filter, plays), held_title(filter, *filter.partner())};
+    return {compared_title(filter, filter.slot()), compared_title(filter, *filter.partner())};
 }
 
 std::string held_title(const HostFilter& filter, const HostSlotHead& slot) {

@@ -51,6 +51,9 @@ Advice blind_refusal(const HostFilter& filter) {
     const auto* other = filter.partner();
     if (!other)
         return {.problem = "there is only one filter", .fix = "Choose another to compare it with."};
+    if (filter.comparison().before && !filter.versions())
+        return {.problem = "Convolver holds two versions of a filter",
+                .fix = "Remove one of them first."};
     if (auto why = filter.partner_unsuited(); !why.empty())
         return why;
     if (!blind_stopped(filter).empty())

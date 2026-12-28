@@ -101,18 +101,19 @@ struct HostListRow {
 
 // EDGE-4: one of the two filters compared.
 struct HostCompared {
-    std::uint64_t letter = 0; // HostSlotHead::letter.
-    std::string title;        // slot_title()
+    std::uint64_t letter = 0; // HostSlotHead::letter, for ComparisonEdit.
+    std::uint64_t slot = 0;   // As it is shown: one for both versions of a file.
+    std::string title{};      // compared_title()
     bool none = false;        // No filter.
     bool plays = false, reference = false;
     bool silent = false; // It has no level to match.
     // What its own offset and Match levels take off, and with its gain what it
     // plays at; none for a gain it does not have.
-    std::optional<double> reduction_db, total_db;
+    std::optional<double> reduction_db{}, total_db{};
     // How much later its sound arrives than the other's, on that side alone,
     // and what Match timing delays it by.
-    std::optional<double> later_ms, delay_ms;
-    std::string unavailable; // Why it cannot be played, or empty.
+    std::optional<double> later_ms{}, delay_ms{};
+    std::string unavailable{}; // Why it cannot be played, or empty.
     // What the last blind comparison called it at its end, 1 or 2, while
     // HostComparison::revealed is there; else 0.
     std::uint64_t was = 0;
@@ -121,10 +122,10 @@ struct HostCompared {
 // EDGE-4: another filter of a bank, which Compare with… puts beside the one
 // that plays.
 struct HostOther {
-    std::uint64_t letter = 0;
-    std::string title;
+    std::uint64_t letter = 0, slot = 0; // As HostCompared's.
+    std::string title{};
     bool none = false, reference = false, silent = false;
-    std::string unavailable; // As HostCompared's.
+    std::string unavailable{}; // As HostCompared's.
     bool operator==(const HostOther&) const = default;
 };
 // EDGE-4: the comparison, as the window shows it (comparison_view.hpp).
@@ -147,8 +148,10 @@ struct HostComparison {
     bool match_levels = false, match_timing = false;
     // The sides are the version before of a file and the one now, in that order.
     bool versions = false;
-    // One filter alone, kept from such a comparison while its file holds a
-    // newer version.
+    // Two versions of a file are held, compared or not.
+    bool holds_versions = false;
+    // The filter that plays was kept from such a comparison while its file holds
+    // a newer version.
     bool newer = false;
     bool can_compare = false; // A filter is held that another can be compared with.
     // The offset cannot go into Gain, so that clearing it makes the filter that

@@ -4891,6 +4891,29 @@ void file_versions(const fs::path& picture) {
     settle();
     require(!session.held().active && !IsWindowVisible(kept[0]) && !line().starts_with(L"Changed"),
             says("another filter"));
+
+    // Beside another filter, which waits, the two are of one slot.
+    const auto one = session.one.u8string();
+    require(session.c.load_file({one.begin(), one.end()}), "versions: the first again");
+    session.beside("two.wav", 4);
+    settle();
+    save(16, 7);
+    require(session.held().versions && session.held().others.size() == 1 &&
+                text(playing[1]).starts_with(L"\u2713 Playing A \u00B7 Now (") &&
+                text(play_side[0]).starts_with(L"Play A \u00B7 Before (") &&
+                IsWindowVisible(kept[0]) && IsWindowVisible(kept[1]) &&
+                !IsWindowVisible(item(shown, win::compare_with)),
+            says("in a bank"));
+    keep("-versions-bank");
+    SetFocus(kept[1]);
+    SendMessageW(kept[1], WM_KEYDOWN, VK_SPACE, 1);
+    SendMessageW(kept[1], WM_KEYUP, VK_SPACE, 1);
+    settle();
+    require(session.held().active && !session.held().holds_versions && !IsWindowVisible(kept[1]) &&
+                text(playing[0]) == L"\u2713 Playing A \u00B7 one.wav" &&
+                text(play_side[1]) == L"Play B \u00B7 two.wav" && GetFocus() == play_side[1] &&
+                line().starts_with(L"The version now plays on."),
+            says("Keep Now in a bank"));
     require(view->removed() == kResultOk && view->release() == 0, "versions: remove");
     DestroyWindow(host);
     fs::remove(convolver::view::response_preferences_path(), ignored);

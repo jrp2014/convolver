@@ -5027,7 +5027,8 @@ void Editor::show_comparison() {
         next = c_.play[c.sides[0].plays ? 1 : 0];
     else if (ended && std::ranges::count(c_.rounds, GetFocus()))
         next = c.shown ? c_.start : choose_;
-    else if (before.compare_with.shown && !c.compare_with.shown && GetFocus() == c_.with)
+    else if ((before.compare_with.shown && !c.compare_with.shown && GetFocus() == c_.with) ||
+             (before.versions && !c.versions && std::ranges::count(c_.keep, GetFocus())))
         next = c.shown ? c_.play[c.sides[0].plays ? 1 : 0] : choose_;
     else if (c.blind && !began)
         for (std::size_t i = 0; i < c_.rounds.size(); ++i)

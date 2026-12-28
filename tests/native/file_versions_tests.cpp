@@ -163,11 +163,208 @@ void what_does_not_compare() {
     require(!empty.filter().partner(), "nothing to compare with");
     follow(empty, state(level(.25f)), noon, "/music/other.cfg");
     require(!empty.filter().partner(), "another file");
-    // Filters the user compares keep their slots.
+    // Not kept where every slot is taken: it takes the place it had.
     empty.beside(state(level(.5f)), "/music/b.cfg");
+    for (int i = 2; i < 8; ++i)
+        empty.beside(state(level(.5f)), "/music/more.cfg");
     follow(empty, state(level(.125f)), noon + 60, "/music/other.cfg");
-    require(empty.filter().partner() && !empty.filter().versions(), "a pair");
-    is(empty.settled(), .125, "a pair");
+    require(empty.bank().slots.size() == max_bank_slots && !empty.filter().comparison().before,
+            "eight");
+    is(empty.settled(), .125, "eight");
+}
+
+// B of three filters is saved again while it plays: A and C wait as they were.
+const std::string revised = "/music/b.cfg";
+std::unique_ptr<Window> among(float now = .0625f) {
+    auto w = std::make_unique<Window>();
+    choose(*w, state(level(.5f)), noon, "/music/a.cfg");
+    auto r = reads(noon, revised);
+    r.beside = true;
+    w->load(state(level(.25f)), r);
+    w->beside(state(level(.125f)), "/music/c.cfg");
+    w->does(Do::compare, B);
+    w->does(Do::play, B);
+    is(w->settled(), .125, "matched to C");
+    follow(*w, state(level(now)), noon + 60, revised);
+    is(w->settled(), now, "the save plays");
+    return w;
+}
+std::vector<std::uint32_t> letters(const HostBank& bank) {
+    std::vector<std::uint32_t> r;
+    for (const auto& s : bank.slots)
+        r.push_back(s.letter);
+    return r;
+}
+// The slots a project saved now holds, and that every filter in it is as loud,
+// opened again.
+HostBank saved_bank(Window& w, double heard, const std::string& what) {
+    const auto bytes = encode_host_state(w.filter().snapshot(w.settings, w.host.inputs).view());
+    Window again(w.settings);
+    again.load(decode_host_state(bytes), Kind::session);
+    is(again.settled(), heard, what + ", opened again");
+    const auto bank = again.bank();
+    require(letters(bank) == std::vector<std::uint32_t>{A, B, C} && !bank.before,
+            what + ": the slots saved");
+    for (const auto letter : {A, B, C})
+        if (letter != again.filter().slot().letter) {
+            again.does(Do::play, letter);
+            is(again.settled(), heard, what + ", another of them");
+        }
+    return bank;
+}
+void in_a_bank(Window& w, bool before_plays, const std::string& what) {
+    const auto r = w.report();
+    const auto& c = r.comparison;
+    require(w.filter().versions() && c.versions && c.holds_versions &&
+                c.sides[0].title.starts_with("Before") && c.sides[1].title.starts_with("Now") &&
+                c.sides[0].slot == B && c.sides[1].slot == B && c.sides[0].plays == before_plays &&
+                c.others.size() == 2 && c.others[0].title == "a.cfg" &&
+                c.others[1].title == "c.cfg" && w.filter().shown_number() == B &&
+                r.slot_labels[B] == "B · b.cfg" && r.slot_labels[3] == "D · (empty)",
+            what + ": " + c.sides[0].title + ", " + c.sides[1].title + ", " + r.slot_labels[B] +
+                ", " + r.slot_labels[3]);
+    require(decode_report(encode_report(r)) == r, what + ": the report as bytes");
+}
+
+void among_other_filters() {
+    const auto w = among();
+    in_a_bank(*w, false, "saved again");
+    auto kept = saved_bank(*w, .0625, "now");
+    require(kept.playing == B && kept.partner == A, "what a project plays");
+    play(*w, true);
+    is(w->settled(), .0625, "before, matched");
+    in_a_bank(*w, true, "before");
+    saved_bank(*w, .0625, "before");
+    // It plays on through another save.
+    follow(*w, state(level(.03125f)), noon + 120, revised);
+    is(w->settled(), .03125, "another save");
+    in_a_bank(*w, true, "another save");
+    kept = saved_bank(*w, .03125, "before, after another save");
+    require(same_configuration(*kept.slots[1].filter, level(.25f)), "the version before");
+    // No more can be added, or changed of either.
+    require(!w->edit(Do::no_filter).refused.empty() &&
+                !w->edit(Do::rename, B, false, "x").installed,
+            "refused");
+}
+
+void one_of_a_bank_is_kept() {
+    for (const bool before : {false, true})
+        for (const bool plays : {false, true}) {
+            const std::string what = std::string(before ? "before" : "now") + " kept while " +
+                                     (plays ? "before" : "now") + " plays";
+            const auto w = among();
+            if (plays)
+                play(*w, true);
+            w->settled();
+            keep(*w, before);
+            is(w->settled(), .0625, what);
+            const auto bank = w->bank();
+            require(letters(bank) == std::vector<std::uint32_t>{A, B, C} && bank.playing == B &&
+                        bank.partner == A && !bank.before && w->compared().newer == before &&
+                        same_configuration(*in(bank, B).filter, level(before ? .25f : .0625f)),
+                    what + ": what is held");
+            require(w->filter().accepted().stamps == stamped(noon + 60), what + ": the file seen");
+            saved_bank(*w, .0625, what);
+            const auto put_back = w->compared().put_back;
+            require(put_back.starts_with(before ? "Now (" : "Before ("), what + ": " + put_back);
+            w->does(Do::put_back);
+            is(w->settled(), .0625, what + ", put back");
+            in_a_bank(*w, plays, what + ", put back");
+            keep(*w, before);
+            // The next save is compared with the one kept, and is as far below
+            // its Gain as that was.
+            const double own = std::pow(10, in(w->bank(), B).offset_db / 20);
+            follow(*w, state(level(.01f)), noon + 180, revised);
+            is(w->settled(), .01 * own, what + ", saved again");
+            in_a_bank(*w, false, what + ", saved again");
+        }
+}
+
+// The host's Filter Slot has one slot for both, and leaves them when it chooses
+// another.
+void the_host_switches_a_bank() {
+    const auto w = among();
+    const auto asks = [&](std::uint32_t slot) {
+        w->core.host_slot(w->playing(), slot);
+        w->settled();
+        const HostInstance::Locked lock(w->core);
+    };
+    asks(B);
+    in_a_bank(*w, false, "the slot it has");
+    asks(A);
+    is(w->settled(), .0625, "A");
+    auto c = w->compared();
+    require(!c.versions && c.holds_versions && w->filter().shown_number() == A &&
+                c.others.size() == 2,
+            "A, beside the version now");
+    saved_bank(*w, .0625, "A");
+    require(!w->edit(Do::blind_start, 0, true).refused.empty(), "blind, with a version hidden");
+    asks(3); // Where nothing shows a filter.
+    require(w->filter().shown_number() == A && w->filter().refused_slot() == 3U, "a hidden slot");
+    asks(B);
+    c = w->compared();
+    require(!c.versions && c.sides[w->filter().plays_second() ? 1 : 0].title.starts_with("Now"),
+            "B is the version now");
+    w->does(Do::compare, *w->filter().comparison().before);
+    in_a_bank(*w, false, "compared again");
+    // The file is watched while either plays, and a save compares them again.
+    asks(C);
+    asks(B);
+    follow(*w, state(level(.03125f)), noon + 120, revised);
+    in_a_bank(*w, false, "a save");
+    is(w->settled(), .03125, "a save");
+    // From another filter, one of the two may go.
+    asks(C);
+    w->does(Do::remove, *w->filter().comparison().before);
+    is(w->settled(), .03125, "C, once before has gone");
+    require(letters(w->bank()) == std::vector<std::uint32_t>{A, B, C} && w->bank().playing == C &&
+                in(w->bank(), B).source == "b.cfg",
+            "now has the slot of both");
+}
+
+void a_bank_is_restored() {
+    for (const bool before : {false, true}) {
+        const std::string what = before ? "before" : "now";
+        const auto w = among();
+        const auto take = [&] {
+            auto s = w->filter().snapshot(w->settings, w->host.inputs);
+            s.settings = w->settings;
+            return encode_host_state(s.view());
+        };
+        play(*w, before);
+        w->settled();
+        const auto saved = take();
+        play(*w, !before);
+        w->settled();
+        w->load(decode_host_state(saved), Kind::restore);
+        is(w->settled(), .0625, what + " restored");
+        in_a_bank(*w, before, what + " restored");
+        w->load(decode_host_state(saved), Kind::restore);
+        in_a_bank(*w, before, what + " restored again");
+    }
+    // One of other filters ends it.
+    const auto w = among();
+    const auto saved = encode_host_state(w->filter().snapshot(w->settings, 2).view());
+    w->does(Do::remove, A);
+    require(w->filter().comparison().before.has_value(), "A went, and a version with it");
+    w->load(decode_host_state(saved), Kind::restore);
+    require(!w->filter().comparison().before &&
+                letters(w->bank()) == std::vector<std::uint32_t>{A, B, C},
+            "a project with A");
+}
+
+void another_file_in_a_bank() {
+    for (const bool before : {false, true}) {
+        const auto w = among();
+        play(*w, before);
+        w->settled();
+        choose(*w, state(level(.02f)), noon, "/music/other.wav");
+        is(w->settled(), .02, "another file");
+        const auto bank = w->bank();
+        require(letters(bank) == std::vector<std::uint32_t>{A, B, C} && bank.playing == B &&
+                    bank.partner == A && !bank.before && in(bank, B).source == "other.wav",
+                "it has the slot of both");
+    }
 }
 
 void one_that_cannot_be_read() {
@@ -479,6 +676,11 @@ int main(int argc, char** argv) {
         {
             {"through_several_saves", through_several_saves},
             {"what_does_not_compare", what_does_not_compare},
+            {"among_other_filters", among_other_filters},
+            {"one_of_a_bank_is_kept", one_of_a_bank_is_kept},
+            {"the_host_switches_a_bank", the_host_switches_a_bank},
+            {"a_bank_is_restored", a_bank_is_restored},
+            {"another_file_in_a_bank", another_file_in_a_bank},
             {"one_that_cannot_be_read", one_that_cannot_be_read},
             {"lists", lists},
             {"one_is_kept", one_is_kept},

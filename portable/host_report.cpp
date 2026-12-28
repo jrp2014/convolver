@@ -989,18 +989,19 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
     const auto* other = filter.partner();
     const auto levels = filter.levels(facts.settings, facts.host ? facts.host->inputs
                                                                  : filter.filter()->input_channels);
+    if (const auto& kept = filter.accepted();
+        kept.newer && !filter.comparison().is_version(plays.letter)) {
+        auto names = version_names(kept.changed, *kept.newer);
+        to.newer = true;
+        to.kept_title = std::move(names.before);
+        to.newer_at = std::move(names.now_time);
+    }
     if (!other) {
         to.no_filter_refused = no_filter_reason(filter, filter.no_filter_refusal());
         if (plays.offset_db != 0) {
             to.own_offset_db = plays.offset_db;
             const auto total = levels[0].total_db();
             to.clearing_is_louder = !total || *total < min_gain_db || *total > max_gain_db;
-        }
-        if (const auto& kept = filter.accepted(); kept.newer) {
-            auto names = version_names(kept.changed, *kept.newer);
-            to.newer = true;
-            to.kept_title = std::move(names.before);
-            to.newer_at = std::move(names.now_time);
         }
         return;
     }
@@ -1018,6 +1019,10 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
     to.match_timing = filter.comparison().match_timing;
     const auto lag = filter.partner_lag_ms();
     to.versions = filter.versions();
+    to.holds_versions = filter.comparison().before.has_value();
+    const auto shown = [&](std::uint32_t letter) {
+        return filter.comparison().is_version(letter) ? *filter.comparison().before : letter;
+    };
     const auto before = filter.comparison().before.value_or(0);
     if (to.versions)
         to.changed_at =
@@ -1034,6 +1039,7 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
         const bool first = to.versions ? slot.letter == before : filter.plays_second() == (i == 1);
         auto& side = to.sides[first ? 0 : 1];
         side.letter = slot.letter;
+        side.slot = shown(slot.letter);
         side.none = no_filter(slot);
         side.title = std::move(titles[i]);
         if (const auto& r = filter.revealed())
@@ -1053,7 +1059,8 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
     for (std::size_t i = 0; i < filter.others(); ++i) {
         const auto& slot = filter.other(i);
         to.others.push_back({.letter = slot.letter,
-                             .title = held_title(filter, slot),
+                             .slot = shown(slot.letter),
+                             .title = compared_title(filter, slot),
                              .none = no_filter(slot),
                              .reference = slot.reference,
                              .silent = !levels[i + 2].level_db,
@@ -1154,7 +1161,7 @@ HostReport blind_report(const HostFilter& filter, const HostReportFacts& facts) 
     c.answered = blind.answered;
     c.rounds = blind.rounds;
     for (std::size_t i = 0; i < 2; ++i) {
-        c.sides[i].letter = i;
+        c.sides[i].letter = c.sides[i].slot = i;
         c.sides[i].title = std::to_string(i + 1);
         c.sides[i].plays = filter.slot().letter == blind.letters[i];
     }
