@@ -74,6 +74,9 @@ OutputsContent outputs_content(const HostWindowFacts& facts, const OutputMeterCo
     const auto& own = facts.speaker_settings;
     content.summary = meters.available ? meters.summary : std::string(no_levels_yet);
     content.over = meters.over;
+    content.input = meters.input;
+    content.input_help = meters.input_help;
+    content.input_over = meters.input_over;
     content.soloed = !own.soloed.empty();
     content.never_unfiltered = own.never_unfiltered.value_or(false);
     content.adjusted = own.settings && std::ranges::any_of(*own.settings, aligns);
@@ -136,11 +139,14 @@ OutputsUpdate outputs_update(const std::optional<OutputsContent>& shown,
             .announce = now.over && !shown->over};
 }
 
-SpeakersTab speakers_tab(const HostWindowFacts& facts, const OutputsContent& content) {
+SpeakersTab speakers_tab(const HostWindowFacts& facts, const OutputsContent& content, bool beside) {
     const std::string name = workspace_name(Workspace::speakers, content.named);
     const auto muted = muted_words(facts);
     SpeakersTab tab;
-    tab.title = (content.over ? "\u26a0 " : muted.empty() ? "" : "\u2022 ") + name;
+    tab.title = (content.over    ? "\u26a0 "
+                 : muted.empty() ? ""
+                                 : "\u2022 ") +
+                (beside ? workspace_name(Workspace::response, content.named) : name);
     if (content.over)
         tab.help = "Samples went over full scale: " + name + " says what to do.";
     if (!muted.empty())
@@ -444,7 +450,7 @@ OutputsLine outputs_line(const HostWindowFacts& facts, const OutputsContent& con
     if (auto waits = waiting_note(meters); !waits.empty())
         return {waits, waits, false};
     if (content.over)
-        return {clip_note(), clip_advice(), true};
+        return {content.input_over ? input_clip_note() : clip_note(), clip_advice(), true};
     if (!content.unused.empty())
         return {content.unused, content.unused, false};
     return {meter_note(), meter_help(), false};
@@ -453,7 +459,8 @@ OutputsLine outputs_line(const HostWindowFacts& facts, const OutputsContent& con
 std::vector<std::string> outputs_line_texts() {
     HostMeters meters;
     meters.waiting = 1;
-    std::vector<std::string> texts{meter_note(), clip_note(), waiting_note(meters)};
+    std::vector<std::string> texts{meter_note(), clip_note(), input_clip_note(),
+                                   waiting_note(meters)};
     for (const auto& typed :
          {typed_trim(max_host_outputs - 1, "24"), typed_delay(max_host_outputs - 1, "-1", {}, 0),
           typed_delay(0, "1", DelayUnit::samples, 0), typed_name(max_host_outputs - 1, "\x01")})

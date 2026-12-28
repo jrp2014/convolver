@@ -186,7 +186,11 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // The window opens on Response; the workspace chosen is remembered for the
 // library's session. Speakers' segment carries a warning sign while
 // samples have gone over full scale, or a dot while an output is muted.
+// EDGE-2: where the window has room for both, a box at the end of the bar's
+// line puts Speakers in a column beside Response (shown_workspaces()); the bar
+// then has Response, with that sign, and Details.
 @property(readonly, nonatomic) NSSegmentedControl* workspaceBar;
+@property(readonly, nonatomic) NSButton* besideButton;
 @property(readonly, nonatomic) CONVOLVER_RESPONSE_WORKSPACE* responseWorkspace;
 // PLUG-119: whether the workspace has more above and below what it shows,
 // as the cues at its edges say; for the tests.
@@ -194,8 +198,8 @@ typedef BOOL (^ConvolverMeterReset)(void);
 @property(readonly, nonatomic) BOOL moreBelow;
 @property(readonly, nonatomic) CONVOLVER_OUTPUTS_WORKSPACE* speakersWorkspace;
 @property(readonly, nonatomic) NSView* detailsWorkspace;
-// Shows the bar's `segment`, as clicking it does.
-- (void)showWorkspace:(NSInteger)segment;
+// Shows the workspace at `index` of workspaces, as clicking its segment does.
+- (void)showWorkspace:(NSInteger)index;
 // EDGE-2, PLUG-110 (the stable frame): a size the host gave the view other
 // than its own: the user resized the window (`user`: remembered for the next
 // window), or the host gave it this size. The view takes it, whatever it

@@ -455,7 +455,7 @@ std::vector<std::string> status_slot_words() {
 FrameChange frame_change(const std::optional<FrameKey>& laid, const FrameKey& now) {
     if (!laid || laid->width != now.width || laid->height != now.height || laid->scale != now.scale)
         return FrameChange::resize;
-    if (laid->workspace != now.workspace)
+    if (laid->workspace != now.workspace || laid->beside != now.beside)
         return FrameChange::workspace;
     if (laid->top != now.top || laid->message != now.message || laid->filter != now.filter ||
         laid->drawn != now.drawn)
@@ -1086,10 +1086,23 @@ std::string clip_note() {
            std::string(words::clear_peaks) + ".";
 }
 
+std::string input_help() {
+    return "The loudest sample the host sent into the plug-in, before the filter and Gain, since "
+           "the same moment as the outputs' peaks. A recording that was clipped when it was made "
+           "has samples at full scale here, whatever filter plays.";
+}
+
+std::string input_clip_note() {
+    return "The input is over full scale too. Lower the level coming into the plug-in, then "
+           "press " +
+           std::string(words::clear_peaks) + ".";
+}
+
 OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& meters,
                                            Clock::time_point now) {
     OutputMeterContent content;
     content.help = meter_help();
+    content.input_help = input_help();
     if (!meters) {
         frames_.reset();
         time_lines_.clear();
@@ -1113,6 +1126,9 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
     if (m.hidden)
         content.summary = "Levels are hidden during the blind comparison. Reveal brings them back.";
     content.over = overs != 0;
+    content.input = input_words(m);
+    content.input_over =
+        std::ranges::any_of(m.inputs, [](const HostInputMeter& i) { return i.peak > 1; });
     const auto active = static_cast<float>(std::pow(10.0, meter_active_db / 20));
     for (std::size_t c = 0; c < m.outputs.size(); ++c) {
         const auto& o = m.outputs[c];
@@ -1155,6 +1171,32 @@ std::vector<HostReference> technical_details(const std::vector<HostReference>& r
     lines.insert(software, time.begin(), time.end());
     return lines;
 }
+
+ShownWorkspaces shown_workspaces(Workspace chosen, bool wanted, bool fits) {
+    if (!wanted || !fits)
+        return {.workspace = chosen, .beside = false, .speakers_offered = true};
+    const bool details = chosen == Workspace::details;
+    return {.workspace = details ? chosen : Workspace::response,
+            .beside = !details,
+            .speakers_offered = false};
+}
+
+bool speakers_fit_beside(double wide, double speakers) {
+    return speakers > 0 && wide >= layout::inner + layout::column_gap + speakers;
+}
+
+double column_list_height(double room, double rest, double rows) {
+    return std::max(std::min(room - rest, rows), std::min(least_plot, rows));
+}
+
+std::string beside_title(bool speakers_named) {
+    return std::string(workspace_name(Workspace::speakers, speakers_named)) + " beside " +
+           words::response;
+}
+
+const char* const beside_help =
+    "Shows each output's level and settings next to the plot. In a narrower window they have a "
+    "view of their own again.";
 
 const char* workspace_name(Workspace workspace, bool speakers_named) {
     switch (workspace) {

@@ -4052,8 +4052,18 @@ void report_and_files() {
         play_block(p, 1, 1, 0); // A call with no frames (parameters only): not timed.
         require(c.meters()->processing.calls == 3, "a call with no frames was timed");
     }
+    // EDGE-20: the input as it came in, before the filter's 0.5.
+    {
+        Block loud(1, 1, 64);
+        loud.in[0][5] = -1.25f;
+        require(p.process(loud.data) == kResultOk, "a loud block");
+        const auto inputs = c.meters()->inputs;
+        require(inputs.size() == 1 && inputs[0].peak == 1.25f && inputs[0].full == 1,
+                "the input's peak");
+    }
     c.reset_meters();
-    require(c.meters()->frames == 0, "Clear Peaks through the controller");
+    require(c.meters()->frames == 0 && c.meters()->inputs.at(0).peak == 0,
+            "Clear Peaks through the controller");
     // EDGE-23: Clear Peaks starts the processing time afresh too; an offline
     // render's call is noted, not timed.
     require(c.meters()->processing.calls == 0, "processing time after Clear Peaks");
@@ -5626,6 +5636,16 @@ void file_versions() {
     require(p.setState(&state) == kResultOk && now().versions && now().sides[0].plays &&
                 std::abs(heard() - matched) < 1e-4f,
             "a restore of the version before");
+    // A save that cannot be read is still told after a change to the comparison.
+    std::ofstream(file, std::ios::binary | std::ios::trunc) << "not a sound file";
+    require(!c.load_file(file.string(), convolver::FileLoad::follow) && p.failure(),
+            "a damaged save");
+    require(c.edit_comparison({.kind = Kind::play,
+                               .letter = static_cast<std::uint32_t>(now().sides[1].letter),
+                               .filters = now().filters})
+                    .empty() &&
+                now().versions && now().sides[1].plays && p.failure(),
+            "a damaged save forgotten at the next edit");
     p.setActive(false);
     // And a project opened again.
     Processor again;

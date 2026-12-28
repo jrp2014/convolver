@@ -478,8 +478,7 @@ Built: every step.
 
 **Where the panel differs from this page** as built:
 
-- The input's own peak is not shown above the rows: the plug-in does not
-  measure its input. It stays open in [TODO](../../../TODO.md).
+- The input's own peak is a line of words under the summary, without a bar.
 - **Reset All Peaks** kept today's name, **Clear Peaks**.
 - A speaker is named in a **Name** box in Adjust, not by a **Rename
   Speaker…** dialog.

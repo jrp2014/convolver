@@ -69,6 +69,8 @@ inline constexpr double under_bar = 10;
 inline constexpr double under_problem = 10;
 inline constexpr double problem_line = 1;
 inline constexpr double above_workspace = 12;
+// EDGE-2: between Response and Speakers beside it.
+inline constexpr double column_gap = 20;
 } // namespace layout
 
 // PLUG-73: how often each window reads the report while it is on screen,
@@ -343,6 +345,7 @@ struct FrameKey {
     double top = 0;
     std::uint64_t message = 0;
     std::size_t workspace = 0;
+    bool beside = false; // EDGE-2: Speakers stands beside Response.
     bool filter = false; // PLUG-119: with none, Response has no View or Plot options.
     bool drawn = false;
     int view = 0;
@@ -806,6 +809,10 @@ struct OutputMeterContent {
     bool available = false;
     // "Peak −3.2 dBFS on Out 2 in 12 s; no samples over full scale".
     std::string summary;
+    // EDGE-20: input_words(), with its tooltip and whether a sample was over
+    // full scale, against which Clip-safe cannot guard.
+    std::string input, input_help;
+    bool input_over = false;
     // Samples went over full scale: the summary is shown as a problem (in
     // words too: it says how many) and clip_advice() says what to do.
     bool over = false;
@@ -826,8 +833,11 @@ inline constexpr int processing_time_ms = 2000;
 // The window can measure both before any meter is read.
 std::string meter_help();
 std::string clip_advice();
+std::string input_help();
 std::string meter_note();
 std::string clip_note();
+// In its place when the input was over full scale too.
+std::string input_clip_note();
 // EDGE-23: what Technical details list: the report's reference lines, with
 // the Processing time lines from the meters before the Software line (at
 // the end without one).
@@ -873,6 +883,32 @@ const char* workspace_name(Workspace workspace, bool speakers_named);
 // The workspace the user last chose, for this library's session (the UI
 // thread only), so every window it opens shows it (decision 21).
 Workspace& chosen_workspace();
+
+// EDGE-2 (decision 21): Speakers in a column of its own beside Response, where
+// the user asks for it (ResponsePreferences::beside) and both fit. The bar
+// then offers Response and Details. In a window too narrow for both, Speakers
+// is a workspace again, and the user stays in the one they chose.
+struct ShownWorkspaces {
+    Workspace workspace = Workspace::response; // The bar's button that is on.
+    bool beside = false;                       // Speakers stands beside it.
+    // Speakers has no button while it would only repeat Response's.
+    bool speakers_offered = true;
+    bool shows(Workspace w) const {
+        return w == workspace || (beside && w == Workspace::speakers);
+    }
+    bool operator==(const ShownWorkspaces&) const = default;
+};
+ShownWorkspaces shown_workspaces(Workspace chosen, bool wanted, bool fits);
+// Whether a workspace `wide` holds Response at its least width and a column of
+// `speakers`, its least width as the window's own controls measure it.
+bool speakers_fit_beside(double wide, double speakers);
+// The column's list of outputs: `rows` with every row in view, less where the
+// workspace's visible height, `room`, leaves less beside the column's other
+// parts (`rest`), down to the plot's least.
+double column_list_height(double room, double rest, double rows);
+// The box that asks for it, at the end of the bar where both fit.
+std::string beside_title(bool speakers_named);
+extern const char* const beside_help;
 
 // The problems area, under the top line: the report's one problem whole,
 // or with none, what the window has to say instead (no filter yet, a
