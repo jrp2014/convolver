@@ -11,6 +11,7 @@
 // into this process only, never the host's.
 #include "../embed_x11.hpp"
 #include "../face.hpp"
+#include "../mark.hpp"
 #include <QAbstractNativeEventFilter>
 #include <QAccessible>
 #include <QApplication>
@@ -29,6 +30,8 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
 #include <QPointer>
 #include <QPushButton>
 #include <QResizeEvent>
@@ -128,6 +131,79 @@ class Name final : public QLabel {
             setText(fitted);
     }
     QString whole_;
+};
+
+// The status: its symbol in its colour (mark.hpp), then its word in bold in
+// the ordinary text colour. The symbol is drawn in the label's own margin,
+// so that the pointer finds one tooltip over both and a screen reader the
+// word alone.
+class Status final : public QLabel {
+  public:
+    Status() {
+        setTextFormat(Qt::PlainText);
+        QFont heading = font();
+        heading.setBold(true);
+        setFont(heading);
+    }
+    void show_status(const QString& word, convolver::window::Mark mark,
+                     convolver::window::Tone tone) {
+        shape_ = convolver::window::mark_shape(mark);
+        tone_ = tone;
+        setContentsMargins(shape_.empty() ? 0 : side() + side() / 3, 0, 0, 0);
+        setText(word);
+        update();
+    }
+
+  protected:
+    void paintEvent(QPaintEvent* event) override {
+        QLabel::paintEvent(event);
+        if (shape_.empty())
+            return;
+        const auto parts = [](const QColor& c) {
+            return convolver::window::Colour{c.redF(), c.greenF(), c.blueF()};
+        };
+        const QColor background = palette().color(QPalette::Window);
+        const auto chosen = convolver::window::mark_colour(
+            tone_, parts(palette().color(QPalette::WindowText)), parts(background));
+        const QColor colour =
+            QColor::fromRgbF(static_cast<float>(chosen.red), static_cast<float>(chosen.green),
+                             static_cast<float>(chosen.blue));
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const int above = (height() - side()) / 2; // Whole, so that edges stay sharp.
+        painter.translate(0, above);
+        painter.scale(side(), side());
+        const auto pen = [](const QColor& of) {
+            return QPen(of, convolver::window::mark_line, Qt::SolidLine, Qt::RoundCap,
+                        Qt::RoundJoin);
+        };
+        QPainterPath outline;
+        if (shape_.circle > 0)
+            outline.addEllipse(QPointF(0.5, 0.5), shape_.circle, shape_.circle);
+        else if (!shape_.corners.empty())
+            outline = through(shape_.corners);
+        outline.closeSubpath();
+        if (shape_.filled)
+            painter.fillPath(outline, colour);
+        else
+            painter.strokePath(outline, pen(colour));
+        for (const auto& stroke : shape_.strokes)
+            painter.strokePath(through(stroke), pen(shape_.filled ? background : colour));
+    }
+
+  private:
+    static QPainterPath through(const std::vector<convolver::window::Point>& points) {
+        QPainterPath path(QPointF(points.front().x, points.front().y));
+        for (const auto& point : points)
+            path.lineTo(point.x, point.y);
+        return path;
+    }
+    // A little larger than the word's letters.
+    int side() const {
+        return static_cast<int>(std::lround(QFontInfo(font()).pixelSize() * 1.2));
+    }
+    convolver::window::MarkShape shape_;
+    convolver::window::Tone tone_ = convolver::window::Tone::plain;
 };
 
 // What the window says under its top line: the filter's description, a
@@ -343,8 +419,7 @@ class Window final : public QWidget {
         heading.setBold(true);
         filter_->setFont(heading);
         filter_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        status_ = new QLabel;
-        status_->setTextFormat(Qt::PlainText);
+        status_ = new Status;
         bypass_ = new QCheckBox(QStringLiteral("Bypass"));
         // EDGE-4: the filter menu, on a button of its own: Choose Filter…
         // stays one click.
@@ -363,6 +438,7 @@ class Window final : public QWidget {
         top->addWidget(more_);
         top->addWidget(filter_, 1);
         top->addWidget(status_);
+        top->addSpacing(8); // So that the word is not read as Bypass's.
         top->addWidget(bypass_);
         explanation_ = new Explanation;
         column->addLayout(top);
@@ -459,7 +535,7 @@ class Window final : public QWidget {
         const Shown& shown = session_.shown();
         const auto text = [](const std::string& utf8) { return QString::fromStdString(utf8); };
         filter_->show_name(text(shown.filter));
-        status_->setText(text(shown.status));
+        status_->show_status(text(shown.status), shown.mark, shown.tone);
         tell(status_, text(shown.status_help));
         showing_ = true;
         bypass_->setChecked(shown.bypass);
@@ -1042,7 +1118,7 @@ class Window final : public QWidget {
     unsigned long parent_;
     QPushButton* choose_ = nullptr;
     Name* filter_ = nullptr;
-    QLabel* status_ = nullptr;
+    Status* status_ = nullptr;
     QCheckBox* bypass_ = nullptr;
     Explanation* explanation_ = nullptr; // The description, a problem and its explanation.
     // EDGE-4: the filter menu, the two filters compared and, in the
