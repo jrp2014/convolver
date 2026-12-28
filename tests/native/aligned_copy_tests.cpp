@@ -196,11 +196,14 @@ struct Instance {
         require(core.start(stereo, 1024, settings, bypassed), "the instance did not start");
         core.host()->set_bypass(bypassed);
     }
-    // Why it was refused.
-    Advice choose(const std::string& path, bool beside = false, bool knows_settings = true) {
+    // Why it was refused. `preset`: what a preset adds to the file's filter.
+    Advice choose(const std::string& path, bool beside = false, bool knows_settings = true,
+                  const std::function<void(HostState&)>& preset = {}) {
         auto chosen = read_chosen_request(path, {}, detail::libsndfile_files());
         require(chosen.state.has_value(),
                 "not read: " + detail::advice_line(chosen.failure.message));
+        if (preset)
+            preset(*chosen.state);
         chosen.request.beside = beside;
         const HostInstance::LoudFile loud{[this] { return settings; },
                                           [this] { settings.gain_mode = GainMode::estimate; },
@@ -762,6 +765,24 @@ void refuses(const Folder& f) {
         require(i.core.set_never_unfiltered(true).empty() && i.choose(copy).empty(),
                 "refused with the protection on");
         require(i.settings.mix == .5, "Mix changed");
+    }
+    // A preset with a Mix of its own is judged by the protection it brings.
+    for (const bool brought : {false, true}) {
+        Instance i;
+        ready(i);
+        require(i.core.set_never_unfiltered(!brought).empty(), "the protection refused");
+        const auto preset = [&](HostState& state) {
+            state.settings = HostSettings{};
+            state.settings->mix = .5;
+            state.never_unfiltered = brought;
+        };
+        const auto why = i.choose(copy, false, true, preset);
+        if (brought) {
+            require(why.empty(), "a preset with the protection on was refused");
+        } else {
+            require_refused(why, "The preset sets Mix below 100%");
+            unchanged(i);
+        }
     }
 }
 } // namespace

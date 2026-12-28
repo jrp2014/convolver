@@ -150,8 +150,12 @@ AlignmentTaken take_alignment(const HostFilter& filter, const HostState& next,
     if (!chosen)
         return taken;
     const auto& now = next.settings ? *next.settings : *request.before;
-    if (dry_signal_rule(filter, host) == HostDrySignal::present &&
-        !filter.outputs().never_unfiltered.value_or(false) && (request.bypassed || now.mix < 1))
+    // Protection as it will be: a preset can bring its own.
+    const auto rule = dry_signal_rule(filter, host);
+    const bool never =
+        next.never_unfiltered.value_or(filter.outputs().never_unfiltered.value_or(false));
+    if ((rule == HostDrySignal::present || rule == HostDrySignal::chosen) && !never &&
+        (request.bypassed || now.mix < 1))
         return refuse("Unfiltered sound is playing, and it would lose the alignment.",
                       request.bypassed ? "Turn Bypass off, then choose the copy again."
                       : next.settings ? "The preset sets Mix below 100%: reset the alignment first."
