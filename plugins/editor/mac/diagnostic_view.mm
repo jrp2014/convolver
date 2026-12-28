@@ -2932,7 +2932,9 @@ bool buttons_under(const TopMessage& m) {
 }
 
 - (void)stepClicked:(NSSegmentedControl*)buttons {
-    [self step:buttons.selectedSegment == 1 in:@""];
+    const NSInteger pressed = buttons.selectedSegment;
+    if (pressed >= 0) // -1 is neither, not Previous.
+        [self step:pressed == 1 in:@""];
 }
 
 - (void)stepChosen:(NSMenuItem*)item {

@@ -2835,7 +2835,8 @@ void meters_words() {
     // EDGE-4: hidden during a blind comparison, whose filters levels tell apart.
     HostMeters hidden;
     hidden.hidden = true;
-    hidden.frames = hidden.sample_rate = 48000;
+    hidden.frames = 48000;
+    hidden.sample_rate = 48000;
     require(decode_meters(encode_meters(hidden)) == hidden, "hidden levels through the encoding");
     require(contains(meters_text(hidden), "Hidden during a blind comparison") &&
                 !contains(meters_text(hidden), "Peak: "),
