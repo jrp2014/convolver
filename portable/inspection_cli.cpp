@@ -15,7 +15,6 @@
 #include "utf8.hpp"
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cmath>
 #include <concepts>
 #include <cstdlib>
@@ -68,20 +67,6 @@ the Convolver LV2 plug-in with FILTER (PipeWire 1.6.2 or later, with LV2).
 using detail::bad_option;
 using detail::utf8_generic_string;
 using detail::utf8_path;
-// The value `s` of `option`, an integer from `least` (1 unless stated) to
-// `limit`; `example` is the value the fix suggests.
-std::size_t count(std::string_view s, std::size_t limit, std::string_view option,
-                  std::string_view example, std::size_t least = 1) {
-    std::size_t n = 0;
-    const auto [end, error] = std::from_chars(s.data(), s.data() + s.size(), n);
-    if (error != std::errc{} || end != s.data() + s.size() || n < least || n > limit)
-        bad_option(std::string(option) + " " + std::string(s) + " is not a whole number from " +
-                       std::to_string(least) + " to " + std::to_string(limit),
-                   {},
-                   "Write a whole number in that range, such as " + std::string(option) + " " +
-                       std::string(example) + ".");
-    return n;
-}
 // Shortest decimal that reads back as the same float, in the C locale.
 std::string decimal(float v) {
     // The usual route gains and delays need no decimal conversion.

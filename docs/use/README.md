@@ -77,7 +77,7 @@ you need that proof.
 | [Publish filters for Convolver](publish-filters.md) | How-to | Packaging a collection of filters for other people: one list for every rate, presets, and checks before publishing |
 | [Troubleshooting](troubleshooting.md) | How-to | Symptoms, causes and fixes |
 | [Report a problem](report-a-problem.md) | How-to | What to send when something goes wrong, or to say how it went |
-| [Command-line reference](command-line.md) | Reference | Rendering with `convolver`, gain, input files and streams, and the map of the command-line pages |
+| [Command-line reference](command-line.md) | Reference | Rendering with `convolver`, gain, input files and streams, combining filters, and the map of the command-line pages |
 | [Output formats and dither](command-line-formats.md) | Reference | File and sample types, FLAC, dither and speaker labels |
 | [Inspecting and comparing files](command-line-checks.md) | Reference | Checking a configuration or a render without listening |
 | [FFTW plan tuning](command-line-fft-tuning.md) | Reference | Tuned FFT plans in FFTW builds |
@@ -113,12 +113,13 @@ Run the tools from the extracted package folder. On Windows add `.exe`
 (`./bin/convolver-preset.exe` in PowerShell). `convolver-preset` and
 `convolver-equalizer-apo` never replace an existing file or folder;
 `convolver` replaces an existing output file without asking
-([output safety](command-line.md#output-safety)). All three print `--help`.
+([output safety](command-line.md#output-safety)), except when it
+[combines filters](command-line.md#combining-filters). All three print `--help`.
 
 ### convolver
 
-Filters files and streams, and compares a render with the output it should
-give ([command-line reference](command-line.md)):
+Filters files and streams, compares a render with the output it should
+give, and combines filters in series into one ([command-line reference](command-line.md)):
 
 <!-- executable-example -->
 

@@ -13,6 +13,7 @@ ZIP download, see [your first filter](first-filter.md).
 | [Check files and routing](command-line-checks.md) | `convolver --inspect room.cfg` |
 | [Validate in a script](command-line-checks.md) | `convolver --validate room.cfg --json` |
 | [Compare two renders](command-line-checks.md#comparing-two-files) | `convolver --compare render.wav reference.wav` |
+| [Combine filters into one](#combining-filters) | `convolver --combine room.cfg crossover.cfg --output both.cfg` |
 | [Set up a Linux audio device](#pipewire-configuration) | `convolver --pipewire-config room.cfg` |
 
 For a [pipe](#raw-streams), use `-` for standard input or output. Supply
@@ -27,7 +28,7 @@ integer audio. Neither automatic gain setting limits peaks during playback.
 
 | Page | What it covers |
 | --- | --- |
-| This page | Every option and exit status, rendering a file, gain, output safety, input files, RAW streams and FFmpeg, PipeWire configuration, limits |
+| This page | Every option and exit status, rendering a file, gain, output safety, input files, RAW streams and FFmpeg, combining filters, PipeWire configuration, limits |
 | [Output formats and dither](command-line-formats.md) | Every container and sample type, FLAC and Ogg, integer output with dither and noise shaping, speaker labels |
 | [Inspecting and comparing files](command-line-checks.md) | `--inspect` and `--validate` for a configuration, `--compare` for a render |
 | [FFTW plan tuning](command-line-fft-tuning.md) | Saving and reusing tuned FFT plans in FFTW builds |
@@ -35,7 +36,8 @@ integer audio. Neither automatic gain setting limits peaks during playback.
 Contents: [file rendering](#file-rendering) ·
 [gain](#gain-and-attenuation) · [output safety](#output-safety) ·
 [input files](#input-files) · [RAW streams](#raw-streams) and
-[FFmpeg](#with-ffmpeg) · [PipeWire configuration](#pipewire-configuration) ·
+[FFmpeg](#with-ffmpeg) · [combining filters](#combining-filters) ·
+[PipeWire configuration](#pipewire-configuration) ·
 [every option](#options) · [exit status](#exit-status) · [limits](#limits)
 
 The examples assume `convolver` is on your `PATH`; from a source build, use
@@ -380,6 +382,55 @@ The new audio keeps the filter tail, so it can run past the video; add
 audio starts late. FFmpeg has no built-in Convolver filter; this pipe is the way
 to use the two together.
 
+## Combining filters
+
+Convolver plays one filter at a time. When the sound should go through two
+or more in turn, such as a room correction and then a crossover,
+`--combine` writes one new filter that does the work of them all:
+
+```sh
+convolver --combine room.cfg crossover.cfg --output both.cfg
+```
+
+Name the filters in the order the sound goes through them. The command
+writes `both.cfg` and, beside it, `both.wav` with the combined impulse
+responses. Keep the two together; the plug-ins, the other command-line
+tools and other programs that read `.cfg` files use them like any other
+filter. The filters you combined are only read, and neither new file may
+exist already, so nothing is replaced. If a file cannot be written, neither
+is kept.
+
+- **What fits together.** Each filter must be for the same sample rate, and
+  must have as many inputs as the one before it has outputs: a filter with
+  two inputs and two outputs can go before a crossover with two inputs and
+  six outputs. Filters that do not fit are refused before anything is
+  written, and the message names the two and their channels or rates.
+  Convolver never resamples.
+- **Lists.** From a [configuration list](configuration.md#paths-and-configuration-lists),
+  `--sample-rate` chooses the entry for one rate; without it, the first
+  filter's first entry sets the rate. Run the command once for each rate you
+  play and list the new files in a configuration list of your own.
+- **IR files.** A mono IR file named alone filters every channel the filter
+  before it gives, and a four-channel file after a stereo filter is read as
+  [true stereo](configuration.md#mono-and-true-stereo-ir-files). When the
+  first filter is such a file, say how many channels it filters with
+  `--input-channels 2`; otherwise a mono file is taken as one channel.
+- **Gains and delays.** Every route gain is worked into the new IR file, so
+  the routes in the new `.cfg` have a gain of 1. So is every delay except
+  the last filter's output delays, which stay in the new `.cfg`, where you
+  can still read and change them. The last filter's speaker mask is kept.
+- **Accuracy.** The filters are combined in double precision and saved as
+  32-bit float. The result is what the filters give one after the other to
+  within that rounding.
+- **Size.** The new IRs are about as long as the combined filters' IRs and
+  delays added together, and every input that reaches an output has a path
+  of its own. A result past the [limits](#limits) is refused. So is one that
+  would be silent.
+
+A room correction combined with a crossover is still a crossover: read
+[bypass and crossovers](crossovers-and-bypass.md) before you play it
+through separate drivers.
+
 ## PipeWire configuration
 
 `convolver --pipewire-config FILTER` prints the configuration that makes
@@ -395,7 +446,7 @@ writes nothing when it cannot be played. Its options are under
 
 ## Options
 
-`convolver` runs in one of six modes, chosen by its options:
+`convolver` runs in one of seven modes, chosen by its options:
 
 ```text
 convolver --filter FILTER --input FILE --output FILE [options]
@@ -403,10 +454,11 @@ convolver --inspect FILTER [options]
 convolver --validate FILTER [options]
 convolver --pipewire-config FILTER [options]
 convolver --compare OUTPUT EXPECTED
+convolver --combine FILTER FILTER... --output NEW.cfg [options]
 convolver --tune-fft NEW_WISDOM_FILE [--fft-plan MODE] [--fft-time-limit S]
 ```
 
-`--compare` must come first. Otherwise the options may come in any order,
+`--compare` and `--combine` must come first. Otherwise the options may come in any order,
 and each takes the value that follows it; a rendering or inspection option
 given twice keeps its last value, except `--inspect` and `--validate`, of
 which only one may be given, and only without `--pipewire-config`. An
@@ -468,6 +520,16 @@ it, so `--raw-filter-format` is refused):
 **Comparing** takes no options: `convolver --compare OUTPUT EXPECTED`
 ([comparing two files](command-line-checks.md#comparing-two-files)).
 
+**Combining** (`--combine FILTER FILTER...`, two filters or more;
+[combining filters](#combining-filters)):
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
+| `--output NEW.cfg` | A path ending in `.cfg` | Required | The new filter; its IR file gets the same name ending in `.wav`. Neither may exist yet |
+| `--sample-rate HZ` | 1 to 768000 | The first filter's first entry | Choose the entry for this rate from a list |
+| `--input-channels N` | 1 to 256 | Any | Choose the first filter's entry with N inputs, or say how many channels an IR file given first filters |
+| `--raw-filter-format F` | As `--raw-format` | `f32le` | As for rendering |
+
 **Tuning** (`--tune-fft NEW_WISDOM_FILE`) takes only `--block-size`,
 `--fft-plan` (`measure`, `patient` or `exhaustive`; default `patient`) and
 `--fft-time-limit`, and never replaces a file ([FFTW plan tuning](command-line-fft-tuning.md)).
@@ -490,7 +552,7 @@ statuses:
 
 | Status | Meaning |
 | --- | --- |
-| `0` | Success: the render, preset, export or PipeWire configuration is written, the configuration is valid, or the compared files match |
+| `0` | Success: the render, combined filter, preset, export or PipeWire configuration is written, the configuration is valid, or the compared files match |
 | `1` | An operational failure: a file that cannot be read or written, an invalid filter configuration, a render error, an output that already exists, a filter no LV2 plug-in plays under `--pipewire-config` (nothing is written), or files that differ under `--compare` |
 | `2` | Incorrect command-line usage: a missing argument, an unknown option, an option value the tool does not take, or options that cannot be used together |
 
@@ -498,7 +560,8 @@ Status 2 means the command line itself is wrong, whatever the files hold;
 status 1 means the command was understood and the work failed. In every
 mode of `convolver` a mistake on the command line names what is wrong and
 what to give instead, without the list of options, which `--help` after the
-mode prints (`convolver --inspect --help`, `convolver --compare --help`).
+mode prints (`convolver --inspect --help`, `convolver --compare --help`,
+`convolver --combine --help`).
 
 Every failure prints its reason on standard error
 ([reading Convolver's messages](troubleshooting.md#reading-convolvers-messages)).

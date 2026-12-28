@@ -143,7 +143,7 @@ verifiable results. The sources, named here without links as
 | Remote and scripted control while it plays | Strong: sockets, pipes and scripts, several changes applied together at a block boundary; research systems (Parma's virtual microphones, the Binaural Sky) driving it from other programs | Host automation of its parameters, and Auto-Reload | High (EDGE-21) |
 | Changing a channel's delay while it plays | Good: the same 2025 discussion | Whole-sample delays set in the configuration, which needs a new filter preparation | High (EDGE-20) |
 | Volume-dependent correction | Good: the 2019 installation's loudness filters; Volumio's BruteFIR plug-in chose among up to seven filters by volume (VoBAF) | None | Medium (EDGE-24, through filter banks first) |
-| Filters in series | Good: a 2025 question on a 65,536-tap filter followed by a short one | Parallel paths in one matrix, or several instances | Medium (EDGE-22, combined offline) |
+| Filters in series | Good: a 2025 question on a 65,536-tap filter followed by a short one | Parallel paths in one matrix, or several instances | Built (EDGE-22, combined offline) |
 | Delays finer than a sample | Some: hundredths of a sample, changeable while playing | Whole samples, truncated | Medium (EDGE-9) |
 | A real-time load figure | Some: the "real-time index", above 1.0 when processing cannot keep up | Developer benchmarks only | Medium (EDGE-23) |
 | More than 8 channels in a plug-in | Strong in specialist systems | 16 × 16 in VST3 and AU, fixed LV2 layouts up to 16 × 16, 256 channels in the command line | Specialist (EDGE-8) |
@@ -281,7 +281,7 @@ the acceptance criteria.
 | 4 | [A filter's own delay](#5-report-a-filters-own-delay) and [delays finer than a sample](#7-delays-finer-than-a-sample) | Alignment for crossovers and correction, the applied delay shown in samples and milliseconds | S–M each | EDGE-13, EDGE-9 |
 | 5 | [Publish the evidence](#10-publish-the-evidence), with real-world comparisons including BruteFIR | Turns technical claims into something users can verify | S–M | EDGE-5 |
 | 6 | [Control from other applications](#16-control-from-other-applications) | Convolution as a component of a larger system | M–L | EDGE-21 |
-| 7 | [Combine filters offline](#17-combine-filters-offline) | Filters in series without a more complex real-time engine | M | EDGE-22 |
+| 7 | [Combine filters offline](#17-combine-filters-offline) | Filters in series without a more complex real-time engine | M | EDGE-22, built 28 December 2026 |
 | 8 | [Show whether the computer keeps up](#18-show-whether-the-computer-keeps-up) | Tells a user when to raise Latency | S–M | EDGE-23, built 17 December 2026 |
 | 9 | [Filters larger than the saved-state limit](#6-filters-larger-than-the-saved-state-limit) and [layouts beyond 8 channels](#13-layouts-beyond-8-channels) | Larger filters and specialist channel layouts | M; M–L | EDGE-12, EDGE-8 |
 | 10 | [Pre-delay, start, length and fades](#11-pre-delay-start-length-and-fades) | Conventional reverb editing | M | EDGE-6 |
@@ -779,6 +779,12 @@ delayed two-tap response with another delayed filter, write the result to
 a new file and leave both inputs unchanged. Compare all N + M − 1 taps and
 their routing with an independent double-precision cascade, cover a
 crossover and mismatched rates, then document the command-line example.
+
+**Built** 28 December 2026 (EDGE-22), in the form jrp chose that day: a mode
+of `convolver`, [`--combine`](../../use/command-line.md#combining-filters),
+that writes a new `.cfg` with one WAV beside it. A series stays out of the
+`.cfg` format. The last filter's output delays stay delays, so the
+alignment of a crossover's drivers can still be read and changed.
 
 ### 18. Show whether the computer keeps up
 

@@ -139,9 +139,9 @@ correction to a 60-second true-stereo reverb.
 5. **Play at the filter's lowest useful rate.** A 96 kHz filter cost two
    to four times as much as the same filter at 48 kHz
    ([measurements](limits.md#filter-length-channels-and-processor-load)).
-6. **Cascade nothing.** Convolver has no filter-after-filter routing; to
-   play two filters in series, convolve their IRs into one in the program
-   that designed them.
+6. **Combine filters in series.** Two instances one after the other cost
+   the work of both. `convolver --combine` makes one filter of them, for one
+   instance ([combining filters](command-line.md#combining-filters)).
 
 ## Measuring on your computer
 
