@@ -594,8 +594,8 @@ full releases only. Its merge makes the tag.
    Windows files are for when they are attached (REL-28), the run link, the source
    commit, links
    to the [install guide](../use/install.md) at the tag,
-   the known limitations (among them that the Linux VST3 plug-in and LV2
-   have no window, and what nobody has tried in a host on the preview's own
+   the known limitations (among them that LV2 has no window and the
+   Linux VST3 plug-in a smaller one, and what nobody has tried in a host on the preview's own
    files; correct that entry for each preview before its draft), how to
    [report a problem](../use/report-a-problem.md) (Copy Diagnostics on macOS
    and Windows or the Convolver log on Linux, the host and its
@@ -675,7 +675,8 @@ full releases only. Its merge makes the tag.
    50661388049; 1.4.53's likewise at commit 314766b4, #774, run
    50910179652; 1.4.71's likewise at commit dd1e057b, #796, run
    51484547727; 1.4.99's likewise at commit 6ea16a73, #870, run
-   52004484690). On a draft, start the workflow by hand ("Run workflow" on
+   52004484690; 1.5.0's likewise at commit 3fffb149, #917, run
+   52192062622). On a draft, start the workflow by hand ("Run workflow" on
    the branch), remove the job before the pull request is marked ready, and
    leave any scratch branches for the fortnightly deletion of merged
    branches.

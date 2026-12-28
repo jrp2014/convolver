@@ -2302,8 +2302,8 @@ other applications (EDGE-21), and combining filters offline (EDGE-22).
 - **Saving Before and Now** (both versions) in the project: the project
   holds the version selected.
 - **Host automation of the output settings** (jrp, 12 December 2026).
-- **LV2 and the Linux VST3 plug-in windows**: neither has one (the Linux
-  window, VST3-13, is not built); LV2 gets banks through presets and its
+- **LV2 and the Linux VST3 plug-in windows**: LV2 has none, and the Linux
+  window (in 1.5.0, VST3-13) is a smaller one without these; LV2 gets banks through presets and its
   slot port, and `--inspect --response`.
 - **The installed library API** for the analysis, considered separately
   now that API-1 has merged.

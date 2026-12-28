@@ -237,7 +237,38 @@ are recorded apart (VST3-13):
 | Architecture | x86-64 | 64-bit Arm (aarch64) |
 | Built from | `v1.5.0` (`5c2f99ef`) | `v1.5.0` (`5c2f99ef`) |
 | Built by | The candidate run above, on `ubuntu-22.04` with GCC 12 | jrp, on the machine it ran on, with GCC 15.2, by `tests/window/desktop_try.sh` |
-| Tried in | REAPER and Ardour, both window programs: **not yet when this page was written**; it needs the draft release's ZIP | Ardour 9.0.0 and REAPER 7.86, both window programs: **passed**, below |
+| Tried in | REAPER 7.86 and Ardour 8.4.0, both window programs: **passed**, [below](#release-package-x86-64-27-december-2026) | Ardour 9.0.0 and REAPER 7.86, both window programs: **passed**, below |
+
+#### Release package, x86-64, 27 December 2026
+
+Added after the draft release was made. From 23:54 to 23:58 UTC, a cloud
+machine with no screen (Ubuntu 24.04.5, Openbox on a virtual display) ran the
+draft's `Convolver-1.5.0-linux-x86_64.zip`, whose SHA-256 is the one under
+[Files](#files) and is the published file's too. All 285 files matched the
+package's `artifact-manifest.json`, and the bundle each host loaded was the
+unpacked one. Programs sent the pointer and key events and read the window,
+the project and the log; nobody watched or listened, and the audio devices
+were dummies.
+
+| Host | Qt 6.4.2 program | GTK 4.14.5 program |
+| --- | --- | --- |
+| REAPER 7.86 | 19 of 19 steps | 19 of 19 steps |
+| Ardour 8.4.0 | 17 of 17 steps | 17 of 17 steps |
+
+- **Keyboard**, in both hosts: Space worked **Bypass** and left the transport
+  alone, Space opened **Choose Filter…** again after Escape five times out of
+  five, Return applied a typed Gain, Escape put it back and left the window
+  open, and a word was refused.
+- **Settings and files**, in both: a filter from the dialog, a refused file
+  with the old filter kept, Mix, Latency by the pointer and then the keys, a
+  resize, two instances apart, a saved project or session reopened with both,
+  and no window program left when the host was killed. In REAPER one Undo took
+  Gain back after a reset; Ardour's Undo does not cover a plug-in's settings.
+- **No display.** Ardour's VST3 scanner found the plug-in with `DISPLAY`
+  unset. REAPER, with `DISPLAY` unset and its plug-in cache removed first,
+  scanned the plug-in and rendered a project saved with two of its windows
+  open. The render fell at most 7.5e-8 from the package's own `convolver`,
+  where the unfiltered input is 0.094 away.
 
 #### Ubuntu desktop, 64-bit Arm, 27 December 2026
 
