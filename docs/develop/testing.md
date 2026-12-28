@@ -351,7 +351,8 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   worked out in double precision by direct summation, written independently
   of `portable/combine.cpp`: a delayed two-tap filter and another delayed
   filter over every N + M − 1 taps, a crossover, matrices with fractional
-  gains, and filters long enough for the FFT; the output of one engine with
+  gains, filters long enough for the FFT, and two long routes that meet at
+  one output; the output of one engine with
   the combined filter against two engines in series; and what is refused. The
   worst error is printed relative to the cascade's peak and held to 32-bit
   float rounding.

@@ -62,6 +62,15 @@ def read(path):
     return {'rate': rate, 'inputs': inputs, 'outputs': outputs, 'delays': delays, 'paths': paths}
 
 
+def b_format(samples):
+    """A four-channel float WAV whose header marks it as Ambisonic B-format."""
+    data = struct.pack(f'<{len(samples)}f', *samples)
+    subformat = struct.pack('<IHH', 3, 0x0721, 0x11D3) + bytes.fromhex('8644c8c1ca000000')
+    fmt = struct.pack('<HHIIHHHHI', 0xFFFE, 4, RATE, RATE * 16, 16, 32, 22, 32, 0) + subformat
+    chunks = b'fmt ' + struct.pack('<I', len(fmt)) + fmt + b'data' + struct.pack('<I', len(data)) + data
+    return b'RIFF' + struct.pack('<I', 4 + len(chunks)) + b'WAVE' + chunks
+
+
 def play(filters, signal):
     for f in filters:
         signal = render(signal, f['paths'], f['outputs'], *f['delays'])
@@ -174,6 +183,10 @@ def main():
         assert status == 1 and 'add --input-channels 2.' in error, error
         status, out, error = run(d, '--combine', 'hall.wav', split, '--output', 'x.cfg')
         assert status == 1 and 'true-stereo IR file, add --input-channels 2;' in error, error
+        # B-format is never true stereo, so the way out is another filter.
+        (d / 'field.wav').write_bytes(b_format(noise(80, 15)))
+        status, out, error = run(d, '--combine', 'field.wav', split, '--output', 'x.cfg')
+        assert status == 1 and 'cannot follow' in error and '--input-channels' not in error, error
         for name, stages in (('mono.wav', [each]), ('hall.wav', [hall])):
             target = d / f'{name}.cfg'
             status, out, error = run(d, '--combine', name, split, '--output', target, '--input-channels', 2)
@@ -192,7 +205,8 @@ def main():
         status, _, error = run(d, '--combine', 'rates.txt', split, '--output', 'x.cfg')
         assert status == 1 and 'cannot follow rates.txt' in error and '--sample-rate' in error, error
         assert run(d, '--combine', 'rates.txt', split, '--sample-rate', RATE, '--output', 'list.cfg')[0] == 0
-        assert (d / 'list.wav').read_bytes() == (d / 'both.wav').read_bytes()
+        # The samples: a WAV also holds the second it was written.
+        assert read_float_wav(d / 'list.wav', with_rate=True) == read_float_wav(d / 'both.wav', with_rate=True)
         assert run(d, '--combine', 'low.wav', 'rates.txt', '--output', 'low-pair.cfg')[0] == 0
         assert (d / 'low-pair.cfg').read_text(encoding='utf-8').startswith('44100 2 2 ')
 
@@ -258,6 +272,11 @@ def main():
             p = subprocess.run(list(map(str, limited)), cwd=d, capture_output=True, check=False)
             assert p.returncode == 1 and b'Nothing was kept.' in p.stderr, p
             assert {q: q.read_bytes() for q in d.iterdir()} == before
+            # Names a file can have here and a .cfg cannot give.
+            for name in ('C:x.cfg', 'two\nlines.cfg', 'back\\slash.cfg'):
+                status, out, error = run(d, '--combine', *pair, '--output', name)
+                assert status == 1 and 'Give --output a plain name' in error and not out, (name, error)
+                assert {q: q.read_bytes() for q in d.iterdir()} == before, name
     print(f'combined filters match the cascade; worst error {worst:.3g} of its peak, heard {heard:.3g}')
 
 

@@ -10,6 +10,12 @@
   and never replaces a file
   ([combining filters](../docs/use/command-line.md#combining-filters)).
 
+## Fixed
+
+- Plug-ins on macOS and Windows (EDGE-22): **Save Aligned Copy…** refused a
+  few delays of seconds, such as one of 3050.01 ms at 44.1 kHz, as ones a
+  `.cfg` cannot hold. It writes them now.
+
 ## Done
 
 - [x] **EDGE-22 — Combine filters offline.** 28 December 2026, PR #935

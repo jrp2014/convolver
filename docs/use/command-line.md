@@ -414,7 +414,8 @@ is kept.
   before it gives, and a four-channel file after a stereo filter is read as
   [true stereo](configuration.md#mono-and-true-stereo-ir-files). When the
   first filter is such a file, say how many channels it filters with
-  `--input-channels 2`; otherwise a mono file is taken as one channel.
+  `--input-channels 2`. Without it, a mono file is taken as one channel in
+  and out, and a four-channel file as four.
 - **Gains and delays.** Every route gain is worked into the new IR file, so
   the routes in the new `.cfg` have a gain of 1. So is every delay except
   the last filter's output delays, which stay in the new `.cfg`, where you
@@ -424,8 +425,10 @@ is kept.
   within that rounding.
 - **Size.** The new IRs are about as long as the combined filters' IRs and
   delays added together, and every input that reaches an output has a path
-  of its own. A result past the [limits](#limits) is refused. So is one that
-  would be silent.
+  of its own. A result past the [limits](#limits) is refused. The new IR file
+  counts once for each path there, so a matrix with 8 inputs and 8 outputs
+  can have IRs of up to 16,384 samples, and a true-stereo filter of up to
+  4,194,304. A result that would be silent is refused too.
 
 A room correction combined with a crossover is still a crossover: read
 [bypass and crossovers](crossovers-and-bypass.md) before you play it

@@ -34,7 +34,8 @@ struct Response {
                 "time."});
 }
 [[noreturn]] void too_many_taps(std::size_t paths, std::size_t taps) {
-    too_large(std::to_string(paths) + " paths of up to " + std::to_string(taps) + " taps",
+    too_large(std::to_string(paths) + (paths == 1 ? " path" : " paths") + " of up to " +
+                  std::to_string(taps) + " taps",
               std::to_string(max_decoded_samples) + " taps in all");
 }
 // The response of each input at each output that `c` joins it to.
@@ -140,11 +141,13 @@ std::vector<Response> follow(const std::vector<Response>& first,
     std::map<std::pair<std::size_t, std::size_t>, std::vector<Term>> pairs; // By output, input.
     for (const auto& b : second)
         for (const auto& a : first)
-            if (a.output == b.input)
+            if (a.output == b.input) {
                 pairs[{b.output, a.input}].emplace_back(&a, &b);
-    if (pairs.size() > max_filter_paths)
-        too_large(std::to_string(pairs.size()) + " paths from an input to an output",
-                  std::to_string(max_filter_paths));
+                if (pairs.size() > max_filter_paths)
+                    too_large("more than " + std::to_string(max_filter_paths) +
+                                  " paths from an input to an output",
+                              std::to_string(max_filter_paths));
+            }
     // Before any of them is worked out: the longest, for every pair.
     std::vector<Response> result;
     std::size_t longest = 0;

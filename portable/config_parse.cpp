@@ -494,15 +494,17 @@ std::string delay_token(std::size_t frames, int rate) {
     const double ms = static_cast<double>(frames) * 1000 / rate;
     if (frames == 0)
         return "0";
-    for (int places = 1; places <= 9; ++places) {
-        // Rounded up, never down to the frame before.
-        const double unit = std::pow(10.0, places);
-        auto text = fixed_text(std::ceil(ms * unit) / unit, places);
-        // As the parser works a delay's frames out.
-        const auto read = static_cast<float>(decimal_value(text).value_or(-1));
-        if (static_cast<std::size_t>(static_cast<float>(rate) * read / 1000.0) == frames)
-            return text;
-    }
+    // Rounded up, never down to the frame before. A delay of seconds can lose
+    // a frame in the parser's product even so: then one step more.
+    for (const int more : {0, 1})
+        for (int places = 1; places <= 9; ++places) {
+            const double unit = std::pow(10.0, places);
+            auto text = fixed_text((std::ceil(ms * unit) + more) / unit, places);
+            // As the parser works a delay's frames out.
+            const auto read = static_cast<float>(decimal_value(text).value_or(-1));
+            if (static_cast<std::size_t>(static_cast<float>(rate) * read / 1000.0) == frames)
+                return text;
+        }
     return {};
 }
 } // namespace convolver::detail

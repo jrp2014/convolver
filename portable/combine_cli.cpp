@@ -126,9 +126,22 @@ struct Series {
     std::vector<detail::FilterLayout> layouts;
     std::vector<Configuration> filters;
 };
+// Whether --input-channels 2 would read the first filter as true stereo, which
+// no file marked as B-format is.
+bool plays_true_stereo(const std::filesystem::path& path, ConfigurationSelection selection) {
+    selection.input_channels = 2;
+    try {
+        auto layout = detail::FilterLayout::as_is;
+        detail::load_configuration(readable_path(path), selection, detail::libsndfile_files(),
+                                   {.chosen_layout = &layout, .from_options = true});
+        return layout == detail::FilterLayout::true_stereo;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
 // Why no filter in the file fits the one before it, with what to change.
 Advice cannot_follow(const detail::NoMatch& mismatch, const std::filesystem::path& path,
-                     const Series& series) {
+                     const Series& series, const ConfigurationSelection& asked) {
     const auto& before = series.filters.back();
     const auto rate = before.sample_rate;
     const auto outputs = before.output_channels;
@@ -159,10 +172,11 @@ Advice cannot_follow(const detail::NoMatch& mismatch, const std::filesystem::pat
              first && before.input_channels == 1 && outputs == 1)
         a.fix = "To use " + earlier + " on each of " + std::to_string(wanted) +
                 " channels, add --input-channels " + std::to_string(wanted) + ".";
-    else if (first && before.input_channels == 4 && outputs == 4 && wanted == 2)
-        a.fix = "If " + earlier +
-                " is a four-channel true-stereo IR file, add --input-channels 2; otherwise use a "
-                "filter with 2 outputs before " +
+    else if (first && before.input_channels == 4 && outputs == 4 && wanted == 2 &&
+             plays_true_stereo(series.paths.back(), asked))
+        a.fix = "To use " + earlier +
+                " as a true-stereo IR file, add --input-channels 2; otherwise use a filter with 2 "
+                "outputs before " +
                 name + ".";
     else
         a.fix = "Name the filters in the order the sound goes through them, each with as many "
@@ -184,7 +198,8 @@ Series load(const Request& request) {
             } catch (const detail::NoMatch& mismatch) {
                 if (series.filters.empty())
                     throw;
-                throw AdvisedError<std::runtime_error>(cannot_follow(mismatch, path, series));
+                throw AdvisedError<std::runtime_error>(
+                    cannot_follow(mismatch, path, series, request.selection));
             }
         }();
         // Chosen by options, a one-channel filter is left as it is, for a preset.
@@ -221,6 +236,8 @@ Channels distinct(const Configuration& c) {
         result.of_path.push_back(static_cast<std::size_t>(found - result.taps.begin()));
         if (found == result.taps.end())
             result.taps.emplace_back(path.impulse);
+        if (result.taps.size() > max_channel_count)
+            break; // Refused below, before thousands more are compared.
     }
     const auto frames = c.paths.front().impulse.size(), count = result.taps.size();
     if (count > max_channel_count ||
@@ -228,7 +245,8 @@ Channels distinct(const Configuration& c) {
         throw AdvisedError<std::runtime_error>(
             {.problem = "the combined filter would be too large",
              .cause = "It has " + channels(c.paths.size(), "path") + " through an IR file of " +
-                      channels(count, "channel") + " and " + std::to_string(frames) +
+                      (count > max_channel_count ? "at least " : "") + channels(count, "channel") +
+                      " and " + std::to_string(frames) +
                       " frames. Convolver loads an IR file of at most " +
                       std::to_string(max_channel_count) + " channels, and at most " +
                       std::to_string(detail::max_decoded_samples) +
@@ -265,13 +283,22 @@ std::string cfg_text(const Configuration& c, const std::vector<std::size_t>& of_
              << c.paths[p].inputs.front().channel << '\n'
              << c.paths[p].outputs.front().channel << '\n';
     auto result = std::move(text).str();
-    if (const auto read = detail::parse_configuration_text(result, output);
-        read.configuration.paths.front().ir.spelling != ir_name ||
-        ir_name.find('\\') != std::string::npos)
+    const auto readable = [&] {
+        try {
+            const auto read = detail::parse_configuration_text(result, output);
+            const auto& ir = read.configuration.paths.front().ir;
+            return ir.spelling == ir_name && ir_name.find('\\') == std::string::npos &&
+                   detail::resolve_from(output, ir) == output.parent_path() / utf8_path(ir_name);
+        } catch (const detail::ConfigurationError&) {
+            return false;
+        }
+    };
+    if (!readable())
         throw AdvisedError<std::runtime_error>(
-            {.problem = "a .cfg cannot name the file " + ir_name,
-             .cause = "A name in a .cfg cannot start with a space, and a \\ in it separates "
-                      "folders.",
+            {.problem = "a .cfg cannot name the file " + detail::utf8_escaped(ir_name),
+             .cause = "A name in a .cfg is one line of text. It cannot start with a space, or "
+                      "with a letter and a colon, which mean a Windows drive, and a \\ in it "
+                      "separates folders.",
              .fix = "Give --output a plain name, such as combined.cfg."});
     return result;
 }

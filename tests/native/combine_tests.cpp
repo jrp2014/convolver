@@ -183,6 +183,22 @@ void long_filters() {
         check({mono(one), mono({0, 0.5f, -1})}, "short after long");
         check({mono({0, 0.5f, -1}), mono(one)}, "long after short");
     }
+    // Two long routes meet at each output, late by different amounts, and the
+    // third filter needs a transform of another size.
+    const auto matrix = [](std::size_t frames, unsigned seed) {
+        std::vector<FilterPath> paths;
+        for (std::size_t k = 0; k < 4; ++k)
+            paths.push_back({noise(frames - 7 * k, seed + static_cast<unsigned>(k)),
+                             {{k / 2, 1}},
+                             {{k % 2, k == 3 ? -0.5f : 1.f}}});
+        return filter(2, 2, std::move(paths));
+    };
+    auto first = matrix(1500, 23);
+    first.output_delays = {0, 310};
+    auto second = matrix(1200, 27);
+    second.input_delays = {45, 0};
+    require(check({first, second}, "long matrices").paths.size() == 4, "long matrices: paths");
+    check({first, second, matrix(3000, 31)}, "three long matrices");
 }
 // What a listener would hear: the engine playing the combined filter, and the
 // two engines one after the other.
@@ -236,7 +252,7 @@ void refusals() {
         gather.inputs.push_back({c, 1});
         spread.outputs.push_back({c, 1});
     }
-    refused({filter(100, 1, {gather}), filter(1, 100, {spread})}, "10000 paths");
+    refused({filter(100, 1, {gather}), filter(1, 100, {spread})}, "more than 4096 paths");
     // 4096 pairs of 20,000 taps are over 64 Mi, refused before they are made.
     gather.inputs.resize(64);
     spread.outputs.resize(64);
