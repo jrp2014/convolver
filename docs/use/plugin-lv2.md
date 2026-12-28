@@ -63,7 +63,7 @@ number.
 | --- | --- | --- | --- |
 | 0 | `enabled` | Control input | 1 processes, 0 bypasses (a 1.3 ms fade); leave it at 1 with a filter that protects a speaker driver ([crossovers, Bypass and Mix](crossovers-and-bypass.md)) |
 | 1 | `latency` | Control output | The latency that plays, in frames (the Latency setting); hosts show it as Reported latency |
-| 2 | `status` | Control output | 0 Active, 1 No filter, 2 Load failed, 3 Loading, 4 Audio fault |
+| 2 | `status` | Control output | 0 Active, 1 No filter, 2 Load failed, 3 Loading, 4 Audio fault, 5 Mismatch |
 | 3… | `in_1` … `in_N` | Audio input | Input channels in order |
 | then | `out_1` … `out_M` | Audio output | Output channels in order |
 | then | `control` | Atom input | The host sets or asks for the filter file |
@@ -81,9 +81,11 @@ hosts such as Ardour and Carla show output ports as meters or numbers. Both
 are optional: a host may leave them unconnected, and the audio is the same.
 
 Load failed stays shown until a filter loads successfully, also after the
-host reactivates the plug-in. It also shows for a kept filter that does not
-fit the session's rate or channels (Mismatch in the other formats), which
-plays silence. Loading is shown while the newest file choice
+host reactivates the plug-in. Mismatch means nothing failed: Convolver has
+kept a filter that does not fit the session's rate or channels, and plays
+silence until you open the session with ones that suit it
+([when a filter does not fit](plugin-filters.md#when-a-filter-does-not-fit)).
+Loading is shown while the newest file choice
 is being loaded. While a new Latency is applied, the filter plays on and
 the port stays at Active; the host's log says so (`Latency 256 frames
 chosen; the plug-in keeps 0 frames while a processor for it is built.`)

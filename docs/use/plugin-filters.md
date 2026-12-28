@@ -274,7 +274,7 @@ happens next depends on the format:
   with no entry for the host's rate and channels is treated the same way
   as a single filter that does not fit: refused in the one case above,
   otherwise kept whole until the host's settings suit one of its entries.
-- **LV2** keeps the filter too, and `status` shows Load failed, with the
+- **LV2** keeps the filter too, and `status` shows Mismatch, with the
   reason in the host's log. An LV2 plug-in's rate and channels are fixed
   for the session, so it plays silence until the session is opened at the
   filter's rate and with its channels; saving in between keeps the filter.
