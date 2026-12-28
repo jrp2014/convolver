@@ -436,6 +436,12 @@ struct HostProcessor::Impl {
     };
     static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
     std::unique_ptr<OutputMeter[]> meters;
+    // EDGE-20: and one for each input (HostInputMeter), changed with them.
+    struct InputMeter {
+        std::atomic<std::uint32_t> peak{0};
+        std::atomic<std::uint64_t> full{0};
+    };
+    std::unique_ptr<InputMeter[]> input_meters;
     std::atomic<std::uint64_t> metered{0}; // Frames since the last reset.
     std::atomic<std::uint64_t> meter_writes{0};
     std::atomic<std::uint64_t> meter_resets{0}, meter_resets_done{0};
@@ -476,6 +482,8 @@ struct HostProcessor::Impl {
     std::vector<float> chunk_peak;
     std::vector<std::uint64_t> chunk_overs;
     std::vector<char> chunk_zero;
+    // And what each input received in it.
+    std::vector<HostInputMeter> chunk_input;
     // The level's fall over one frame, as the exponent of e.
     double meter_fall = 0;
     bool meters_reset_pending() const noexcept {
@@ -509,6 +517,15 @@ struct HostProcessor::Impl {
                 std::bit_cast<float>(m.level.load(std::memory_order_relaxed)) * fall;
             m.level.store(std::bit_cast<std::uint32_t>(std::max(fallen, chunk_peak[c])),
                           std::memory_order_release);
+        }
+        for (std::size_t c = 0; c < inputs; ++c) {
+            auto& m = input_meters[c];
+            const auto held =
+                reset ? 0.f : std::bit_cast<float>(m.peak.load(std::memory_order_relaxed));
+            m.peak.store(std::bit_cast<std::uint32_t>(std::max(held, chunk_input[c].peak)),
+                         std::memory_order_release);
+            const auto full = reset ? 0 : m.full.load(std::memory_order_relaxed);
+            m.full.store(full + chunk_input[c].full, std::memory_order_release);
         }
         const auto frames = reset ? 0 : metered.load(std::memory_order_relaxed);
         metered.store(frames + n, std::memory_order_release);
@@ -843,6 +860,8 @@ struct HostProcessor::Impl {
         pause_share.resize(chunk);
         dry.resize(outputs * block);
         meters = std::make_unique<OutputMeter[]>(outputs);
+        input_meters = std::make_unique<InputMeter[]>(inputs);
+        chunk_input.resize(inputs);
         chunk_peak.resize(outputs);
         chunk_overs.resize(outputs);
         chunk_zero.resize(outputs);
@@ -1263,6 +1282,10 @@ struct HostProcessor::Impl {
                 meters[c].peak.store(0, std::memory_order_release);
                 meters[c].overs.store(0, std::memory_order_release);
             }
+            for (std::size_t c = 0; c < inputs; ++c) {
+                input_meters[c].peak.store(0, std::memory_order_release);
+                input_meters[c].full.store(0, std::memory_order_release);
+            }
             metered.store(0, std::memory_order_release);
             meters_follow = false;
         }
@@ -1623,11 +1646,13 @@ struct HostProcessor::Impl {
             // trusts it. A channel the host does not give is zeros for the
             // dry signal and null for the engines; with none at all, the
             // engines get no input, which is silence.
-            bool any_input = false, sound = false;
+            bool any_input = false;
+            float loudest_input = 0;
             for (std::size_t c = 0; c < inputs; ++c) {
                 float* const to = input.data() + c * chunk;
                 const T* const from = c < in.size() ? in[c] : nullptr;
                 input_at[c] = from ? to : nullptr;
+                chunk_input[c] = {};
                 if (!from) {
                     std::fill_n(to, n, 0.f);
                     continue;
@@ -1640,10 +1665,20 @@ struct HostProcessor::Impl {
                         valid = valid && std::abs(v) <= std::numeric_limits<float>::max();
                     invalid_input = invalid_input || !valid;
                     to[t] = valid ? static_cast<float>(v) : 0.f;
-                    sound |= to[t] != 0;
                 }
+                // EDGE-20: a finite magnitude's bits are in its order, so whole
+                // numbers, which compilers compare several at a time, serve.
+                constexpr auto full_scale = std::bit_cast<std::uint32_t>(input_full_scale);
+                std::uint32_t most = 0, full = 0; // A chunk's samples fit in 32 bits.
+                for (std::size_t t = 0; t < n; ++t) {
+                    const auto magnitude = std::bit_cast<std::uint32_t>(to[t]) & 0x7fffffffu;
+                    most = std::max(most, magnitude);
+                    full += magnitude >= full_scale ? 1 : 0;
+                }
+                chunk_input[c] = {std::bit_cast<float>(most), full};
+                loudest_input = std::max(loudest_input, chunk_input[c].peak);
             }
-            silent_input = sound ? 0 : std::min(silent_input + n, all_silent);
+            silent_input = loudest_input > 0 ? 0 : std::min(silent_input + n, all_silent);
             // PLUG-23: an engine with fewer inputs than the host reads the
             // host's first inputs, one for each of the filter's, and the
             // others are ignored (a filter with a dry signal has as many
@@ -2272,6 +2307,7 @@ void HostProcessor::fault_signalled() noexcept {
 HostMeters HostProcessor::meters() const {
     HostMeters m;
     m.outputs.resize(impl_->outputs);
+    m.inputs.resize(impl_->inputs);
     m.sample_rate = impl_->rate;
     bool pending = false;
     // A reading that overlapped the audio thread's change (the sequence was
@@ -2289,6 +2325,11 @@ HostMeters HostProcessor::meters() const {
             to.peak = std::bit_cast<float>(from.peak.load(std::memory_order_acquire));
             to.level = std::bit_cast<float>(from.level.load(std::memory_order_acquire));
             to.overs = from.overs.load(std::memory_order_acquire);
+        }
+        for (std::size_t c = 0; c < impl_->inputs; ++c) {
+            const auto& from = impl_->input_meters[c];
+            m.inputs[c] = {std::bit_cast<float>(from.peak.load(std::memory_order_acquire)),
+                           from.full.load(std::memory_order_acquire)};
         }
         m.frames = impl_->metered.load(std::memory_order_acquire);
         pending = impl_->meters_reset_pending();
@@ -2326,6 +2367,7 @@ HostMeters HostProcessor::meters() const {
             o.peak = 0;
             o.overs = 0;
         }
+        m.inputs.assign(m.inputs.size(), {});
         m.frames = 0;
     }
     return m;

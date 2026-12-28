@@ -334,7 +334,15 @@ bool buttons_under(const TopMessage& m) {
     NSStackView* bar_;
     NSScrollView* workspaceScroll_;
     CONVOLVER_FLIPPED_VIEW* workspaceDocument_;
-    NSStackView* workspaces_; // Response, Speakers and Details, one shown.
+    NSStackView* workspaces_; // Response and Details, one shown at most.
+    // EDGE-2: Speakers stands in the document itself, from its left edge or
+    // beside Response, and stays there, so that it never loses the focus.
+    NSLayoutConstraint* speakersLeft_;
+    CGFloat speakersLeast_;
+    CGFloat segmentWide_;
+    Workspace chosen_;        // The workspace the user chose,
+    ShownWorkspaces showing_; // and what that gives.
+    BOOL showingAny_;
     NSStackView* playback_;
     NSLayoutConstraint* workspaceHeight_; // Only below the least height: the workspace whole.
     NSLayoutConstraint* playbackBottom_;  // Otherwise: playback keeps the bottom edge.
@@ -343,8 +351,10 @@ bool buttons_under(const TopMessage& m) {
     NSLayoutConstraint* latencySlot_;     // (gain_note_texts()).
     NSTextField* gainNoteField_;
     NSTextField* latencyNoteField_;
-    std::array<CGFloat, workspaces.size()> scrolled_; // Each workspace's scroll position,
-    std::array<NSView*, workspaces.size()> focused_;  // and the control it had focused.
+    // Each workspace's scroll position (-1: not shown yet) and the control it
+    // had focused; the last for Response with Speakers beside it.
+    std::array<CGFloat, workspaces.size() + 1> scrolled_;
+    std::array<NSView*, workspaces.size() + 1> focused_;
     NSScrollView* scroll_; // The problems area's explanation, scrolling past its height.
     NSLayoutConstraint* scrollHeight_;
     NSStackView* audio_; // The Audio facts' rows, rebuilt when they change.
@@ -444,7 +454,8 @@ bool buttons_under(const TopMessage& m) {
         return nil;
     building_ = YES;
     widths_.start(inner);
-    scrolled_.fill(0);
+    scrolled_.fill(-1);
+    chosen_ = chosen_workspace();
     focused_.fill(nil);
     watch_.enable(false); // Start with the first window attachment.
     _pasteboard = [NSPasteboard generalPasteboard];
@@ -836,10 +847,8 @@ bool buttons_under(const TopMessage& m) {
         segment = std::max(
             segment,
             ceil([name sizeWithAttributes:@{NSFontAttributeName : _workspaceBar.font}].width));
-    for (NSInteger i = 0; i < _workspaceBar.segmentCount; ++i) {
-        [_workspaceBar setWidth:segment + symbol_size + 20 forSegment:i];
-        [_workspaceBar setImageScaling:NSImageScaleProportionallyDown forSegment:i];
-    }
+    segmentWide_ = segment + symbol_size + 20;
+    [self sizeSegments];
     NSTextField* show = label(body_font(), [NSColor labelColor]);
     show.stringValue = @(words::show);
     show.selectable = NO;
@@ -849,6 +858,19 @@ bool buttons_under(const TopMessage& m) {
     [bar addView:_workspaceBar inGravity:NSStackViewGravityCenter];
     widths_.view(bar, inner);
     bar_ = bar;
+    // EDGE-2: the box at the end of its line, outside the stack, so that the
+    // bar stays in the middle and ticking it moves nothing under the pointer.
+    _besideButton = [NSButton checkboxWithTitle:@(beside_title(true).c_str())
+                                         target:self
+                                         action:@selector(besideToggled:)];
+    _besideButton.toolTip = @(beside_help);
+    _besideButton.hidden = YES;
+    _besideButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [bar addSubview:_besideButton];
+    [NSLayoutConstraint activateConstraints:@[
+        [_besideButton.trailingAnchor constraintEqualToAnchor:bar.trailingAnchor],
+        [_besideButton.centerYAnchor constraintEqualToAnchor:_workspaceBar.centerYAnchor],
+    ]];
     // PLUG-110: above the problem, so one coming or going moves the bar not
     // at all.
     [stack_ insertArrangedSubview:bar atIndex:2];
@@ -918,6 +940,9 @@ bool buttons_under(const TopMessage& m) {
     _responseWorkspace.heightChanged = ^{
       [weakView fit];
     };
+    _responseWorkspace.speakerChanged = ^{
+      [weakView responseSpeakerChanged];
+    };
     [workspaces_ addArrangedSubview:_responseWorkspace];
 
     // Speakers (PLUG-10, PLUG-102, EDGE-20): the outputs with their levels
@@ -932,7 +957,14 @@ bool buttons_under(const TopMessage& m) {
     _speakersWorkspace.clearPeaks = ^{
       [weakView clearPeaks:nil];
     };
-    [workspaces_ addArrangedSubview:_speakersWorkspace];
+    [workspaceDocument_ addSubview:_speakersWorkspace];
+    speakersLeft_ =
+        [_speakersWorkspace.leadingAnchor constraintEqualToAnchor:workspaceDocument_.leadingAnchor];
+    [NSLayoutConstraint activateConstraints:@[
+        [_speakersWorkspace.topAnchor constraintEqualToAnchor:workspaceDocument_.topAnchor],
+        speakersLeft_,
+    ]];
+    speakersLeast_ = _speakersWorkspace.leastWidth;
 
     // Details: which instance this is, Host and signal, and the folded
     // Technical details. The problem is in the problems area only.
@@ -1072,7 +1104,7 @@ bool buttons_under(const TopMessage& m) {
             widths_.prose_text(value); // The notes under Gain and beside Latency.
     [self setContentWidth:opening_width - 2 * margin];
 
-    [self selectWorkspace:chosen_workspace()];
+    [self updateWorkspaces];
     [self refresh];
     // PLUG-110: the opening size, now that the least height can be measured.
     // A size the screen or the least height limits is not the user's, so
@@ -1161,11 +1193,14 @@ bool buttons_under(const TopMessage& m) {
     // EDGE-20: Speakers' list stands in the plot's place, its rows all in
     // view where there is room. It keeps its height here, as a list made
     // taller for a moment would lose the place the reader scrolled it to.
+    // Beside Response (EDGE-2) it has its own height, set below.
     const BOOL speakers = !_speakersWorkspace.hidden;
+    const BOOL list = speakers && !plot;
     const CGFloat rows = speakers ? _speakersWorkspace.naturalListHeight : 0;
-    [workspaces_ layoutSubtreeIfNeeded];
-    const CGFloat workspace = ceil(workspaces_.fittingSize.height) +
-                              (speakers ? rows - _speakersWorkspace.listHeight : 0);
+    [workspaceDocument_ layoutSubtreeIfNeeded];
+    const CGFloat workspace =
+        list ? ceil(_speakersWorkspace.fittingSize.height) + rows - _speakersWorkspace.listHeight
+             : ceil(workspaces_.fittingSize.height);
     const CGFloat playback = [self playbackHeight];
     const auto response = _responseWorkspace.content;
     const BOOL drawn = plot && response.message.empty();
@@ -1176,7 +1211,8 @@ bool buttons_under(const TopMessage& m) {
                        .scale = 1,
                        .top = top,
                        .message = messageCount_,
-                       .workspace = static_cast<std::size_t>(_workspaceBar.selectedSegment),
+                       .workspace = static_cast<std::size_t>(showing_.workspace),
+                       .beside = showing_.beside,
                        .filter = plot && !response.nothing,
                        .drawn = drawn == YES,
                        .view = static_cast<int>(response.view),
@@ -1202,20 +1238,22 @@ bool buttons_under(const TopMessage& m) {
                                  .workspace = workspace,
                                  .plot = plot ? plot_height : rows,
                                  .plot_least = plot ? least_plot_height(response) : least_plot,
-                                 .list = speakers == YES,
+                                 .list = list == YES,
                                  .playback = playback,
                                  .held = held ? &*laid_ : nullptr,
                                  .refill = refill == YES});
     scrollHeight_.constant = explained ? floor(f.explanation) : 0;
     if (plot)
         _responseWorkspace.plotHeight = floor(f.plot);
-    else if (speakers)
+    else if (list)
         _speakersWorkspace.listHeight = floor(f.plot);
+    if (plot && f.forced)
+        [self fitSpeakersBeside:0];
     // Playback keeps the bottom edge, or below the least the workspace is
     // whole and the body scrolls.
     if (f.forced) {
         playbackBottom_.active = NO;
-        workspaceHeight_.constant = ceil(f.content);
+        workspaceHeight_.constant = std::max<CGFloat>(ceil(f.content), [self workspaceNeeds]);
         workspaceHeight_.active = YES;
     } else {
         workspaceHeight_.active = NO;
@@ -1228,15 +1266,17 @@ bool buttons_under(const TopMessage& m) {
     // goes to the plot, while the workspace does not scroll, or to the list
     // while it does.
     if ((plot || rows > 0) && (!held || refill) && !f.forced && !f.workspace_scrolls()) {
-        [workspaces_ layoutSubtreeIfNeeded];
-        const CGFloat left =
-            NSHeight(workspaceScroll_.contentView.bounds) - ceil(workspaces_.fittingSize.height);
+        [workspaceDocument_ layoutSubtreeIfNeeded];
+        const CGFloat left = NSHeight(workspaceScroll_.contentView.bounds) -
+                             ceil((plot ? workspaces_ : _speakersWorkspace).fittingSize.height);
         if (!plot)
             _speakersWorkspace.listHeight =
                 std::min(std::max(_speakersWorkspace.listHeight + left, 0.0), rows);
         else if (_responseWorkspace.plotHeight + left >= least_plot_height(response))
             _responseWorkspace.plotHeight = _responseWorkspace.plotHeight + left;
     }
+    if (plot && !f.forced)
+        [self fitSpeakersBeside:NSHeight(workspaceScroll_.contentView.bounds)];
     [self sizeWorkspaceDocument];
     if (f.forced) {
         // The body as tall as what it holds, so all of it can be reached.
@@ -1255,12 +1295,34 @@ bool buttons_under(const TopMessage& m) {
     laidKey_ = key;
 }
 
+// EDGE-2: the list of the Speakers beside Response, in a workspace `room` high:
+// from the room alone, so that what Response opens or closes moves nothing in
+// Speakers (column_list_height()).
+- (void)fitSpeakersBeside:(CGFloat)room {
+    const CGFloat rows = _speakersWorkspace.naturalListHeight;
+    if (_speakersWorkspace.hidden || rows == 0)
+        return;
+    [_speakersWorkspace layoutSubtreeIfNeeded];
+    const CGFloat rest =
+        ceil(_speakersWorkspace.fittingSize.height) - _speakersWorkspace.listHeight;
+    _speakersWorkspace.listHeight = floor(column_list_height(room, rest, rows));
+}
+
+// The height of the workspaces shown, the taller of two side by side.
+- (CGFloat)workspaceNeeds {
+    [workspaceDocument_ layoutSubtreeIfNeeded];
+    CGFloat most = 0;
+    if (!_responseWorkspace.hidden || !_detailsWorkspace.hidden)
+        most = ceil(workspaces_.fittingSize.height);
+    if (!_speakersWorkspace.hidden)
+        most = std::max<CGFloat>(most, ceil(_speakersWorkspace.fittingSize.height));
+    return most;
+}
+
 // The workspace's document as tall as the workspace shown, at the place
 // the reader had (keepPlace:): a refresh never scrolls it.
 - (void)sizeWorkspaceDocument {
-    [workspaces_ layoutSubtreeIfNeeded];
-    [workspaceDocument_
-        setFrameSize:NSMakeSize(widths_.now(), ceil(workspaces_.fittingSize.height))];
+    [workspaceDocument_ setFrameSize:NSMakeSize(widths_.now(), [self workspaceNeeds])];
     [self keepPlace:workspaceScroll_];
     [self showCues];
 }
@@ -1369,10 +1431,29 @@ bool buttons_under(const TopMessage& m) {
     widths_.set(wide);
     [self measureSlot];
     [_comparisonRow setWidth:wide];
-    [_responseWorkspace setWidth:wide];
-    [_speakersWorkspace setWidth:wide];
+    [self setColumns];
     if (shown_)
         [self showAudio:shown_->audio];
+}
+
+// EDGE-2: Response's width and Speakers': the workspace's, or side by side
+// Speakers its least and Response the rest.
+- (void)setColumns {
+    const CGFloat wide = widths_.now();
+    const BOOL beside = [self shownNow].beside;
+    const CGFloat response = wide - (beside ? speakersLeast_ + layout::column_gap : 0);
+    [_responseWorkspace setWidth:response];
+    speakersLeft_.constant = beside ? response + layout::column_gap : 0;
+    _speakersWorkspace.beside = beside;
+    [_speakersWorkspace setWidth:beside ? speakersLeast_ : wide];
+}
+
+- (BOOL)besideFits {
+    return speakers_fit_beside(widths_.now(), speakersLeast_);
+}
+
+- (ShownWorkspaces)shownNow {
+    return shown_workspaces(chosen_, _responseWorkspace.speakersBeside, [self besideFits] == YES);
 }
 
 // PLUG-110: the slots of fixed height for the notes under Gain and Mix and
@@ -1431,7 +1512,12 @@ bool buttons_under(const TopMessage& m) {
         return;
     [self setContentWidth:window_width(size.width) - 2 * margin];
     [self fitTopLine:size.width];
+    // EDGE-2: the width where Speakers can stand beside Response was crossed.
+    const ShownWorkspaces was = showing_;
+    const BOOL changed = [self updateWorkspaces];
     [self fit];
+    if (changed)
+        [self restorePlaceFrom:was clicked:NO];
 }
 
 // PLUG-110: what of the top line a window `width` wide has room for, Bypass
@@ -1475,38 +1561,92 @@ bool buttons_under(const TopMessage& m) {
     write_response_preferences(file, p);
 }
 
-// PLUG-102: shows `workspace` and hides the others. EDGE-2: leaving
-// Response stops an analysis it started; showing it reads the analysis.
-// PLUG-110: each workspace keeps its scroll position and the control it had
-// focused; a control left focused in a workspace being hidden gives the
-// focus to the bar.
-- (void)selectWorkspace:(Workspace)workspace {
-    const auto at = std::ranges::find(workspaces, workspace);
-    if (at == workspaces.end())
-        return;
-    // The one shown until now (the bar has already moved on a click).
-    std::size_t before = workspaces.size();
-    for (std::size_t i = 0; i < workspaces.size(); ++i)
-        if (![self workspaceView:workspaces[i]].hidden)
-            before = i;
-    const std::size_t after = static_cast<std::size_t>(at - workspaces.begin());
-    if (before < workspaces.size() && before != after) {
-        NSView* leaving = [self workspaceView:workspaces[before]];
-        scrolled_[before] = NSMinY(workspaceScroll_.contentView.bounds);
-        focused_[before] = nil;
-        NSView* focus = [self focusedView];
-        if ([focus isDescendantOf:leaving]) {
-            focused_[before] = focus;
-            [self.window makeFirstResponder:_workspaceBar];
-        }
+// The segments' widths, which a change of their number forgets.
+- (void)sizeSegments {
+    for (NSInteger i = 0; i < _workspaceBar.segmentCount; ++i) {
+        [_workspaceBar setWidth:segmentWide_ forSegment:i];
+        [_workspaceBar setImageScaling:NSImageScaleProportionallyDown forSegment:i];
     }
-    _workspaceBar.selectedSegment = static_cast<NSInteger>(after);
-    const BOOL leaving = !_responseWorkspace.hidden && workspace != Workspace::response;
-    _responseWorkspace.hidden = workspace != Workspace::response;
-    _speakersWorkspace.hidden = workspace != Workspace::speakers;
-    _detailsWorkspace.hidden = workspace != Workspace::details;
+}
+
+// The bar's segment for `workspace`, or NSNotFound: Speakers has none while it
+// stands beside Response.
+- (NSInteger)segmentOf:(Workspace)workspace {
+    NSInteger at = 0;
+    for (const auto w : workspaces) {
+        if (w == Workspace::speakers && !showing_.speakers_offered) {
+            if (w == workspace)
+                break;
+            continue;
+        }
+        if (w == workspace)
+            return at;
+        ++at;
+    }
+    return NSNotFound;
+}
+
+// Where scrolled_ and focused_ keep what `shown` had.
+- (std::size_t)placeOf:(const ShownWorkspaces&)shown {
+    return shown.beside ? workspaces.size()
+                        : static_cast<std::size_t>(std::ranges::find(workspaces, shown.workspace) -
+                                                   workspaces.begin());
+}
+
+// PLUG-102: shows the workspaces the bar, the box beside it (EDGE-2) and the
+// window's width give now, and hides the others; returns whether they changed.
+// EDGE-2: leaving Response stops an analysis it started; showing it reads the
+// analysis. PLUG-110: each workspace keeps its scroll position and the control
+// it had focused; a control left focused in a workspace being hidden gives the
+// focus to the bar.
+- (BOOL)updateWorkspaces {
+    const ShownWorkspaces now = [self shownNow], was = showing_;
+    _besideButton.state =
+        _responseWorkspace.speakersBeside ? NSControlStateValueOn : NSControlStateValueOff;
+    const BOOL fits = [self besideFits];
+    if (!fits && !_besideButton.hidden && [self focusedView] == _besideButton)
+        [self.window makeFirstResponder:_workspaceBar];
+    _besideButton.hidden = !fits;
+    if (showingAny_ && now == was) {
+        _workspaceBar.selectedSegment = [self segmentOf:now.workspace];
+        return NO;
+    }
+    if (showingAny_) {
+        const std::size_t before = [self placeOf:was];
+        NSView* focus = [self focusedView];
+        const BOOL inSpeakers = [focus isDescendantOf:_speakersWorkspace];
+        const BOOL inside = inSpeakers || [focus isDescendantOf:[self workspaceView:was.workspace]];
+        if (before != [self placeOf:now]) {
+            scrolled_[before] = NSMinY(workspaceScroll_.contentView.bounds);
+            focused_[before] = inside ? focus : nil;
+        }
+        if (inside && !now.shows(inSpeakers ? Workspace::speakers : was.workspace))
+            [self.window makeFirstResponder:_workspaceBar];
+    }
+    showing_ = now;
+    showingAny_ = YES;
+    const NSInteger count =
+        static_cast<NSInteger>(workspaces.size()) - (now.speakers_offered ? 0 : 1);
+    if (_workspaceBar.segmentCount != count) {
+        _workspaceBar.segmentCount = count;
+        [self sizeSegments];
+        for (const auto workspace : workspaces)
+            if (const NSInteger at = [self segmentOf:workspace]; at != NSNotFound) {
+                [_workspaceBar setLabel:@(workspace_name(workspace, true)) forSegment:at];
+                [_workspaceBar setToolTip:nil forSegment:at];
+            }
+    }
+    _workspaceBar.selectedSegment = [self segmentOf:now.workspace];
+    const BOOL leaving = !_responseWorkspace.hidden && !now.shows(Workspace::response);
+    _responseWorkspace.hidden = !now.shows(Workspace::response);
+    _speakersWorkspace.hidden = !now.shows(Workspace::speakers);
+    _detailsWorkspace.hidden = !now.shows(Workspace::details);
+    [self setColumns];
     if (leaving && _responseStop)
         _responseStop();
+    // EDGE-2: Speakers comes beside what Response shows.
+    if (now.beside && !was.beside && was.workspace != Workspace::speakers)
+        [_responseWorkspace takeOutputShown];
     if (!_responseWorkspace.hidden)
         [self showResponse];
     if (shown_) {
@@ -1514,34 +1654,69 @@ bool buttons_under(const TopMessage& m) {
         // A solo is said there in Speakers itself (EDGE-20).
         [self showMessage:[self messageNow] announce:NO];
     }
+    return YES;
 }
 
-// The bar's segment, remembered for the library's session.
-- (void)showWorkspace:(NSInteger)segment {
-    if (segment < 0 || static_cast<std::size_t>(segment) >= workspaces.size())
-        return;
-    const auto index = static_cast<std::size_t>(segment);
-    const BOOL changed =
-        _workspaceBar.selectedSegment != segment || [self workspaceView:workspaces[index]].hidden;
-    chosen_workspace() = workspaces[index];
-    [self selectWorkspace:chosen_workspace()];
-    [self fit];
-    if (!changed)
-        return;
-    // Back where the reader left it, and with a click (not the keyboard,
-    // which is still choosing in the bar) the control they had focused.
-    NSClipView* clip = workspaceScroll_.contentView;
-    [clip scrollToPoint:[clip constrainBoundsRect:NSMakeRect(0, scrolled_[index],
-                                                             NSWidth(clip.bounds),
-                                                             NSHeight(clip.bounds))]
-                            .origin];
-    [workspaceScroll_ reflectScrolledClipView:clip];
-    if (workspaces[index] == Workspace::speakers)
+// After -fit: back where the reader left what is shown now, and `clicked` on
+// the bar (not with the keyboard, which is still choosing in it) to the control
+// they had focused; as a window widens, only from the bar, where the focus
+// waited.
+- (void)restorePlaceFrom:(const ShownWorkspaces&)was clicked:(BOOL)clicked {
+    const std::size_t place = [self placeOf:showing_];
+    if (place != [self placeOf:was]) {
+        NSClipView* clip = workspaceScroll_.contentView;
+        const CGFloat to = scrolled_[place] >= 0                 ? scrolled_[place]
+                           : was.workspace == showing_.workspace ? NSMinY(clip.bounds)
+                                                                 : 0;
+        [clip scrollToPoint:[clip constrainBoundsRect:NSMakeRect(0, to, NSWidth(clip.bounds),
+                                                                 NSHeight(clip.bounds))]
+                                .origin];
+        [workspaceScroll_ reflectScrolledClipView:clip];
+    }
+    if (!was.shows(Workspace::speakers) && showing_.shows(Workspace::speakers))
         [_speakersWorkspace revealSelected];
-    NSView* focus = focused_[index];
+    NSView* focus = place != [self placeOf:was] ? focused_[place] : nil;
     if (focus && focus.window == self.window && !focus.hiddenOrHasHiddenAncestor &&
-        NSApp.currentEvent.type != NSEventTypeKeyDown)
+        (clicked ? NSApp.currentEvent.type != NSEventTypeKeyDown
+                 : [self focusedView] == _workspaceBar))
         [self.window makeFirstResponder:focus];
+}
+
+// The workspace at `index`, remembered for the library's session.
+- (void)showWorkspace:(NSInteger)index {
+    if (index < 0 || static_cast<std::size_t>(index) >= workspaces.size())
+        return;
+    chosen_ = chosen_workspace() = workspaces[static_cast<std::size_t>(index)];
+    const ShownWorkspaces was = showing_;
+    const BOOL changed = [self updateWorkspaces];
+    [self fit];
+    if (changed)
+        [self restorePlaceFrom:was clicked:YES];
+}
+
+// EDGE-2: Speakers beside Response, or not.
+- (void)besideToggled:(NSButton*)box {
+    _responseWorkspace.speakersBeside = box.state == NSControlStateValueOn;
+    const ShownWorkspaces was = showing_;
+    const BOOL changed = [self updateWorkspaces];
+    [self fit];
+    if (changed)
+        [self restorePlaceFrom:was clicked:NO];
+}
+
+// Beside Response, Speakers shows the speaker Response does: an Input chosen
+// that does not reach the one selected shows another.
+- (void)followResponse {
+    const auto content = _responseWorkspace.content;
+    if (!content.legend.empty())
+        _responseWorkspace.output = content.output;
+}
+
+- (void)responseSpeakerChanged {
+    if (!showing_.beside)
+        return;
+    [self followResponse];
+    [self showSpeakers];
 }
 
 - (NSView*)workspaceView:(Workspace)workspace {
@@ -1557,7 +1732,9 @@ bool buttons_under(const TopMessage& m) {
 }
 
 - (void)workspaceChosen:(NSSegmentedControl*)bar {
-    [self showWorkspace:bar.selectedSegment];
+    for (std::size_t i = 0; i < workspaces.size(); ++i)
+        if ([self segmentOf:workspaces[i]] == bar.selectedSegment)
+            return [self showWorkspace:static_cast<NSInteger>(i)];
 }
 
 // The problems area's button carries out the fix (WindowAction).
@@ -1989,6 +2166,9 @@ bool buttons_under(const TopMessage& m) {
         return static_cast<double>(NAN);
     };
     const auto answer = _responseSource ? _responseSource() : convolver::ResponseAnalysis::Answer{};
+    // EDGE-2: with Speakers beside it, a new filter shows the row selected
+    // there, from an Input that reaches it.
+    _responseWorkspace.keepsOutput = showing_.beside;
     const BOOL changed = [_responseWorkspace showAnswer:answer
                                                  report:read_ ? &*read_ : nullptr
                                                    gain:value(ConvolverSettingKind::gain)
@@ -2104,9 +2284,25 @@ bool buttons_under(const TopMessage& m) {
                                                   open:!_speakersWorkspace.hidden];
     // The bar names the workspace Outputs while no output has a speaker's
     // name, after a sign while samples are over full scale or an output is
-    // muted; its segments are as wide as the longest, so nothing moves.
-    const NSInteger at = std::ranges::find(workspaces, Workspace::speakers) - workspaces.begin();
-    const auto tab = _speakersWorkspace.tab;
+    // muted, on Response's segment while Speakers has none; its segments are as
+    // wide as the longest, so nothing moves.
+    const auto& content = _speakersWorkspace.content;
+    const BOOL offered = showing_.speakers_offered;
+    [self setTab:offered || !shown_ || !content ? SpeakersTab{workspace_name(Workspace::response, true), {}}
+                                                : speakers_tab(*shown_, *content, true)
+             for:Workspace::response];
+    [self setTab:_speakersWorkspace.tab for:Workspace::speakers];
+    NSString* title = @(beside_title(content && content->named).c_str());
+    if (![_besideButton.title isEqualToString:title])
+        _besideButton.title = title;
+    if (changed)
+        [self fit];
+}
+
+- (void)setTab:(const SpeakersTab&)tab for:(Workspace)workspace {
+    const NSInteger at = [self segmentOf:workspace];
+    if (at == NSNotFound)
+        return;
     NSString* name = [ns(tab.title) stringByReplacingOccurrencesOfString:@"\u26a0"
                                                               withString:@"\u26a0\ufe0e"];
     if (![[_workspaceBar labelForSegment:at] isEqualToString:name])
@@ -2115,14 +2311,13 @@ bool buttons_under(const TopMessage& m) {
     if (!(help == [_workspaceBar toolTipForSegment:at] ||
           [help isEqualToString:[_workspaceBar toolTipForSegment:at]]))
         [_workspaceBar setToolTip:help forSegment:at];
-    if (changed)
-        [self fit];
 }
 
 // An output selected in Speakers, for Response's legend too.
 - (void)speakerChosen:(std::size_t)output {
-    _responseWorkspace.output = output;
+    [_responseWorkspace speakerChosen:output];
     [self showSpeakers];
+    [self showResponse]; // Where it stands beside.
 }
 
 - (void)setOutputEdit:(ConvolverOutputEdit)edit {
