@@ -184,9 +184,21 @@ else to match.
    the report, with tests.
 2. The parameters and ports in VST3, the Audio Unit and LV2, with the identities
    list and the guides.
-3. The window on macOS, Windows and Linux, on the shared window branch after the
-   comparison work there.
+3. The window on macOS, Windows and Linux, on the same branch as the rest, which
+   waits for the release of the first weekend of January 2027.
 4. Host checks: long delays in REAPER and Ardour.
+
+**Long delays, 28 December 2026.** A linear-phase filter with a delay of one
+second, at 48 kHz on Linux, each host at Latency 1024 or 256:
+
+- **Ardour 9.11** compensated all of it in the VST3 and LV2 plug-ins, in a
+  reopened session's export too: worst error 4.7e-8. It is now a case of the
+  [Ardour test](../../develop/plugin-testing.md#ardour-headless).
+- **REAPER 7.86** followed the box while its audio ran: it showed 256, 48,256,
+  256 and 48,256 frames as the box went on, off and on. Rendered with an
+  untreated track beside it, the filter's middle was in time with that track,
+  within the 24-bit file's rounding (1.8e-7); with the box off it was one second
+  late.
 
 ## Measurements
 

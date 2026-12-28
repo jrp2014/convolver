@@ -10,6 +10,12 @@
   of 1.5.0 or earlier, and in the Audio Unit and LV2 plug-ins of those versions
   the reverb plays at its full level.
 
+## Done
+
+- [x] **EDGE-14 — Match the loudness of a reverb response, as an option.** 28
+  December 2026, PR #936
+  ([Match loudness](../docs/use/plugin-settings.md#match-loudness)).
+
 ## Decisions: Configuration and sound
 
 - **28 December 2026.** Match loudness, Width and Report filter delay

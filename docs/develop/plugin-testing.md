@@ -1344,9 +1344,15 @@ as the Latency menu. For each case:
    the restored plug-in reports, so a session saved at Latency 1024 plays in
    time) and with the whole tail.
 
+The last case in each format turns on **Report filter delay** (EDGE-13) for a
+linear-phase filter with a delay of its own of one second, at Latency 1024.
+Ardour must report 49,024 frames in both processes, and the export must have the
+middle of the filter in time with the take, and what comes before it earlier.
+
 On Ardour 9.11, built from source on Ubuntu 24.04 on 22 December 2026
 (HOST-25), every case passed, the worst error 5.17e-8 for LV2 and 5.68e-8
-for VST3. A failing comparison prints the shift at which the export matches
+for VST3; the case with a filter's own delay passed on 28 December 2026, the
+worst error 4.7e-8. A failing comparison prints the shift at which the export matches
 best and the region's position in the session file.
 
 The script gives the new track's route group as an empty

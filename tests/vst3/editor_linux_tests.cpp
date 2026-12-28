@@ -595,11 +595,11 @@ void scaled() {
         host.tells = kind != 1;
         host.refuses = kind == 2;
         const auto turn = [&] { host.turn(); };
-        Scripted script("hello\nshown 1120 560\ngate later\nshown 1200 620\n");
+        Scripted script("hello\nshown 1120 640\ngate later\nshown 1200 700\n");
         IPlugView* view = open(plug, host);
         require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
         script.wait([&] { return host.asked.size() == 1; }, "the view's request for a size", turn);
-        require(host.asked[0].getWidth() == 1120 && host.asked[0].getHeight() == 560,
+        require(host.asked[0].getWidth() == 1120 && host.asked[0].getHeight() == 640,
                 "the size the view asked the host for");
         ViewRect size;
         require(view->getSize(&size) == kResultOk, "getSize");
@@ -608,7 +608,7 @@ void scaled() {
             require(size.getWidth() == 560 && size.getHeight() == 620,
                     "the view took a size the host refused");
         else
-            require(size.getWidth() == 1120 && size.getHeight() == 560, "the view's size");
+            require(size.getWidth() == 1120 && size.getHeight() == 640, "the view's size");
         // What the window needs later is its least size, and never
         // resizes the host's window.
         script.open("later");
@@ -616,7 +616,7 @@ void scaled() {
             [&] {
                 ViewRect small(0, 0, 100, 50);
                 return view->checkSizeConstraint(&small) == kResultOk && small.getWidth() == 1200 &&
-                       small.getHeight() == 620;
+                       small.getHeight() == 700;
             },
             "the least size to follow the program", turn);
         require(host.asked.size() == 1, "the view asked the host for a size a second time");
