@@ -157,7 +157,7 @@ void among_eight() {
     for (int i = 0; i < 6; ++i)
         w->beside(state(level(.5f)), "/music/more" + std::to_string(i) + ".wav");
     require(w->bank().slots.size() == max_bank_slots && in(w->bank(), A).source == "more0.wav" &&
-                w->bank().playing == C && w->bank().partner == 7,
+                w->bank().playing == C && w->bank().partner == 7u,
             "eight");
     const auto full = w->saved();
     bool refused = false;

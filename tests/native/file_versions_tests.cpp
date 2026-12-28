@@ -364,6 +364,14 @@ void the_version_chosen_last() {
         require(same_configuration(*w->filter().filter(), chosen), what + ": what the slot plays");
         // Removed beside A, the other version has its place there.
         asks(A);
+        // The other may be there too, and a restore leaves it.
+        const auto& head = w->filter().comparison();
+        const auto shown = *head.partner, hidden = *head.hidden_version();
+        w->does(Do::compare, hidden);
+        w->load(decode_host_state(encode_host_state(s.view())), Kind::restore);
+        require(w->filter().slot().letter == A && head.partner == hidden,
+                what + ": a restore changed what A is compared with");
+        w->does(Do::compare, shown);
         w->does(Do::remove, *w->filter().comparison().partner);
         w->settled();
         require(w->bank().playing == A && w->bank().partner == B && !w->bank().before &&

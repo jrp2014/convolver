@@ -408,7 +408,13 @@ struct HostProcessor::Impl {
     }
     // Control side: the slot each place stands for (HostPlayback::slot), three
     // bits a place, so that a filter given another slot plays on where it is.
+    // Above them, a bit for each place the host may ask for: one word, so that
+    // what the host asks for is looked up in one state of both.
     std::atomic<std::uint32_t> slot_map{076543210};
+    static constexpr unsigned offered_at = 3 * places;
+    static std::uint32_t slot_word(std::uint32_t map, unsigned offered) noexcept {
+        return map | offered << offered_at;
+    }
     static std::size_t slot_in(std::uint32_t map, std::size_t place) noexcept {
         return map >> 3 * place & 7;
     }
@@ -437,11 +443,10 @@ struct HostProcessor::Impl {
         return offered_then >> place & 1 ? std::optional(place) : std::nullopt;
     }
     // Control side: remove() empties the place of what was published before
-    // this number. Which places are then filled, which of those can play, and
-    // which the host may ask for, a bit each.
+    // this number. Which places are then filled, and which of those can play, a
+    // bit each.
     std::array<std::atomic<std::uint64_t>, places> removed_below{};
     std::atomic<unsigned> filled, playable;
-    std::atomic<unsigned> offered{0};
     // Odd while the control side holds what it took back from `pending`
     // (take_back()), until the rest of it is pending again.
     std::atomic<std::uint64_t> handing{0};
@@ -1246,6 +1251,22 @@ struct HostProcessor::Impl {
                                              std::memory_order_relaxed));
         return next;
     }
+    // Any thread: asks for the filter in `slot`, if it can play and, for the
+    // host, is one it may choose. A load may give the slot another place
+    // meanwhile (keep()), and is then followed there: its own request came
+    // before this one, so this one decides.
+    bool select(std::size_t slot, bool host) noexcept {
+        for (;;) {
+            const auto word = slot_map.load(std::memory_order_acquire);
+            const auto place = place_in(word, slot);
+            if ((host && !(word >> (offered_at + place) & 1)) ||
+                !(playable.load(std::memory_order_acquire) >> place & 1))
+                return false;
+            request(place, no_place, 0);
+            if (place_for(slot) == place)
+                return true;
+        }
+    }
     // Control side: takes back what the audio thread has not taken yet and
     // frees what of it is for the places `gone`. The rest is returned, to be
     // pending again before `handing` is made even.
@@ -1374,7 +1395,7 @@ struct HostProcessor::Impl {
         const auto with = next < places ? next : to_compare();
         // First, so that select() on another thread refuses them.
         playable.fetch_and(~gone);
-        offered.fetch_and(~gone);
+        slot_map.fetch_and(~slot_word(0, gone));
         filled.fetch_and(~gone);
         // Asked for from now on, not when the audio thread finds the place
         // empty: another filter may have it by then, to be heard when asked.
@@ -2509,8 +2530,8 @@ void HostProcessor::publish(Replacement&& r) noexcept {
             first.for_all = first.settings || first.unknown_settings;
             // What the host chose while this was prepared stands.
             const auto since = impl_->chosen_since(data.asked, data.slot_map, data.offered);
-            impl_->slot_map.store(data.slot_map, std::memory_order_release);
-            impl_->offered.store(data.offered, std::memory_order_release);
+            impl_->slot_map.store(Impl::slot_word(data.slot_map, data.offered),
+                                  std::memory_order_release);
             if (!since)
                 chooses = impl_->request(data.plays, data.beside, Impl::brought_choice);
             else if (*since != Impl::place_of(impl_->choice.load(std::memory_order_relaxed)))
@@ -2548,21 +2569,13 @@ bool HostProcessor::remove(std::size_t slot) noexcept {
     return slot < max_bank_slots && impl_->remove(1U << impl_->place_for(slot));
 }
 bool HostProcessor::select(std::size_t slot) noexcept {
-    if (slot >= max_bank_slots)
-        return false;
-    const auto place = impl_->place_for(slot);
-    if (!(impl_->playable.load(std::memory_order_acquire) >> place & 1))
-        return false;
-    impl_->request(place, Impl::no_place, 0);
-    return true;
+    return slot < max_bank_slots && impl_->select(slot, false);
 }
 void HostProcessor::pause(std::size_t frames) noexcept {
     impl_->pause_asked.store(frames, std::memory_order_release);
 }
 bool HostProcessor::host_select(std::size_t slot) noexcept {
-    return slot < max_bank_slots &&
-           (impl_->offered.load(std::memory_order_acquire) >> impl_->place_for(slot) & 1) &&
-           select(slot);
+    return slot < max_bank_slots && impl_->select(slot, true);
 }
 std::uint64_t HostProcessor::requests() const noexcept {
     return Impl::number_of(impl_->choice.load(std::memory_order_acquire));
@@ -2645,7 +2658,7 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
     std::array<Impl::Kept, max_bank_slots> found{};
     std::size_t count = 0;
     unsigned filled = 0, offered = 0;
-    auto map = impl_->slot_map.load(std::memory_order_relaxed);
+    auto map = impl_->slot_map.load(std::memory_order_relaxed) & (Impl::slot_word(0, 1) - 1);
     const bool all = Impl::each_of(p, [&](const HostPlayback& one) {
         const auto place = impl_->held(one);
         if (!place || one.slot >= max_bank_slots || (filled >> *place & 1))
@@ -2694,8 +2707,7 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
     if (p.partner)
         set_match_levels(p.match_levels);
     const bool pairs = beside < Impl::places && beside != impl_->to_compare();
-    impl_->slot_map.store(map, std::memory_order_release);
-    impl_->offered.store(offered, std::memory_order_release);
+    impl_->slot_map.store(Impl::slot_word(map, offered), std::memory_order_release);
     if (switches || (!since && pairs))
         impl_->request(plays, since ? Impl::no_place : beside, 0);
     impl_->remove(~filled, plays); // The filter left takes over if it did not play.

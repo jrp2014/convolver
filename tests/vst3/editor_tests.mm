@@ -2856,7 +2856,6 @@ void file_versions(const std::filesystem::path& picture) {
 
     // Beside another filter, which waits, the two are of one slot.
     require(c.load_file(session.one.string()), "versions: the first again");
-    session.beside("two.wav", 4);
     settle();
     save(16, 7);
     require(session.held().versions && session.held().others.size() == 1 &&

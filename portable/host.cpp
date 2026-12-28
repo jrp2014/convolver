@@ -1118,6 +1118,10 @@ HostFilter::restored_version(const HostState& state, const std::optional<HostLay
             next->before_chosen = before;
             next->playing = held(state.bank->playing);
             next->partner = held(*state.bank->partner);
+            // Either of the two may be beside another that plays, and stays.
+            if (next->partner == kept && !comparison_.is_version(held_.slot.letter) &&
+                comparison_.is_version(*comparison_.partner))
+                next->partner = comparison_.partner;
             if (versions() && next->playing == kept) // Which are still compared.
                 next->partner = before ? comparison_.now : slot;
             return next;
