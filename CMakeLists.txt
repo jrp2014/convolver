@@ -119,6 +119,10 @@ endfunction()
 # folder's last add_test and set_tests_properties. A test that sets
 # CONVOLVER_LOG through ENVIRONMENT or ENVIRONMENT_MODIFICATION stops the
 # configuration.
+# CI-82: vst3.lifecycle and au.lifecycle open tens of thousands of instances,
+# and on macOS writing each log line took most of their time. They read none
+# of it, so their log file is off (an empty CONVOLVER_LOG); the lines are still
+# composed. Windows cannot hold an empty variable, so there they write the file.
 function(convolver_test_logs)
     if(ARGN)
         set(tests ${ARGN})
@@ -133,8 +137,11 @@ function(convolver_test_logs)
                     "convolver_test_logs() gives each test its own log and recent-filters.txt (CI-76)")
             endif()
         endforeach()
-        set_property(TEST ${test} APPEND PROPERTY ENVIRONMENT
-            "CONVOLVER_LOG=${CMAKE_CURRENT_BINARY_DIR}/test-logs/${test}/convolver-tests.log")
+        set(log "${CMAKE_CURRENT_BINARY_DIR}/test-logs/${test}/convolver-tests.log")
+        if(test MATCHES "^(vst3|au)\\.lifecycle$" AND NOT WIN32)
+            set(log "")
+        endif()
+        set_property(TEST ${test} APPEND PROPERTY ENVIRONMENT "CONVOLVER_LOG=${log}")
     endforeach()
 endfunction()
 # PLUG-7: lifecycle sequences are enumerated up to this many operations after

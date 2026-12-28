@@ -229,6 +229,11 @@ settings are read from the state the check has already saved.
 A failure prints the sequence, for example
 `start state-A play state-empty file-refused listen`, and the check that
 failed; `lifecycle::parse` turns it into a fixed regression.
+CTest runs `vst3.lifecycle` and `au.lifecycle` with the
+[Convolver log's](../use/plugin-status.md#the-convolver-log) file off, except
+on Windows, since writing it took most of their time on macOS (CI-82). To see
+the log of a failed sequence, run the test's program yourself with
+`CONVOLVER_LOG` set to a file.
 
 | Test | Driver | Operations beyond loading state, playing, bypass, reset, stop, start and reopen |
 | --- | --- | --- |

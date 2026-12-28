@@ -59,7 +59,6 @@ and what only a person can check afterwards joins the
 | Group | Items | What is taken together | Starts |
 | --- | --- | --- | --- |
 | Diagnostics report split | **PLUG-104** | `host_report.cpp`'s assembly, Audio Unit codec and text apart, with every byte and word unchanged | Now, and before the window groups below, which add to the report |
-| Tests and CI | **CI-114**, **CI-85**, **CI-82**, **TEST-33**, the version 7 fixture of **EDGE-20** | The last duplicated release rules; what the portable scope saves, then fewer macOS minutes; a slow Audio Unit test that names its stage; a project saved by 1.5.0 with speaker settings in `tests/upgrade/` | Now. jrp decides on CI-85's result |
 | Linux window's comparison | **EDGE-4** (Linux part) | Switch between two filters, match them and keep one, in both window programs | Now. Auto-Reload's Before and Now follow with the group below |
 | Streaming player | **EDGE-21** | Two filters and the switch between them on `convolver-stream`'s control channel, and its Windows transport | Now. Built from source only, so nothing published changes |
 | Linux window in pluginval | **TEST-32** | pluginval's editor tests on Linux CI | Now |
@@ -125,7 +124,7 @@ Cosmetic deduplication stays frozen (jrp, 26 December 2026).
 | Item | What remains | Waits for |
 | --- | --- | --- |
 | **HOST-2** | CLAP adapter (#766) | EDGE-4 and EDGE-20 to settle the window and shared model |
-| **TEST-7**, **TEST-9**, **TEST-13**, **TEST-28**, **TEST-31** | Nothing to do unless one comes back: a 32-bit Windows window test's exit, 32-bit VSTHost's silent time limit, Ardour 9.11's startup crashes, Linux `vst3.editor` stopped at its time limit, a slow call in macOS `vst3.load_timing` | Close at the end of March 2027 if none recurs with its new diagnostics |
+| **TEST-7**, **TEST-9**, **TEST-13**, **TEST-28**, **TEST-31**, **TEST-33** | Nothing to do unless one comes back: a 32-bit Windows window test's exit, 32-bit VSTHost's silent time limit, Ardour 9.11's startup crashes, Linux `vst3.editor` stopped at its time limit, a slow call in macOS `vst3.load_timing`, an Audio Unit window test with no result | Close at the end of March 2027 if none recurs with its new diagnostics |
 
 ### Parked
 
@@ -279,10 +278,9 @@ and preserves its
   built in the macOS and Windows windows; the Linux window has the settings in
   words, **Reset All Alignment…** and the box
   ([design](docs/project/plans/2026-12-26-outputs-panel.md)). **Remains:**
-  **Save Aligned Copy…**, an input peak/clip indicator, the full panel in the
+  **Save Aligned Copy…**, an input peak/clip indicator and the full panel in the
   Linux window (with step 5 of its
-  [plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps)), and a saved
-  version 7 project in `tests/upgrade/` from the first release that writes one.
+  [plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps)).
 - [ ] **EDGE-2 — Finish the filter display.** `--inspect --response` and
   both windows' Response views are built. **Remains:** Speakers beside
   Response where both fit (decision 21), multi-speaker annotations in wider
@@ -353,20 +351,6 @@ plus active CI checks and passive flake watches.
 - [ ] **PLUG-104 — Report assembly, codec and text apart.** Separate
   `host_report.cpp`'s report assembly, Audio Unit byte codec and text
   formatting with audio, state and messages unchanged.
-- [ ] **CI-85 — Check what the portable pull request scope saves.** Compare
-  macOS runner-minutes and post-merge platform failures of the weeks since
-  CI-84 (6 December 2026) with those before, so that jrp can keep, widen or
-  drop the scope.
-- [ ] **CI-82 — Spend fewer macOS runner-minutes.** Once CI-85 has measured
-  the portable scope, profile and trim macOS CTest runtime (starting with
-  `native.kernel_divergence`) without losing coverage.
-- [ ] **CI-114 — One place for GitHub API calls and release policy.**
-  The API calls (#875), the parser bugs and the two `main()`s (#905) are done.
-  **Remains:** the macOS deployment target, written in `CMakeLists.txt` and
-  three files of `scripts/release/`, and the image patterns of `ci_scope.py`
-  and `package_docs.py`: the second misses an image with a title or a space
-  before its address, the first cuts a quoted address at the other kind of
-  quote. **Done when** each has one home, with tests of those cases.
 - [ ] **TEST-7 — Watch: 32-bit Windows `vst3.editor` exit `0xc0000409`.**
   Seen once on `main` (22 December 2026); test now logs step, listener start
   time and `std::terminate`. Close if not seen again by the end of March 2027.
@@ -398,14 +382,14 @@ plus active CI checks and passive flake watches.
   ([evidence](https://github.com/jrp2014/convolver/pull/892#issuecomment-8128552371)).
   jrp keeps the limits. Look further if the slow call comes back at the same
   point; close if not seen again by the end of March 2027.
-- [ ] **TEST-33 — A slow Audio Unit window test that names its stage.** On
+- [ ] **TEST-33 — Watch: an Audio Unit window test with no result.** On
   `main` at `89f13b5` (28 December 2026) the `au` job's
   `tests/au/remote_view.swift` ended out of process with "no result within 90
   seconds" ([the job](https://github.com/jrp2014/convolver/actions/runs/52191887981/job/161393463642));
-  the next commit passed. The log cannot tell whether macOS did not make the
-  unit or did not give its view, so the cause is not known. **Done when** the
-  test names the stage it waits in; then a watch like those above, closed if
-  not seen again by the end of March 2027.
+  the next commit passed. The log could not tell whether macOS did not make
+  the unit or did not give its view, so the cause is not known; the test now
+  names the stage it waits in and says when its main thread is blocked. Close
+  if not seen again by the end of March 2027.
 
 ## Documented limitations
 
