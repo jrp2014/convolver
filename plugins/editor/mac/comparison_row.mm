@@ -284,8 +284,13 @@ void show_button(NSButton* button, const BlindButton& b) {
     }
     if (focused)
         next = content.sides[0].plays ? _playButtons[1] : _playButtons[0];
-    if (next)
+    if (next) {
+        // A stack view takes a hidden button out of the window, and puts one
+        // that shows again back when it is laid out: only then can it have the
+        // focus.
+        [self layoutSubtreeIfNeeded];
         [window makeFirstResponder:next];
+    }
 }
 
 - (void)playClicked:(NSButton*)button {
