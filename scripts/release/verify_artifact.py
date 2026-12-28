@@ -13,6 +13,7 @@ from pathlib import Path
 from contract import (
     libsndfile_licence_problems,
     load_policy,
+    macos_target,
     platform_policy,
     sha256,
     used_dependencies,
@@ -324,8 +325,11 @@ def inspect_binary(path, candidate, policy, also=()):
         minimum = re.findall(r'\bminos (\S+)', loads) or re.findall(
             r'cmd LC_VERSION_MIN_MACOSX\s+cmdsize \d+\s+version (\S+)', loads
         )
-        if not minimum or any(tuple(map(int, v.split('.'))) > (15, 0, 0) for v in minimum):
-            raise ValueError('macOS binary exceeds the 15.0 deployment target')
+        target = macos_target()
+        # Two or three numbers each: 15.0 and 15.0.0 are the same version.
+        highest = (*map(int, target.split('.')), 0)
+        if not minimum or any(tuple(map(int, v.split('.'))) > highest for v in minimum):
+            raise ValueError(f'macOS binary exceeds the {target} deployment target')
         record['minimum_os'] = minimum
     elif system == 'Linux':
         headers = output(['readelf', '-h', str(path)])

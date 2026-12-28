@@ -555,7 +555,10 @@ class Classification(unittest.TestCase):
             ([refused.replace('refused\n```', 'refuses\n```'), refused], True),  # A changed quoted message.
             ([refused.replace('refused-', 'executable-'), refused], True),  # Now expected to work.
             ([image.replace('logo.png', 'mark.png'), image], True),  # Another image file.
-            ([image.replace('(images/logo.png)', '(<images/logo.png>)'), image], True),  # package_docs reads <>.
+            # CI-114: another way of writing the same address, as package_docs reads them.
+            ([image.replace('(images/logo.png)', '( <images/logo.png> "A title")'), image], False),
+            (['<img src="images/it\'s.png">\n', '<img src="images/its.png">\n'], True),  # Cut at no other quote.
+            (['<img src="images/it\'s.png">\n', '<img src="images/it\'d.png">\n'], True),
             ([example + example, example], True),  # One example more.
             (['<!-- executable-example -->\nNo block.\n', '<!-- executable-example -->\n'], False),
             (['<!-- executable-example -->\nNo block.\n', 'No block.\n'], True),  # A marker removed.

@@ -118,7 +118,7 @@ import urllib.parse
 from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from helpers import GitError, git, github, step_outputs
+from helpers import GitError, git, github, image_files, step_outputs
 
 # Pages whose commands the examples.first_use CTest entry runs as written
 # (tests/plugins/fixtures.py DOCUMENTED), and the archive and records that the
@@ -155,19 +155,16 @@ COMMANDED = ('README.md', 'examples/first-use/README.md', 'docs/use/first-filter
 FIRST_USE = re.compile(r'<!-- first-use-example -->\s*```sh\n(.*?)\n```', re.DOTALL)
 GUIDES = 'docs/use/'
 EXAMPLE = re.compile(r'<!-- (?:executable|refused)-example -->')
-IMAGE = re.compile(r'!\[|<img\s')
 # What the candidates' documentation check runs from a guide: each marked
 # example's kind, its command and, for a refused one, the message it quotes
-# (tests/release/documentation_examples.py reads them the same way); and
-# each image's file, which the package must hold (CI-81).
+# (tests/release/documentation_examples.py reads them the same way). The
+# image files, which the package must hold (CI-81), come from
+# helpers.image_files, as package_docs.py's do.
 EXAMPLE_BLOCK = re.compile(
     r'<!-- (executable|refused)-example -->\s*```sh\n(.*?)\n[ \t]*```'
     r'(?:(?:(?!<!--|```).)*?```text\n(.*?)\n[ \t]*```)?',
     re.DOTALL,
 )
-# Each image's destination as written, angle brackets included, since
-# package_docs reads it so.
-IMAGE_FILE = re.compile(r'!\[[^\]]*\]\(\s*([^)\s]+)|<img\s[^>]*?src\s*=\s*["\']([^"\']+)')
 
 # Portable code (CI-84, jrp, 6 December 2026): sources and tests that every
 # platform builds the same way, apart from small platform branches. A ready
@@ -697,8 +694,8 @@ def shown(text):
 def images(text):
     """The image files a guide shows, as written, and how many of its images
     the packaging check could not read (CI-81)."""
-    files = {first or second for first, second in IMAGE_FILE.findall(text)}
-    return files, len(IMAGE.findall(text)) - len(IMAGE_FILE.findall(text))
+    files, unread = image_files(text)
+    return set(files), unread
 
 
 def other_guides_images(path):

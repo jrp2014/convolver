@@ -23,7 +23,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 OBJECTS = 'objects'
-RECORD_NAMES = ('manifest.json', 'lv2.json', 'au.json', 'reaper.json')
+# A project someone saved in a release's smoke test, and one saved with
+# settings for the speakers (EDGE-20), so that a release can have both.
+REAPER_RECORD_NAMES = ('reaper.json', 'reaper-speakers.json')
+RECORD_NAMES = ('manifest.json', 'lv2.json', 'au.json', *REAPER_RECORD_NAMES)
 
 
 def sha256_bytes(data):

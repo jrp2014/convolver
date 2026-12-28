@@ -19,7 +19,8 @@ may change the samples within that bound.
 A folder's lv2.json, where a release shipped the LV2 plug-in, lists LV2
 state that release saved through lilv; each is restored as a host reopens a
 session, ports included, and must reproduce the release's own render.
-A folder's reaper.json lists REAPER projects saved with the release; each
+A folder's reaper.json and reaper-speakers.json (EDGE-20: with settings for
+the speakers) list REAPER projects saved with the release; each
 project's Convolver component state is taken out of it, wrapped in a
 .vstpreset and restored through this build's VST3 plug-in, and must
 reproduce the release's own render of that state (vst3 checks).
@@ -563,8 +564,9 @@ def main(argv=None):
                         continue
                     if failure:
                         failures.append(failure)
-            reaper_path = folder / 'reaper.json'
-            if args.vst3_render and args.vst3_bundle and reaper_path.is_file():
+            for reaper_path in (folder / name for name in store.REAPER_RECORD_NAMES):
+                if not (args.vst3_render and args.vst3_bundle and reaper_path.is_file()):
+                    continue
                 reaper_record = json.loads(reaper_path.read_text(encoding='utf-8'))
                 failures += check_files(folder, reaper_record, verified_objects)
                 for case in reaper_record['cases']:

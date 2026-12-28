@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
 import candidate  # noqa: E402
-from contract import sha256  # noqa: E402
+from contract import macos_target, sha256  # noqa: E402
 
 
 class PhaseTests(unittest.TestCase):
@@ -103,16 +103,17 @@ class PhaseTests(unittest.TestCase):
         policy = {'channel': 'production', 'dependencies': {}}
         platform = {'formats': ['vst3'], 'backend': 'FFTW', 'architecture': 'x86_64'}
         command = candidate.configure_command(
-            'cmake', Path('src'), Path('build'), Path('sdk'), Path('prefix'), Path('deps'), policy, platform
+            'cmake', ROOT, Path('build'), Path('sdk'), Path('prefix'), Path('deps'), policy, platform
         )
         self.assertIn('-DCONVOLVER_RELEASE_CHANNEL=production', command)
+        self.assertIn('-DCMAKE_OSX_DEPLOYMENT_TARGET=' + macos_target(ROOT), command)  # CI-114.
         # VST3-13: the window programs are built only for a platform whose
         # policy ships them.
         window = '-DCONVOLVER_BUILD_LINUX_WINDOW=ON'
         self.assertNotIn(window, command)
         with_programs = dict(platform, window_programs={'convolver-window-qt6': ['libQt6Widgets.so.6']})
         command = candidate.configure_command(
-            'cmake', Path('src'), Path('build'), Path('sdk'), Path('prefix'), Path('deps'), policy, with_programs
+            'cmake', ROOT, Path('build'), Path('sdk'), Path('prefix'), Path('deps'), policy, with_programs
         )
         self.assertIn(window, command)
 

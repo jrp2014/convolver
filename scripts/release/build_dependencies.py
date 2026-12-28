@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 import resolve
-from contract import PLUGIN_FORMATS, load_policy, used_dependencies, with_records
+from contract import PLUGIN_FORMATS, load_policy, macos_target, used_dependencies, with_records
 from sources import unpack_dependencies
 
 
@@ -58,11 +58,22 @@ def windows_platform(architecture):
 
 
 def build(
-    policy, cache, work, cmake='cmake', *, fetch=False, architecture=None, backend='FFTW', formats=('vst3',), jobs=None
+    policy,
+    cache,
+    work,
+    cmake='cmake',
+    *,
+    fetch=False,
+    architecture=None,
+    backend='FFTW',
+    formats=('vst3',),
+    jobs=None,
+    target=None,
 ):
     """Only the dependencies of the given plug-in formats are unpacked and their
     notices shipped; FFTW only when the FFT backend is FFTW. `jobs` limits the
-    parallel build (default: every CPU)."""
+    parallel build (default: every CPU). `target` is the oldest macOS to build
+    for, macos_target() of the source they are for (default: this checkout)."""
     work = work.resolve()
     source = work / 'sources'
     source.mkdir(parents=True, exist_ok=True)
@@ -80,7 +91,7 @@ def build(
     ]
     generator = []
     if platform.system() == 'Darwin':
-        common += ['-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0']
+        common += ['-DCMAKE_OSX_DEPLOYMENT_TARGET=' + (target or macos_target())]
         if architecture:
             common += ['-DCMAKE_OSX_ARCHITECTURES=' + architecture]
     elif platform.system() == 'Windows' and architecture:

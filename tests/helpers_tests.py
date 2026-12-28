@@ -178,5 +178,45 @@ class VersionTests(unittest.TestCase):
                 self.assertIsNone(helpers.version_tuple(text))
 
 
+class ImageFilesTests(unittest.TestCase):
+    """CI-114: one reading of the images a page shows, for the packages'
+    guides and CI's scope."""
+
+    def test_each_form_gives_its_address(self):
+        for text, address in (
+            ('![a](images/x.png)', 'images/x.png'),
+            ('![two\nlines](images/x.png)', 'images/x.png'),
+            ('![a]( images/x.png )', 'images/x.png'),  # Spaces round the address.
+            ('![a](images/x.png "A title")', 'images/x.png'),
+            ('![a](images/x.png \'A "title" (of a kind)\')', 'images/x.png'),
+            ('![a](images/x.png (A title))', 'images/x.png'),
+            ('![a](<images/two words.png>)', 'images/two words.png'),
+            ('![a](images/x_(2).png)', 'images/x_(2).png'),
+            ('<img src="images/x.png">', 'images/x.png'),
+            ("<img\n  alt='a' src = 'images/x.png' width=\"9\">", 'images/x.png'),
+            # An address goes on to its own kind of quote, not to the other.
+            ('<img src="images/it\'s.png">', "images/it's.png"),
+            ("<img src='images/a\"b.png'>", 'images/a"b.png'),
+            ('<img data-src="images/y.png" src="images/x.png">', 'images/x.png'),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(helpers.image_files('Prose. ' + text + ' More.'), ([address], 0))
+
+    def test_an_image_it_cannot_read_is_counted(self):
+        for text in (
+            '![a][reference]',
+            '![a](images/x.png "no end)',
+            '![a](two words.png)',
+            '<img src=images/x.png>',
+            '<img alt="no source">',
+            '<img data-src="images/y.png">',
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(helpers.image_files('![b](b.png)\n' + text), (['b.png'], 1))
+
+    def test_links_are_not_images(self):
+        self.assertEqual(helpers.image_files('[a](images/x.png) and `src="y.png"`'), ([], 0))
+
+
 if __name__ == '__main__':
     unittest.main()
