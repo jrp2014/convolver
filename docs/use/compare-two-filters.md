@@ -103,7 +103,7 @@ and the strip stay the same as you switch: only the solid line changes hands.
 Knowing which filter plays changes what you hear. On macOS and Windows,
 **Start Blind Test**, at the end of the line that asks which you prefer, calls
 the two filters **1** and **2** at random and hides everything that would tell
-you which is which: names, levels and the Response plot.
+you which is which: names, the levels in **Speakers** and the Response plot.
 
 1. Click **Start Blind Test**. If Match levels is off, choose **Match** in the
    question that comes first, because a level difference is the easiest tell.
@@ -124,7 +124,8 @@ One round says little: with no difference to hear, you would still choose the
 same filter half the time. Five or more that agree say much more.
 
 - Match timing is on during the test, because a jump in time would tell the two
-  apart. Reveal puts Match timing and Match levels back as they were.
+  apart. Reveal puts Match timing and Match levels back as they were, and a
+  project saved meanwhile holds them as they were.
 - The answers are not saved or logged. Choosing another filter, or opening a
   project, ends the test without them.
 - A file you save again meanwhile is read after Reveal, not during the test.
@@ -237,7 +238,8 @@ save.
 | `The filters Convolver compares have changed` | Other filters were loaded, by the host for example, while the menu or a box was open. Look at the window and choose again |
 | **Remove** is dimmed for a filter | The other could not play alone: the item says why. Remove that one instead, or choose another |
 | **Start Blind Test** is dimmed | Hold the pointer over it for the reason: one of the filters cannot play here, for example, or they are more than 2 seconds apart |
-| `Click Reveal first` during a blind test | Nothing else can change the two filters until the test ends. Click **Reveal** |
+| `Click Reveal first` during a blind test | Match levels, names and the rest wait until the test ends. Click **Reveal** |
+| `A file could not be loaded: click Reveal to see why` during a blind test | Both filters still play and you can go on. The reason would name a filter, so it waits for Reveal |
 | `Keep one of the versions first` when you choose a file to compare with | Convolver holds two filters at most, and Before and Now are two. Keep one, then choose the file |
 | The filter plays quieter than its Gain after you removed the other | The difference takes Gain below its lowest value. **Clear Matching** in the menu ends it, and asks first if the filter would then play louder |
 

@@ -1943,6 +1943,7 @@ void Editor::create_controls() {
     c_.levels = make(L"BUTTON", L"Match levels", WS_TABSTOP | BS_AUTOCHECKBOX, win::match_levels);
     screen_readers_.describe(c_.levels, wide(match_levels_help()));
     c_.timing = make(L"BUTTON", L"Match timing", WS_TABSTOP | BS_AUTOCHECKBOX, win::match_timing);
+    c_.start = make(L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON, win::compare_blind_start);
     for (int i = 0; i < 2; ++i) {
         const auto side = static_cast<std::size_t>(i);
         c_.play[side] =
@@ -1955,7 +1956,6 @@ void Editor::create_controls() {
         c_.keep[side] =
             make(L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON, win::compare_keep_first + i);
     }
-    c_.start = make(L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON, win::compare_blind_start);
     for (std::size_t i = 0; i < c_.rounds.size(); ++i)
         c_.rounds[i] = make(L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON,
                             win::compare_blind_first + static_cast<int>(i));

@@ -1177,7 +1177,13 @@ these details:
   beside it ("was 2"). The line's tooltip has both. The line uses the letters, or
   Before and Now, where the names would not fit the least window.
 - A test cannot start where one of the filters cannot play, or with No filter
-  where it is not allowed; the button says why.
+  where it is not allowed; the button says why. The question about Match levels
+  has a Cancel button too.
+- The levels in Speakers are hidden as well, because a filter with less bass
+  peaks lower even when it is as loud.
+- The tally lives with the plug-in, not the window, so closing the window loses
+  nothing. A project saved during a test holds Match levels and Match timing as
+  they were before it.
 - The value strings "Blind 1" and "Blind 2" come with host switching (step 4),
   which brings the parameter they are for. The window on Linux has no blind test
   yet.

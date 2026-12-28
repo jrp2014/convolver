@@ -72,6 +72,7 @@ ComparisonEdited holding(HostBank bank, std::string preset);
 // while HostFilter::blind() is there; why none can start; and what is wrong
 // during one, in words that hold whichever side it is about.
 Advice blind_refusal(const HostFilter& filter);
+Advice blind_stopped(const HostFilter& filter);
 Advice blind_trouble(const HostFilter& filter);
 ComparisonEdited blind_start(const HostFilter& filter, bool match_levels);
 ComparisonEdited blind_edited(const HostFilter& filter, const ComparisonEdit& edit);

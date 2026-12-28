@@ -2965,7 +2965,7 @@ void blind_comparison(const std::filesystem::path& picture) {
                 for (NSString* said in words)
                     for (NSString* told in @[
                              @"one.", @"two.", @"taps", @"matched", @"Playing A", @"Play A",
-                             @"Play B"
+                             @"Play B", @"dBFS"
                          ])
                         require(![said containsString:told],
                                 "blind: " + when + ", it says: " + text(said));

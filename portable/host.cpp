@@ -723,13 +723,16 @@ HostSnapshot HostFilter::snapshot(const HostSettings& now, std::size_t inputs) c
         // EDGE-4 (jrp, 26 December 2026): the version that plays alone, as it
         // is heard.
         auto alone = std::make_shared<HostBank>();
-        const auto both = bank();
+        auto both = std::make_shared<HostBank>(*bank());
+        if (blind_)
+            blind_->put_back(*both);
         alone->slots.push_back(
             *std::ranges::find(both->slots, held_.slot.letter, &HostSlot::letter));
         auto& slot = alone->slots.front();
         alone->playing = slot.letter = *comparison_.before;
         alone->delays_known = slot.delay_ms != 0;
-        const auto level = levels(now, inputs ? inputs : held_.chosen.filter->input_channels)[0];
+        const auto level = levels(now, inputs ? inputs : held_.chosen.filter->input_channels,
+                                  both->match_levels)[0];
         slot.offset_db = level.offset_db + level.match_db;
         if (storable_preset_name(slot.name))
             saved.preset_name = std::exchange(slot.name, {});
@@ -740,9 +743,12 @@ HostSnapshot HostFilter::snapshot(const HostSettings& now, std::size_t inputs) c
             saved.validated = saved.list = slot.list;
         else
             saved.validated = saved.configuration = slot.filter;
-    } else if (in_a_bank())
-        saved.validated = saved.bank = bank();
-    else if (held_.list)
+    } else if (in_a_bank()) {
+        auto held = std::make_shared<HostBank>(*bank());
+        if (blind_) // As if it had ended: a project says nothing of it.
+            blind_->put_back(*held);
+        saved.validated = saved.bank = std::move(held);
+    } else if (held_.list)
         saved.validated = saved.list = held_.list;
     else
         saved.validated = saved.configuration = held_.chosen.filter;
@@ -842,6 +848,8 @@ HostFilter::restored_version(const HostState& state, const std::optional<HostLay
     const auto& held = playing ? held_ : *partner_;
     const double offset = slot ? slot->offset_db : 0, delay = slot ? slot->delay_ms : 0;
     auto next = std::make_shared<HostBank>(*bank());
+    if (blind_)
+        blind_->put_back(*next);
     // As loud and as late as it was saved, or it is no longer this comparison.
     const auto as_loud = [&](bool matched) {
         const auto level = levels(state.settings.value_or(HostSettings{}),
@@ -927,10 +935,8 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
     file.preset = storable_preset_name(state.preset_name) ? state.preset_name : std::string();
     s.source = slot_source_name(filter_file_name(file));
     auto head = comparison_;
-    if (blind_) { // Which ends here.
-        head.match_levels = blind_->match_levels;
-        head.match_timing = blind_->match_timing;
-    }
+    if (blind_) // Which ends here.
+        blind_->put_back(head);
     if (ends) {
         head = {};
         head.playing = s.letter;
@@ -1907,6 +1913,12 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         blind_.reset();
     if (!request.reloaded)
         revealed_.reset();
+    else if (revealed_) // The version read now was in no round.
+        std::ranges::replace(revealed_->letters,
+                             versions() && held_.slot.letter == *comparison_.before
+                                 ? partner_->slot.letter
+                                 : held_.slot.letter,
+                             HostRevealed::replaced);
     // Two versions of a file are a comparison the window has not shown.
     if (!ours && (!request.reloaded || (comparison_.before && !compared_versions)))
         ++filters_number_;
@@ -1935,6 +1947,11 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             counting->hold_fault_signal(failure_shown());
         return change;
     }
+    count_afresh(counting);
+    return change;
+}
+
+void HostFilter::count_afresh(HostProcessor* counting) noexcept {
     faults_ = {};
     if (counting) {
         // Held first, so the audio side never shows Fault over a restored
@@ -1947,7 +1964,6 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     } else {
         cleared_ = observed_; // faults() counts on from what observe() last saw.
     }
-    return change;
 }
 
 void HostFilter::reject(HostFailureKind kind, Advice why, HostRequest request,
@@ -2497,26 +2513,31 @@ HostStatus host_status_value(const HostFilter& filter, bool host_known, bool byp
 namespace {
 // During a blind comparison: no mismatch or silence of one side alone.
 HostStatus blind_status(const HostFilter& filter, bool host_known, bool bypassed) noexcept {
-    if (filter.shown_failure() || !filter.partner_unsuited().empty())
-        return filter.rejection() || !filter.waits_for_settings() ? HostStatus::load_failed
-                                                                  : HostStatus::mismatch;
+    if (!blind_stopped(filter).empty())
+        return !filter.partner_unsuited().empty() || filter.kept_unsuited()
+                   ? HostStatus::mismatch
+                   : HostStatus::load_failed;
     const auto status = host_status_value(filter, host_known, bypassed);
     return status == HostStatus::mismatch ? HostStatus::active : status;
 }
 std::string blind_status_text(const HostFilter& filter, HostStatus status) {
+    if (const auto stopped = blind_stopped(filter); !stopped.empty())
+        return "Blind comparison: " + stopped.problem + ". " + stopped.fix;
     switch (status) {
-    case HostStatus::load_failed:
-    case HostStatus::mismatch:
-        return "Blind comparison: " + blind_trouble(filter).problem + ". Click Reveal to see why.";
     case HostStatus::fault:
         return "Blind comparison: audio fault: " + short_fault(filter.faults());
     case HostStatus::bypassed:
         return "Blind comparison: Bypass is on.";
     case HostStatus::unchecked:
         return "Blind comparison: waiting for audio settings from the host.";
-    default:
-        return filter.slot().letter == filter.blind()->letters[0] ? "Blind comparison: 1 plays."
-                                                                  : "Blind comparison: 2 plays.";
+    default: { // A file refused meanwhile leaves both playing.
+        std::string text = filter.slot().letter == filter.blind()->letters[0]
+                               ? "Blind comparison: 1 plays."
+                               : "Blind comparison: 2 plays.";
+        if (status == HostStatus::load_failed)
+            text += " A file could not be loaded: click Reveal to see why.";
+        return text;
+    }
     }
 }
 } // namespace

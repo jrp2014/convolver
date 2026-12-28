@@ -608,7 +608,9 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   Mix settings, the encoded report must be the same whichever filter is called 1.
   4000 draws must be even and independent of the one before, to six standard
   deviations; the silence between rounds must be as long whether or not the side
-  changes; and the settings, the tally, trouble during a test and what ends one.
+  changes; the meters, the faults and what the host is told must begin alike in
+  every round; and the settings, what a project saves meanwhile, the tally, a
+  refused file, trouble during a test and what ends one.
 - `native.replacement`: a filter replaced during playback (EDGE-4), against
   processors that were never interrupted, one for each filter, joined by the
   crossfade where the design puts it; it prints the worst error. The wait's

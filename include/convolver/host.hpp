@@ -211,11 +211,16 @@ struct HostBlind {
     std::array<std::uint32_t, 2> preferred{};        // How often each was, in letter order.
     bool answered = false;                           // This round has ended.
     bool match_levels = false, match_timing = false; // As they were before it.
+    // The two settings as they were, as the test ends or a state is saved.
+    void put_back(HostBankHead&) const noexcept;
+    void put_back(HostBank&) const noexcept;
     bool operator==(const HostBlind&) const = default;
 };
 // What Reveal says of one: a line short enough for a window, the whole of it with
-// the filters' names, and which slots its last round called 1 and 2.
+// the filters' names, and which slots its last round called 1 and 2, `replaced`
+// once a file read again took the place of one.
 struct HostRevealed {
+    static constexpr std::uint32_t replaced = UINT32_MAX;
     std::string line{}, whole{};
     std::array<std::uint32_t, 2> letters{};
     bool operator==(const HostRevealed&) const = default;
@@ -948,6 +953,9 @@ struct HostMeters {
     // EDGE-4: HostProcessor::waiting_frames(): the filter loaded last is not
     // heard yet, and the one before plays on.
     std::optional<std::size_t> waiting;
+    // EDGE-4: during a blind comparison, whose filters the levels would tell
+    // apart: `outputs` and `waiting` are empty.
+    bool hidden = false;
     // The output with the highest peak (the first of equals; 0 with none),
     // and the samples over full scale on every output.
     std::size_t loudest() const noexcept {
@@ -1182,9 +1190,11 @@ class HostFilter {
     const std::optional<HostRevealed>& revealed() const noexcept {
         return revealed_;
     }
-    // After an edit was accepted.
+    // After an edit was accepted. A round's meters and faults start afresh in
+    // `counting`, whether or not another filter plays.
     void set_blind(const HostBlind& blind) noexcept;
     void reveal(HostRevealed) noexcept;
+    void count_afresh(HostProcessor* counting) noexcept;
     // Another once filters have come that a window may not have shown yet: any
     // accepted load but the user's own edits and a file read again; and once a
     // blind comparison or a round of it begins or ends.

@@ -370,6 +370,8 @@ HostInstance::Compared HostInstance::edit_comparison(const ComparisonEdit& edit,
         return done;
     }
     blind();
+    if (next.pause) // A new round tells nothing of the change that began it.
+        filter.count_afresh(host());
     auto settings = done.installed->change.settings.value_or(chosen);
     log_accepted(*done.installed, now, HostRequestKind::edited, settings, bypassed);
     return done;

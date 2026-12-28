@@ -5141,7 +5141,7 @@ void blind_comparison(const fs::path& picture) {
                 words.push_back(tip_text(shown, control));
             for (const auto& said : words)
                 for (const wchar_t* told : {L"one", L"two.", L"taps", L"matched", L"Playing A",
-                                            L"Play A", L"Play B", L"Now", L"Reload"})
+                                            L"Play A", L"Play B", L"Now", L"Reload", L"dBFS"})
                     require(said.find(told) == std::wstring::npos ||
                                 said.find(L"One of the two") != std::wstring::npos,
                             "blind: " + when + ", it says: " + utf8(said));

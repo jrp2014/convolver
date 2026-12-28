@@ -1022,7 +1022,7 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
         side.none = no_filter(slot);
         side.title = std::move(titles[i]);
         if (const auto& r = filter.revealed())
-            side.was = slot.letter == r->letters[0] ? 1 : 2;
+            side.was = slot.letter == r->letters[0] ? 1 : slot.letter == r->letters[1] ? 2 : 0;
         side.plays = i == 0;
         side.reference = slot.reference;
         side.silent = !levels[i].level_db;

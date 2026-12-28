@@ -75,7 +75,10 @@ std::string told(Window& w, bool bypassed) {
     r.filter_saved_name.clear();
     r.comparison.filters = 0;
     require(decode_report(encode_report(r)) == r, "as bytes");
-    return encode_report(r);
+    auto m = *w.core.meters();
+    m.processing = {}; // By the clock: never the same twice.
+    require(m.hidden && decode_meters(encode_meters(m)) == m, "the levels as bytes");
+    return encode_report(r) + encode_meters(m);
 }
 void require_hidden(Window& w, const std::string& what) {
     does(w, Do::blind_start, 0, true);
@@ -172,6 +175,7 @@ void hidden() {
 // What the window shows, and what Reveal says.
 void rounds() {
     const auto w = two();
+    require(!w->core.meters()->hidden && w->core.meters()->outputs.size() == 2, "the levels");
     require(w->compared().blind_refused.empty(), "it can start");
     does(*w, Do::blind_start, 0, true);
     require(w->heard() == 0 && w->compared().sides[0].plays && !w->compared().sides[1].plays,
@@ -206,6 +210,8 @@ void rounds() {
     does(*w, Do::blind_reveal);
     const auto c = w->compared();
     require(!c.blind && c.active, "it is over");
+    require(!w->core.meters()->hidden && w->core.meters()->outputs.size() == 2,
+            "the levels are back");
     require(c.revealed == "You preferred A in 3 of 5 rounds and B in 1, with no preference in 1.",
             c.revealed);
     require(c.sides[0].was == (last.letters[0] == A ? 1 : 2) &&
@@ -269,6 +275,30 @@ void draws() {
     require(std::abs(first - count / 2) < within && std::abs(changed - count / 2) < within,
             "of " + std::to_string(count) + " draws " + std::to_string(first) +
                 " had A first and " + std::to_string(changed) + " changed it");
+}
+
+// Nothing that begins with a round tells whether the side changed behind it:
+// the levels and the processing time are measured from there, a fault is
+// forgotten, and the host is told, each time.
+void begins_alike() {
+    const auto w = two();
+    does(*w, Do::blind_start, 0, true);
+    std::array<bool, 2> seen{};
+    for (int i = 0; i < 200 && !(seen[0] && seen[1]); ++i) {
+        w->settled();
+        const auto playing = w->filter().slot().letter;
+        does(*w, Do::blind_no_preference);
+        w->core.host()->refuse_call();
+        w->core.observe_faults();
+        require(w->report().status.status == HostStatus::fault, "no fault");
+        const auto done = w->edit(Do::blind_again);
+        require(done.installed.has_value(), "the host is not told");
+        const auto m = *w->core.meters();
+        require(m.frames == 0 && m.processing.calls == 0, "measured since the round before");
+        require(w->report().status.text == "Blind comparison: 1 plays.", w->report().status.text);
+        seen[w->filter().slot().letter == playing ? 0 : 1] = true;
+    }
+    require(seen[0] && seen[1], "200 rounds were drawn alike");
 }
 
 // The silence lasts as long whether or not the side changes behind it.
@@ -391,6 +421,97 @@ void saved_again() {
     does(*w, Do::blind_reveal);
     require(watched() == files.at(w->filter().slot().letter), "not watched again");
 }
+// What a project saves during a test is what it held before.
+void saved_meanwhile() {
+    for (const bool versions : {false, true}) {
+        const auto w = std::make_unique<Window>();
+        w->load(state(level(.5f)), saved_at(1'766'750'400));
+        w->settled();
+        if (versions) {
+            auto again = saved_at(1'766'750'460);
+            again.reloaded = again.followed = true;
+            w->load(state(level(.25f, 48000, 480)), again);
+        } else {
+            w->beside(state(level(.25f, 48000, 480)), "/music/reference.wav");
+        }
+        w->settled();
+        w->does(Do::match_levels, 0, false);
+        const auto before = [&] {
+            if (w->filter().slot().letter != A)
+                does(*w, Do::play, A);
+            auto a = w->saved();
+            does(*w, Do::play, B);
+            return std::array{a, w->saved()};
+        }();
+        does(*w, Do::blind_start, 0, true);
+        require(w->filter().comparison().match_levels && w->filter().comparison().match_timing,
+                "during the test");
+        require(w->saved() == before.at(w->filter().slot().letter), "saved with the test's own");
+        // Undone to there, the comparison goes on as it was before the test.
+        w->load(decode_host_state(w->saved()), Kind::restore);
+        require(!w->filter().blind() && w->filter().partner() &&
+                    !w->filter().comparison().match_levels &&
+                    !w->filter().comparison().match_timing && w->filter().versions() == versions,
+                versions ? "undone, two versions" : "undone");
+    }
+}
+// A file refused, before the test or during it, stops neither filter.
+void refused_file() {
+    const auto w = std::make_unique<Window>();
+    w->load(state(level(.5f)), saved_at(1'766'750'400));
+    w->settled();
+    auto again = saved_at(1'766'750'460);
+    again.reloaded = again.followed = true;
+    w->load(state(level(.25f)), again);
+    w->settled();
+    auto broken = saved_at(1'766'750'520);
+    broken.reloaded = broken.followed = true;
+    try {
+        w->load(state(level(.5f, 44100)), broken);
+        require(false, "a version for another rate was taken");
+    } catch (const std::invalid_argument&) {
+        w->core.refuse(false);
+    }
+    require(w->filter().rejection() && w->compared().blind_refused.empty(), "it can start");
+    does(*w, Do::blind_start, 0, true);
+    const auto says = [&](const char* plays) {
+        const auto r = w->report();
+        require(r.status.text == std::string("Blind comparison: ") + plays +
+                                     " A file could not be loaded: click Reveal to see why." &&
+                    r.problem == "A file could not be loaded.",
+                r.status.text + " | " + r.problem);
+    };
+    says("1 plays.");
+    does(*w, Do::play, 1);
+    says("2 plays.");
+    does(*w, Do::blind_prefer);
+    does(*w, Do::blind_again);
+    says("1 plays.");
+    does(*w, Do::blind_reveal);
+    require(w->filter().rejection() && w->compared().revealed.starts_with("You preferred "),
+            "what was refused is told again");
+}
+// A version read after Reveal was neither 1 nor 2.
+void replaced_after() {
+    const auto w = std::make_unique<Window>();
+    w->load(state(level(.5f)), saved_at(1'766'750'400));
+    w->settled();
+    for (const std::int64_t minute : {1, 2}) {
+        auto again = saved_at(1'766'750'400 + 60 * minute);
+        again.reloaded = again.followed = true;
+        w->load(state(level(minute == 1 ? .25f : .125f)), again);
+        w->settled();
+        if (minute == 1) {
+            does(*w, Do::blind_start, 0, true);
+            does(*w, Do::blind_prefer);
+            does(*w, Do::blind_reveal);
+            require(w->compared().sides[0].was + w->compared().sides[1].was == 3, "after Reveal");
+        }
+    }
+    const auto c = w->compared();
+    require(c.versions && c.sides[0].was != 0 && c.sides[1].was == 0 && !c.revealed.empty(),
+            "the version read since was " + std::to_string(c.sides[1].was));
+}
 // Trouble during a test names neither filter, and Reveal still ends it.
 void trouble() {
     const auto w = two();
@@ -406,6 +527,8 @@ void trouble() {
                 report.problem == "A file could not be loaded." &&
                 report.fix == "Click Reveal to see why.",
             report.status.text + " | " + report.problem);
+    does(*w, Do::play, 1); // Both play on.
+    require(w->compared().sides[1].plays, "2 does not play");
     does(*w, Do::blind_reveal);
     require(!w->filter().blind(), "Reveal ended it");
 
@@ -439,10 +562,14 @@ int main(int argc, char** argv) {
                                                        {"rounds", rounds},
                                                        {"one_round", one_round},
                                                        {"draws", draws},
+                                                       {"begins_alike", begins_alike},
                                                        {"silence", silence},
                                                        {"put_back", put_back},
                                                        {"ended", ended},
                                                        {"saved_again", saved_again},
+                                                       {"saved_meanwhile", saved_meanwhile},
+                                                       {"refused_file", refused_file},
+                                                       {"replaced_after", replaced_after},
                                                        {"trouble", trouble},
                                                        {"refused", refused}},
                                                       argc, argv);

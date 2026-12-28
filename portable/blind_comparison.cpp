@@ -27,16 +27,29 @@ void play(HostBank& bank, std::uint32_t letter) {
 }
 } // namespace
 
+void HostBlind::put_back(HostBankHead& head) const noexcept {
+    head.delays_known = head.delays_known && head.match_timing == match_timing;
+    head.match_levels = match_levels;
+    head.match_timing = match_timing;
+}
+void HostBlind::put_back(HostBank& bank) const noexcept {
+    put_back(static_cast<HostBankHead&>(bank));
+    if (!bank.delays_known)
+        for (auto& slot : bank.slots) {
+            slot.delay_ms = 0;
+            slot.entry = 0;
+        }
+}
+
 Advice blind_refusal(const HostFilter& filter) {
     const auto* other = filter.partner();
     if (!other)
         return {.problem = "there is only one filter", .fix = "Choose another to compare it with."};
-    // A file refused before is forgotten as the test starts.
-    if (filter.shown_failure() && !filter.rejection())
-        return {.problem = "a filter does not suit the host's settings",
-                .fix = "Compare two that do."};
     if (auto why = filter.partner_unsuited(); !why.empty())
         return why;
+    if (!blind_stopped(filter).empty())
+        return {.problem = "a filter does not suit the host's settings",
+                .fix = "Compare two that do."};
     const auto none = [](const HostSlotHead& s) { return s.kind == HostSlotHead::Kind::no_filter; };
     if (none(filter.slot()) || none(*other))
         if (auto why = filter.no_filter_refusal(); !why.empty())
@@ -48,15 +61,21 @@ Advice blind_refusal(const HostFilter& filter) {
     return {};
 }
 
-Advice blind_trouble(const HostFilter& filter) {
-    const char* problem = filter.rejection() ? "a file could not be loaded"
-                          : !filter.partner_unsuited().empty() || filter.waits_for_settings()
-                              ? "a filter does not suit the host's settings now"
-                          : filter.shown_failure() ? "Convolver could not start"
-                                                   : nullptr;
-    if (!problem)
+Advice blind_stopped(const HostFilter& filter) {
+    const bool unsuited = !filter.partner_unsuited().empty();
+    if (!unsuited && (filter.plays_suiting() || filter.waiting()))
         return {};
-    return {.problem = problem, .fix = "Click Reveal to see why."};
+    return {.problem = unsuited || filter.kept_unsuited()
+                           ? "a filter does not suit the host's settings now"
+                           : "Convolver could not start",
+            .fix = "Click Reveal to see why."};
+}
+Advice blind_trouble(const HostFilter& filter) {
+    if (auto why = blind_stopped(filter); !why.empty())
+        return why;
+    if (filter.rejection())
+        return {.problem = "a file could not be loaded", .fix = "Click Reveal to see why."};
+    return {};
 }
 
 ComparisonEdited blind_start(const HostFilter& filter, bool match_levels) {
@@ -147,7 +166,7 @@ ComparisonEdited blind_edited(const HostFilter& filter, const ComparisonEdit& ed
     case Kind::play: // By its number in this round.
         if (edit.letter >= blind.letters.size() || bank.playing == blind.letters[edit.letter])
             return {};
-        if (auto why = blind_trouble(filter); !why.empty())
+        if (auto why = blind_stopped(filter); !why.empty())
             return {.refused = std::move(why)};
         play(bank, blind.letters[edit.letter]);
         r = holding(std::move(bank), preset);
@@ -164,22 +183,19 @@ ComparisonEdited blind_edited(const HostFilter& filter, const ComparisonEdit& ed
     case Kind::blind_again:
         if (!blind.answered)
             return {};
-        if (auto why = blind_trouble(filter); !why.empty())
+        if (auto why = blind_stopped(filter); !why.empty())
             return {.refused = std::move(why)};
         blind.answered = false;
         blind.letters = drawn(bank);
+        // A load whether or not the side changes, so that what follows one,
+        // such as the host being told, never says which it was.
+        play(bank, blind.letters[0]);
+        r = holding(std::move(bank), preset);
         r.pause = true;
-        if (bank.playing != blind.letters[0]) {
-            play(bank, blind.letters[0]);
-            r = holding(std::move(bank), preset);
-            r.pause = true;
-        }
         break;
     case Kind::blind_reveal: {
         if (bank.match_levels != blind.match_levels || bank.match_timing != blind.match_timing) {
-            bank.delays_known = bank.delays_known && bank.match_timing == blind.match_timing;
-            bank.match_levels = blind.match_levels;
-            bank.match_timing = blind.match_timing;
+            blind.put_back(bank);
             r = holding(std::move(bank), preset);
         }
         r.revealed = revealed(filter, blind);

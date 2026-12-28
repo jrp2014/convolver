@@ -1531,15 +1531,23 @@ draws it.
     names a filter. `filter_identity` and `filter_saved_name` stay true, because
     the saved state needs them, and no window shows them. The report also names
     no file to watch, so a file saved again is read after Reveal.
-  - **Response is always hidden** until Reveal (`ResponseSource::hidden`).
+  - **Response is always hidden** until Reveal (`ResponseSource::hidden`), and so
+    are the levels: `HostInstance::meters()` gives none (`HostMeters::hidden`).
+  - **Every round begins alike.** Again loads the pair whether or not the side
+    changes, so the host is told each time, and the meters, the processing time
+    and the faults start afresh (`HostFilter::count_afresh()`).
   - `HostProcessor::pause()` fades to half a second of silence at the start of
     each round, whether or not the side changes behind it.
   - Every other edit is refused with "Click Reveal first." Loading another filter
-    ends the test. The Convolver log keeps the truth.
+    ends the test. A file refused before or during it stops nothing
+    (`blind_stopped()`), and its reason waits for Reveal. The Convolver log keeps
+    the truth.
   - Match timing is on during it, and Match levels if the user chose so. Reveal,
-    or a filter in place of one of the two, puts both back.
+    or a filter in place of one of the two, puts both back
+    (`HostBlind::put_back()`), and a state saved meanwhile holds them as they
+    were.
   - Reveal keeps its words (`HostRevealed`) until the next edit or load that is
-    not a file read again. The line fits the least window's width; the whole
+    not a file read again; a version read again carries no "was 1". The line fits the least window's width; the whole
     answer is its tooltip and what a screen reader is told.
 - **Response** draws both filters, each with what matches it, in level and
   time (`ResponseSource::playing`, `other`), and says how they differ
