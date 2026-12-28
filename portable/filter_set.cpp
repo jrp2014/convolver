@@ -686,13 +686,15 @@ FilterChoice choose_two(const std::string& one, const std::string& two,
                                       "outputs.");
     choice.answers = {{first, detail::pair_path({one, two})},
                       {second, detail::pair_path({two, one})}};
+    choice.preset = false;
     choice.path.clear();
     return choice;
 }
 // One file that says it is one side of a pair.
 FilterChoice choose_side(const std::string& path, const std::optional<HostLayout>& host,
                          const detail::SoundFiles& reader) {
-    FilterChoice choice{.path = path, .title = {}, .text = {}, .answers = {}, .refusal = {}};
+    FilterChoice choice;
+    choice.path = path;
     const auto name = name_of(path), other = detail::other_side(name);
     const auto made = header_of(path, reader);
     if (!made)

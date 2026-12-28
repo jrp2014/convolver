@@ -488,6 +488,12 @@ AlignedCopyMessage aligned_copy_refused(const Advice& why) {
     return {"No aligned copy was saved", detail::as_sentence(detail::advice_line(why)), {}};
 }
 
+AlignedCopyMessage files_refused(const Advice& why) {
+    auto title = detail::as_sentence(why.problem);
+    title.pop_back(); // Its full stop.
+    return {std::move(title), why.cause + " " + why.fix, {}};
+}
+
 AlignedCopyMessage aligned_copy_saved(const HostWindowFacts& facts, const std::string& path) {
     const auto name = file_name(path);
     AlignedCopyMessage message;

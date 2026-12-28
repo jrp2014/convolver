@@ -350,20 +350,25 @@ void print_heights(HWND shown, const std::string& when) {
     std::cout << '\n';
 }
 
-// A file dropped on the window from File Explorer.
-void drop(HWND view, const fs::path& file) {
-    const std::wstring path = file.wstring();
-    const std::size_t bytes = sizeof(DROPFILES) + (path.size() + 2) * sizeof(wchar_t);
+// Files dropped on the window from File Explorer.
+void drop(HWND view, const std::vector<fs::path>& dropped) {
+    std::wstring paths;
+    for (const auto& file : dropped)
+        paths += file.wstring() + L'\0';
+    const std::size_t bytes = sizeof(DROPFILES) + (paths.size() + 1) * sizeof(wchar_t);
     HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes);
     require(memory != nullptr, "drop memory");
     auto* files = static_cast<DROPFILES*>(GlobalLock(memory));
     files->pFiles = sizeof(DROPFILES);
     files->fWide = TRUE;
-    std::memcpy(reinterpret_cast<char*>(files) + sizeof(DROPFILES), path.c_str(),
-                path.size() * sizeof(wchar_t));
+    std::memcpy(reinterpret_cast<char*>(files) + sizeof(DROPFILES), paths.c_str(),
+                paths.size() * sizeof(wchar_t));
     GlobalUnlock(memory);
     SendMessageW(view, WM_DROPFILES, reinterpret_cast<WPARAM>(memory), 0); // The window frees it.
     pump();
+}
+void drop(HWND view, const fs::path& file) {
+    drop(view, std::vector{file});
 }
 
 std::wstring clipboard() {
@@ -1953,10 +1958,13 @@ void window(const fs::path& picture) {
     }
 
     // Tab moves from control to control, in reading order: Choose Filter,
-    // Bypass; the Gain row's Gain mode list, its trackbar and its box.
+    // Previous and Next (EDGE-19), Bypass; the Gain row's Gain mode list, its
+    // trackbar and its box.
     SetFocus(item(shown, win::choose));
-    SendMessageW(item(shown, win::choose), WM_KEYDOWN, VK_TAB, 0);
-    require(GetFocus() == item(shown, win::bypass), "Tab from Choose Filter");
+    for (const int id : {win::previous_step, win::next_step, win::bypass}) {
+        SendMessageW(GetFocus(), WM_KEYDOWN, VK_TAB, 0);
+        require(GetFocus() == item(shown, id), "Tab from Choose Filter to " + std::to_string(id));
+    }
     SetFocus(mode);
     SendMessageW(mode, WM_KEYDOWN, VK_TAB, 0);
     require(GetFocus() == gain, "Tab from Gain mode");
@@ -4880,7 +4888,7 @@ void file_versions(const fs::path& picture) {
 }
 
 // Answers the dialogs this thread shows, one after another: the file dialog
-// with the name it offers, a message with the button given. One with no answer
+// with the name it offers, or `typed`, a message with the button given. One with no answer
 // left closes the view `Closing::open`, as a host may. A dialog that stays
 // would hold the whole test, so it ends with what is on the screen.
 struct Dialogs {
@@ -4892,6 +4900,7 @@ struct Dialogs {
     }
     ~Dialogs() {
         KillTimer(nullptr, timer);
+        typed.clear();
     }
     Dialogs(const Dialogs&) = delete;
     Dialogs& operator=(const Dialogs&) = delete;
@@ -4924,8 +4933,21 @@ struct Dialogs {
         else if (seen.back().second == L"Convolver")
             PostMessageW(dialog, TDM_CLICK_BUTTON, static_cast<WPARAM>(answers[seen.size() - 1]),
                          0);
-        else
+        else {
+            if (!typed.empty())
+                EnumChildWindows(
+                    dialog,
+                    [](HWND window, LPARAM) -> BOOL {
+                        wchar_t kind[8] = {};
+                        GetClassNameW(window, kind, 8);
+                        if (std::wstring(kind) == L"Edit" && IsWindowVisible(window))
+                            SendMessageW(window, WM_SETTEXT, 0,
+                                         reinterpret_cast<LPARAM>(typed.c_str()));
+                        return TRUE;
+                    },
+                    0);
             PostMessageW(dialog, WM_COMMAND, IDOK, 0);
+        }
     }
     [[noreturn]] static void stuck() {
         std::cerr << "a dialog stayed for 30 s, after " << seen.size() << " of " << answers.size()
@@ -4949,6 +4971,7 @@ struct Dialogs {
     UINT_PTR timer = 0;
     static inline ULONGLONG since = 0; // When the last dialog came.
     static inline std::vector<int> answers;
+    static inline std::wstring typed;                              // In a file dialog's box.
     static inline std::vector<std::pair<HWND, std::wstring>> seen; // Each with its title.
 };
 
@@ -5039,6 +5062,213 @@ void aligned_copy(const fs::path& picture) {
     DestroyWindow(host);
     fs::remove(convolver::view::response_preferences_path(), ignored);
     session.close();
+}
+
+// EDGE-19: the ways of bringing filters in: stepping through a folder, a left
+// and a right file, and a folder of rates.
+void bringing_filters_in(const fs::path& picture) {
+    std::error_code ignored;
+    fs::remove(convolver::view::response_preferences_path(), ignored);
+    const auto folder = fs::absolute("vst3-window-imports");
+    fs::remove_all(folder, ignored);
+    const auto reverbs = folder / "Reverbs";
+    TwoFilters session(reverbs);
+    write_impulse_wav(reverbs / "other rate.wav", 44100, 2, 4800);
+    std::ofstream(reverbs / "three.wav") << "not a sound file";
+    require(convolver::forget_recent_files(), "imports: recent files");
+    IPlugView* view = session.c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "imports: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "imports: attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "imports: no window");
+    play(session.p, .25f, 4, 2); // The host has settled.
+    tick(shown, win::refresh_timer);
+    HWND previous = item(shown, win::previous_step), next = item(shown, win::next_step);
+    const auto name = [&] { return text(item(shown, win::filter_name)); };
+    const auto note = [&] { return text(item(shown, win::watch_note)); };
+    const auto says = [&](const std::string& what) {
+        return "imports: " + what + ": " + utf8(name()) + " | " + utf8(note()) + " | " +
+               utf8(text(item(shown, win::problem_headline))) + " | " + utf8(tip_text(shown, next));
+    };
+    const auto keep = [&](const char* part) {
+        play(session.p, .25f, 40, 2);
+        tick(shown, win::refresh_timer);
+        if (!picture.empty())
+            keep_picture(host, beside(picture, part));
+    };
+    const auto refused = [&](const wchar_t* headline) {
+        HWND shows = item(shown, win::problem_headline);
+        return IsWindowVisible(shows) && text(shows) == headline;
+    };
+
+    // Through the folder: what does not suit the track is passed over, a
+    // damaged file is not, and nothing on the top line moves.
+    const RECT next_at = own_rect(next), name_at = own_rect(item(shown, win::filter_name));
+    const RECT choose_at = own_rect(item(shown, win::choose));
+    require(IsWindowVisible(previous) && IsWindowEnabled(previous) && IsWindowEnabled(next) &&
+                own_rect(previous).left > choose_at.right &&
+                own_rect(previous).right == next_at.left && next_at.right < name_at.left &&
+                !tip_text(shown, previous).empty() && note() == L"Reloads when one.wav changes.",
+            says("the buttons"));
+    SetFocus(next);
+    click(next);
+    require(refused(L"Could not load “three.wav”.") && name() == L"one.wav",
+            says("a damaged file"));
+    click(next);
+    require(name() == L"two.wav" && note() == L"4 of 4 in Reverbs" &&
+                !IsWindowVisible(item(shown, win::problem_headline)) && GetFocus() == next &&
+                same_rect(own_rect(next), next_at) &&
+                same_rect(own_rect(item(shown, win::filter_name)), name_at),
+            says("past it"));
+    click(previous);
+    click(previous);
+    HWND noted = item(shown, win::watch_note);
+    require(name() == L"one.wav" && note() == L"1 of 4 in Reverbs · 1 skipped" &&
+                needs(noted).cx <= own_rect(noted).right - own_rect(noted).left &&
+                tip_text(shown, noted).find(L"other rate.wav: ") != std::wstring::npos,
+            says("back, past the one of another rate: " + utf8(tip_text(shown, noted))));
+    keep("-step");
+    require(convolver::recent_files().size() == 1, says("Recent Filters"));
+    {
+        const FilterMenu menu(shown);
+        std::vector<int> first;
+        for (const auto& each : menu.items)
+            first.push_back(each.id);
+        first.resize(4);
+        require(first == std::vector<int>{win::menu_choose, win::menu_folder, win::menu_previous,
+                                          win::menu_next} &&
+                    menu.items[2].enabled && menu.items[3].enabled &&
+                    menu.items[1].title == L"Choose Folder of Rates\u2026",
+                says("the menu"));
+    }
+    SendMessageW(shown, WM_COMMAND, win::menu_next, 0);
+    SendMessageW(shown, WM_COMMAND, win::menu_next, 0);
+    require(name() == L"two.wav", says("Next Filter File"));
+
+    // A left and a right file: both together, or one, with what to do asked
+    // where they leave it open. None of the answers is the default for which
+    // is the left side.
+    const auto sides = folder / "Sides";
+    fs::create_directories(sides);
+    for (const char* file : {"Hall L.wav", "Hall R.wav", "a.wav", "b.wav"})
+        write_impulse_wav(sides / file, 48000, 1, 4800);
+    write_impulse_wav(sides / "Alone L.wav", 48000, 1, 4800);
+    const auto dropped = [&](const std::vector<fs::path>& files, std::vector<int> answers,
+                             std::size_t asked) {
+        const Dialogs answered(std::move(answers));
+        drop(shown, files);
+        require(Dialogs::seen.size() == asked,
+                says("asked " + std::to_string(Dialogs::seen.size()) + " questions"));
+    };
+    dropped({sides / "Hall R.wav", sides / "Hall L.wav"}, {}, 0);
+    require(name() == L"Hall (L + R).wav" && note() == L"Reloads when its files change.",
+            says("a pair"));
+    dropped({sides / "Hall R.wav"}, {101}, 1);
+    require(name() == L"Hall R.wav", says("Only This File"));
+    dropped({sides / "Hall R.wav"}, {100}, 1);
+    require(name() == L"Hall (L + R).wav", says("Use Both"));
+    dropped({sides / "Alone L.wav"}, {IDCANCEL}, 1);
+    require(name() == L"Hall (L + R).wav", says("Cancel"));
+    dropped({sides / "a.wav", sides / "b.wav"}, {101}, 1);
+    const auto pair = session.c.report()->filter_path;
+    require(name() == L"b + a.wav" || pair.ends_with("a.wav"), says("b on the left: " + pair));
+    dropped({sides / "a.wav", sides / "b.wav", sides / "Hall L.wav"}, {IDCANCEL}, 1);
+    require(session.c.report()->filter_path == pair, says("three files"));
+    {
+        // Chosen together in Choose File….
+        const Dialogs answered({IDOK});
+        Dialogs::typed = L"\"" + (sides / "Hall L.wav").wstring() + L"\" \"" +
+                         (sides / "Hall R.wav").wstring() + L"\"";
+        SendMessageW(shown, WM_COMMAND, win::menu_choose, 0);
+        pump();
+        require(name() == L"Hall (L + R).wav", says("both in Choose File"));
+    }
+
+    // A folder of rates: one filter, with nothing to step through.
+    const auto room = folder / "Living room";
+    fs::create_directories(room);
+    for (const int rate : {44100, 48000, 88200, 96000})
+        write_impulse_wav(room / ("Room " + std::to_string(rate / 1000) + "k.wav"), rate, 2,
+                          rate / 10);
+    {
+        const Dialogs answered({IDOK});
+        Dialogs::typed = room.wstring();
+        SendMessageW(shown, WM_COMMAND, win::menu_folder, 0);
+        pump();
+        require(Dialogs::seen.size() == 1 && Dialogs::seen[0].second == L"Choose Folder of Rates",
+                says("the folder dialog"));
+    }
+    require(name() == L"Living room" && note() == L"Reloads when its files change." &&
+                text(item(shown, win::description)).find(L", 1 of 4 rates") != std::wstring::npos &&
+                !IsWindowEnabled(next) && !IsWindowEnabled(previous) && IsWindowVisible(next) &&
+                tip_text(shown, next).starts_with(L"This folder plays as one filter"),
+            says("a folder of rates"));
+    {
+        const FilterMenu menu(shown);
+        const auto* found = menu.find(L"Next Filter File \u2014 this folder plays as one filter");
+        require(found && !found->enabled, says("Next Filter File, greyed"));
+        require(menu.find(L"Living room \u2014 vst3-window-imports"), says("the recent folder"));
+    }
+    show_workspace(shown, convolver::view::Workspace::details);
+    keep("-rates");
+    HWND list = item(shown, win::list_table);
+    const auto rows = SendMessageW(list, LVM_GETITEMCOUNT, 0, 0);
+    const auto cell = [&](int row, int column) {
+        wchar_t buffer[64] = {};
+        LVITEMW at{};
+        at.iSubItem = column;
+        at.pszText = buffer;
+        at.cchTextMax = 64;
+        SendMessageW(list, LVM_GETITEMTEXTW, static_cast<WPARAM>(row),
+                     reinterpret_cast<LPARAM>(&at));
+        return std::wstring(buffer);
+    };
+    RECT last{LVIR_BOUNDS, 0, 0, 0}, inside{};
+    SendMessageW(list, LVM_GETITEMRECT, 3, reinterpret_cast<LPARAM>(&last));
+    GetClientRect(list, &inside);
+    require(IsWindowVisible(list) && rows == 4 && cell(1, 0) == L"Room 48k.wav" &&
+                cell(1, 1) == L"48000 Hz" && cell(1, 2) == L"2 in, 2 out" &&
+                cell(1, 3) == L"100.0 ms" && cell(1, 4) == L"\u2713" && cell(0, 4).empty() &&
+                last.bottom <= inside.bottom && last.right <= inside.right &&
+                !(GetWindowLongPtrW(list, GWL_STYLE) & (WS_HSCROLL | WS_VSCROLL)) &&
+                own_rect(list).bottom < own_rect(item(shown, win::audio_heading)).top &&
+                text(item(shown, win::list_line)).starts_with(L"\u2713 plays now. If the host"),
+            says("the table: " + std::to_string(rows) + " rows, " + utf8(cell(1, 0)) + ", " +
+                 utf8(cell(1, 1)) + ", " + utf8(cell(1, 2)) + ", " + utf8(cell(1, 3)) +
+                 ", the last to " + std::to_string(last.right) + ", " +
+                 std::to_string(last.bottom) + " of " + std::to_string(inside.right) + ", " +
+                 std::to_string(inside.bottom)));
+
+    // A folder of several filters is refused, and can be stepped through.
+    const auto filters = folder / "Filters";
+    fs::create_directories(filters);
+    for (const char* file : {"Church.wav", "Hall.wav", "Plate.wav"})
+        write_impulse_wav(filters / file, 48000, 2, 4800);
+    drop(shown, filters);
+    HWND fix = item(shown, win::problem_fix), other = item(shown, win::problem_choose);
+    require(refused(L"Could not load the folder “Filters” as one filter.") &&
+                name() == L"Living room" && text(fix) == L"Step Through Them" &&
+                IsWindowVisible(fix) && IsWindowVisible(other) &&
+                text(other) == L"Choose File\u2026" && own_rect(fix).top == own_rect(other).top &&
+                own_rect(fix).right < own_rect(other).left &&
+                own_rect(fix).top >= own_rect(item(shown, win::message)).bottom &&
+                !tip_text(shown, fix).empty(),
+            says("several filters"));
+    keep("-several");
+    click(fix);
+    require(name() == L"Church.wav" && note() == L"1 of 3 in Filters" && !IsWindowVisible(fix) &&
+                !IsWindowVisible(other) && !IsWindowVisible(list) && IsWindowEnabled(next),
+            says("Step Through Them"));
+    require(view->removed() == kResultOk, "imports: remove");
+    view->release();
+    DestroyWindow(host);
+    fs::remove(convolver::view::response_preferences_path(), ignored);
+    session.close();
+    fs::remove_all(folder, ignored);
 }
 
 // A host told that the project changed may close the window at once: the view
@@ -5484,6 +5714,7 @@ int main(int argc, char** argv) {
         step("comparison", [&] { comparison(picture); });
         step("file_versions", [&] { file_versions(picture); });
         step("aligned_copy", [&] { aligned_copy(picture); });
+        step("bringing_filters_in", [&] { bringing_filters_in(picture); });
         step("gain_note_in_opening_size", gain_note_in_opening_size);
         step("gain_from_the_window", gain_from_the_window);
         step("window_resizing", window_resizing);

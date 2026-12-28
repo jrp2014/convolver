@@ -76,6 +76,7 @@ struct FilterChoice {
         std::string label, path;
     };
     std::vector<Answer> answers; // In order, without Cancel, which loads nothing.
+    bool preset = true;          // Return takes the first; otherwise none is the likely one.
     Advice refusal;
 };
 FilterChoice choose_filter_files(const std::vector<std::string>& paths,

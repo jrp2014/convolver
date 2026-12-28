@@ -446,6 +446,7 @@ std::string watch_note(const std::string& path, const std::vector<std::string>& 
 struct StepControls {
     bool enabled = false;
     std::string previous_help, next_help;
+    std::string reason; // Why not, in few words, for a menu that shows no tooltips.
     bool operator==(const StepControls&) const = default;
 };
 StepControls step_controls(const HostWindowFacts&);
@@ -457,6 +458,10 @@ struct StepNote {
     bool operator==(const StepNote&) const = default;
 };
 StepNote step_note(const HostWindowFacts&);
+// Under Details' table: what its tick means; empty while no entry plays.
+std::string list_note(const HostWindowFacts&);
+// The host's settings, for choose_filter_files(); none before it starts.
+std::optional<HostLayout> host_layout(const HostWindowFacts&);
 // The path to give remember_recent_step() for a step from `facts`.
 std::string last_step(const HostWindowFacts& facts);
 
@@ -598,14 +603,13 @@ inline constexpr const char* choose_filter = "Choose Filter";
 inline constexpr const char* choose_file = "Choose File…";
 // EDGE-19.
 inline constexpr const char* choose_folder = "Choose Folder of Rates…";
+inline constexpr const char* choose_folder_title = "Choose Folder of Rates"; // Its dialog's.
 inline constexpr const char* previous_filter = "Previous Filter File";
 inline constexpr const char* next_filter = "Next Filter File";
 inline constexpr const char* step_through = "Step Through Them";
 inline constexpr const char* rates_in_list = "Rates in this list"; // Details' table.
 inline constexpr std::array<const char*, 4> list_columns{"File", "Sample rate", "Channels",
                                                          "Length"};
-inline constexpr const char* list_plays =
-    "✓ plays now. If the host changes to another of these rates, its file plays instead.";
 inline constexpr const char* auto_reload = "Auto-Reload While Window Is Open";
 inline constexpr const char* recent_filters = "Recent Filters";
 inline constexpr const char* no_recent_filters = "No Recent Filters";

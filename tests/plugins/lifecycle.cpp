@@ -88,6 +88,8 @@ const char* kind_name(HostFailureKind k) {
         return "saved_failure";
     case HostFailureKind::too_large:
         return "too_large";
+    case HostFailureKind::several_filters:
+        return "several_filters";
     }
     return "?";
 }

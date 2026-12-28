@@ -41,6 +41,7 @@
 #include "editor_win_plot.hpp"
 #include "editor_win_resources.hpp"
 #include "editor_win_shell.hpp"
+#include "filter_set.hpp"
 #include "host_log.hpp"
 #include "outputs_view.hpp"
 #include "pluginterfaces/base/keycodes.h"
@@ -49,6 +50,7 @@
 #include "public.sdk/source/vst/vsteditcontroller.h"
 #include "recent_files.hpp"
 #include "response_view.hpp"
+#include "sound_files.hpp"
 #include "utf8.hpp"
 #include "window_model.hpp"
 #include <windows.h>
@@ -509,6 +511,10 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // Without `yes` it only says so, with OK.
     bool confirm(const std::string& title, const std::string& text, const std::string& yes,
                  const std::string& no = {});
+    // The system's dialog with `buttons`, whose Escape is `declines`: the one
+    // pressed, or 0 without an answer for this window. Held{} must be alive.
+    int question(const std::string& title, const std::string& text,
+                 std::span<const TASKDIALOG_BUTTON> buttons, int preset, bool declines);
     void stop_asking();
     bool output_command(int id, int code, HWND control);
     // EDGE-4: the two filters compared, from the report and, while one is
@@ -540,8 +546,14 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // At the end of the description's line: while Bypass is on, that the
     // speakers' alignment still applies (EDGE-20), else what Auto-Reload
     // watches.
-    std::wstring line_note() const;
+    StepNote line_note() const; // EDGE-19: or where stepping has come to.
     void show_line_note();
+    void place_steps_tip();
+    void show_steps(); // EDGE-19: Previous and Next, and
+    void show_list();  // Details' table of a list's entries.
+    void size_list_columns();
+    int list_high() const;
+    LRESULT draw_list(NMLVCUSTOMDRAW& draw) const;
 
     // What the user does.
     void command(int id, int code, HWND control);
@@ -551,11 +563,18 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     bool choose_manual();
     void apply_typed(std::size_t i);
     bool load(const std::string& path, FileLoad how = FileLoad::chosen);
+    // EDGE-19: the next filter in its folder, or the one before; the first
+    // or last of `folder` where one is given.
+    void step(bool next, const std::string& folder = {});
+    // What was chosen or dropped, asked about first where the files leave it
+    // open (choose_filter_files()). Held{} must be alive.
+    void take(const std::vector<std::string>& paths, FileLoad how);
+    void choose_folder();
     void choose_filter(bool beside = false); // EDGE-4: one to compare with.
     // EDGE-20: Save Aligned Copy…, which then asks whether to use it.
     void save_aligned_copy();
-    // The path chosen in a dialog called `title`, which `show` runs, or none.
-    std::optional<std::string>
+    // The paths chosen in a dialog called `title`, which `show` runs, or none.
+    std::vector<std::string>
     ask_file(const std::string& title,
              const std::function<win::FileDialog::Chosen(const std::wstring&)>& show);
     void stop_choosing();
@@ -596,6 +615,12 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // The top line.
     HWND choose_ = nullptr; // PLUG-50: Choose Filter, a split button with the file actions.
     HWND name_ = nullptr, status_ = nullptr, bypass_ = nullptr;
+    // EDGE-19: joined, and dimmed with the reason while there is no folder to
+    // step through; a dimmed one leaves the mouse to the window, whose own
+    // tip there says it.
+    HWND previous_ = nullptr, next_ = nullptr;
+    RECT steps_box_{};
+    std::wstring steps_help_;
     std::string shown_bypass_help_; // DIAG-30: what screen readers last got for Bypass.
     // PLUG-102: the problems area, what it shows (set only when that
     // changes, so a selection in its text and the fix's "Copied" confirmation
@@ -604,6 +629,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     HWND headline_ = nullptr, message_ = nullptr, problem_fix_ = nullptr;
     HWND problem_fix_copied_ = nullptr; // PLUG-118: "Copied" under the fix's copy button.
     HWND problem_example_ = nullptr;    // PLUG-119: Try an Example, with nothing loaded.
+    HWND problem_choose_ = nullptr;     // EDGE-19: Choose File…, beside Step Through Them.
     std::optional<TopMessage> message_shown_;
     WindowAction fix_action_ = WindowAction::none;
     HICON problem_icon_ = nullptr;
@@ -790,6 +816,9 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void plot_command(int id);
     // Details.
     HWND title_ = nullptr, audio_heading_ = nullptr;
+    // EDGE-19: Rates in this list, and what its table was made from.
+    HWND list_heading_ = nullptr, list_ = nullptr, list_line_ = nullptr;
+    std::vector<HostListRow> list_shown_;
     HWND reference_toggle_ = nullptr, diagnostics_ = nullptr, diagnostics_copied_ = nullptr;
     HWND log_ = nullptr, reference_ = nullptr;
     // DIAG-50: a hidden box like Technical details', which measures how
@@ -1170,13 +1199,17 @@ void Editor::forget_controls() {
     // the next attach (setContentScaleFactor()) would read or move. What
     // was typed in a box went with it, so the next window's box is not
     // taken for typed in.
-    choose_ = name_ = status_ = bypass_ = nullptr;
+    choose_ = previous_ = next_ = name_ = status_ = bypass_ = nullptr;
+    steps_help_.clear();
     headline_ = message_ = problem_fix_ = problem_fix_copied_ = problem_example_ = nullptr;
+    problem_choose_ = nullptr;
     description_ = watch_note_ = show_label_ = nullptr;
     workspace_buttons_ = {};
     outputs_.detach();
     o_ = {};
     title_ = audio_heading_ = nullptr;
+    list_heading_ = list_ = list_line_ = nullptr;
+    list_shown_.clear();
     reference_toggle_ = diagnostics_ = diagnostics_copied_ = log_ = reference_ = measure_box_ =
         nullptr;
     measured_wide_ = -1;
@@ -1482,6 +1515,9 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
         if (reinterpret_cast<const NMHDR*>(l)->code == BCN_DROPDOWN &&
             reinterpret_cast<const NMHDR*>(l)->hwndFrom == choose_)
             filter_menu(); // May release this view: nothing after it.
+        else if (list_ && reinterpret_cast<const NMHDR*>(l)->code == NM_CUSTOMDRAW &&
+                 reinterpret_cast<const NMHDR*>(l)->hwndFrom == list_)
+            return draw_list(*reinterpret_cast<NMLVCUSTOMDRAW*>(l));
         return 0;
     case WM_HSCROLL:
         scrolled(reinterpret_cast<HWND>(l), LOWORD(w));
@@ -1531,10 +1567,10 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
         const auto found = colours_.find(control);
         SetTextColor(dc, found != colours_.end() && !contrast_ ? found->second
                                                                : GetSysColor(COLOR_WINDOWTEXT));
-        const bool boxed =
-            !contrast_ && message_shown_ && tint_ &&
-            (control == headline_ || control == message_ || control == problem_fix_ ||
-             control == problem_fix_copied_ || control == problem_example_);
+        const bool boxed = !contrast_ && message_shown_ && tint_ &&
+                           (control == headline_ || control == message_ ||
+                            control == problem_fix_ || control == problem_fix_copied_ ||
+                            control == problem_example_ || control == problem_choose_);
         SetBkColor(dc, boxed ? tint_colour_ : GetSysColor(COLOR_WINDOW));
         return reinterpret_cast<LRESULT>(boxed ? tint_ : GetSysColorBrush(COLOR_WINDOW));
     }
@@ -1897,6 +1933,10 @@ void Editor::create_controls() {
     choose_ = make(L"BUTTON", wide(words::choose_filter), shown | WS_TABSTOP | BS_SPLITBUTTON,
                    win::choose);
     screen_readers_.name(choose_, wide(words::choose_filter));
+    previous_ = make(L"BUTTON", L"\u2039", shown | WS_TABSTOP | BS_PUSHBUTTON, win::previous_step);
+    next_ = make(L"BUTTON", L"\u203A", shown | WS_TABSTOP | BS_PUSHBUTTON, win::next_step);
+    screen_readers_.name(previous_, wide(words::previous_filter));
+    screen_readers_.name(next_, wide(words::next_filter));
     name_ = make(L"STATIC", L"", shown | label | SS_PATHELLIPSIS | SS_NOTIFY, win::filter_name);
     status_ = make(L"STATIC", L"", shown | SS_LEFT | SS_NOPREFIX | SS_NOTIFY, win::status);
     bypass_ =
@@ -1930,6 +1970,8 @@ void Editor::create_controls() {
     problem_example_ =
         make(L"BUTTON", example_title, WS_TABSTOP | BS_PUSHBUTTON, win::problem_example);
     screen_readers_.menu_button(problem_example_, wide(words::try_an_example));
+    problem_choose_ =
+        make(L"BUTTON", wide(words::choose_file), WS_TABSTOP | BS_PUSHBUTTON, win::problem_choose);
     // EDGE-4: the filters compared, over the filter described.
     c_.question = make(L"STATIC", L"", label, win::compare_question);
     c_.levels = make(L"BUTTON", L"Match levels", WS_TABSTOP | BS_AUTOCHECKBOX, win::match_levels);
@@ -2036,6 +2078,16 @@ void Editor::create_controls() {
     // with Copy Diagnostics and Show Log on their row.
     title_ = make(L"STATIC", L"", label | SS_ENDELLIPSIS, win::title);
     colours_[title_] = grey_;
+    list_heading_ = make(L"STATIC", wide(words::rates_in_list), label, win::list_heading);
+    list_ = make(WC_LISTVIEWW, L"",
+                 WS_TABSTOP | WS_BORDER | LVS_REPORT | LVS_NOSORTHEADER | LVS_SINGLESEL,
+                 win::list_table);
+    if (list_)
+        SendMessageW(list_, LVM_SETEXTENDEDLISTVIEWSTYLE, 0,
+                     LVS_EX_FULLROWSELECT | LVS_EX_LABELTIP | LVS_EX_DOUBLEBUFFER);
+    screen_readers_.name(list_, wide(words::rates_in_list));
+    list_line_ = make(L"STATIC", L"", label, win::list_line);
+    colours_[list_line_] = grey_;
     audio_heading_ = make(L"STATIC", wide(words::host_and_signal), label, win::audio_heading);
     reference_toggle_ = make(L"BUTTON", L"Show technical details", WS_TABSTOP | BS_AUTOCHECKBOX,
                              win::reference_toggle);
@@ -2171,6 +2223,17 @@ void Editor::create_controls() {
     add_tip(r_.plot, wide(plot_help));
     add_tip(r_.options, wide(plot_options_help));
     add_tip(problem_example_, wide(example_help));
+    for (HWND control : {previous_, next_, problem_fix_})
+        add_tip(control, L"");
+    if (tips_) { // The window's own, over Previous and Next, for while they are dimmed.
+        TOOLINFOW info{};
+        info.cbSize = sizeof info;
+        info.uFlags = TTF_SUBCLASS;
+        info.hwnd = hwnd_;
+        info.uId = win::previous_step;
+        info.lpszText = const_cast<wchar_t*>(L"");
+        SendMessageW(tips_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
+    }
     for (HWND control : {r_.cursor, r_.caption, r_.headline, r_.try_line, r_.more, r_.decay})
         add_tip(control, L"");
 }
@@ -2346,10 +2409,13 @@ void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
             if (control)
                 SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(f), FALSE);
         };
-        font(name_, heading_);
+        for (HWND control : {name_, previous_, next_})
+            font(control, heading_);
         font(status_, strong_);
         font(headline_, strong_);
         font(audio_heading_, strong_);
+        font(list_heading_, strong_);
+        font(list_, body_);
         font(c_.question, strong_);
         font(c_.levels, body_);
         font(c_.timing, body_);
@@ -2359,8 +2425,8 @@ void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
             font(c_.detail[i], small_);
             font(c_.keep[i], body_);
         }
-        for (HWND control : {choose_, bypass_, message_, problem_fix_, description_, show_label_,
-                             reference_toggle_, diagnostics_, log_})
+        for (HWND control : {choose_, bypass_, message_, problem_fix_, problem_choose_,
+                             description_, show_label_, reference_toggle_, diagnostics_, log_})
             font(control, body_);
         // EDGE-20: Speakers'.
         for (HWND control :
@@ -2371,8 +2437,8 @@ void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
         font(o_.heading, strong_);
         for (HWND button : workspace_buttons_)
             font(button, body_);
-        for (HWND control : {watch_note_, o_.delay_other, o_.line, title_, mix_note_, reference_,
-                             measure_box_, problem_fix_copied_, diagnostics_copied_})
+        for (HWND control : {watch_note_, o_.delay_other, o_.line, title_, list_line_, mix_note_,
+                             reference_, measure_box_, problem_fix_copied_, diagnostics_copied_})
             font(control, small_);
         measured_wide_ = -1;
         // EDGE-2 step 7: Response's controls; its figures and secondary
@@ -2545,6 +2611,7 @@ struct Editor::Measures {
     std::optional<TopMessage> top;
     int inset = 0, symbol = 0, fix_wide = 0, words_left = 0, words_wide = 0;
     int headline_h = 0, explanation_needs = 0;
+    bool under = false; // The problem's two buttons stand under its words.
     // What of the explanation stays in view however short the window.
     int keep_needs = 0, least_keep = 0;
     // Speakers' list with every row in view, and the line under its box.
@@ -2802,6 +2869,7 @@ int Editor::arrange(bool place_controls, bool defer) {
     bar(body_view_, SB_VERT, body_content_, body_h, body_scroll_);
     bar(body_view_, SB_HORZ, wide_content, client_w, body_hscroll_);
     show_cues();
+    place_steps_tip();
     return least;
 }
 
@@ -2882,9 +2950,11 @@ Editor::Measures Editor::measure_layout() {
     m.words_left = left + 1 + m.inset + m.symbol + px(8);
     // The box, its words and its fix keep to the readable width together.
     // PLUG-119: with nothing loaded the two buttons stand under the words,
-    // which take the whole width.
-    const int words_wide = body_prose - 2 - 2 * m.inset - m.symbol - px(8) -
-                           (top && top->start ? 0 : m.fix_wide + px(8));
+    // which take the whole width, as with a folder of several filters
+    // (EDGE-19).
+    m.under = top && (top->start || top->action == WindowAction::step_through);
+    const int words_wide =
+        body_prose - 2 - 2 * m.inset - m.symbol - px(8) - (m.under ? 0 : m.fix_wide + px(8));
     m.words_wide = words_wide;
     const std::wstring headline = top ? crlf(wide(top->headline)) : std::wstring();
     const std::wstring explanation = top ? message_text(*top) : std::wstring();
@@ -2956,19 +3026,29 @@ int Editor::lay_top_line(Pass& p, const Measures& m) {
     const int status_wide = std::max(status_slot_, extent(strong_, wide(c.status_name)).cx) + px(2);
     const int status_left = before_bypass - status_wide;
     const int dot_size = px(dot);
+    const int step_wide = px(layout::step_button);
+    const int steps_wide = px(layout::before_steps) + 2 * step_wide;
     // What of it the room has (top_line_fit()), in units.
-    const auto fits =
-        top_line_fit(full / scale_, choose_wide / scale_, (dot_size + px(5) + status_wide) / scale_,
-                     bypassable ? bypass_wide / scale_ : 0);
+    const auto fits = top_line_fit(full / scale_, choose_wide / scale_, steps_wide / scale_,
+                                   (dot_size + px(5) + status_wide) / scale_,
+                                   bypassable ? bypass_wide / scale_ : 0);
     const bool status_fits = fits.status;
     const bool choose_fits = fits.choose;
     p.put(choose_, left, y + (top_line - button) / 2, choose_wide, button, choose_fits);
+    const int steps_left = left + choose_wide + px(layout::before_steps);
+    const int steps_top = y + (top_line - button) / 2;
+    p.put(previous_, steps_left, steps_top, step_wide, button, fits.steps);
+    p.put(next_, steps_left + step_wide, steps_top, step_wide, button, fits.steps);
+    if (p.placing)
+        steps_box_ =
+            fits.steps ? RECT{steps_left, steps_top, steps_left + 2 * step_wide, steps_top + button}
+                       : RECT{};
     p.put(status_, status_left, y + (top_line - line) / 2, status_wide, line, status_fits);
     const int dot_top = y + (top_line - dot_size) / 2;
     if (p.placing && status_fits && c.symbol != StatusSymbol::none)
         dot_ =
             RECT{status_left - dot_size - px(5), dot_top, status_left - px(5), dot_top + dot_size};
-    const int name_left = left + choose_wide + px(layout::after_choose);
+    const int name_left = left + choose_wide + steps_wide + px(layout::after_choose);
     p.put(name_, name_left, y + (top_line - heading_line) / 2,
           std::max(status_left - dot_size - px(16) - name_left, 0), heading_line, status_fits);
     y += top_line + px(8);
@@ -3041,7 +3121,7 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
     // under it never moves.
     {
         const std::wstring description = description_text();
-        const std::wstring watched = line_note();
+        const std::wstring watched = wide(line_note().text);
         const int watch_needs = watched.empty() ? 0 : extent(small_, watched).cx + px(2);
         const int keep = watched.empty() ? 0 : std::min(watch_needs, full / 2) + px(10);
         const int description_wide = std::min(extent(body_, description).cx + px(2), full - keep);
@@ -3092,21 +3172,28 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
         } else {
             p.put(message_, 0, 0, 0, 0, false);
         }
-        if (top->start) {
-            // Choose File… and Try an Example, side by side under the words.
-            words_end += px(10);
-            const int choose = button_wide(wide(words::choose_file));
-            p.put(problem_fix_, words_left, words_end, choose, button);
-            p.put(problem_example_, words_left + choose + px(10), words_end,
-                  button_wide(example_title), button);
-            words_end += button;
-        } else {
+        // Each control is put once: the moves of a pass are carried out together.
+        if (!m.under || !top->start)
             p.put(problem_example_, 0, 0, 0, 0, false);
+        if (!m.under || top->start)
+            p.put(problem_choose_, 0, 0, 0, 0, false);
+        if (m.under) {
+            // Choose File… and Try an Example, or Step Through Them and Choose
+            // File…, side by side under the words.
+            words_end += px(10);
+            const int first = button_wide(
+                wide(top->start ? words::choose_file : fix_title(WindowAction::step_through)));
+            const std::wstring second =
+                top->start ? std::wstring(example_title) : wide(words::choose_file);
+            p.put(problem_fix_, words_left, words_end, first, button);
+            p.put(top->start ? problem_example_ : problem_choose_, words_left + first + px(10),
+                  words_end, button_wide(second), button);
+            words_end += button;
         }
-        const bool fixable = top->action != WindowAction::none && !top->start;
+        const bool fixable = top->action != WindowAction::none && !m.under;
         const bool copy_fix = fixable && top->action == WindowAction::copy_diagnostics;
         const bool fix_copied = copy_fix && !window_text(problem_fix_copied_).empty();
-        if (!top->start)
+        if (!m.under)
             p.put(problem_fix_, left + body_prose - 1 - inset - fix_wide, inside, fix_wide, button,
                   fixable);
         p.put(problem_fix_copied_, left + body_prose - 1 - inset - fix_wide,
@@ -3124,8 +3211,8 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
             separators_.push_back(y);
         y += std::max(px(layout::problem_line), 1);
     } else {
-        for (HWND control :
-             {headline_, message_, problem_fix_, problem_fix_copied_, problem_example_})
+        for (HWND control : {headline_, message_, problem_fix_, problem_fix_copied_,
+                             problem_example_, problem_choose_})
             p.put(control, 0, 0, 0, 0, false);
     }
     return y + px(layout::above_workspace);
@@ -3384,6 +3471,19 @@ int Editor::lay_details(Pass& p, const Measures& m, int y) {
     p.put(title_, left, y, full, small_line, d);
     if (d)
         y += small_line + px(8);
+    // EDGE-19: a list's entries, or a folder's.
+    const bool listed = d && !c.list.empty();
+    p.put(list_heading_, left, y, full, line, listed);
+    if (listed)
+        y += line + px(4);
+    const int list_h = listed ? list_high() : 0;
+    p.put(list_, left, y, full, list_h, listed);
+    if (p.placing && listed)
+        size_list_columns();
+    const std::string list_words = listed ? list_note(c) : std::string();
+    p.put(list_line_, left, y + list_h + px(5), full, small_line, !list_words.empty());
+    if (listed)
+        y += list_h + (list_words.empty() ? 0 : px(5) + small_line) + px(12);
     p.put(audio_heading_, left, y, full, line, d);
     if (d)
         y += line + px(4);
@@ -4116,6 +4216,132 @@ void Editor::show_routing() {
     screen_readers_.describe(r_.routing, wide(response_.summary));
 }
 
+// EDGE-19.
+void Editor::show_steps() {
+    const auto steps = step_controls(content_);
+    for (const auto& [button, help] :
+         {std::pair{previous_, &steps.previous_help}, {next_, &steps.next_help}}) {
+        enable(button, steps.enabled);
+        set_tip(button, wide(*help));
+        screen_readers_.describe(button, wide(*help));
+    }
+    steps_help_ = steps.enabled ? std::wstring() : wide(steps.next_help);
+}
+
+void Editor::place_steps_tip() {
+    if (!tips_)
+        return;
+    TOOLINFOW info{};
+    info.cbSize = sizeof info;
+    info.hwnd = hwnd_;
+    info.uId = win::previous_step;
+    info.rect = steps_help_.empty() ? RECT{} : steps_box_;
+    info.lpszText = steps_help_.data();
+    SendMessageW(tips_, TTM_NEWTOOLRECTW, 0, reinterpret_cast<LPARAM>(&info));
+    SendMessageW(tips_, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&info));
+}
+
+// Its tick has a column of its own, drawn first though it is the last, so
+// that a row's name is its file's.
+void Editor::show_list() {
+    if (!list_)
+        return;
+    set_text(list_line_, wide(list_note(content_)));
+    if (content_.list == list_shown_)
+        return;
+    list_shown_ = content_.list;
+    if (!SendMessageW(list_, LVM_GETCOLUMNWIDTH, 0, 0)) {
+        for (int i = 0; i <= static_cast<int>(words::list_columns.size()); ++i) {
+            const auto n = static_cast<std::size_t>(i);
+            std::wstring title =
+                n < words::list_columns.size() ? wide(words::list_columns[n]) : std::wstring();
+            LVCOLUMNW column{};
+            column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
+            column.pszText = title.data();
+            column.cx = px(60);
+            column.iSubItem = i;
+            SendMessageW(list_, LVM_INSERTCOLUMNW, n, reinterpret_cast<LPARAM>(&column));
+        }
+        std::array<int, 5> order{4, 0, 1, 2, 3};
+        SendMessageW(list_, LVM_SETCOLUMNORDERARRAY, order.size(),
+                     reinterpret_cast<LPARAM>(order.data()));
+    }
+    SendMessageW(list_, WM_SETREDRAW, FALSE, 0);
+    SendMessageW(list_, LVM_DELETEALLITEMS, 0, 0);
+    std::string spoken;
+    for (std::size_t r = 0; r < list_shown_.size(); ++r) {
+        const auto& row = list_shown_[r];
+        std::array<std::wstring, 5> cells{wide(row.file), wide(row.rate), wide(row.channels),
+                                          wide(row.length), row.plays ? L"\u2713" : L""};
+        LVITEMW item{};
+        item.mask = LVIF_TEXT;
+        item.iItem = static_cast<int>(r);
+        item.pszText = cells[0].data();
+        SendMessageW(list_, LVM_INSERTITEMW, 0, reinterpret_cast<LPARAM>(&item));
+        for (std::size_t i = 1; i < cells.size(); ++i) {
+            LVITEMW sub{};
+            sub.iSubItem = static_cast<int>(i);
+            sub.pszText = cells[i].data();
+            SendMessageW(list_, LVM_SETITEMTEXTW, r, reinterpret_cast<LPARAM>(&sub));
+        }
+        if (row.plays)
+            spoken = row.file + " plays now.";
+    }
+    SendMessageW(list_, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(list_, nullptr, TRUE);
+    screen_readers_.describe(list_, wide(spoken));
+}
+
+// The columns after the file's as wide as what they hold, and the file's the
+// rest.
+void Editor::size_list_columns() {
+    RECT inside;
+    GetClientRect(list_, &inside);
+    int rest = inside.right;
+    const auto set = [&](std::size_t column, int width) {
+        if (SendMessageW(list_, LVM_GETCOLUMNWIDTH, column, 0) != width)
+            SendMessageW(list_, LVM_SETCOLUMNWIDTH, column, MAKELPARAM(width, 0));
+        rest -= width;
+    };
+    for (std::size_t i = 1; i < words::list_columns.size(); ++i) {
+        int width = extent(body_, wide(words::list_columns[i])).cx;
+        for (const auto& row : list_shown_)
+            width = std::max(width, extent(strong_, wide(i == 1   ? row.rate
+                                                         : i == 2 ? row.channels
+                                                                  : row.length))
+                                        .cx);
+        set(i, width + px(20));
+    }
+    set(words::list_columns.size(), extent(strong_, L"\u2713").cx + px(12));
+    set(0, std::max(rest, px(80)));
+}
+
+// All its rows, as the workspace scrolls.
+int Editor::list_high() const {
+    const auto header = reinterpret_cast<HWND>(SendMessageW(list_, LVM_GETHEADER, 0, 0));
+    RECT inside{0, 0, px(1000), px(1000)};
+    WINDOWPOS place{};
+    HDLAYOUT layout{&inside, &place};
+    SendMessageW(header, HDM_LAYOUT, 0, reinterpret_cast<LPARAM>(&layout));
+    RECT row{LVIR_BOUNDS, 0, 0, 0};
+    SendMessageW(list_, LVM_GETITEMRECT, 0, reinterpret_cast<LPARAM>(&row));
+    return place.cy + static_cast<int>(list_shown_.size()) * (row.bottom - row.top) +
+           2 * GetSystemMetrics(SM_CYBORDER);
+}
+
+// The entry that plays, in bold on a faint highlight; the tick says it too.
+LRESULT Editor::draw_list(NMLVCUSTOMDRAW& draw) const {
+    if (draw.nmcd.dwDrawStage == CDDS_PREPAINT)
+        return CDRF_NOTIFYITEMDRAW;
+    if (draw.nmcd.dwDrawStage != CDDS_ITEMPREPAINT || draw.nmcd.dwItemSpec >= list_shown_.size() ||
+        !list_shown_[draw.nmcd.dwItemSpec].plays)
+        return CDRF_DODEFAULT;
+    SelectObject(draw.nmcd.hdc, strong_);
+    if (!contrast_)
+        draw.clrTextBk = blend(GetSysColor(COLOR_HIGHLIGHT), GetSysColor(COLOR_WINDOW), 0.12);
+    return CDRF_NEWFONT;
+}
+
 // The cursor's line under the plot, and the plot's value for screen
 // readers: the summary, after the cursor's line while the cursor shows.
 // Said as it changes while the plot has the focus (the keyboard).
@@ -4600,24 +4826,31 @@ void Editor::ask(const OutputQuestion& question) {
 
 bool Editor::confirm(const std::string& heading, const std::string& words,
                      const std::string& answer, const std::string& no) {
-    if (!hwnd_)
-        return false;
-    const std::wstring title = wide(heading), text = wide(words), yes = wide(answer),
-                       declines = wide(answer.empty() ? words::ok : no);
+    const std::wstring yes = wide(answer), declines = wide(answer.empty() ? words::ok : no);
     const TASKDIALOG_BUTTON buttons[] = {{IDYES, yes.c_str()}, {IDCANCEL, declines.c_str()}};
     const bool own = !declines.empty();
+    const std::span<const TASKDIALOG_BUTTON> all(buttons);
+    return question(heading, words, all.subspan(yes.empty() ? 1 : 0, own && !yes.empty() ? 2 : 1),
+                    own && !yes.empty() ? IDYES : IDCANCEL, own) == IDYES;
+}
+
+int Editor::question(const std::string& heading, const std::string& words,
+                     std::span<const TASKDIALOG_BUTTON> buttons, int preset, bool declines) {
+    if (!hwnd_)
+        return 0;
+    const std::wstring title = wide(heading), text = wide(words);
     TASKDIALOGCONFIG dialog{};
     dialog.cbSize = sizeof dialog;
     dialog.hwndParent = GetAncestor(hwnd_, GA_ROOT);
     dialog.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
-    if (!own)
+    if (!declines)
         dialog.dwCommonButtons = TDCBF_CANCEL_BUTTON;
     dialog.pszWindowTitle = L"Convolver";
     dialog.pszMainInstruction = title.c_str();
     dialog.pszContent = text.c_str();
-    dialog.pButtons = yes.empty() ? buttons + 1 : buttons;
-    dialog.cButtons = own && !yes.empty() ? 2 : 1;
-    dialog.nDefaultButton = own && !yes.empty() ? IDYES : IDCANCEL;
+    dialog.pButtons = buttons.data();
+    dialog.cButtons = static_cast<UINT>(buttons.size());
+    dialog.nDefaultButton = preset;
     dialog.lpCallbackData = reinterpret_cast<LONG_PTR>(this);
     dialog.pfCallback = [](HWND window, UINT what, WPARAM, LPARAM, LONG_PTR data) -> HRESULT {
         auto& editor = *reinterpret_cast<Editor*>(data);
@@ -4642,9 +4875,9 @@ bool Editor::confirm(const std::string& heading, const std::string& words,
     if (FAILED(result)) {
         log("Cannot ask \"" + heading + "\". Windows error " + hresult_text(result));
         MessageBeep(MB_OK);
-        return false;
+        return 0;
     }
-    return chosen == IDYES && hwnd_ == asked;
+    return hwnd_ == asked ? chosen : 0;
 }
 
 void Editor::stop_asking() {
@@ -4943,6 +5176,7 @@ void Editor::show(const WindowContent& c) {
     }
     set_text(name_, wide(c.filter_name));
     set_tip(name_, wide(c.filter_name)); // PLUG-73: all of a long name, as on macOS.
+    show_steps();
     comparison_note_.read(c, watching_);
     show_description();
     show_message(message_now(), !opened);
@@ -4960,6 +5194,7 @@ void Editor::show(const WindowContent& c) {
             colours_[mix.label] = grey_;
     }
     set_text(reference_, details_text());
+    show_list();
     rebuild_audio(c.audio);
     show_outputs();    // From the report,
     show_comparison(); // as the filters compared are.
@@ -4997,6 +5232,9 @@ void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) 
     if (!before || before->action != m->action || before->button != m->button) {
         fix_action_ = m->action;
         set_text(problem_fix_, wide(m->button.empty() ? fix_title(m->action) : m->button));
+        const bool steps = m->action == WindowAction::step_through;
+        set_tip(problem_fix_, steps ? wide(step_through_help) : std::wstring());
+        screen_readers_.describe(problem_fix_, steps ? wide(step_through_help) : std::wstring());
         if (copied_ == problem_fix_)
             copied_ = nullptr;
         clear_copied(problem_fix_copied_);
@@ -5168,22 +5406,28 @@ double Editor::value_at(const Setting& s, LRESULT at) const {
 
 // PLUG-76: while Auto-Reload While Window Is Open is on, the file it watches
 // ("Reloads when room.cfg changes.").
-std::wstring Editor::line_note() const {
+StepNote Editor::line_note() const {
     if (!comparison_note_.text().empty()) // EDGE-4: which needs the line.
         return {};
     const bool bypassed = controller && controller->getParamNormalized(bypass_id) >= 0.5;
     const auto aligned = bypass_note(content_, bypassed);
-    return wide(!aligned.empty()            ? aligned
-                : content_.comparison.newer ? newer_note(content_)
-                                            : watch_note(watch_.path(), watching_));
+    if (!aligned.empty() || content_.comparison.newer) {
+        const auto note = aligned.empty() ? newer_note(content_) : aligned;
+        return {note, note};
+    }
+    if (auto stepped = step_note(content_); !stepped.text.empty())
+        return stepped;
+    const auto watched = watch_note(watch_.path(), watch_.files(), watching_);
+    return {watched, watched};
 }
 
 void Editor::show_line_note() {
-    const std::wstring note = line_note();
+    const auto now = line_note();
+    const std::wstring note = wide(now.text);
+    set_tip(watch_note_, crlf(wide(now.help)));
     if (window_text(watch_note_) == note)
         return;
     set_text(watch_note_, note);
-    set_tip(watch_note_, note);
     if (!arrange_held_)
         relayout();
 }
@@ -5403,7 +5647,10 @@ void Editor::command(int id, int code, HWND control) {
             copy_diagnostics(problem_fix_);
         else if (fix_action_ == WindowAction::choose_filter)
             choose_filter(); // May release this view: nothing after it.
-        else if (const auto notice = outputs_notice(content_)) { // EDGE-20.
+        else if (fix_action_ == WindowAction::step_through) {
+            if (const std::string folder = content_.several_filters; !folder.empty())
+                step(true, folder);
+        } else if (const auto notice = outputs_notice(content_)) { // EDGE-20.
             if (notice->shows_outputs)
                 select_workspace(Workspace::speakers);
             send_output(notice->edit);
@@ -5411,6 +5658,13 @@ void Editor::command(int id, int code, HWND control) {
         break;
     case win::problem_example:
         examples_menu(); // May release this view: nothing after it.
+        break;
+    case win::problem_choose:
+        choose_filter(); // May release this view: nothing after it.
+        break;
+    case win::previous_step:
+    case win::next_step:
+        step(id == win::next_step);
         break;
     case win::reference_toggle:
         reference_shown_ = SendMessageW(reference_toggle_, BM_GETCHECK, 0, 0) == BST_CHECKED;
@@ -5456,15 +5710,63 @@ bool Editor::load(const std::string& path, FileLoad how) {
     return accepted;
 }
 
+void Editor::step(bool next, const std::string& folder) {
+    const std::string last = last_step(content_);
+    const bool stepped =
+        controller && owner().load_file(folder, next ? FileLoad::next : FileLoad::previous);
+    shown_.reset();
+    refresh();
+    if (!stepped) {
+        MessageBeep(MB_OK); // The window says why, and the next press goes past it.
+        return;
+    }
+    if (!is_try_example(content_.filter_path, examples_))
+        remember_recent_step(content_.filter_path, last);
+    screen_readers_.announce(name_, wide(content_.filter_name + ", " + step_note(content_).text),
+                             true);
+}
+
+void Editor::take(const std::vector<std::string>& paths, FileLoad how) {
+    const auto choice =
+        choose_filter_files(paths, host_layout(content_), detail::libsndfile_files());
+    if (!choice.refusal.empty()) {
+        const auto message = files_refused(choice.refusal);
+        confirm(message.title, message.text, {});
+        return;
+    }
+    std::string path = choice.path;
+    if (!choice.answers.empty()) {
+        constexpr int first = 100; // Past the system's own buttons' numbers.
+        std::vector<std::wstring> titles;
+        titles.reserve(choice.answers.size());
+        for (const auto& answer : choice.answers)
+            titles.push_back(wide(answer.label));
+        const std::wstring cancel = wide(words::cancel);
+        std::vector<TASKDIALOG_BUTTON> buttons;
+        for (std::size_t i = 0; i < titles.size(); ++i)
+            buttons.push_back({first + static_cast<int>(i), titles[i].c_str()});
+        buttons.push_back({IDCANCEL, cancel.c_str()});
+        // Windows has a default button always: Cancel, where no answer is
+        // more likely than another.
+        const int chosen =
+            question(choice.title, choice.text, buttons, choice.preset ? first : IDCANCEL, true);
+        if (chosen < first || static_cast<std::size_t>(chosen - first) >= titles.size())
+            return;
+        path = choice.answers[static_cast<std::size_t>(chosen - first)].path;
+    }
+    if (!load(path, how))
+        MessageBeep(MB_OK); // The window says why.
+}
+
 // The system's file dialog, owned by the host's window. Show runs a modal
 // loop in which the host may remove and release this view: the caller holds a
 // reference meanwhile, removing it closes the dialog, and a file chosen for
 // a window that has gone is not used.
-std::optional<std::string>
+std::vector<std::string>
 Editor::ask_file(const std::string& title,
                  const std::function<win::FileDialog::Chosen(const std::wstring&)>& show) {
     if (!hwnd_)
-        return std::nullopt;
+        return {};
     stop_choosing();
     const auto request = choose_requests_.start();
     win::FileDialog::Chosen chosen;
@@ -5483,28 +5785,40 @@ Editor::ask_file(const std::string& title,
     if (!chosen.opened) {
         log("Cannot open " + title + ". Windows error " + hresult_text(chosen.result));
         MessageBeep(MB_OK);
-        return std::nullopt;
+        return {};
     }
     // Forgotten: the window closed, or a newer request replaced it.
     if (!choose_requests_.finish(request) || !hwnd_ ||
         chosen.result == HRESULT_FROM_WIN32(ERROR_CANCELLED))
-        return std::nullopt;
-    if (chosen.path.empty()) {
+        return {};
+    if (chosen.paths.empty()) {
         log(title + " returned no file. Windows result " + hresult_text(chosen.result));
         MessageBeep(MB_OK);
-        return std::nullopt;
+        return {};
     }
-    return utf8(chosen.path);
+    std::vector<std::string> paths;
+    for (const auto& path : chosen.paths)
+        paths.push_back(utf8(path));
+    return paths;
 }
 
 void Editor::choose_filter(bool beside) {
     const Held held{*this};
-    const auto path =
+    const auto paths =
         ask_file(beside ? compare_title : words::choose_filter, [&](const auto& title) {
             return dialog_.show(hwnd_, title, wide(choose_button));
         });
-    if (path && !load(*path, beside ? FileLoad::beside : FileLoad::chosen))
-        MessageBeep(MB_OK);
+    if (!paths.empty())
+        take(paths, beside ? FileLoad::beside : FileLoad::chosen);
+}
+
+void Editor::choose_folder() {
+    const Held held{*this};
+    const auto paths = ask_file(words::choose_folder_title, [&](const auto& title) {
+        return dialog_.folder(hwnd_, title, wide(choose_button));
+    });
+    if (!paths.empty())
+        take(paths, FileLoad::chosen);
 }
 
 // Whether it can be done comes before the file dialog, and whether to use the
@@ -5527,9 +5841,9 @@ void Editor::save_aligned_copy() {
     const auto chosen = ask_file(words::save_aligned_title, [&](const auto& title) {
         return dialog_.save(hwnd_, title, wide(words::save_button), offered);
     });
-    if (!chosen)
+    if (chosen.empty())
         return;
-    const auto path = named_cfg(*chosen);
+    const auto path = named_cfg(chosen.front());
     if (refused(owner().save_aligned_copy(path)) || !hwnd_)
         return;
     refresh();
@@ -5543,7 +5857,8 @@ void Editor::stop_choosing() {
     dialog_.close();
 }
 
-// PLUG-50: the Choose Filter menu, under its button: Choose File…, Try an
+// PLUG-50: the Choose Filter menu, under its button: Choose File…, Choose
+// Folder of Rates…, Previous and Next Filter File (EDGE-19), Try an
 // Example (PLUG-45), Reload (named for the file, as "Reload room.cfg"),
 // Auto-Reload While Window Is Open, then the recent files ("room.cfg —
 // Filters") and Clear Recent Filters.
@@ -5556,6 +5871,12 @@ void Editor::filter_menu() {
     const std::wstring reload = wide(reload_title(path));
     AppendMenuW(menu.handle, MF_STRING, win::menu_choose,
                 wide(choose_file_title(content_)).c_str());
+    AppendMenuW(menu.handle, MF_STRING, win::menu_folder, wide(words::choose_folder).c_str());
+    const auto steps = step_controls(content_);
+    for (const auto& [id, title] : {std::pair{win::menu_previous, words::previous_filter},
+                                    {win::menu_next, words::next_filter}})
+        AppendMenuW(menu.handle, MF_STRING | (steps.enabled ? 0u : MF_GRAYED), id,
+                    wide(steps.enabled ? title : title + (" \u2014 " + steps.reason)).c_str());
     // PLUG-45: Try an Example, a submenu of the examples in this bundle;
     // greyed, naming the folder checked, without them (PLUG-119).
     const auto examples = try_entries(examples_);
@@ -5716,6 +6037,14 @@ void Editor::menu_command(int id) {
     case win::menu_choose:
         choose_filter(); // May release this view: nothing after it.
         return;
+    case win::menu_folder:
+        choose_folder(); // May release this view: nothing after it.
+        return;
+    case win::menu_previous:
+    case win::menu_next:
+        if (step_controls(content_).enabled)
+            step(id == win::menu_next);
+        return;
     case win::menu_reload:
         reload();
         return;
@@ -5828,11 +6157,20 @@ void Editor::show_log() {
         MessageBeep(MB_OK);
 }
 
-// The first file dropped on the window, as if chosen.
+// The files dropped on the window, as if chosen. Not under a dialog or a
+// menu of its own, which may be asking about others.
 void Editor::dropped(HDROP drop) {
-    const std::wstring path = win::dropped_file(drop);
-    if (!path.empty() && !load(utf8(path)))
-        MessageBeep(MB_OK); // Taken, even if refused: the window says why.
+    std::vector<std::string> paths;
+    for (const auto& path : win::dropped_files(drop))
+        paths.push_back(utf8(path));
+    if (paths.empty())
+        return;
+    if (modal_) {
+        MessageBeep(MB_OK);
+        return;
+    }
+    const Held held{*this};
+    take(paths, FileLoad::chosen);
 }
 } // namespace
 

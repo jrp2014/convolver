@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
@@ -553,12 +554,20 @@ std::string watch_note(const std::string& path, const std::vector<std::string>& 
 
 StepControls step_controls(const HostWindowFacts& facts) {
     const auto& why = facts.step_refused;
-    if (!why.empty())
-        return {false, why, why};
+    if (!why.empty()) {
+        // Its first sentence, as the menus write the others' reasons.
+        auto reason = why.substr(0, why.find(". "));
+        if (reason.ends_with('.'))
+            reason.pop_back();
+        reason[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(reason[0])));
+        return {false, why, why, std::move(reason)};
+    }
     const char* const rest = " filter in this folder and loads it. Files that do not suit the "
                              "track are skipped.";
-    return {true, std::string("Goes to the previous") + rest,
-            std::string("Goes to the next") + rest};
+    return {true,
+            std::string("Goes to the previous") + rest,
+            std::string("Goes to the next") + rest,
+            {}};
 }
 StepNote step_note(const HostWindowFacts& facts) {
     const auto& step = facts.step;
@@ -580,6 +589,20 @@ StepNote step_note(const HostWindowFacts& facts) {
     if (step.skipped.size() > most)
         note.help += "\nand " + std::to_string(step.skipped.size() - most) + " more";
     return note;
+}
+std::string list_note(const HostWindowFacts& facts) {
+    if (std::ranges::none_of(facts.list, &HostListRow::plays))
+        return {};
+    return facts.list_rates > 1 ? "✓ plays now. If the host changes to another of these rates, "
+                                  "its file plays instead."
+                                : "✓ plays now.";
+}
+std::optional<HostLayout> host_layout(const HostWindowFacts& facts) {
+    if (!facts.host_inputs || !facts.host_outputs || facts.sample_rate <= 0)
+        return std::nullopt;
+    return HostLayout{.sample_rate = facts.sample_rate,
+                      .inputs = static_cast<std::size_t>(facts.host_inputs),
+                      .outputs = static_cast<std::size_t>(facts.host_outputs)};
 }
 std::string last_step(const HostWindowFacts& facts) {
     return facts.step.position ? facts.filter_path : std::string();
