@@ -801,7 +801,7 @@ says what a filter does. The LV2 plug-in has no window.
   in the middle where it does not fit, and whole in its tooltip), the
   status and **Bypass**. The status is a symbol and a word, as on macOS:
   a green tick for Active, a red cross for Load failed, a warning sign for
-  Silent and an Audio fault, a clock for Waiting for host and Mismatch, a
+  Silent, an Audio fault and Active with a problem of its own, a clock for Waiting for host and Mismatch, a
   pause sign for Bypassed and a broken ring for No filter. A symbol is
   orange where something needs attention. The colours suit a light or a
   dark desktop, and the word is in the ordinary text colour. Under the top

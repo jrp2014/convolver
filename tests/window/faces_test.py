@@ -767,16 +767,17 @@ def told(program, env, screen, scale):
             line = top_line()
             return {name: sum(is_it(*pixel) for pixel in line) for name, is_it in hues.items()}
 
-        # Half of the symbol's square and more is its colour; at its edges
-        # and where it is cut out it is mixed with the background.
-        enough = 60 * scale * scale
+        # More than half of a filled symbol's square is its colour (at its
+        # edges and where it is cut out it is mixed with the background),
+        # and less of one drawn in lines (the clock).
+        filled, lines = 60 * scale * scale, 24 * scale * scale
         before = None
         for number, (mark, tone, word, hue) in enumerate(
             (
                 (1, 1, 'Active', 'green'),
                 (2, 2, 'Load failed', 'red'),
                 (4, 3, 'Silent', 'orange'),
-                (3, 3, 'Waiting for host', None),  # Orange too, in thin lines.
+                (3, 3, 'Mismatch', 'orange'),
                 (3, 0, 'Status', ''),
                 (5, 0, 'Status', ''),
                 (6, 0, 'Status', ''),
@@ -786,12 +787,10 @@ def told(program, env, screen, scale):
             ours.send(summary(10 + number, bypass=True, mark=mark, tone=tone, status=word.encode()))
             wait_for(lambda word=word: screen.find(face, LABELS, word), f'the status "{word}" for a screen reader')
 
-            def drawn(hue=hue):
+            def drawn(hue=hue, enough=lines if mark == 3 else filled):
                 found = coloured()
-                if hue is None:
-                    return True
                 # (An edge of orange on a light background can pass for red.)
-                return all((count >= enough) if name == hue else (count < enough / 4) for name, count in found.items())
+                return all((count >= enough) if name == hue else (count < filled / 4) for name, count in found.items())
 
             wait_for(
                 drawn,

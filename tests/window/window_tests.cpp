@@ -10,6 +10,7 @@
 #include "messages.hpp"
 #include "program.hpp"
 #include "scripted.hpp"
+#include "summary.hpp"
 #include <array>
 #include <atomic>
 #include <cerrno>
@@ -678,6 +679,41 @@ void summaries() {
             "a press of the wrong length was read");
 }
 
+// The plug-in's report reaches the window with the symbol and the colour the
+// window model has for its status, beside the word.
+void statuses() {
+    using convolver::HostStatus;
+    const struct {
+        HostStatus status;
+        const char* word;
+        Mark mark;
+        Tone tone;
+    } all[] = {
+        {HostStatus::active, "Active", Mark::active, Tone::positive},
+        {HostStatus::load_failed, "Load failed", Mark::failed, Tone::failure},
+        {HostStatus::unchecked, "Waiting for host", Mark::waiting, Tone::plain},
+        {HostStatus::mismatch, "Mismatch", Mark::waiting, Tone::warning},
+        {HostStatus::fault, "Audio fault", Mark::fault, Tone::warning},
+        {HostStatus::silent, "Silent", Mark::fault, Tone::warning},
+        {HostStatus::bypassed, "Bypassed", Mark::bypassed, Tone::plain},
+        {HostStatus::no_filter, "No filter", Mark::empty, Tone::plain},
+    };
+    convolver::HostReport report;
+    for (const auto& one : all) {
+        report.status.status = one.status;
+        const Summary s = summary_of(&report, {}, false);
+        require(s.status == one.word && s.mark == one.mark && s.tone == one.tone,
+                std::string("the symbol or colour of ") + one.word + ", shown as " + s.status);
+    }
+    report.status.status = HostStatus::active;
+    report.problem = "The filter plays as silence.";
+    const Summary warned = summary_of(&report, {}, false);
+    require(warned.status == "Active" && warned.mark == Mark::fault && warned.tone == Tone::warning,
+            "Active with a problem of its own is not shown as a warning");
+    const Summary none = summary_of(nullptr, {}, false);
+    require(none.mark == Mark::none && none.tone == Tone::plain, "a symbol without a report");
+}
+
 // The status's symbols: one for each status, inside their square, and
 // coloured so that each can be told from the window's background on any
 // theme's.
@@ -1244,6 +1280,7 @@ int main() {
         session_socket();
         summaries();
         marks();
+        statuses();
         program_arguments();
         program_environment();
         reads_past_a_reset();
