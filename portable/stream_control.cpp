@@ -316,7 +316,7 @@ std::string StreamControl::request(std::string_view line) {
             remove(proposed, *removed);
         }
         const auto target = into.value_or(active_.plays);
-        proposed.plays = play.value_or(active_.plays);
+        proposed.plays = play.value_or(proposed.plays);
         const bool heard = load && target == proposed.plays;
         if (!proposed.slots[proposed.plays] && !heard)
             throw std::invalid_argument("No filter in that slot");

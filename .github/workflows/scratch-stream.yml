@@ -1,0 +1,32 @@
+---
+# SPDX-License-Identifier: GPL-2.0-or-later
+name: Scratch Windows stream check (removed before review)
+'on':
+  push:
+    branches: [claude/project-thread-0t7tm2]
+permissions:
+  contents: read
+concurrency:
+  group: scratch-stream
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - uses: ./.github/actions/vcpkg-cache
+        with:
+          triplet: x64-windows-static-md
+          workflow: .github/workflows/vst3.yml
+      - run: vcpkg install 'libsndfile[core]:x64-windows-static-md'
+      - run: >-
+          cmake -S . -B build -A x64 -DCONVOLVER_FFT_BACKEND=OOURA
+          "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          -DVCPKG_TARGET_TRIPLET=x64-windows-static-md -DCONVOLVER_LEGACY_TESTS=OFF
+          -DCONVOLVER_WARNINGS_AS_ERRORS=ON
+      - run: cmake --build build --config Release --target convolver_stream --parallel 4
+      - run: python -u tests/native/stream_tests.py build/Release/convolver-stream.exe -v
