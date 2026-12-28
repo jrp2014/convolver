@@ -1032,7 +1032,7 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) try {
         return kResultFalse;
     const tresult result = EditorView::attached(parent, type);
     contrast_ = high_contrast();
-    screen_readers_.start(hwnd_, win::held_words_timer);
+    screen_readers_.start(hwnd_);
     create_controls();
     // Read before scale_to() lays it out, so the initial size matches what
     // the window shows now.
@@ -1468,8 +1468,6 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
         } else if (w == win::data_copied_timer) {
             KillTimer(hwnd_, win::data_copied_timer);
             clear_copied(r_.copied);
-        } else if (w == win::held_words_timer) {
-            screen_readers_.say_held();
         } else if (w == win::copied_timer) {
             KillTimer(hwnd_, win::copied_timer);
             copied_ = nullptr;
@@ -5625,7 +5623,6 @@ void Editor::filter_menu() {
             Editor& editor;
             explicit ModalGuard(Editor& e) : editor(e) {
                 ++editor.modal_;
-                editor.screen_readers_.menu_opening();
             }
             ~ModalGuard() {
                 editor.screen_readers_.menu_closed();
@@ -5701,7 +5698,6 @@ int Editor::drop_menu(HMENU menu, HWND button) {
         ModalGuard(Editor& e, HWND b) : editor(e), button(b) {
             ++editor.modal_;
             editor.screen_readers_.menu_open(button, true);
-            editor.screen_readers_.menu_opening();
         }
         ~ModalGuard() {
             editor.screen_readers_.menu_open(button, false);

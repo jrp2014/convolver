@@ -14,7 +14,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <utility>
 
 #ifdef _MSC_VER
 #pragma comment(lib, "oleacc.lib")
@@ -312,10 +311,9 @@ RaiseNotification raise_notification() {
 }
 } // namespace
 
-void ScreenReaders::start(HWND window, UINT_PTR timer) {
+void ScreenReaders::start(HWND window) {
     com_.emplace();
     window_ = window;
-    timer_ = timer;
 }
 
 void ScreenReaders::stop() {
@@ -332,10 +330,6 @@ void ScreenReaders::stop() {
         announcing_->Release();
         announcing_ = nullptr;
     }
-    if (window_)
-        KillTimer(window_, timer_);
-    held_.clear();
-    quiet_until_ = 0;
     window_ = nullptr;
     if (service_) {
         const std::array<MSAAPROPID, 6> props{PROPID_ACC_NAME,        PROPID_ACC_VALUE,
@@ -406,39 +400,11 @@ void ScreenReaders::menu_open(HWND control, bool open) {
         own->open(open);
 }
 
-void ScreenReaders::menu_opening() {
-    if (!window_)
-        return;
-    KillTimer(window_, timer_);
-    quiet_until_ = menu_shows;
-}
-
 void ScreenReaders::menu_closed() {
     if (!window_)
         return; // The window closed under the menu.
-    quiet_until_ = GetTickCount64() + after_menu_ms;
-    const bool timed = held_.empty() || SetTimer(window_, timer_, after_menu_ms, nullptr);
     if (auto* own = element(GetFocus()))
         UiaRaiseAutomationEvent(own, UIA_AutomationFocusChangedEventId);
-    if (!timed) { // Said now rather than never.
-        quiet_until_ = 0;
-        say_held();
-    }
-}
-
-void ScreenReaders::say_held() {
-    // The timer's message can be one from before a menu, or a moment early.
-    const auto now = GetTickCount64();
-    if (quiet_until_ == menu_shows)
-        return;
-    if (window_ && now < quiet_until_ &&
-        SetTimer(window_, timer_, static_cast<UINT>(quiet_until_ - now), nullptr))
-        return;
-    if (window_)
-        KillTimer(window_, timer_);
-    quiet_until_ = 0;
-    for (const auto& h : std::exchange(held_, {}))
-        say(h.control, h.words, h.whole);
 }
 
 void ScreenReaders::name(HWND control, const std::wstring& words) {
@@ -482,22 +448,6 @@ bool ScreenReaders::value(HWND control, const std::wstring& text) {
 void ScreenReaders::announce(HWND control, const std::wstring& words, bool whole) {
     if (!control || words.empty())
         return;
-    const auto now = GetTickCount64();
-    const bool waiting = !held_.empty(); // Behind those, in order.
-    if (window_ && (waiting || now < quiet_until_)) {
-        // The latest replaces the one before, as when it is said at once.
-        if (!whole)
-            std::erase_if(held_, [](const Held& h) { return !h.whole; });
-        held_.push_back({control, words, whole});
-        if (waiting || quiet_until_ == menu_shows ||
-            SetTimer(window_, timer_, static_cast<UINT>(quiet_until_ - now), nullptr))
-            return;
-        held_.pop_back(); // No timer: said now rather than never.
-    }
-    say(control, words, whole);
-}
-
-void ScreenReaders::say(HWND control, const std::wstring& words, bool whole) {
     if (RaiseNotification raise = raise_notification(); raise && window_) {
         // The announcer: a disabled window of one pixel in the corner (a
         // notification from an element with no size is not delivered),

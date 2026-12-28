@@ -188,13 +188,6 @@ enum PlotCommand : int {
 
 // Timers: the report twice a second while the window is on screen, and the
 // filter's files once a second while it is open (Auto-Reload While Window
-// Is Open); Copy Diagnostics' "Copied" for two seconds; what is said to
-// screen readers after a menu (ScreenReaders::menu_closed()).
-enum Timer : unsigned {
-    refresh_timer = 1,
-    files_timer,
-    copied_timer,
-    data_copied_timer,
-    held_words_timer
-};
+// Is Open); Copy Diagnostics' "Copied" for two seconds.
+enum Timer : unsigned { refresh_timer = 1, files_timer, copied_timer, data_copied_timer };
 } // namespace convolver::vst3::win

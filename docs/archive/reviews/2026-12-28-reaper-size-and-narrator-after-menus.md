@@ -4,7 +4,8 @@
 jrp's Windows check of 1.5.0 left two things unexplained
 ([record](2026-12-27-release-evidence-1.5.0.md#windows-by-hand)): scroll bars
 around a small window in REAPER (PLUG-133), and Narrator silent after **Copy
-Data** (VST3-53). Both causes were found without his computer.
+Data** (VST3-53). Both were looked into without that
+computer; jrp tested Narrator as well.
 
 ## REAPER gives the least size and scrolls it
 
@@ -56,12 +57,13 @@ importance given to the words made no difference within 1 s, nor did raising
 them from the button instead. Without a menu words were said, but for one try 0.3 s
 after the focus moved.
 
-So there were two causes: the focus event was missing, and Narrator drops
-words while it reads the window and control after a menu. The window now
-raises the event and holds words for 2.5 s. That was tried at commits
-`8f21a21c` ([run](https://github.com/jrp2014/convolver/actions/runs/52284478730)) and
-`973aa92c` ([run](https://github.com/jrp2014/convolver/actions/runs/52285145455),
-Windows 11 only), whose announcement code is the same:
+So two things kept Narrator silent: the focus event was missing, and it drops
+words while it reads the window and control after a menu, whichever program
+the menu belongs to.
+
+A version that raised the event and held words for 2.5 s was tried at commits
+`8f21a21c` ([run](https://github.com/jrp2014/convolver/actions/runs/52284478730)) and `973aa92c`
+([run](https://github.com/jrp2014/convolver/actions/runs/52285145455), Windows 11 only):
 
 | Machine | A choice by keys | A choice by the mouse | Escape | A refusal |
 | --- | --- | --- | --- | --- |
@@ -71,10 +73,30 @@ Windows 11 only), whose announcement code is the same:
 On Windows 11 only each job's first try counts. The mouse click then brought
 Windows' own first-run window ("Choose privacy settings for your device") to
 the front, and Narrator read that; keeping the test's window on top did not
-stop it, and it was in the way of the tries after. So a choice by the mouse on
-Windows 11, and any choice in a real host, are still to be checked by hand
-(VST3-53).
+stop it, and it was in the way of the tries after.
 
-The window has since been changed to hold words while a menu shows, too: a
-second menu opened within the 2.5 s let them out early. `vst3.editor` checks
-that; Narrator was not run again.
+## jrp's own tests of 1.5.0
+
+The same day jrp ran a separate UI Automation listener beside Narrator
+(10.0.26100.10075, Windows 11 on Arm build 26300, 200% scaling), with the
+installed 1.5.0 in REAPER 7.86 and with small programs outside it:
+
+| Test | The listener received it | Narrator said it |
+| --- | --- | --- |
+| Copy Data in REAPER, once by a click and once by Space | 2 of 2 | 0 of 2 |
+| Copy Diagnostics in REAPER, the same way | 2 of 2 | 2 of 2 |
+| "Data copied" from a focused button | Yes | Yes |
+| "Data copied" after a plain Windows menu, without Convolver's code | 2 of 2 | 0 of 2 |
+
+Another priority, other words, a focus event, and delays of 0.1, 0.4 and 1 s
+did not make Narrator say it; a focus event could make it read the window's
+and the button's names. A delay of 3 s worked once in the program without
+Convolver's code, too few tries to call any delay safe. With Convolver's
+element the 3 s trial was inconclusive, as input to the virtual machine became
+unreliable. What Narrator does inside was not traced.
+
+Both sets agree: Convolver sends the notification, and Narrator drops it after
+a menu. jrp chose to record that as Narrator's limitation (PLUG-111) and not
+to add an arbitrary delay, so the hold was taken out before it was merged. The
+focus event stays: with it Narrator reads the button again after a menu,
+where it said nothing before.
