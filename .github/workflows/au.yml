@@ -134,7 +134,8 @@ jobs:
           xcrun swiftc -O -o "$RUNNER_TEMP/window_tool" "$RUNNER_TEMP/window_tool.swift"
           "$RUNNER_TEMP/window_tool" sound
           output=$("$RUNNER_TEMP/window_tool" sound | awk -F '\t' '$1 == "output" {print $2}')
-          "$RUNNER_TEMP/window_tool" sound-rate "$output" 44100 || echo "status $?"
+          # The runner's device has 48 and 96 kHz only; REAPER's last project in the trial is at 48 kHz.
+          "$RUNNER_TEMP/window_tool" sound-rate "$output" 96000 || echo "status $?"
           "$RUNNER_TEMP/window_tool" sound
           sleep 2
           touch "$RUNNER_TEMP/before-the-trial"
