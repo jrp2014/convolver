@@ -315,7 +315,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSLayoutConstraint* topWide_; // The top line as wide as the view, its margins left.
     NSScrollView* body_;
     CONVOLVER_FLIPPED_VIEW* bodyDocument_;
-    NSStackView* stack_; // The description, the workspace bar and the problems area.
+    NSStackView*
+        stack_; // The comparison, the description, the workspace bar and the problems area.
     NSStackView* bar_;
     NSScrollView* workspaceScroll_;
     CONVOLVER_FLIPPED_VIEW* workspaceDocument_;
@@ -389,8 +390,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     CONVOLVER_EDGE_CUE* cueBelow_;
     NSUInteger copies_; // ROBUST-14: which press of Copy Diagnostics "Copied" is for.
     CONVOLVER_SETTING_ROWS* settings_; // Gain, Mix and Latency, and what the user does to them.
-    ChooseRequests choose_;            // The pending Choose File… request.
-    NSOpenPanel* panel_;               // Its dialog, while one is open.
+    ChooseRequests choose_;            // The pending Choose File… request,
+    BOOL chooseBeside_;                // which is for one to compare with (EDGE-4).
+    ComparisonNote comparisonNote_;
+    std::vector<ComparisonItem> comparisonItems_; // As the menu lists them.
+    NSOpenPanel* panel_;                          // Its dialog, while one is open.
     // Reload: the playing filter's file and the files it was read from
     // (FileWatch in window_model.hpp); timer ticks, for the checks.
     FileWatch watch_;
@@ -743,6 +747,14 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [stack_ insertArrangedSubview:descriptionRow_ atIndex:0];
     [stack_ setCustomSpacing:layout::under_description afterView:descriptionRow_];
 
+    // EDGE-4: the two filters compared, over it, while there are two.
+    __weak CONVOLVER_DIAGNOSTIC_VIEW* weakOwner = self;
+    _comparisonRow = [[CONVOLVER_COMPARISON_ROW alloc] initWithWidth:inner];
+    _comparisonRow.edited = ^(const convolver::ComparisonEdit& edit) {
+      [weakOwner sendComparison:edit];
+    };
+    [stack_ insertArrangedSubview:_comparisonRow atIndex:0];
+
     // The workspace bar (decision 22): "Show:" and a native segmented
     // control, centred: Response, Speakers and Details (decision 24).
     // Each segment has the same fixed width, with room for the warning
@@ -777,7 +789,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     bar_ = bar;
     // PLUG-110: above the problem, so one coming or going moves the bar not
     // at all.
-    [stack_ insertArrangedSubview:bar atIndex:1];
+    [stack_ insertArrangedSubview:bar atIndex:2];
     [stack_ setCustomSpacing:layout::under_bar afterView:bar];
 
     // PLUG-110: the workspace, 12 points under the bar: one of the three,
@@ -1292,6 +1304,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         return;
     widths_.set(wide);
     [self measureSlot];
+    [_comparisonRow setWidth:wide];
     [_responseWorkspace setWidth:wide];
     [_speakersWorkspace setWidth:wide];
     if (shown_)
@@ -1556,6 +1569,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [settings_ dropAllTyping]; // ROBUST-21, as the Windows view drops it.
     [_speakersWorkspace dropTyping];
     [_speakersWorkspace stopAsking];
+    [self stopAskingComparison];
 }
 
 - (BOOL)takeHostKey:(NSEvent*)event {
@@ -1698,6 +1712,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [settings_ dropAllTyping];
     [_speakersWorkspace dropTyping];
     [_speakersWorkspace stopAsking];
+    [self stopAskingComparison];
     NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
     [center removeObserver:self name:NSWindowWillCloseNotification object:nil];
     [center removeObserver:self name:NSWindowDidChangeOcclusionStateNotification object:nil];
@@ -1920,6 +1935,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         lateBlocks_ = {};
         [self showTime:std::vector<convolver::HostReference>()]; // EDGE-23: none without meters.
         [self showSpeakers];
+        [self showComparison];
         return;
     }
     metersRead_ = _meterSource();
@@ -1932,6 +1948,64 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self showTime:c.processing_time];
     metersShown_ = c;
     [self showSpeakers];
+    [self showComparison];
+}
+
+// EDGE-4: the two filters compared, from the report and, while one is still to
+// be heard, the meters. The window is fitted only as the comparison comes or
+// goes.
+- (void)showComparison {
+    if (!shown_)
+        return;
+    const auto waiting = metersRead_ ? metersRead_->waiting : std::nullopt;
+    const BOOL before = _comparisonRow.hidden;
+    [_comparisonRow showContent:_comparisonEdit
+                                    ? comparison_content(*shown_, waiting, shown_->sample_rate)
+                                    : ComparisonContent{}];
+    if (_comparisonRow.hidden != before)
+        [self fit];
+}
+
+- (void)setComparisonEdit:(ConvolverComparisonEdit)edit {
+    _comparisonEdit = [edit copy];
+    [self updateFilterMenu];
+    [self showComparison];
+}
+
+// What the user did to the filters compared.
+- (void)sendComparison:(const convolver::ComparisonEdit&)edit {
+    if (!_comparisonEdit)
+        return;
+    // A host told of the edit may close the window: as Speakers' send:.
+    CFAutorelease(CFBridgingRetain(self));
+    using Kind = convolver::ComparisonEdit::Kind;
+    [settings_ endGesture];
+    if (edit.kind == Kind::remove || edit.kind == Kind::clear_matching)
+        [settings_ endingComparison];
+    const auto refused = _comparisonEdit(edit);
+    comparisonNote_.acted(refused);
+    if (!refused.empty())
+        NSBeep();
+    [self refresh];
+    [self showDescription];
+    if (!refused.empty())
+        say(_comparisonRow, _descriptionField.stringValue, NSAccessibilityPriorityHigh);
+}
+
+// The line under it: what to know about the comparison, or the filter
+// described.
+- (void)showDescription {
+    if (!shown_)
+        return;
+    const auto& note = comparisonNote_.text();
+    NSString* words = ns(note.empty() ? filter_description(*shown_) : note);
+    _descriptionField.toolTip = !note.empty()                 ? words
+                                : shown_->filter_taps.empty() ? nil
+                                                              : ns(shown_->filter_taps);
+    _descriptionField.accessibilityElement = shown_->facts_shown || !note.empty();
+    if (![_descriptionField.stringValue isEqualToString:words])
+        _descriptionField.stringValue = words;
+    [self showWatchNote];
 }
 
 // EDGE-20: Speakers from the report and the meters as they are now. The
@@ -2062,6 +2136,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     }
     if (!shown_ || shown_->audio != c.audio)
         [self showAudio:c.audio];
+    comparisonNote_.read(c);
     const bool newDetails = !shown_ || shown_->reference != c.reference;
     const bool opened = !shown_; // What a window opens with is not announced.
     shown_ = c;
@@ -2070,14 +2145,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // A filter's name; with none, "No filter loaded" (DIAG-28) or nothing.
     _filterNameField.stringValue = ns(c.filter_name);
     _filterNameField.toolTip = c.filter_name.empty() ? nil : ns(c.filter_name);
-    _descriptionField.toolTip = c.filter_taps.empty() ? nil : ns(c.filter_taps);
-    _descriptionField.accessibilityElement = c.facts_shown;
-    _descriptionField.stringValue = ns(filter_description(c));
-    [self showWatchNote];
+    [self showDescription];
     if (newDetails)
         [self showDetails];
     [self showMessage:[self messageNow] announce:!opened];
-    [self showSpeakers]; // The outputs, from the report.
+    [self showSpeakers];   // The outputs, from the report,
+    [self showComparison]; // and the filters compared.
     fitHeld_ = NO;
     [self fit];
 }
@@ -2147,8 +2220,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const bool bypassed = bypass_ ? bypass_.readValue() >= 0.5
                                   : shown_ && shown_->status == convolver::HostStatus::bypassed;
     const auto aligned = shown_ ? bypass_note(*shown_, bypassed) : std::string();
+    // EDGE-4: none beside what to know about the comparison, which needs the line.
     NSString* shown =
-        ns(aligned.empty()
+        ns(!comparisonNote_.text().empty() ? std::string()
+           : aligned.empty()
                ? watch_note(watch_.path(), loader_ && _watchItem.state == NSControlStateValueOn)
                : aligned);
     if ([_watchNoteField.stringValue isEqualToString:shown])
@@ -2256,6 +2331,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const NSInteger fixed = [menu indexOfItem:_watchItem] + 1; // The title and the file actions.
     while (menu.numberOfItems > fixed)
         [menu removeItemAtIndex:fixed];
+    [self addComparison:menu];
     [menu addItem:[NSMenuItem separatorItem]];
     NSArray<NSMenuItem*>* recent = @[];
     for (const auto& entry : recent_entries(convolver::recent_files())) {
@@ -2282,6 +2358,112 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                     action:@selector(clearRecent:)
              keyEquivalent:@""]
         .target = self;
+}
+
+// EDGE-4: what can be compared with the filter, and done to the two.
+- (void)addComparison:(NSMenu*)menu {
+    comparisonItems_.clear();
+    if (shown_ && _comparisonEdit && _compareLoader)
+        comparisonItems_ = comparison_items(*shown_);
+    [menu itemAtIndex:1].title =
+        @(comparisonItems_.empty() ? words::choose_file : choose_file_title(*shown_));
+    for (std::size_t i = 0; i < comparisonItems_.size(); ++i) {
+        const auto& c = comparisonItems_[i];
+        if (i == 0 || c.separated)
+            [menu addItem:[NSMenuItem separatorItem]];
+        NSMenuItem* item = [menu addItemWithTitle:ns(c.title)
+                                           action:@selector(comparisonChosen:)
+                                    keyEquivalent:@""];
+        item.target = self;
+        item.tag = static_cast<NSInteger>(i);
+        item.toolTip = ns(c.help);
+        item.enabled = c.enabled;
+        item.state = c.checked ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+}
+
+- (void)comparisonChosen:(NSMenuItem*)item {
+    const auto i = static_cast<std::size_t>(item.tag);
+    if (item.tag < 0 || i >= comparisonItems_.size())
+        return;
+    const auto chosen = comparisonItems_[i]; // A refresh may list others meanwhile.
+    switch (chosen.does) {
+    case ComparisonItem::Does::choose_file:
+        [self chooseFile:YES];
+        break;
+    case ComparisonItem::Does::ask_name:
+    case ComparisonItem::Does::ask_first:
+        [self askComparison:chosen];
+        break;
+    case ComparisonItem::Does::edit:
+        [self sendComparison:chosen.edit];
+        break;
+    }
+}
+
+- (BOOL)chooseComparison:(NSString*)title {
+    [self updateFilterMenu];
+    NSMenuItem* item = [_chooseButton.menu itemWithTitle:title];
+    if (!item.enabled || item.action != @selector(comparisonChosen:))
+        return NO;
+    [self comparisonChosen:item];
+    return YES;
+}
+
+// A name for a filter, or the question before Clear Matching, as a sheet on
+// the window (as Speakers' questions are). Return sets a name; the question
+// has no default button. Escape cancels both.
+- (void)askComparison:(const ComparisonItem&)item {
+    NSWindow* window = self.window;
+    if (!window || !shown_ || _comparisonQuestion)
+        return;
+    const BOOL naming = item.does == ComparisonItem::Does::ask_name;
+    NSAlert* alert = [[NSAlert alloc] init];
+    NSTextField* name = nil;
+    if (naming) {
+        alert.messageText = ns(name_question(item));
+        alert.informativeText = @(slot_name_help);
+        name = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 260, 24)];
+        name.stringValue = ns(item.edit.name);
+        name.accessibilityLabel = alert.messageText;
+        alert.accessoryView = name;
+        alert.window.initialFirstResponder = name;
+        [alert addButtonWithTitle:@(slot_name_button)];
+    } else {
+        const auto question = clear_question(*shown_);
+        alert.messageText = ns(question.title);
+        alert.informativeText = ns(question.text);
+        [alert addButtonWithTitle:ns(question.button)].keyEquivalent = @"";
+    }
+    [alert addButtonWithTitle:@"Cancel"].keyEquivalent = @"\033";
+    _comparisonQuestion = alert;
+    _slotNameField = name;
+    const auto put = item.edit;
+    __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self;
+    __weak NSAlert* asked = alert;
+    [alert beginSheetModalForWindow:window
+                  completionHandler:^(NSModalResponse response) {
+                    CONVOLVER_DIAGNOSTIC_VIEW* view = weakSelf;
+                    // Closed meanwhile (stopAskingComparison), it is no longer the one.
+                    if (!view || !asked || view->_comparisonQuestion != asked)
+                        return;
+                    const char* typed = view->_slotNameField.stringValue.UTF8String;
+                    auto edit = put;
+                    if (naming)
+                        edit.name = typed_slot_name(typed ? typed : "");
+                    view->_comparisonQuestion = nil;
+                    view->_slotNameField = nil;
+                    if (response == NSAlertFirstButtonReturn && !(naming && edit == put))
+                        [view sendComparison:edit];
+                  }];
+}
+
+- (void)stopAskingComparison {
+    NSAlert* alert = _comparisonQuestion;
+    _comparisonQuestion = nil;
+    _slotNameField = nil;
+    if (alert && alert.window.sheetParent)
+        [alert.window.sheetParent endSheet:alert.window returnCode:NSModalResponseCancel];
 }
 
 - (void)fileChosen:(NSMenuItem*)item {
@@ -2338,7 +2520,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 }
 
 - (BOOL)loadFile:(NSString*)path reloaded:(BOOL)reloaded {
-    const BOOL accepted = loader_ && path.length > 0 && loader_(path, reloaded);
+    return [self remember:path accepted:loader_ && path.length > 0 && loader_(path, reloaded)];
+}
+
+- (BOOL)remember:(NSString*)path accepted:(BOOL)accepted {
     // PLUG-45: not the examples, which Try an Example always lists.
     if (accepted && path.UTF8String && !is_try_example(path.UTF8String, [self examplesFolderPath]))
         convolver::remember_recent_file(path.UTF8String);
@@ -2348,7 +2533,14 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
 - (NSUInteger)startChoosing {
     [self stopChoosing];
+    chooseBeside_ = NO;
     return static_cast<NSUInteger>(choose_.start());
+}
+
+- (NSUInteger)startComparing {
+    const NSUInteger request = [self startChoosing];
+    chooseBeside_ = YES;
+    return request;
 }
 
 - (BOOL)finishChoosing:(NSUInteger)request URL:(NSURL*)url {
@@ -2357,7 +2549,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     panel_ = nil;
     if (!url.fileURL || !self.window)
         return NO;
-    if ([self loadFile:readable_path(url)])
+    NSString* path = readable_path(url);
+    if (chooseBeside_ ? [self remember:path
+                              accepted:_compareLoader && path.length > 0 && _compareLoader(path)]
+                      : [self loadFile:path])
         return YES;
     NSBeep();
     return NO;
@@ -2370,16 +2565,23 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // behind Convolver's window and took no typing; the sheet takes the keys
 // with Convolver's window (jrp's runs of bf7adb6 to abb2edf).
 - (void)chooseFilter:(id)sender {
+    static_cast<void>(sender);
+    [self chooseFile:NO];
+}
+
+// `beside`: one to compare with the filter that plays (EDGE-4).
+- (void)chooseFile:(BOOL)beside {
     NSWindow* own = self.window;
     if (!own)
-        return; // The button is in the window; nothing to attach to otherwise.
-    const NSUInteger request = [self startChoosing]; // Ends an earlier sheet.
+        return;                // The button is in the window; nothing to attach to otherwise.
+    const NSUInteger request = // Ends an earlier sheet.
+        beside ? [self startComparing] : [self startChoosing];
     NSOpenPanel* panel = [NSOpenPanel openPanel];
     panel_ = panel;
     panel.canChooseFiles = YES;
     panel.canChooseDirectories = NO;
     panel.allowsMultipleSelection = NO;
-    panel.message = [ns(choose_prompt) stringByAppendingString:@"."];
+    panel.message = [@(beside ? compare_prompt : choose_prompt) stringByAppendingString:@"."];
     panel.prompt = @(choose_button);
     // Not runModal: a modal loop inside the plug-in would stall the host's
     // own window events (plan, threads rule 4). The view may go before the

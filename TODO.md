@@ -21,8 +21,8 @@ and a quieter Latency row), get a real independent newcomer walkthrough
 until after PLUG-119, EDGE-4 and EDGE-20, and keep resampling (IO-2), Windows signing (REL-42) and scoped
 `main` CI (#818) parked for now. On 27 December 2026 he agreed the next full
 release: simpler first use (PLUG-119), the Outputs panel (EDGE-20) and the
-Linux window (VST3-13), all on `main`; saving a pair of filters
-(EDGE-4, #909) waits until its tag is made.
+Linux window (VST3-13), all on `main`; comparing a pair
+of filters (EDGE-4, #909) follows it.
 [Status](docs/project/status.md) tracks host verification and what users can
 run now, [decisions](docs/project/decisions.md) records what jrp has decided,
 and the [limitations table](#documented-limitations) lists current constraints.
@@ -57,7 +57,9 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **PLUG-99**, **PLUG-124**, **AU-25** | Host checks for smaller Mac diagnostic buttons and Windows mixed-DPI opening size, plus REAPER Audio Unit keys | PLUG-99 and PLUG-124 code and tests are in; AU-25 needs a REAPER check on a Mac first |
-| **PLUG-119** | Simpler first use, Response disclosure and visually de-emphasised Latency | Gain and layout are done; a host undo check and new guide screenshots remain |
+| **PLUG-119** | Simpler first use, Response disclosure and visually de-emphasised Latency | Gain and layout are done; an undo check in Logic and new guide screenshots remain |
+| **PLUG-132** | Whole curve names beside the plot | Small; seen in 1.5.0's smoke test |
+| **VST3-53**, **PLUG-133** | Narrator after Copy Data, and REAPER's scroll bars around a small window | Found on Windows in 1.5.0's host checks; each needs its cause shown first |
 | **TEST-8** | Finish window usability checks on a 2x macOS screen | Needs a 2x display |
 
 ### Order after 1.0
@@ -131,6 +133,29 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   so Space on a focused button in the AU window can still start playback.
   **Done when** REAPER on macOS is checked and either the window keeps the
   focused control's keys or the guide documents REAPER's setting.
+- [ ] **PLUG-132 — Whole curve names beside the plot.** On macOS, with a named
+  output, Decay's **Show Bands** cuts "Front left, all frequencies" short,
+  seen in a full-screen window on 1.5.0
+  ([record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#host-smoke-test)):
+  `plugins/editor/mac/response_workspace.mm` gives the names at most 110
+  points, whatever the window's width, and `plugins/vst3/editor_win_plot.cpp`
+  has the same limit, not yet seen to cut one. **Done when** each name is whole or
+  ends in an ellipsis, on macOS and Windows, at the smallest and a wide window.
+- [ ] **VST3-53 — Narrator says nothing after Copy Data.** On 1.5.0 in REAPER
+  on Windows, choosing **Copy Data** in **Plot options** (PLUG-111) copied the
+  data, but Narrator did not say "Data copied" in three tries; it does say
+  "Diagnostics copied"
+  ([record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#windows-by-hand)).
+  `vst3.editor` sees the announcement sent, so the cause is not shown. To
+  check first: whether Narrator drops it as the menu closes and the focus goes
+  back to Plot options, which Copy Diagnostics does not do. **Done when**
+  Narrator says it in REAPER after a choice by the keyboard and by the mouse.
+- [ ] **PLUG-133 — REAPER's scroll bars around a small window on Windows.** At
+  200% scaling, near 560 by 640 points, REAPER put its own scroll bars around
+  the window, and Bypass, the number boxes and Latency had to be scrolled to
+  ([record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#windows-by-hand)).
+  **Done when** the size REAPER gives the window there is known, and either
+  Bypass and the settings stay in reach or the guide says what REAPER does.
 - [ ] **TEST-8 — Window tests that check usability, not only size.**
   `usable_everywhere` runs at 1x on macOS CI and 100–250% on Windows.
   **Remains:** macOS at 2x on a 2x display. **Done when** that runs too.
@@ -141,7 +166,9 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   host undo after Manual is chosen in the window restores Gain and Gain mode,
   together or one after the other. Its layout part (the empty window,
   Response's first view, the scroll cue and Latency) is done, with tests and
-  the guides' words. **Remains:** that undo check, and pictures of the new
+  the guides' words. Undo passed in REAPER on 1.5.0's package
+  ([record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#host-smoke-test)).
+  **Remains:** the undo check in Logic, and pictures of the new
   window for the guides, taken in real hosts during the Mac smoke test of the
   first release with it. **Done when** both are in.
 
@@ -153,9 +180,14 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   [Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps):
   the small window in the released Linux package, VST3 first, from the
   Qt 6 window program or the GTK 4 one where Qt cannot run. It is built,
-  documented and in the packages CI makes. **Remains:** the release's own
-  x86-64 package in REAPER and Ardour with both programs, and its source on
-  jrp's Ubuntu desktop (Orca, scaling, focus and Undo). **Done when**
+  documented and in the packages CI makes. 1.5.0's source
+  passed on jrp's Ubuntu desktop (Orca, scaling, focus and Undo,
+  [record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#the-linux-window-by-architecture)).
+  **Remains:** the release's own x86-64 package in REAPER and Ardour with
+  both programs; and what that trial found: GCC 16.2 cannot build the Qt 6
+  program (`::_exit` with no `<unistd.h>`), Orca does not go on to read a
+  refusal's cause, and GTK warns that a grid is measured too narrow.
+  **Done when**
   the package built where releases are built carries both programs, a
   clean Ubuntu desktop opens the window in REAPER and Ardour, scanning and
   rendering work with no display, the guides describe it, and jrp's
@@ -204,19 +236,20 @@ and preserves its
   level-matched comparison against bypass), switched with the crossfade from
   the window, host automation and program lists (VST3-2). A filter replaced
   during playback already waits until it can play without a gap, and the
-  engine can hold two filters, matched in level and time, for the plug-ins
-  to use.
-  **Remains:** "plays in 1.4 s" beside its name in the windows, the bank's
-  window, host switching, saving a bank (the CNVS 7 codec is built, and no
-  plug-in uses it yet), automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.
+  engine holds two filters, matched in level and time. Projects and presets
+  keep both, `convolver-preset --bank` makes such a preset, and the macOS and
+  Windows windows add, switch, match and remove one, or compare with **No
+  filter**.
+  **Remains:** Before/Now for Auto-Reload, the other filter's curve in
+  Response, the Linux window's rows, banks of three or more, host switching, automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.
 - [ ] **VST3-2 — Switch filters from the host without an editor.** Program
   list (`IUnitInfo`, `IProgramListData`) named Filter Bank over the Filter
   Slot parameter, paired with EDGE-4.
 - [ ] **EDGE-12 — Filters larger than the saved-state limit and compact
   packing.** Compact lossless or narrow-width sample encoding in CNVS 7 so
   multi-rate lists and filter banks fit comfortably under 64 MiB, plus
-  storage for filters above the limit if needed. **Remains:** the packing is
-  built in the CNVS 7 codec, for the plug-ins to use with EDGE-4; storage
+  storage for filters above the limit if needed. The packing is built, and
+  the plug-ins use it for what would not fit otherwise. **Remains:** storage
   above the limit needs jrp's decision.
 - [ ] **EDGE-20 — An Outputs panel: mute, solo, trim, delay, polarity and
   meters.** Per-output controls after the filter (ramped, tweeter-safe,
@@ -350,6 +383,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | Closing LV2 in a JUCE-based host can still let queued work reach the freed instance | Upstream (JUCE) | [Format notes](docs/develop/plugin-contract.md#format-notes) |
 | Bypass, and Mix below 100%, send unfiltered sound through a crossover that sums its inputs into every output, or a filter that feeds each driver from its own input: the filter alone does not show that it protects a driver. **Never play unfiltered sound** stops both, but LV2, which has no window, cannot tick it | LV2-6 | [The tick box](docs/use/crossovers-and-bypass.md#never-play-unfiltered-sound) |
 | On Linux, and in LV2, each speaker's mute, trim, delay and polarity play as a project or preset holds them, but nothing there can change one; the VST3 window on Linux lists them and can clear them all | EDGE-20 (Linux window), LV2-6 | [Line up speakers while listening](docs/use/line-up-speakers.md) |
+| On Linux, and in LV2, two filters to compare play as a project or preset holds them, but nothing there switches between them | EDGE-4 (Linux window), VST3-2 (host switching) | [Compare two filters by ear](docs/use/compare-two-filters.md) |
 | A host rate that is not a whole number of hertz plays silence or is refused | None | [When a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit) |
 | A WAV with unfilled sizes is read to the end of the file, so one left by an interrupted write reads as complete; one of 4 GiB or more is refused | None | [Input files](docs/use/command-line.md#input-files) |
 | An input from a pipe must be WAV or AIFF and is not checked for a cut-short end; `--inspect` reads a filter from a pipe only when it is a WAV or AIFF IR file needing no default routing; a configuration from a pipe must name its files by full path | None | [Input files](docs/use/command-line.md#input-files) |

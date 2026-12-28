@@ -1971,13 +1971,15 @@ void saved_state_limit() {
     require(upgraded.failure() && upgraded.failure()->kind == Kind::too_large &&
                 encode_host_state(upgraded.snapshot().view()) == playing,
             "refusing a preview's oversized state did not keep the playing filter");
-    // EDGE-4: nor does one that holds a bank, which nothing plays yet, so it
-    // is refused as newer rather than played as an empty instance.
+    // EDGE-4: nor does one that holds more filters than this version plays, so
+    // it is refused as newer.
     HostState bank;
-    HostSlot slot;
-    slot.name = "A";
-    slot.filter = std::make_shared<const Configuration>(filter(8));
-    bank.bank = std::make_shared<const HostBank>(HostBank{{}, {slot}});
+    HostBank three{{.playing = 0, .partner = 1}, {}};
+    for (const std::uint32_t letter : {0U, 1U, 2U}) {
+        three.slots.emplace_back().letter = letter;
+        three.slots.back().filter = std::make_shared<const Configuration>(filter(8));
+    }
+    bank.bank = std::make_shared<const HostBank>(std::move(three));
     bool refused = false;
     try {
         upgraded.load(std::move(bank), host, install);

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace convolver {
 namespace {
@@ -85,10 +86,19 @@ ManualGain manual_gain(GainMode from, const std::optional<double>& played_db, do
     return m;
 }
 
+std::string kept_gain_note(double gain_db, GainMode mode_before, double gain_before_db) {
+    auto note =
+        "Gain is " + decibels(gain_db, min_gain_db) + ", the level you compared at. It was ";
+    note += mode_before == GainMode::set ? decibels(gain_before_db, min_gain_db)
+                                         : std::string("set to ") + short_name(mode_before);
+    return note + ".";
+}
+
 std::vector<std::string> gain_rule_texts() {
     return {too_loud_note(199.9), manual_gain(GainMode::no_clipping, -199.9, 0).note,
             manual_gain(GainMode::no_clipping, -99.9, -99.9).note,
-            manual_gain(GainMode::no_clipping, 199.9, -99.9).note};
+            manual_gain(GainMode::no_clipping, 199.9, -99.9).note,
+            kept_gain_note(-99.9, GainMode::no_clipping, 0)};
 }
 
 void ManualGainNote::read(std::uint64_t filter, GainMode reported,
@@ -99,6 +109,13 @@ void ManualGainNote::read(std::uint64_t filter, GainMode reported,
     if (!note_.empty() && !(now_.filter == for_.filter && now_.mode == for_.mode &&
                             same_gain(now_.gain_db, for_.gain_db)))
         note_.clear();
+    const auto before = std::exchange(before_, std::nullopt);
+    if (before && std::isfinite(gain_db) && std::isfinite(before->gain_db) &&
+        !(before->mode == mode && same_gain(before->gain_db, gain_db))) {
+        note_ = kept_gain_note(gain_db, static_cast<GainMode>(std::lround(before->mode)),
+                               before->gain_db);
+        for_ = now_;
+    }
 }
 
 ManualGain ManualGainNote::choose() {

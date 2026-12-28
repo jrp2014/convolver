@@ -2153,6 +2153,58 @@ void preset_name_heading() {
     std::filesystem::remove_all(folder);
 }
 
+// EDGE-4: ClassInfo keeps two filters (state version 7), matched from the first
+// render, and a preset with the other one playing only switches to it.
+void pair_state() {
+    const auto play = [](Unit& unit) {
+        Buffers b(2, 2, 512);
+        for (auto& channel : b.in)
+            std::fill(channel.begin(), channel.end(), 1.f);
+        bool silent = false;
+        check(render(unit, b, 512, false, silent), "pair render");
+        return b.out[0].back();
+    };
+    const auto expect = [](float value, float expected, const std::string& what) {
+        require(std::abs(value - expected) < 1e-3f, what + ": plays " + std::to_string(value));
+    };
+    HostBank bank;
+    bank.playing = 0;
+    bank.partner = 1;
+    bank.match_levels = true;
+    bank.slots.resize(2);
+    bank.slots[1].letter = 1;
+    for (auto& [slot, gain] : {std::pair{&bank.slots[0], 1.f}, std::pair{&bank.slots[1], -.25f}})
+        slot->filter = std::make_shared<const Configuration>(Configuration{
+            48000, 2, 2, 0, {}, {}, {{{gain}, {{0, 1}}, {{0, 1}}}, {{gain}, {{1, 1}}, {{1, 1}}}}});
+    bank.slots[0].source = "reference.cfg";
+    HostState pair;
+    pair.preset_name = "Living room";
+    pair.bank = std::make_shared<const HostBank>(bank);
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "pair formats");
+    check(unit.load(pair), "a preset with two filters");
+    check(unit.initialize(), "pair initialization");
+    expect(play(unit), .25f, "the louder of a pair");
+    const auto plist = unit.class_info_now();
+    Unit reopened;
+    check(reopened.configure(48000, 2, 2, 512), "pair formats");
+    const auto restored = reopened.restore(plist);
+    CFRelease(plist);
+    check(restored, "restoring a pair");
+    check(reopened.initialize(), "pair initialization");
+    expect(play(reopened), .25f, "a reopened project with a pair");
+    const auto saved = reopened.saved();
+    require(saved.bank && saved.bank->slots.size() == 2 && saved.preset_name == "Living room" &&
+                saved.bank->slots[0].source == "reference.cfg",
+            "ClassInfo does not keep both filters");
+    std::swap(bank.playing, *bank.partner);
+    pair.bank = std::make_shared<const HostBank>(bank);
+    check(reopened.load(pair), "the same pair with the other filter playing");
+    expect(play(reopened), -.25f, "the other filter, one crossfade later");
+    unit.uninitialize();
+    reopened.uninitialize();
+}
+
 // EDGE-20: ClassInfo keeps the speaker settings and "Never play unfiltered
 // sound" (state version 7), and a preset without them leaves them alone.
 void output_settings_state() {
@@ -2247,6 +2299,90 @@ void window_output_edits() {
     require(!edit({Kind::trim, 1, false, 3}) && !told(), "a trim that raises");
     require(!send("not an edit"), "a damaged edit");
     unit.uninitialize();
+}
+
+// EDGE-4: a file the window gives to compare with the filter that plays
+// (compare_property), and what it does to the two (edit_comparison_property):
+// the first plays on until the other is chosen, removing one leaves the other
+// as loud, with its Gain in the parameters, and a file that cannot be read or
+// a damaged edit changes nothing.
+void window_comparison() {
+    using Kind = ComparisonEdit::Kind;
+    const auto folder = ::convolver::test::create_temp_folder("convolver-au-comparison");
+    const auto one = (folder / "one.wav").string(), two = (folder / "two.wav").string();
+    write_impulse_wav(one, 48000, 2, 400);
+    write_impulse_wav(two, 48000, 2, 400, 4); // 12 dB louder at 0 Hz.
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "comparison formats");
+    check(unit.initialize(), "comparison initialization");
+    Notifications seen;
+    for (const auto id : {AudioUnitPropertyID{kAudioUnitProperty_ClassInfo},
+                          AudioUnitPropertyID{au::load_property}})
+        check(AudioUnitAddPropertyListener(unit.get(), id, &Notifications::listener, &seen),
+              "comparison listener");
+    const auto send = [&](const std::string& bytes) {
+        const auto data = CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(bytes.data()),
+                                       static_cast<CFIndex>(bytes.size()));
+        const auto status = AudioUnitSetProperty(unit.get(), au::edit_comparison_property,
+                                                 kAudioUnitScope_Global, 0, &data, sizeof data);
+        CFRelease(data);
+        return status == noErr;
+    };
+    const auto compared = [&] { return report(unit).comparison; };
+    const auto edit = [&](ComparisonEdit e) {
+        e.filters = compared().filters; // What the window shows.
+        drain_main();
+        seen.clear();
+        const bool taken = send(encode_comparison_edit(e));
+        drain_main();
+        return taken;
+    };
+    const auto level = [&] { return steady_output(unit, 40); };
+    require(choose(unit, one, au::compare_property) && !compared().active,
+            "a file to compare with nothing is chosen as any");
+    const auto alone = level();
+    require(std::abs(alone - .25f) < 1e-4f, "the first plays " + std::to_string(alone));
+    const auto name = report(unit).filter_name;
+    drain_main();
+    seen.clear();
+    require(choose(unit, two, au::compare_property), "a file to compare with was refused");
+    drain_main();
+    require(seen.of(kAudioUnitProperty_ClassInfo) > 0 && seen.of(au::load_property) > 0,
+            "nobody was told of the second filter");
+    auto now = compared();
+    require(now.active && now.sides[0].plays && now.sides[1].title == "two.wav" &&
+                report(unit).filter_name == name,
+            "the second filter plays, or renamed the first");
+    require(edit({.kind = Kind::match_levels, .on = false}), "Match levels off");
+    require(edit({.kind = Kind::play, .letter = 1}) && seen.of(kAudioUnitProperty_ClassInfo) > 0 &&
+                compared().sides[1].plays,
+            "the second side");
+    const auto louder = level();
+    require(std::abs(louder - 1) < 1e-3f, "the second plays " + std::to_string(louder));
+    require(edit({.kind = Kind::match_levels, .on = true}), "Match levels on");
+    const auto matched = level();
+    require(matched < louder - .1f, "the louder one is not matched");
+    // Kept: as loud alone, its Gain now the parameter's.
+    require(edit({.kind = Kind::remove, .letter = 0}) && !compared().active, "Remove");
+    const auto kept = level();
+    const auto gain = parameter(unit, au::gain_parameter);
+    require(std::abs(kept - matched) < 1e-3f && gain < -1,
+            "kept at " + std::to_string(kept) + ", matched at " + std::to_string(matched) +
+                ", Gain " + std::to_string(gain) + " dB");
+    require(edit({.kind = Kind::put_back}) && compared().active &&
+                parameter(unit, au::gain_parameter) == 0,
+            "Put Back");
+    const auto before = compared();
+    require(!choose(unit, (folder / "none.wav").string(), au::compare_property) &&
+                compared() == before,
+            "a missing file changed the comparison");
+    require(!send("not an edit") && compared() == before, "a damaged edit");
+    require(!send(encode_comparison_edit(
+                {.kind = Kind::remove, .letter = 0, .filters = before.filters - 1})) &&
+                compared() == before,
+            "an edit about other filters");
+    unit.uninitialize();
+    std::filesystem::remove_all(folder);
 }
 
 // PERF-26 (jrp's review of 7bd024f): SaveState encodes outside the lock,
@@ -3238,8 +3374,10 @@ int main(int argc, char** argv) {
             {"chosen_preset", chosen_preset},
             {"chosen_loud_file", chosen_loud_file},
             {"preset_name_heading", preset_name_heading},
+            {"pair_state", pair_state},
             {"output_settings_state", output_settings_state},
             {"window_output_edits", window_output_edits},
+            {"window_comparison", window_comparison},
             {"report_count", report_count},
             {"meters_property", meters_property},
             {"save_overlapping_replacement", save_overlapping_replacement},

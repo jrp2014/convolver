@@ -332,6 +332,10 @@ using namespace convolver::view;
     return chosen.refused || chosen.gain_db;
 }
 
+- (void)endingComparison {
+    manualNote_.ending();
+}
+
 // The user chose from a menu: the format passes the item's index to the host.
 - (void)choiceMade:(NSPopUpButton*)menu {
     const auto i = static_cast<NSUInteger>(menu.tag);
@@ -468,7 +472,7 @@ using namespace convolver::view;
     const auto display = gain_display(choice, report.reported_gain_mode);
     _gainPending = display == GainDisplay::pending;
     if (joined_ != NSNotFound)
-        manualNote_.read(report.filter_request, report.reported_gain_mode, report.gain_played_db,
+        manualNote_.read(report.filter_request, report.reported_gain_mode, report.manual_gain_db,
                          choice, settings_[joined_ - 1].readValue());
     gainNote_ = !manualNote_.text().empty()         ? @(manualNote_.text().c_str())
                 : display == GainDisplay::automatic ? @(report.gain_note.c_str())

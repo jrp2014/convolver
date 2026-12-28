@@ -86,8 +86,9 @@ if(APPLE)
     set(mac_editor "${PROJECT_SOURCE_DIR}/plugins/editor/mac")
     set(vst3_editor_sources "${CMAKE_CURRENT_SOURCE_DIR}/editor.mm"
         "${mac_editor}/diagnostic_view.mm" "${mac_editor}/setting_rows.mm"
-        "${mac_editor}/response_workspace.mm" "${mac_editor}/outputs_workspace.mm")
-    set(vst3_view_classes "CONVOLVER_DIAGNOSTIC_VIEW=ConvolverVST3View_${vst3_class_version};CONVOLVER_SETTING_ROWS=ConvolverVST3SettingRows_${vst3_class_version};CONVOLVER_SETTING=ConvolverVST3Setting_${vst3_class_version};CONVOLVER_RESPONSE_PLOT=ConvolverVST3ResponsePlot_${vst3_class_version};CONVOLVER_RESPONSE_WORKSPACE=ConvolverVST3ResponseWorkspace_${vst3_class_version};CONVOLVER_OUTPUT_ROW=ConvolverVST3OutputRow_${vst3_class_version};CONVOLVER_OUTPUTS_WORKSPACE=ConvolverVST3OutputsWorkspace_${vst3_class_version};CONVOLVER_FLIPPED_VIEW=ConvolverVST3FlippedView_${vst3_class_version};CONVOLVER_EDGE_CUE=ConvolverVST3EdgeCue_${vst3_class_version}")
+        "${mac_editor}/response_workspace.mm" "${mac_editor}/outputs_workspace.mm"
+        "${mac_editor}/comparison_row.mm")
+    set(vst3_view_classes "CONVOLVER_DIAGNOSTIC_VIEW=ConvolverVST3View_${vst3_class_version};CONVOLVER_SETTING_ROWS=ConvolverVST3SettingRows_${vst3_class_version};CONVOLVER_SETTING=ConvolverVST3Setting_${vst3_class_version};CONVOLVER_RESPONSE_PLOT=ConvolverVST3ResponsePlot_${vst3_class_version};CONVOLVER_RESPONSE_WORKSPACE=ConvolverVST3ResponseWorkspace_${vst3_class_version};CONVOLVER_OUTPUT_ROW=ConvolverVST3OutputRow_${vst3_class_version};CONVOLVER_COMPARISON_ROW=ConvolverVST3ComparisonRow_${vst3_class_version};CONVOLVER_OUTPUTS_WORKSPACE=ConvolverVST3OutputsWorkspace_${vst3_class_version};CONVOLVER_FLIPPED_VIEW=ConvolverVST3FlippedView_${vst3_class_version};CONVOLVER_EDGE_CUE=ConvolverVST3EdgeCue_${vst3_class_version}")
     set_source_files_properties(${vst3_editor_sources} PROPERTIES
         COMPILE_OPTIONS "-fobjc-arc"
         COMPILE_DEFINITIONS "${vst3_view_classes}"

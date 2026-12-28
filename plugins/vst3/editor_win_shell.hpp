@@ -5,6 +5,7 @@
 // files dropped on the window. Apart from the window so that only this
 // file needs the shell's COM interfaces.
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <windows.h>
 
@@ -38,6 +39,43 @@ class FileDialog {
 
   private:
     IFileDialog* dialog_ = nullptr; // While it is open.
+};
+
+// EDGE-4: a small dialog that asks for one line of text. Its show() runs a
+// modal loop as FileDialog's does.
+class TextDialog {
+  public:
+    TextDialog() = default;
+    ~TextDialog() {
+        close();
+    }
+    TextDialog(const TextDialog&) = delete;
+    TextDialog& operator=(const TextDialog&) = delete;
+
+    struct Words {
+        std::wstring title;    // The title bar's.
+        std::wstring question; // Over the box.
+        std::wstring help;     // Under it.
+        std::wstring button;   // Return's.
+        std::wstring text;     // In the box at first, selected.
+    };
+    struct Answer {
+        bool opened = false;              // False: the dialog could not be made.
+        std::optional<std::wstring> text; // None when it was cancelled.
+    };
+    Answer show(HWND owner, const Words& words);
+    // Cancels the dialog that is open, if any.
+    void close();
+    // The dialog while it is open, for the tests.
+    HWND window() const noexcept {
+        return window_;
+    }
+
+  private:
+    static INT_PTR CALLBACK proc(HWND window, UINT message, WPARAM w, LPARAM l);
+    HWND window_ = nullptr;
+    const Words* words_ = nullptr;
+    std::wstring typed_;
 };
 
 // Puts `text` on the clipboard, owned by `owner`; false when it could not.

@@ -8,12 +8,14 @@
 // with any input (nonfinite and out-of-range samples included), resets,
 // bypass, Gain, Mix and Gain mode, mutes and collections, as adapters make
 // them, and a second filter beside the first (EDGE-4): filled, chosen,
-// matched and removed. Checks: process() accepts every callback the processor was built
-// for, every output sample is finite, and from a reset (or the start) until
-// input other than zero arrives the output is exactly silent, whatever was
-// published meanwhile. A load may be refused; nothing may throw from the
-// audio side. Single-threaded: the threads' contract is
+// matched and removed, by itself, as a project's pair or as a window does it. Checks: what is
+// accepted is saved and reopens the same, process() accepts every callback
+// the processor was built for, every output sample is finite, and from a
+// reset (or the start) until input other than zero arrives the output is
+// exactly silent, whatever was published meanwhile. A load may be refused;
+// nothing may throw from the audio side. Single-threaded: the threads' contract is
 // native.playing_processor's and the adapters' tests'.
+#include "comparison_edit.hpp"
 #include "convolver/host.hpp"
 #include <algorithm>
 #include <cmath>
@@ -129,14 +131,95 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         if (!processor->keep(p))
             processor->replace(p);
     };
-    const auto load = [&](HostState state) {
+    const auto load = [&](HostState state, HostRequestKind kind = HostRequestKind::restore,
+                          bool beside = false) {
         try {
             auto copy = state;
-            accepted.load(std::move(state), host, install, {}, &*processor);
+            HostRequest request;
+            request.kind = kind;
+            request.reloaded = kind == HostRequestKind::chosen_file && size % 2;
+            request.beside = beside;
+            if (kind == HostRequestKind::edited)
+                request.before = settings;
+            accepted.load(std::move(state), host, install, request, &*processor);
             last = std::move(copy);
         } catch (const std::exception&) {
             // Refused: the filter that played plays on.
+            return;
         }
+        // What is accepted can be saved, and is saved the same once reopened.
+        const auto saved = encode_host_state(accepted.snapshot().view());
+        const auto reopened = decode_host_state(saved);
+        check(encode_host_state(reopened) == saved);
+        check(!accepted.partner() == (!reopened.bank || reopened.bank->slots.size() == 1));
+    };
+    // EDGE-4: a pair as a project holds one: each filter new, or one of those
+    // held now, in any two slots.
+    unsigned measured = 0; // Pairs whose figures the load works out: it takes a while.
+    const auto load_pair = [&](HostRequestKind kind) {
+        const auto now = accepted.snapshot();
+        const auto what = b.next();
+        HostBank bank;
+        bank.slots.resize(2);
+        bank.playing = what % 8;
+        bank.partner = (bank.playing + 1 + (what >> 3) % 7) % 8;
+        bank.match_levels = what & 64;
+        const bool measures = b.next() % 16 == 0 && measured++ < 2;
+        bank.match_timing = what & 128;
+        bank.delays_known = !measures;
+        for (auto& slot : bank.slots) {
+            const auto kept = b.next();
+            const bool first = &slot == &bank.slots.front();
+            slot.letter = first ? bank.playing : *bank.partner;
+            slot.offset_db = -(kept >> 4);
+            if (!measures) {
+                slot.loudness = {{HostLoudness::State::measured, (kept & 12) * 2.0}};
+                slot.delay_ms = (kept & 48) / 32.0;
+            }
+            if (now.bank && kept % 4)
+                slot.filter = now.bank->slots[kept % 4 % now.bank->slots.size()].filter;
+            else if (now.configuration && kept % 4)
+                slot.filter = now.configuration;
+            else
+                slot.filter = std::make_shared<const Configuration>(filter(b, inputs, outputs));
+        }
+        std::ranges::sort(bank.slots, {}, &HostSlot::letter);
+        HostState state;
+        state.bank = std::make_shared<const HostBank>(std::move(bank));
+        load(std::move(state), kind);
+    };
+
+    // EDGE-4: what a window does to the filters held, which is refused, or
+    // changes nothing, or is loaded as a state is.
+    const auto edit = [&] {
+        const auto what = b.next();
+        ComparisonEdit e{static_cast<ComparisonEdit::Kind>(what % 9), 0, (what & 64) != 0,
+                         what & 128 ? "Night" : "", accepted.filters_number()};
+        e.letter = what & 32 ? 7 : accepted.slot().letter;
+        if (const auto* other = accepted.partner(); other && what & 16)
+            e.letter = other->letter;
+        auto done = edited(accepted, e, settings, inputs);
+        check(done.refused.empty() || !done.state);
+        if (!done.state)
+            return;
+        const auto next = done.state->settings.value_or(settings);
+        check(next.gain_db >= min_gain_db && next.gain_db <= max_gain_db && next.mix >= 0 &&
+              next.mix <= 1);
+        // The end of a comparison changes no level, but for No filter kept
+        // below Gain's lowest.
+        const auto ends = e.kind == ComparisonEdit::Kind::remove;
+        const auto at = accepted.slot().letter == e.letter ? 1U : 0U;
+        const auto level = accepted.levels(settings, inputs)[at].total_db();
+        const auto number = accepted.filters_number();
+        load(std::move(*done.state), HostRequestKind::edited);
+        check(accepted.filters_number() == number);
+        settings = next;
+        if (ends && level && !accepted.partner() && accepted.filter())
+            check(std::abs(accepted.levels(settings, inputs)[0].total_db().value_or(-999) -
+                           *level) < 1e-6);
+        processor->set_gain_db(settings.gain_db);
+        processor->set_gain_mode(settings.gain_mode);
+        processor->set_mix(settings.mix);
     };
 
     // EDGE-4: the slot asked for, whatever has a filter. A load is for slot 0.
@@ -186,7 +269,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         const auto choice = b.next();
         switch (choice % 9) {
         case 0: // A new filter, published while audio plays.
-            load(HostState{filter(b, inputs, outputs)});
+            load(HostState{filter(b, inputs, outputs)},
+                 choice >= 128 ? HostRequestKind::chosen_file : HostRequestKind::restore,
+                 choice >= 192);
             break;
         case 1: { // A callback.
             const std::size_t n = 1 + b.next() % block;
@@ -215,9 +300,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             break;
         case 4: {
             const auto v = b.next();
-            processor->set_gain_db(min_gain_db + (max_gain_db - min_gain_db) * v / 255.0);
-            processor->set_mix(b.next() / 255.0);
-            processor->set_gain_mode(static_cast<GainMode>(b.next() % gain_mode_count));
+            settings.gain_db = min_gain_db + (max_gain_db - min_gain_db) * v / 255.0;
+            settings.mix = b.next() / 255.0;
+            settings.gain_mode = static_cast<GainMode>(b.next() % gain_mode_count);
+            processor->set_gain_db(settings.gain_db);
+            processor->set_mix(settings.mix);
+            processor->set_gain_mode(settings.gain_mode);
             break;
         }
         case 5:
@@ -246,8 +334,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             if (last)
                 load(*last);
             break;
-        case 8: // Back to no filter.
-            load(HostState{});
+        case 8: // Back to no filter, or to a pair or what a window does to one (EDGE-4).
+            if (choice >= 128)
+                load_pair(choice >= 224 ? HostRequestKind::session : HostRequestKind::restore);
+            else if (choice >= 64)
+                edit();
+            else
+                load(HostState{});
             break;
         }
     }

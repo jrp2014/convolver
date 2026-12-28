@@ -146,10 +146,14 @@ HostInstance::Installed HostInstance::install(HostState next, const HostRequest&
                                               std::unique_ptr<HostProcessor>* built,
                                               const LoudFile* loud) {
     Installed installed;
+    // EDGE-4: what plays keeps its settings, its Latency among them (load()).
+    const bool beside = request.beside && filter.filter();
+    if (beside)
+        next.settings.reset();
     // PLUG-119. Once, with the gain found for the filter being accepted.
     const bool chosen_now = loud && loud->settings && loud->to_estimated &&
                             request.kind == HostRequestKind::chosen_file && !request.reloaded &&
-                            !next.settings;
+                            !beside && !next.settings;
     const auto turn_down = [&](const std::optional<double>& estimate_db,
                                HostProcessor* publishing = nullptr) noexcept {
         if (!chosen_now || installed.too_loud_db)
@@ -317,6 +321,33 @@ OutputEdited HostInstance::edit_outputs(const OutputEdit& edit) {
         return {};
     const bool changed = refused.empty();
     return {std::move(refused), changed};
+}
+
+HostInstance::Compared HostInstance::edit_comparison(const ComparisonEdit& edit,
+                                                     const HostSettings& chosen, bool bypassed,
+                                                     const HostLayout& now) {
+    const auto known = settling.known(now);
+    const auto channels = known             ? known->inputs
+                          : filter.filter() ? filter.filter()->input_channels
+                                            : now.inputs;
+    auto next = edited(filter, edit, chosen, channels);
+    Compared done;
+    done.refused = std::move(next.refused);
+    if (!next.state)
+        return done;
+    HostRequest request;
+    request.kind = HostRequestKind::edited;
+    request.before = chosen;
+    try {
+        done.installed = install(std::move(*next.state), request, now);
+    } catch (const std::exception& e) {
+        refuse(bypassed);
+        done.refused = detail::advice_of(e);
+        return done;
+    }
+    auto settings = done.installed->change.settings.value_or(chosen);
+    log_accepted(*done.installed, now, HostRequestKind::edited, settings, bypassed);
+    return done;
 }
 
 void HostInstance::change_gain_mode(const HostSettings& chosen) noexcept {
