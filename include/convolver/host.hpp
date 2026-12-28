@@ -202,6 +202,29 @@ struct HostBankHead {
 struct HostBank : HostBankHead {
     std::vector<HostSlot> slots{}; // 1 to max_bank_slots, in letter order.
 };
+// EDGE-4 (jrp, 26 December 2026): a blind comparison of the two filters held, in
+// rounds that each end with the side the user prefers or with none. Only for as
+// long as the instance holds the same two: never saved.
+struct HostBlind {
+    std::array<std::uint32_t, 2> letters{};          // The slots called 1 and 2 in this round.
+    std::uint32_t rounds = 0;                        // How many have ended.
+    std::array<std::uint32_t, 2> preferred{};        // How often each was, in letter order.
+    bool answered = false;                           // This round has ended.
+    bool match_levels = false, match_timing = false; // As they were before it.
+    // The two settings as they were, as the test ends or a state is saved.
+    void put_back(HostBankHead&) const noexcept;
+    void put_back(HostBank&) const noexcept;
+    bool operator==(const HostBlind&) const = default;
+};
+// What Reveal says of one: a line short enough for a window, the whole of it with
+// the filters' names, and which slots its last round called 1 and 2, `replaced`
+// once a file read again took the place of one.
+struct HostRevealed {
+    static constexpr std::uint32_t replaced = UINT32_MAX;
+    std::string line{}, whole{};
+    std::array<std::uint32_t, 2> letters{};
+    bool operator==(const HostRevealed&) const = default;
+};
 // One output's settings, applied after the filter (EDGE-20).
 struct HostOutputSettings {
     std::string name{}; // At most max_output_name_bytes, or empty.
@@ -953,6 +976,9 @@ struct HostMeters {
     // EDGE-4: HostProcessor::waiting_frames(): the filter loaded last is not
     // heard yet, and the one before plays on.
     std::optional<std::size_t> waiting;
+    // EDGE-4: during a blind comparison, whose filters the levels would tell
+    // apart: `outputs` and `waiting` are empty.
+    bool hidden = false;
     // The output with the highest peak (the first of equals; 0 with none),
     // and the samples over full scale on every output.
     std::size_t loudest() const noexcept {
@@ -1178,8 +1204,23 @@ class HostFilter {
     const HostPutBack* put_back() const noexcept {
         return put_back_ ? &*put_back_ : nullptr;
     }
+    // The blind comparison going on, which any accepted load ends but a
+    // ComparisonEdit's own; and what Reveal said of the last one, until
+    // anything else is accepted but a file read again.
+    const std::optional<HostBlind>& blind() const noexcept {
+        return blind_;
+    }
+    const std::optional<HostRevealed>& revealed() const noexcept {
+        return revealed_;
+    }
+    // After an edit was accepted. A round's meters and faults start afresh in
+    // `counting`, whether or not another filter plays.
+    void set_blind(const HostBlind& blind) noexcept;
+    void reveal(HostRevealed) noexcept;
+    void count_afresh(HostProcessor* counting) noexcept;
     // Another once filters have come that a window may not have shown yet: any
-    // accepted load but the user's own edits and a file read again.
+    // accepted load but the user's own edits and a file read again; and once a
+    // blind comparison or a round of it begins or ends.
     std::uint64_t filters_number() const noexcept {
         return filters_number_;
     }
@@ -1296,7 +1337,8 @@ class HostFilter {
     // activation that suits the filter. A rejected request's failure stays
     // until a later request succeeds, also across activations; that of a file
     // read again outlasts an edit of the comparison while that file is the one
-    // the window follows, version_now() (EDGE-4).
+    // the window follows, version_now() (EDGE-4), and that of one refused during
+    // a blind comparison outlasts its steps, Reveal included.
     const std::optional<HostFailure>& failure() const noexcept {
         return start_failure_ ? start_failure_ : load_failure_;
     }
@@ -1593,6 +1635,8 @@ class HostFilter {
     HostBankHead comparison_;
     // Of versions(): Match levels was off at some moment of the comparison.
     bool unmatched_ = false;
+    std::optional<HostBlind> blind_;
+    std::optional<HostRevealed> revealed_;
     HostLag lag_; // Empty for one filter alone.
     std::optional<HostPutBack> put_back_;
     std::uint64_t filters_number_ = 0;
@@ -1922,6 +1966,12 @@ class HostProcessor {
     // the other: each keeps its own through a crossfade, and the match follows
     // Gain and Gain mode at the same frame. Ramps over 1.33 ms.
     void set_match_levels(bool) noexcept;
+    // EDGE-4, any thread: all that is heard ramps to silence over 1.33 ms, stays
+    // silent for `frames`, and longer until everything asked for by then is what
+    // plays, and ramps back. A filter published or selected after this call
+    // takes over in the silence, so nobody hears whether anything changed.
+    // reset() ends it.
+    void pause(std::size_t frames) noexcept;
     // replace() in two steps, so an adapter can check between them that the
     // request is still the newest (LV2-2). prepare() builds and plans the
     // filter off the audio thread and may throw; publish() hands it to the

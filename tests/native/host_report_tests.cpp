@@ -2832,6 +2832,14 @@ void meters_words() {
     require(decode_meters(encode_meters(m)) == m, "a wait through the encoding");
     m.waiting = 0;
     require(decode_meters(encode_meters(m)) == m, "the end of a wait through the encoding");
+    // EDGE-4: hidden during a blind comparison, whose filters levels tell apart.
+    HostMeters hidden;
+    hidden.hidden = true;
+    hidden.frames = hidden.sample_rate = 48000;
+    require(decode_meters(encode_meters(hidden)) == hidden, "hidden levels through the encoding");
+    require(contains(meters_text(hidden), "Hidden during a blind comparison") &&
+                !contains(meters_text(hidden), "Peak: "),
+            meters_text(hidden));
     // The Audio Unit's transport: whole or not at all.
     const auto bytes = encode_meters(m);
     require(decode_meters(bytes) == m, "meters through their encoding");

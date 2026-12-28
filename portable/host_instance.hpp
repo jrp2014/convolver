@@ -179,10 +179,18 @@ class HostInstance {
 
     // PLUG-10, under the control lock: the newest processor's output meters,
     // for the window and Copy Diagnostics; nullopt while none plays.
+    // During a blind comparison they say only that they are hidden (EDGE-4).
     std::optional<HostMeters> meters() const {
-        if (const auto* p = host())
-            return p->meters();
-        return std::nullopt;
+        const auto* p = host();
+        if (!p)
+            return std::nullopt;
+        auto m = p->meters();
+        if (filter.blind()) {
+            m.hidden = true;
+            m.outputs.clear();
+            m.waiting.reset();
+        }
+        return m;
     }
     // PLUG-10, under the control lock: the window's Clear Peaks.
     void reset_meters() noexcept {

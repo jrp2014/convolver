@@ -5071,6 +5071,219 @@ void aligned_copy(const fs::path& picture) {
     session.close();
 }
 
+// EDGE-4: a blind comparison, from Start Blind Test to Reveal, with nothing in
+// the window that names a filter in between. blind_comparison() in
+// editor_tests.mm is the Mac window's.
+void blind_comparison(const fs::path& picture) {
+    std::error_code ignored;
+    fs::remove(convolver::view::response_preferences_path(), ignored);
+    TwoFilters session(fs::path("vst3-window-blind"));
+    Controller& c = session.c;
+    const auto two = session.two.u8string();
+    require(c.load_file({two.begin(), two.end()}, convolver::FileLoad::beside),
+            "blind: the second");
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "blind: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "blind: attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "blind: no window");
+    show_workspace(shown, convolver::view::Workspace::response);
+    const auto settle = [&] {
+        play(session.p, .25f, 60, 2);
+        tick(shown, win::refresh_timer);
+    };
+    settle();
+    HWND start = item(shown, win::compare_blind_start), levels = item(shown, win::match_levels);
+    std::array<HWND, 4> buttons{};
+    for (int i = 0; i < 4; ++i)
+        buttons[static_cast<std::size_t>(i)] = item(shown, win::compare_blind_first + i);
+    const auto& [prefer, neither, again, reveal] = buttons;
+    const auto pair = [&](int first) {
+        return std::array<HWND, 2>{item(shown, first), item(shown, first + 1)};
+    };
+    const auto play_side = pair(win::compare_play_first),
+               playing = pair(win::compare_playing_first);
+    const auto line = [&] { return text(item(shown, win::description)); };
+    const auto says = [&](const std::string& what) {
+        return "blind: " + what + ": " + utf8(line());
+    };
+    const auto keep = [&](const char* part) {
+        if (!picture.empty())
+            keep_picture(host, beside(picture, part));
+    };
+    require(IsWindowVisible(start) && IsWindowEnabled(start) &&
+                text(start) == L"Start Blind Test" && !IsWindowVisible(reveal),
+            "blind: the button that starts it");
+    const RECT before = own_rect(shown);
+
+    // It asks first when the levels are not matched, and Cancel starts nothing.
+    click(levels);
+    for (const int answer : {IDCANCEL, IDNO, IDYES}) {
+        {
+            const Dialogs answers({answer});
+            click(start);
+            require(Dialogs::seen.size() == 1, "blind: the question");
+        }
+        const auto held = session.held();
+        require(held.blind == (answer != IDCANCEL), "blind: answered");
+        if (held.blind)
+            click(reveal);
+        require(!session.held().blind && !session.held().match_levels, "blind: put back");
+    }
+    click(levels);
+    settle();
+
+    SetFocus(start);
+    click(start); // Matched, it needs no question.
+    settle();
+    require(session.held().blind && !IsWindowVisible(start) && !IsWindowVisible(levels) &&
+                IsWindowVisible(prefer) && IsWindowVisible(neither) && IsWindowVisible(again) &&
+                IsWindowVisible(reveal) && IsWindowEnabled(prefer) && !IsWindowEnabled(again) &&
+                text(playing[0]) == L"\u2713 Playing 1" && text(play_side[1]) == L"Play 2" &&
+                GetFocus() == play_side[1],
+            says("started"));
+    require(line() == L"Click 1 or 2 to hear it, then say which you prefer.", says("how"));
+    require(text(item(shown, win::filter_name)) == L"Blind comparison", says("the name"));
+    require(!IsWindowEnabled(item(shown, win::previous_step)) &&
+                !IsWindowEnabled(item(shown, win::next_step)),
+            "blind: Previous or Next");
+
+    // Nothing in any workspace names a filter, or its file, length or level.
+    const auto hidden = [&](const std::string& when) {
+        static std::vector<std::wstring> words;
+        for (const auto workspace :
+             {convolver::view::Workspace::speakers, convolver::view::Workspace::details,
+              convolver::view::Workspace::response}) {
+            show_workspace(shown, workspace);
+            settle();
+            words.clear();
+            EnumChildWindows(
+                shown,
+                [](HWND child, LPARAM) -> BOOL {
+                    if (IsWindowVisible(child))
+                        words.push_back(text(child));
+                    return TRUE;
+                },
+                0);
+            for (HWND control : {playing[0], playing[1], play_side[0], play_side[1],
+                                 item(shown, win::filter_name), item(shown, win::description)})
+                words.push_back(tip_text(shown, control));
+            for (const auto& said : words)
+                for (const wchar_t* told : {L"one", L"two.", L"taps", L"matched", L"Playing A",
+                                            L"Play A", L"Play B", L"Now", L"Reload", L"dBFS"})
+                    require(said.find(told) == std::wstring::npos ||
+                                said.find(L"One of the two") != std::wstring::npos,
+                            "blind: " + when + ", it says: " + utf8(said));
+        }
+        for (const int part :
+             {win::response_headline, win::response_try, win::response_more_toggle})
+            require(!IsWindowVisible(item(shown, part)), "blind: Response says something");
+    };
+    hidden("on 1");
+    keep("-blind");
+    const FilterMenu menu(shown);
+    require(!menu.find(L"Compare With") && !menu.find(L"Rename") && !menu.find(L"Remove"),
+            "blind: the menu");
+    for (HWND button : buttons)
+        require(needs(button).cx <= own_rect(button).right - own_rect(button).left &&
+                    own_rect(button).right <= own_rect(shown).right,
+                "blind: cut: " + utf8(text(button)));
+    const RECT bar = own_rect(item(shown, win::workspace_first));
+    click(play_side[1]);
+    settle();
+    require(text(playing[1]) == L"\u2713 Playing 2" && GetFocus() == play_side[0], says("2"));
+    hidden("on 2");
+
+    // An answer ends the round; the next step has the focus; nothing moves.
+    SetFocus(prefer);
+    click(prefer);
+    require(!IsWindowEnabled(prefer) && !IsWindowEnabled(neither) && IsWindowEnabled(again) &&
+                GetFocus() == again &&
+                line() == L"1 round done. Click Again for another, or Reveal.",
+            says("answered"));
+    click(again);
+    settle();
+    require(text(playing[0]) == L"\u2713 Playing 1" && GetFocus() == prefer &&
+                line().starts_with(L"1 round done. Click 1 or 2"),
+            says("another round"));
+    click(neither);
+    require(same_rect(own_rect(item(shown, win::workspace_first)), bar), "blind: moved");
+    keep("-blind-answered");
+    SetFocus(reveal);
+    click(reveal);
+    settle();
+    require(IsWindowEnabled(item(shown, win::next_step)) != FALSE, "blind: Next after Reveal");
+    require(!session.held().blind && IsWindowVisible(start) && GetFocus() == start &&
+                !IsWindowVisible(reveal) && line().starts_with(L"You preferred ") &&
+                line().ends_with(L" in 1 of 2 rounds, with no preference in 1.") &&
+                needs(item(shown, win::description)).cx <=
+                    own_rect(item(shown, win::description)).right -
+                        own_rect(item(shown, win::description)).left &&
+                tip_text(shown, item(shown, win::description))
+                    .starts_with(L"In the last round, 1 was ") &&
+                text(item(shown, win::compare_detail_first)).find(L"was ") != std::wstring::npos,
+            says("revealed"));
+    require(same_rect(own_rect(shown), before), "blind: the window's size");
+    keep("-blind-revealed");
+    click(IsWindowVisible(play_side[0]) ? play_side[0] : play_side[1]);
+    require(line().find(L"round") == std::wstring::npos, says("and then"));
+
+    // Greyed, it says why: Windows gives its own tip no mouse messages, so an
+    // area of its parent carries the words.
+    const auto greyed_tip = [&] {
+        HWND parent = GetParent(start);
+        std::pair<std::wstring, RECT> found;
+        for (HWND tips : tip_windows()) {
+            std::wstring buffer(1024, L'\0');
+            TOOLINFOW info{};
+            info.cbSize = sizeof info;
+            info.hwnd = parent;
+            info.uId = win::compare_blind_start;
+            info.lpszText = buffer.data();
+            if (!SendMessageW(tips, TTM_GETTOOLINFOW, 0, reinterpret_cast<LPARAM>(&info)))
+                continue;
+            found.second = info.rect;
+            MapWindowPoints(parent, nullptr, reinterpret_cast<POINT*>(&found.second), 2);
+            info.lpszText = buffer.data();
+            SendMessageW(tips, TTM_GETTEXTW, buffer.size(), reinterpret_cast<LPARAM>(&info));
+            found.first = buffer.c_str();
+        }
+        return found;
+    };
+    RECT none = greyed_tip().second;
+    require(IsRectEmpty(&none), "blind: the tip of a button that is not greyed");
+    const fs::path late = session.two.parent_path() / "late.cfg";
+    std::ofstream(late)
+        << "48000 2 2 3\n0 0\n2500 2500\none.wav\n0\n0.0\n0.0\none.wav\n1\n1.0\n1.0\n";
+    const auto distant = late.u8string();
+    require(c.load_file({distant.begin(), distant.end()}, convolver::FileLoad::beside),
+            "blind: far apart");
+    settle();
+    require(!IsWindowEnabled(start) && same_rect(greyed_tip().second, own_rect(start)) &&
+                greyed_tip().first.find(L"more than 2 seconds apart") != std::wstring::npos,
+            "blind: why it is greyed: " + utf8(greyed_tip().first));
+    require(c.load_file({two.begin(), two.end()}, convolver::FileLoad::beside),
+            "blind: the second again");
+    settle();
+    none = greyed_tip().second;
+    require(IsWindowEnabled(start) && IsRectEmpty(&none), "blind: the tip stayed");
+
+    // Closed under its question, it starts nothing.
+    click(levels);
+    Closing::open = view;
+    SetTimer(nullptr, 0, 200, Closing::close);
+    click(start);
+    require(!Closing::open && !IsWindow(shown) && !session.held().blind,
+            "blind: the window closed under the question");
+    DestroyWindow(host);
+    fs::remove(convolver::view::response_preferences_path(), ignored);
+    session.close();
+}
+
 // EDGE-19: the ways of bringing filters in: stepping through a folder, a left
 // and a right file, and a folder of rates.
 void bringing_filters_in(const fs::path& picture) {
@@ -5797,6 +6010,7 @@ int main(int argc, char** argv) {
         step("outputs_closed_by_the_host", outputs_closed_by_the_host);
         step("comparison", [&] { comparison(picture); });
         step("file_versions", [&] { file_versions(picture); });
+        step("blind_comparison", [&] { blind_comparison(picture); });
         step("aligned_copy", [&] { aligned_copy(picture); });
         step("bringing_filters_in", [&] { bringing_filters_in(picture); });
         step("gain_note_in_opening_size", gain_note_in_opening_size);

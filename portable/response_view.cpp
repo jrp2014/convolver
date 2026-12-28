@@ -697,6 +697,9 @@ ResponseSource response_source(const ResponseAnalysis::Answer& answer, const Hos
     }
     // EDGE-4: a filter alone may keep an offset from the comparison it was in.
     const auto& compared = report->comparison;
+    s.hidden = compared.blind;
+    if (s.hidden)
+        return s;
     if (!compared.active)
         s.matched_db = compared.own_offset_db.value_or(0);
     s.compared = compared.active;
@@ -798,6 +801,10 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
     c.view = choices.view;
     c.finding.more_title =
         source.compared ? words::more_about_difference : words::more_about_filter;
+    if (source.hidden) {
+        c.message = "The response is hidden during the blind comparison. Reveal brings it back.";
+        return c;
+    }
     const auto& prefs = choices.preferences;
     using State = ResponseAnalysis::State;
     switch (source.state) {

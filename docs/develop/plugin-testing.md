@@ -542,6 +542,10 @@ and that the host may close the window under a question or its own switch. It
 keeps pictures (`…-comparison`, `…-comparison-b` and `…-comparison-kept`). `window_comparison_edits`
 in `vst3.adapter` checks the way from the window to the processor and the host,
 and `window_comparison` in `au.adapter` the Audio Unit's.
+`blind_comparison()` in the same windows' tests goes from Start Blind Test, with
+each answer to its question, to Reveal. It reads every word, tooltip and
+accessible name in all three workspaces for anything that names a filter, and
+checks where the focus goes and that nothing moves.
 
 PLUG-119: with nothing loaded, both windows' tests check the box's words,
 its two buttons side by side, the examples Try an Example lists and that

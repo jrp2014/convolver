@@ -191,8 +191,11 @@ std::string meters_text(const std::optional<HostMeters>& meters, bool busy) {
     if (const auto when = plays_in_words(m.waiting, m.sample_rate); !when.empty())
         text += "The filter loaded last " + when + "; what played before goes on until then\n";
     const auto loudest = loudest_words(m);
-    text += "Peak: " + (loudest.empty() ? std::string("silent on every output") : loudest) + "; " +
-            overs_words(m.total_overs()) + "\n";
+    if (m.hidden)
+        text += "Hidden during a blind comparison; click Reveal, then copy again\n";
+    else
+        text += "Peak: " + (loudest.empty() ? std::string("silent on every output") : loudest) +
+                "; " + overs_words(m.total_overs()) + "\n";
     for (std::size_t c = 0; c < m.outputs.size(); ++c) {
         const auto& o = m.outputs[c];
         text += "Out " + std::to_string(c + 1) + ": ";

@@ -5540,6 +5540,26 @@ void window_comparison_edits(bool offers_dirty) {
             "Gain did not take the level over: " + std::to_string(gain()));
     require(send({.kind = Kind::put_back}).empty() && now().active && std::abs(gain()) < 1e-3,
             "Put Back: Gain " + std::to_string(gain()));
+    // A blind comparison: each step reaches the processor, the report names
+    // neither filter and the project, which holds both, says nothing of it.
+    require(send({.kind = Kind::blind_start, .on = true}).empty() && now().blind &&
+                now().sides[0].plays && now().sides[0].title == "1" && now().sides[1].title == "2",
+            "a blind comparison");
+    require(p.process(block.data) == kResultOk, "comparison edits render in the silence");
+    require(!send({.kind = Kind::rename, .letter = 1, .name = "Day"}).empty(),
+            "a name during a blind comparison");
+    require(!c.load_file({}, convolver::FileLoad::next) && now().blind,
+            "a step through the folder during a blind comparison");
+    require(send({.kind = Kind::play, .letter = 1}).empty() && now().sides[1].plays, "2");
+    const auto during = saved_state(p, "save a blind comparison");
+    require(during.bank && during.bank->slots.size() == 2 && during.bank->slots[1].name == "Night",
+            "a blind comparison lost what the project holds");
+    require(send({.kind = Kind::blind_prefer}).empty() && now().rounds == 1 && now().answered,
+            "an answer");
+    require(send({.kind = Kind::blind_reveal}).empty() && !now().blind &&
+                now().revealed.starts_with("You preferred ") &&
+                now().sides[0].was + now().sides[1].was == 3,
+            "Reveal: " + now().revealed);
     p.setActive(false);
     disconnect_and_terminate(p, c);
     require(!c.edit_comparison({.kind = Kind::remove, .letter = 0}).empty(),

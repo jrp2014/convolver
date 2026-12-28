@@ -812,6 +812,9 @@ bool buttons_under(const TopMessage& m) {
     _comparisonRow.edited = ^(const convolver::ComparisonEdit& edit) {
       [weakOwner sendComparison:edit];
     };
+    _comparisonRow.blindStarts = ^(const convolver::ComparisonEdit& edit) {
+      [weakOwner startBlind:edit];
+    };
     [stack_ insertArrangedSubview:_comparisonRow atIndex:0];
 
     // The workspace bar (decision 22): "Show:" and a native segmented
@@ -2069,8 +2072,8 @@ bool buttons_under(const TopMessage& m) {
     [self showDescription];
     if (focused && _comparisonRow.hidden) // Where Put Back and Reload are.
         [self.window makeFirstResponder:_chooseButton];
-    if (!refused.empty() || keeps)
-        say(_comparisonRow, _descriptionField.stringValue, NSAccessibilityPriorityHigh);
+    if (const auto said = said_after(edit, refused, keeps, comparisonNote_.whole()); !said.empty())
+        say(_comparisonRow, ns(said), NSAccessibilityPriorityHigh);
 }
 
 // The line under it: what to know about the comparison, or the filter
@@ -2080,7 +2083,7 @@ bool buttons_under(const TopMessage& m) {
         return;
     const auto& note = comparisonNote_.text();
     NSString* words = ns(note.empty() ? filter_description(*shown_) : note);
-    _descriptionField.toolTip = !note.empty()                 ? words
+    _descriptionField.toolTip = !note.empty()                 ? ns(comparisonNote_.whole())
                                 : shown_->filter_taps.empty() ? nil
                                                               : ns(shown_->filter_taps);
     _descriptionField.accessibilityElement = shown_->facts_shown || !note.empty();
@@ -2657,6 +2660,41 @@ bool buttons_under(const TopMessage& m) {
                     view->_slotNameField = nil;
                     if (response == NSAlertFirstButtonReturn && !(naming && edit == put))
                         [view sendComparison:edit];
+                  }];
+}
+
+// Start Blind Test, which first offers to match the levels: Return matches
+// them, Escape starts nothing.
+- (void)startBlind:(const convolver::ComparisonEdit&)edit {
+    NSWindow* window = self.window;
+    if (!shown_ || _comparisonQuestion)
+        return;
+    const auto question = blind_question(*shown_);
+    if (!question || !window) {
+        [self sendComparison:edit];
+        return;
+    }
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.messageText = ns(question->title);
+    alert.informativeText = ns(question->text);
+    [alert addButtonWithTitle:@(question->match)];
+    [alert addButtonWithTitle:@(question->leave)].keyEquivalent = @"";
+    [alert addButtonWithTitle:@"Cancel"].keyEquivalent = @"\033";
+    _comparisonQuestion = alert;
+    const auto matched = edit;
+    __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self;
+    __weak NSAlert* asked = alert;
+    [alert beginSheetModalForWindow:window
+                  completionHandler:^(NSModalResponse response) {
+                    CONVOLVER_DIAGNOSTIC_VIEW* view = weakSelf;
+                    // Closed meanwhile (stopAskingComparison), it is no longer the one.
+                    if (!view || !asked || view->_comparisonQuestion != asked)
+                        return;
+                    view->_comparisonQuestion = nil;
+                    auto starts = matched;
+                    starts.on = response == NSAlertFirstButtonReturn;
+                    if (starts.on || response == NSAlertSecondButtonReturn)
+                        [view sendComparison:starts];
                   }];
 }
 

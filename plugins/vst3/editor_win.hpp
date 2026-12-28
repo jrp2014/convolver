@@ -145,7 +145,8 @@ enum Control : int {
     // EDGE-4: the two filters compared, over the description: the question with
     // its boxes, then for each side its button, the status shown in its place
     // while its filter plays, the line under both and, of two versions of a
-    // file, the button that keeps it (+ 0 and + 1).
+    // file, the button that keeps it (+ 0 and + 1); Start Blind Test, and the
+    // row of buttons during one (+ 0 to + 3).
     compare_question = 900,
     match_levels,
     match_timing,
@@ -153,6 +154,8 @@ enum Control : int {
     compare_playing_first = 905,
     compare_detail_first = 907,
     compare_keep_first = 909,
+    compare_blind_start = 911,
+    compare_blind_first = 912,
     outputs_first = 2000,
 };
 enum OutputPart : int { output_select = 0, output_mute, output_solo };

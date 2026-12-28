@@ -35,10 +35,18 @@ struct KeepButton {
     bool enabled = false;
     bool operator==(const KeepButton&) const = default;
 };
+// A button of the blind comparison, and the edit it sends.
+struct BlindButton {
+    ComparisonEdit::Kind kind = ComparisonEdit::Kind::play;
+    const char* title = "";
+    std::string help;
+    bool enabled = false;
+    bool operator==(const BlindButton&) const = default;
+};
 struct ComparisonContent {
-    bool shown = false;        // Two filters are held; nothing below applies otherwise.
-    std::uint64_t filters = 0; // For what the user does here, ComparisonEdit::filters.
-    std::string question;
+    bool shown = false;                   // Two filters are held; nothing below applies otherwise.
+    std::uint64_t filters = 0;            // For what the user does here, ComparisonEdit::filters.
+    std::string question, short_question; // Where the first finds no room.
     std::array<ComparisonSide, 2> sides;
     bool match_levels = false;
     // Shown only for filters 1 ms or more apart, or while it is on.
@@ -48,6 +56,12 @@ struct ComparisonContent {
     // plays, and `keep` shows under them.
     bool versions = false;
     std::array<KeepButton, 2> keep;
+    // Start Blind Test, beside the question; while `blind`, the row of buttons
+    // under the sides is there instead, with Match levels and Match timing
+    // gone: what they do is settled until Reveal.
+    BlindButton start;
+    bool blind = false;
+    std::array<BlindButton, 4> rounds;
     // What the keep button of side `i` sends.
     ComparisonEdit keeping(std::size_t i) const {
         return {.kind = ComparisonEdit::Kind::remove,
@@ -56,17 +70,30 @@ struct ComparisonContent {
     }
     bool operator==(const ComparisonContent&) const = default;
 };
+// What Start Blind Test asks first, unless Match levels is on: `match` is the
+// default button and sends the edit with `on`, `leave` without it.
+struct BlindQuestion {
+    std::string title, text;
+    const char *match = "Match", *leave = "Don't Match";
+};
+std::optional<BlindQuestion> blind_question(const HostWindowFacts&);
 // `waiting`: HostMeters::waiting at `sample_rate`, while a filter asked for is
 // still to be heard.
 ComparisonContent comparison_content(const HostWindowFacts&,
                                      const std::optional<std::size_t>& waiting, int sample_rate);
 std::string match_levels_help();
+// What a screen reader hears after an edit: `line` is the comparison's line as
+// it then is. Empty when the change of side already says it.
+std::string said_after(const ComparisonEdit&, const Advice& refused, bool versions,
+                       const std::string& line);
 
 // What the line under it says in place of the filter's description: once a
 // second filter has come, how to use the pair; and why something the user did
 // there changed nothing. It goes when the user does something else there, the
 // filters change or the window closes. Two versions of a file say all the while
-// why they are there and, once one is kept, what became of the other.
+// why they are there and, once one is kept, what became of the other. A blind
+// comparison says how to go on and how many rounds are done, and what it hid
+// once Reveal ends it.
 class ComparisonNote {
   public:
     // What the window has just read. The first reading never brings a note: a
@@ -77,14 +104,18 @@ class ComparisonNote {
     // plug-in answered.
     void acted(const Advice& refused);
     const std::string& text() const noexcept {
-        return note_.empty() ? versions_ : note_;
+        return note_.empty() ? standing_ : note_;
+    }
+    // For its tooltip and a screen reader: more than fits its line.
+    const std::string& whole() const noexcept {
+        return note_.empty() && !whole_.empty() ? whole_ : text();
     }
 
   private:
     std::optional<bool> active_;
     bool compares_versions_ = false;
-    std::string versions_;
-    std::uint64_t filter_ = 0; // The request the note is about.
+    std::string standing_, whole_; // What it says all the while.
+    std::uint64_t filter_ = 0;     // The request the note is about.
     std::string note_;
 };
 

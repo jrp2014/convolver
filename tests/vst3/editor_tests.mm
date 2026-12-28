@@ -2859,6 +2859,192 @@ void file_versions(const std::filesystem::path& picture) {
     session.close();
 }
 
+// EDGE-4: a blind comparison, from Start Blind Test to Reveal, with nothing in
+// the window that names a filter in between. blind_comparison() in
+// editor_win_tests.cpp is the Windows window's.
+void blind_comparison(const std::filesystem::path& picture) {
+    std::error_code ignored;
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    TwoFilters session(std::filesystem::path("vst3-window-blind"));
+    Controller& c = session.c;
+    require(c.load_file(session.two.string(), convolver::FileLoad::beside), "blind: the second");
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "blind: view");
+    NSWindow* host =
+        [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, size.getWidth(), size.getHeight())
+                                    styleMask:NSWindowStyleMaskTitled
+                                      backing:NSBackingStoreBuffered
+                                        defer:NO];
+    host.releasedWhenClosed = NO;
+    require(view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "blind: attach");
+    CONVOLVER_DIAGNOSTIC_VIEW* shown = find_view(host.contentView);
+    require(shown != nil, "blind: no view");
+    [host orderFrontRegardless];
+    [shown showWorkspace:0];
+    CONVOLVER_COMPARISON_ROW* row = shown.comparisonRow;
+    NSButton* start = row.blindButton;
+    NSButton *prefer = row.roundButtons[0], *neither = row.roundButtons[1],
+             *again = row.roundButtons[2], *reveal = row.roundButtons[3];
+    const auto line = [&] { return text(shown.descriptionField.stringValue); };
+    const auto says = [&](const std::string& what) { return "blind: " + what + ": " + line(); };
+    const auto settle = [&] {
+        play(session.p, .25f, 60, 2);
+        [shown refresh];
+        [shown layoutSubtreeIfNeeded];
+    };
+    const auto keep = [&](const char* part) {
+        if (picture.empty())
+            return;
+        auto file = picture;
+        file.replace_filename(picture.stem().string() + part + picture.extension().string());
+        keep_picture(shown, file);
+    };
+    settle();
+    require(!start.hiddenOrHasHiddenAncestor && start.enabled &&
+                text(start.title) == "Start Blind Test" && reveal.hiddenOrHasHiddenAncestor,
+            "blind: the button that starts it");
+    const NSRect before = shown.frame;
+
+    // It asks first when the levels are not matched, and Cancel starts nothing.
+    [row.levelsButton performClick:nil];
+    for (const NSUInteger which : {2u, 1u, 0u}) {
+        [start performClick:nil];
+        NSAlert* asked = shown.comparisonQuestion;
+        require(asked != nil && asked.buttons.count == 3, "blind: the question");
+        for (int i = 0; i < 100 && host.attachedSheet != asked.window; ++i)
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        [asked.buttons[which] performClick:nil];
+        for (int i = 0; i < 100 && (shown.comparisonQuestion || host.attachedSheet); ++i)
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        const auto held = session.held();
+        require(held.blind == (which != 2), "blind: answered");
+        if (held.blind)
+            [reveal performClick:nil];
+        require(!session.held().blind && !session.held().match_levels, "blind: put back");
+    }
+    [row.levelsButton performClick:nil];
+    settle();
+
+    [host makeFirstResponder:start];
+    [start performClick:nil]; // Matched, it needs no question.
+    settle();
+    require(session.held().blind && start.hidden && row.levelsButton.hidden &&
+                !prefer.hiddenOrHasHiddenAncestor && prefer.enabled && neither.enabled &&
+                !again.enabled && reveal.enabled &&
+                text(row.playingFields[0].stringValue) == "✓ Playing 1" &&
+                text(row.playButtons[1].title) == "Play 2",
+            says("started"));
+    require(host.firstResponder == row.playButtons[1], "blind: the focus as it starts");
+    require(line() == "Click 1 or 2 to hear it, then say which you prefer.", says("how"));
+    require(![shown.stepButtons isEnabledForSegment:0] &&
+                ![shown.stepButtons isEnabledForSegment:1],
+            "blind: Previous or Next");
+
+    // Nothing in any workspace names a filter, or its file, length or level.
+    const auto hidden = [&](const std::string& when) {
+        for (NSInteger workspace : {1, 2, 0}) {
+            [shown showWorkspace:workspace];
+            settle();
+            NSMutableArray<NSView*>* views = [NSMutableArray arrayWithObject:shown];
+            for (NSUInteger i = 0; i < views.count; ++i) {
+                NSView* v = views[i];
+                [views addObjectsFromArray:v.subviews];
+                if (v.hiddenOrHasHiddenAncestor)
+                    continue;
+                NSMutableArray<NSString*>* words = [NSMutableArray array];
+                if (v.toolTip)
+                    [words addObject:v.toolTip];
+                if (v.accessibilityLabel)
+                    [words addObject:v.accessibilityLabel];
+                if ([v isKindOfClass:[NSButton class]])
+                    [words addObject:static_cast<NSButton*>(v).title];
+                else if ([v isKindOfClass:[NSControl class]])
+                    [words addObject:static_cast<NSControl*>(v).stringValue];
+                else if ([v isKindOfClass:[NSText class]])
+                    [words addObject:static_cast<NSText*>(v).string];
+                for (NSString* said in words)
+                    for (NSString* told in @[
+                             @"one.", @"two.", @"taps", @"matched", @"Playing A", @"Play A",
+                             @"Play B", @"dBFS"
+                         ])
+                        require(![said containsString:told],
+                                "blind: " + when + ", it says: " + text(said));
+            }
+        }
+        require(!shown.responseWorkspace.content.message.empty() &&
+                    shown.responseWorkspace.content.panels.empty(),
+                "blind: the plot shows");
+    };
+    hidden("on 1");
+    keep("-blind");
+    [shown updateFilterMenu];
+    for (NSMenuItem* item in shown.chooseButton.menu.itemArray)
+        require(![item.title hasPrefix:@"Compare With"] && ![item.title hasPrefix:@"Rename"] &&
+                    ![item.title hasPrefix:@"Remove"],
+                "blind: the menu: " + text(item.title));
+    const auto placed = [&](NSView* v) { return [shown convertRect:v.bounds fromView:v]; };
+    for (NSButton* button in row.roundButtons)
+        require(NSContainsRect(NSInsetRect(shown.bounds, 17, 0), placed(button)) &&
+                    NSWidth(button.frame) >= button.fittingSize.width - 1,
+                "blind: cut: " + text(button.title));
+    const NSRect bar = placed(shown.workspaceBar);
+    [row.playButtons[1] performClick:nil];
+    settle();
+    require(text(row.playingFields[1].stringValue) == "✓ Playing 2" &&
+                host.firstResponder == row.playButtons[0],
+            says("2"));
+    hidden("on 2");
+
+    // An answer ends the round; the next step has the focus; nothing moves.
+    [host makeFirstResponder:prefer];
+    [prefer performClick:nil];
+    require(!prefer.enabled && !neither.enabled && again.enabled && host.firstResponder == again &&
+                line() == "1 round done. Click Again for another, or Reveal.",
+            says("answered"));
+    [again performClick:nil];
+    settle();
+    require(text(row.playingFields[0].stringValue) == "✓ Playing 1" &&
+                host.firstResponder == prefer && line().starts_with("1 round done. Click 1 or 2"),
+            says("another round"));
+    [neither performClick:nil];
+    [shown layoutSubtreeIfNeeded];
+    require(NSEqualRects(placed(shown.workspaceBar), bar), "blind: moved");
+    keep("-blind-answered");
+    [host makeFirstResponder:reveal];
+    [reveal performClick:nil];
+    settle();
+    require([shown.stepButtons isEnabledForSegment:1], "blind: Next after Reveal");
+    require(!session.held().blind && !start.hidden && host.firstResponder == start &&
+                reveal.hiddenOrHasHiddenAncestor && line().starts_with("You preferred ") &&
+                line().ends_with(" in 1 of 2 rounds, with no preference in 1.") &&
+                [shown.descriptionField.toolTip hasPrefix:@"In the last round, 1 was "] &&
+                [row.detailFields[0].stringValue containsString:@"was "],
+            says("revealed"));
+    require(shown.descriptionField.fittingSize.width <= NSWidth(shown.descriptionField.frame) + 1,
+            says("cut"));
+    require(NSEqualRects(shown.frame, before), "blind: the window's size");
+    keep("-blind-revealed");
+    [row.playButtons[row.playButtons[0].hidden ? 1 : 0] performClick:nil];
+    require(line().find("round") == std::string::npos, says("and then"));
+
+    // Closed under its question, it starts nothing.
+    [row.levelsButton performClick:nil];
+    [start performClick:nil];
+    require(shown.comparisonQuestion != nil, "blind: the question again");
+    require(view->removed() == kResultOk, "blind: remove");
+    view->release();
+    for (int i = 0; i < 100 && host.attachedSheet; ++i)
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+    require(!shown.comparisonQuestion && !host.attachedSheet && !session.held().blind,
+            "blind: the window closed under the question");
+    [host close];
+    session.close();
+}
+
 // EDGE-20: Save Aligned Copy…, from the menu to the question whether to use
 // the copy, which leaves the speakers' settings neutral. The save panel is the
 // system's: what it answers is given instead.
@@ -3285,6 +3471,8 @@ int main(int argc, char** argv) {
             comparison(picture);
             step("file_versions");
             file_versions(picture);
+            step("blind_comparison");
+            blind_comparison(picture);
             step("aligned_copy");
             aligned_copy();
             step("bringing_filters_in");

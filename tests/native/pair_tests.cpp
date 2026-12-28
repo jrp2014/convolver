@@ -75,6 +75,60 @@ void switches_at_once() {
         }
 }
 
+// A pause between two listening rounds: whatever is asked for with it, the
+// output is the same until the silence, which hides every change, and then what
+// was asked for plays with its whole history.
+void paused() {
+    constexpr std::size_t at = 2003, silent = 5000;
+    const auto a = decay(700, 2), b = decay(2500, 3);
+    const auto input = noise(20000);
+    const auto pa = uninterrupted({a}, input), pb = uninterrupted({b}, input);
+    const auto expected = [&](const std::vector<float>& before, const std::vector<float>& after,
+                              std::size_t length) {
+        std::vector<double> v(before.begin(), before.end());
+        for (std::size_t t = at; t < v.size(); ++t) {
+            const auto since = t - at + 1;
+            const auto up = since > ramp + length ? std::min(since - ramp - length, ramp) : 0;
+            v[t] = since < ramp ? v[t] * static_cast<double>(ramp - since) / ramp
+                                : after[t] * static_cast<double>(up) / ramp;
+        }
+        return v;
+    };
+    const Event pause{at, [](HostProcessor& h) { h.pause(silent); }};
+    for (const auto callback : callbacks) {
+        const auto what = ", callback " + std::to_string(callback);
+        const auto run = [&](std::vector<Event> events) {
+            HostProcessor host(filter_playback(a), callback);
+            host.replace(playback(b), 1);
+            events.insert(events.begin(), pause);
+            return play(host, input, callback, events);
+        };
+        close(run({}), expected(pa, pa, silent), "a pause alone" + what);
+        close(run({selected(at, 1)}), expected(pa, pb, silent), "the other after it" + what);
+        close(run({selected(at + 10, 1)}), expected(pa, pb, silent),
+              "one asked for on the way to it" + what);
+        close(run({selected(at, 1), selected(at + 300, 0)}), expected(pa, pa, silent),
+              "the first again" + what);
+        // One that must hear its tail first prolongs the silence.
+        const auto late = run({filled(at, decay(9000, 4), 0)});
+        const auto pc = heard_from({decay(9000, 4)}, input, at);
+        std::size_t back = at + ramp;
+        while (back < late.size() && late[back] == 0)
+            ++back;
+        require(back > at + 8000 && back < at + 9000 + 2 * 4096 + fade,
+                "a long wait: back at " + std::to_string(back) + what);
+        close(std::vector<float>(late.end() - 500, late.end()),
+              std::vector<double>(pc.end() - 500, pc.end()), "after a long wait" + what);
+        // Before any audio it starts at once, and a reset ends it.
+        HostProcessor host(filter_playback(a), callback);
+        host.pause(silent);
+        require(play(host, noise(100), callback, {}) == std::vector<float>(100),
+                "a pause at the start");
+        host.reset();
+        require(play(host, input, callback, {}) == pa, "a pause outlived a reset");
+    }
+}
+
 // Adding, replacing and removing the filter that does not play leaves the one
 // that plays as it was, bit for bit.
 void beside_what_plays() {
@@ -1027,6 +1081,7 @@ void any_order() {
 int main(int argc, char** argv) {
     const std::vector<test::Case> cases = {
         {"switches_at_once", switches_at_once},
+        {"paused", paused},
         {"beside_what_plays", beside_what_plays},
         {"waits_for_the_rest", waits_for_the_rest},
         {"cancelled", cancelled},

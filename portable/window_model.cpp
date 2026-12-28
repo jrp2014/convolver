@@ -1110,6 +1110,8 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
     content.summary = loudest.empty() ? std::string("No audio") : "Peak " + loudest;
     content.summary += (time.empty() ? std::string() : " in " + time) + "; " +
                        (overs ? overs_words(overs) : std::string("no samples over full scale"));
+    if (m.hidden)
+        content.summary = "Levels are hidden during the blind comparison. Reveal brings them back.";
     content.over = overs != 0;
     const auto active = static_cast<float>(std::pow(10.0, meter_active_db / 20));
     for (std::size_t c = 0; c < m.outputs.size(); ++c) {

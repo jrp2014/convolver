@@ -65,7 +65,7 @@ with `run_cases()` from [`tests/native/cases.hpp`](../../tests/native/cases.hpp)
 case's name and reason and goes on, and the program fails at the end, so one
 failure does not hide the next. Give `run_cases()` a function to undo what a
 failed case can leave set, such as an allocation guard. `native.engine`,
-`native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.replacement`, `native.pair`, `native.saved_pair`, `native.comparison_edit`, `native.file_versions`, `native.aligned_copy`, `native.host_settling`,
+`native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.replacement`, `native.pair`, `native.saved_pair`, `native.comparison_edit`, `native.file_versions`, `native.blind_comparison`, `native.aligned_copy`, `native.host_settling`,
 `native.host_instance`, `native.playing_processor`,
 `native.host_report`, `native.outputs_view`, `native.comparison_view`,
 `native.denormals`, `native.io`, `native.utilities`, `native.filter_file`, `native.filter_set`,
@@ -610,6 +610,15 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   beside the new one, later saves while either plays, keeping one, Reload after
   Keep Before, what a project saves and an undo restores, lists, and when a
   file is only reloaded.
+- `native.blind_comparison`: rounds that hide which of two filters plays
+  ([rules](plugin-contract.md#comparing-from-the-window), EDGE-4). For pairs that
+  differ in level, length, routing, name and kind, in each Gain mode and at three
+  Mix settings, the encoded report must be the same whichever filter is called 1.
+  4000 draws must be even and independent of the one before, to six standard
+  deviations; the silence between rounds must be as long whether or not the side
+  changes; the meters, the faults and what the host is told must begin alike in
+  every round; and the settings, what a project saves meanwhile, the tally, a
+  refused file, trouble during a test and what ends one.
 - `native.replacement`: a filter replaced during playback (EDGE-4), against
   processors that were never interrupted, one for each filter, joined by the
   crossfade where the design puts it; it prints the worst error. The wait's

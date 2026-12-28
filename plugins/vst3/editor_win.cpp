@@ -418,6 +418,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void add_tip(HWND control, const std::wstring& text);
     void set_tip(HWND control, const std::wstring& text);
     void drop_tip(HWND control);
+    void show_greyed_tips();
     void close_window();
     void forget_controls();
     int px(double units) const {
@@ -533,6 +534,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void send_comparison(const ComparisonEdit& edit);
     void choose_comparison(const ComparisonItem& item);
     bool comparison_command(int id);
+    void start_blind();
     void select_workspace(Workspace workspace);
     void rebuild_audio(const std::vector<convolver::HostFact>& facts);
     void show_meters(); // PLUG-10: Speakers' levels, read at every refresh.
@@ -641,9 +643,12 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     struct ComparisonControls {
         HWND question = nullptr, levels = nullptr, timing = nullptr;
         std::array<HWND, 2> play{}, playing{}, detail{}, keep{};
+        HWND start = nullptr;
+        std::array<HWND, 4> rounds{}; // During a blind comparison.
     };
     ComparisonControls c_;
     ComparisonContent comparison_;
+    int question_wide_ = 0; // The room for its question.
     ComparisonNote comparison_note_;
     win::TextDialog name_dialog_;
     RECT playing_box_{}; // The outline of the one that plays, painted.
@@ -1977,6 +1982,7 @@ void Editor::create_controls() {
     c_.levels = make(L"BUTTON", L"Match levels", WS_TABSTOP | BS_AUTOCHECKBOX, win::match_levels);
     screen_readers_.describe(c_.levels, wide(match_levels_help()));
     c_.timing = make(L"BUTTON", L"Match timing", WS_TABSTOP | BS_AUTOCHECKBOX, win::match_timing);
+    c_.start = make(L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON, win::compare_blind_start);
     for (int i = 0; i < 2; ++i) {
         const auto side = static_cast<std::size_t>(i);
         c_.play[side] =
@@ -1989,6 +1995,9 @@ void Editor::create_controls() {
         c_.keep[side] =
             make(L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON, win::compare_keep_first + i);
     }
+    for (std::size_t i = 0; i < c_.rounds.size(); ++i)
+        c_.rounds[i] = make(L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON,
+                            win::compare_blind_first + static_cast<int>(i));
     // The filter described, with the watch note (PLUG-76) at the end of the
     // same line, its whole text in its tooltip.
     description_ = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::description);
@@ -2213,6 +2222,9 @@ void Editor::create_controls() {
     for (std::size_t i = 0; i < 2; ++i)
         for (HWND control : {c_.play[i], c_.playing[i], c_.detail[i], c_.keep[i]})
             add_tip(control, L"");
+    add_tip(c_.start, L"");
+    for (HWND control : c_.rounds)
+        add_tip(control, L"");
     // EDGE-2 step 7: Response's, as on macOS.
     add_tip(r_.view, L"What the plot shows: the impulse, the frequency response, the phase, "
                      L"the decay or the routing.");
@@ -2351,6 +2363,37 @@ void Editor::set_tip(HWND control, const std::wstring& text) {
     tooltip(control, TTM_UPDATETIPTEXTW, text.c_str());
 }
 
+// Windows gives a greyed control's mouse messages to its parent, so its own tip
+// never shows. Start Blind Test and Match timing say why they are greyed: an
+// area of the parent, empty while they are not, carries the same words.
+void Editor::show_greyed_tips() {
+    if (!tips_)
+        return;
+    for (const auto& [control, words] : {std::pair(c_.start, crlf(wide(comparison_.start.help))),
+                                         std::pair(c_.timing, wide(comparison_.timing_help))}) {
+        if (!control)
+            continue;
+        TOOLINFOW info{};
+        info.cbSize = sizeof info;
+        info.uFlags = TTF_SUBCLASS;
+        info.hwnd = GetParent(control);
+        info.uId = static_cast<UINT_PTR>(GetDlgCtrlID(control));
+        const LONG_PTR style = GetWindowLongPtrW(control, GWL_STYLE);
+        if ((style & WS_VISIBLE) && (style & WS_DISABLED)) {
+            GetWindowRect(control, &info.rect);
+            MapWindowPoints(nullptr, info.hwnd, reinterpret_cast<POINT*>(&info.rect), 2);
+        }
+        auto text = words;
+        info.lpszText = text.data();
+        TOOLINFOW held = info;
+        held.lpszText = nullptr;
+        if (!SendMessageW(tips_, TTM_GETTOOLINFOW, 0, reinterpret_cast<LPARAM>(&held)))
+            SendMessageW(tips_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
+        SendMessageW(tips_, TTM_NEWTOOLRECTW, 0, reinterpret_cast<LPARAM>(&info));
+        SendMessageW(tips_, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&info));
+    }
+}
+
 // Remove the tip before the handle can be reused.
 void Editor::drop_tip(HWND control) {
     tooltip(control, TTM_DELTOOLW, nullptr);
@@ -2419,6 +2462,9 @@ void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
         font(c_.question, strong_);
         font(c_.levels, body_);
         font(c_.timing, body_);
+        font(c_.start, body_);
+        for (HWND control : c_.rounds)
+            font(control, body_);
         for (std::size_t i = 0; i < 2; ++i) {
             font(c_.play[i], body_);
             font(c_.playing[i], strong_);
@@ -3081,10 +3127,16 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
     // EDGE-4: the filters compared: the question with its boxes at the end,
     // then a side for each, its button or its status with a line under it.
     if (comparison_.shown) {
-        const int box = px(check_height), high = std::max(line, box);
+        // As high during a blind comparison, whose sides take the others' place.
+        const bool blind = comparison_.blind;
+        const int box = px(check_height), high = std::max(line, button);
         int end = left + full;
+        const int start = button_wide(wide(comparison_.start.title));
+        p.put(c_.start, end - start, y + (high - button) / 2, start, button, !blind);
+        if (!blind)
+            end -= start + px(12);
         for (const auto& [control, shown] :
-             {std::pair{c_.timing, comparison_.timing_shown}, {c_.levels, true}}) {
+             {std::pair{c_.timing, comparison_.timing_shown}, {c_.levels, !blind}}) {
             const int needs = check_wide(window_text(control));
             p.put(control, end - needs, y + (high - box) / 2, needs, box, shown);
             if (shown)
@@ -3106,15 +3158,25 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
             p.put(c_.keep[i], x + (across - keep) / 2, y + button + px(2) + small_line + px(6),
                   keep, button, comparison_.versions);
         }
+        question_wide_ = end - left;
+        int x = left;
+        for (std::size_t i = 0; i < c_.rounds.size(); ++i) {
+            const int needs = button_wide(wide(comparison_.rounds[i].title));
+            p.put(c_.rounds[i], x, y + button + px(2) + small_line + px(6), needs, button, blind);
+            x += needs + px(8);
+        }
         if (p.placing)
             write_comparison(); // Cut to the width they now have.
-        if (comparison_.versions)
+        if (comparison_.versions || blind)
             y += px(6) + button;
         y += button + px(2) + small_line + px(layout::under_description);
     } else {
         p.put(c_.question, 0, 0, 0, 0, false);
         p.put(c_.levels, 0, 0, 0, 0, false);
         p.put(c_.timing, 0, 0, 0, 0, false);
+        p.put(c_.start, 0, 0, 0, 0, false);
+        for (HWND control : c_.rounds)
+            p.put(control, 0, 0, 0, 0, false);
         for (std::size_t i = 0; i < 2; ++i)
             for (HWND control : {c_.play[i], c_.playing[i], c_.detail[i], c_.keep[i]})
                 p.put(control, 0, 0, 0, 0, false);
@@ -3642,6 +3704,7 @@ void Editor::relayout() {
     if (!hwnd_)
         return;
     arrange(true);
+    show_greyed_tips();
     repaint();
 }
 
@@ -4923,14 +4986,26 @@ void Editor::show_comparison() {
     const auto& c = comparison_;
     const auto placed = [](const ComparisonContent& of) {
         return std::tuple(of.shown, of.timing_shown, of.sides[0].plays, of.sides[1].plays,
-                          of.versions);
+                          of.versions, of.blind);
     };
+    const bool began = c.blind && !before.blind, ended = before.blind && !c.blind;
     // A side whose filter now plays loses its button: the focus goes to the
     // other's, so a key pressed again switches back.
     std::optional<std::size_t> focus;
     for (std::size_t i = 0; i < 2; ++i)
         if (c.shown && c.sides[i].plays && GetFocus() == c_.play[i])
             focus = 1 - i;
+    // A button that goes, or has nothing more to do in this round, gives it to
+    // the next step.
+    HWND next = nullptr;
+    if (began && (GetFocus() == c_.start || GetFocus() == c_.levels || GetFocus() == c_.timing))
+        next = c_.play[c.sides[0].plays ? 1 : 0];
+    else if (ended && std::ranges::count(c_.rounds, GetFocus()))
+        next = c.shown ? c_.start : choose_;
+    else if (c.blind && !began)
+        for (std::size_t i = 0; i < c_.rounds.size(); ++i)
+            if (GetFocus() == c_.rounds[i] && !c.rounds[i].enabled)
+                next = c_.rounds[i < 2 ? 2 : 0]; // An answer, then Again.
     write_comparison();
     if (placed(before) != placed(c) && !arrange_held_)
         relayout();
@@ -4938,6 +5013,12 @@ void Editor::show_comparison() {
         ShowWindow(c_.play[*focus], SW_SHOWNA); // Before show()'s own layout.
         SetFocus(c_.play[*focus]);
     }
+    if (next) {
+        ShowWindow(next, SW_SHOWNA);
+        SetFocus(next);
+    }
+    if (began || ended)
+        return; // send_comparison() says it.
     for (std::size_t i = 0; i < 2; ++i)
         if (before.shown && c.shown && c.sides[i].plays && !before.sides[i].plays)
             screen_readers_.announce(c_.playing[i], wide(c.sides[i].spoken));
@@ -4948,7 +5029,18 @@ void Editor::write_comparison() {
     const auto& c = comparison_;
     if (!c.shown)
         return;
-    set_text(c_.question, wide(c.question));
+    const auto question = wide(c.question);
+    set_text(c_.question,
+             extent(strong_, question).cx <= question_wide_ ? question : wide(c.short_question));
+    const auto blind = [&](HWND control, const BlindButton& b) {
+        set_text(control, wide(b.title));
+        set_tip(control, crlf(wide(b.help)));
+        screen_readers_.describe(control, wide(b.help));
+        enable(control, b.enabled);
+    };
+    blind(c_.start, c.start);
+    for (std::size_t i = 0; i < c_.rounds.size(); ++i)
+        blind(c_.rounds[i], c.rounds[i]);
     SendMessageW(c_.levels, BM_SETCHECK, c.match_levels ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(c_.timing, BM_SETCHECK, c.match_timing ? BST_CHECKED : BST_UNCHECKED, 0);
     enable(c_.timing, c.timing_enabled);
@@ -4981,6 +5073,7 @@ void Editor::write_comparison() {
             set_tip(c_.keep[i], crlf(wide(c.keep[i].help)));
         }
     }
+    show_greyed_tips();
 }
 
 // The line under it: what to know about the comparison, or the filter
@@ -4988,7 +5081,8 @@ void Editor::write_comparison() {
 void Editor::show_description() {
     const auto words = description_text();
     set_text(description_, words);
-    set_tip(description_, comparison_note_.text().empty() ? wide(content_.filter_taps) : words);
+    set_tip(description_, wide(comparison_note_.text().empty() ? content_.filter_taps
+                                                               : comparison_note_.whole()));
     show_line_note();
 }
 
@@ -5014,8 +5108,8 @@ void Editor::send_comparison(const ComparisonEdit& edit) {
         SetFocus(choose_); // Where Put Back and Reload are.
     if (!refused.empty())
         MessageBeep(MB_OK);
-    if (!refused.empty() || keeps)
-        screen_readers_.announce(description_, window_text(description_), true);
+    if (const auto said = said_after(edit, refused, keeps, comparison_note_.whole()); !said.empty())
+        screen_readers_.announce(description_, wide(said), true);
 }
 
 // What an item of the Choose Filter menu does (comparison_items()).
@@ -5065,6 +5159,27 @@ void Editor::choose_comparison(const ComparisonItem& item) {
     }
 }
 
+// Start Blind Test, which first offers to match the levels.
+void Editor::start_blind() {
+    if (!comparison_.shown || comparison_.blind || !comparison_.start.enabled)
+        return;
+    const Held held{*this};
+    ComparisonEdit edit{
+        .kind = ComparisonEdit::Kind::blind_start, .on = true, .filters = comparison_.filters};
+    if (const auto question = blind_question(content_)) {
+        const HWND asked = hwnd_;
+        const std::wstring match = wide(question->match), leave = wide(question->leave),
+                           cancel = L"Cancel";
+        const TASKDIALOG_BUTTON buttons[] = {
+            {IDYES, match.c_str()}, {IDNO, leave.c_str()}, {IDCANCEL, cancel.c_str()}};
+        const int answer = this->question(question->title, question->text, buttons, IDYES, true);
+        if (hwnd_ != asked || !hwnd_ || (answer != IDYES && answer != IDNO))
+            return;
+        edit.on = answer == IDYES;
+    }
+    send_comparison(edit);
+}
+
 // The comparison's own controls; false for another's command.
 bool Editor::comparison_command(int id) {
     using Kind = ComparisonEdit::Kind;
@@ -5079,6 +5194,18 @@ bool Editor::comparison_command(int id) {
         comparison_.versions) {
         send_comparison(
             comparison_.keeping(static_cast<std::size_t>(id - win::compare_keep_first)));
+        return true;
+    }
+    if (id == win::compare_blind_start) {
+        start_blind();
+        return true;
+    }
+    if (id >= win::compare_blind_first &&
+        id < win::compare_blind_first + static_cast<int>(c_.rounds.size())) {
+        const auto& pressed =
+            comparison_.rounds[static_cast<std::size_t>(id - win::compare_blind_first)];
+        if (comparison_.blind && pressed.enabled)
+            send_comparison({.kind = pressed.kind, .filters = comparison_.filters});
         return true;
     }
     if (id < win::compare_play_first || id > win::compare_play_first + 1)

@@ -20,6 +20,7 @@ of their own.
 | `all-configurations` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
 | Audio Unit | [Formats](plugins.md#formats), [install](install.md) |
 | `auto` gain | [Gain and attenuation](command-line.md#gain-and-attenuation) |
+| Blind test | [Choose without knowing which is which](compare-two-filters.md#3-choose-without-knowing-which-is-which) |
 | Before and Now | [Compare a file before and after an edit](compare-two-filters.md#compare-a-file-before-and-after-an-edit) |
 | Block size, `block-size` | [File rendering](command-line.md#file-rendering), [latency and processor time](processing.md#latency-and-processor-time) |
 | Blocks (partitions) | [How a filter is split](processing.md#how-a-filter-is-split) |
