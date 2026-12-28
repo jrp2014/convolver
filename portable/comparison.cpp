@@ -42,12 +42,11 @@ class Transform {
 // every 1,024 steps.
 class Phasor {
   public:
-    explicit Phasor(double angle, double start = 0)
-        : angle_(angle), start_(start), step_(std::polar(1., angle)), now_(std::polar(1., start)) {}
+    explicit Phasor(double angle) : angle_(angle), step_(std::polar(1., angle)) {}
     Complex next() {
         const auto z = now_;
         if (++count_ % 1024 == 0)
-            now_ = std::polar(1., start_ + angle_ * static_cast<double>(count_));
+            now_ = std::polar(1., angle_ * static_cast<double>(count_));
         else // Written out: a std::complex product checks for infinities.
             now_ = {z.real() * step_.real() - z.imag() * step_.imag(),
                     z.real() * step_.imag() + z.imag() * step_.real()};
@@ -55,8 +54,8 @@ class Phasor {
     }
 
   private:
-    double angle_, start_;
-    Complex step_, now_;
+    double angle_;
+    Complex step_, now_ = 1;
     std::size_t count_ = 0;
 };
 constexpr double low_hz = 20, high_hz = 20000;
@@ -80,67 +79,66 @@ std::optional<double> pink_level_db(const Configuration& c, bool validated) {
         validate_configuration(c);
     if (c.sample_rate <= 40)
         throw std::invalid_argument("No usable band above 20 Hz");
-    // At most 1 Hz spacing for short filters. Use a common grid so a
-    // channel's weight is independent of its impulse length.
-    auto length = static_cast<std::size_t>(c.sample_rate);
-    for (const auto& p : c.paths)
-        length = std::max(length, p.impulse.size() * 2);
-    const auto n = std::bit_ceil(length);
-    // For long responses evaluate interleaved groups of bins, to bound the
-    // memory without cutting the impulse into independent windows (which
-    // would lose interference between taps).
-    const auto size = std::min<std::size_t>(n, std::size_t{1} << 20);
-    const auto groups = n / size;
+    // The power of each response at spacings of at most 1 Hz, in frames of a
+    // second or more, so that its cost grows with the length alone. The frames
+    // overlap by a quarter, where the squares of their tapers sum to one: a
+    // response of up to half a frame is measured whole, and in a longer one
+    // only the interference between taps a good part of a frame apart is lost.
+    // Its ripples are so close together that the weights take them in equally.
+    const auto size = std::bit_ceil(static_cast<std::size_t>(c.sample_rate));
+    const auto taper = size / 4, step = size - taper;
+    std::vector<double> rise(taper);
+    for (std::size_t i = 0; i < taper; ++i)
+        rise[i] = std::sin(std::numbers::pi / 2 * (static_cast<double>(i) + .5) /
+                           static_cast<double>(taper));
+    // Bin k, and its mirror at the negative frequency.
+    const double spacing = static_cast<double>(c.sample_rate) / static_cast<double>(size);
+    std::vector<double> weights(size);
+    double reference = 0;
+    Phasor at(k_omega * spacing);
+    for (std::size_t k = 0; k <= size / 2; ++k) {
+        const double cosine = at.next().real(), hz = static_cast<double>(k) * spacing;
+        if (hz < low_hz || hz > high_hz)
+            continue;
+        weights[k] = weights[(size - k) % size] = k_power(cosine) / hz;
+        reference += weights[k] * (2 * k == size ? 1 : 2);
+    }
+    // Two frames at a time, as the parts of a complex one: over the whole
+    // circle, whose weights are the same at f and -f, the power of the sum is
+    // the sum of the powers.
     Transform transform(size);
     std::vector<Complex> data(size);
-    std::vector<double> weights(size);
-    double reference = 0, power = 0;
-    for (std::size_t r = 0; r < groups; ++r) {
-        // Bin k is at r + groups * k, and those past the middle at the
-        // negative frequency.
-        const double spacing = static_cast<double>(c.sample_rate) / static_cast<double>(size);
-        const double offset = static_cast<double>(r) * c.sample_rate / static_cast<double>(n);
-        Phasor up(k_omega * spacing, k_omega * offset),
-            down(k_omega * spacing, k_omega * (spacing - offset));
-        const auto weight = [&](double hz, Phasor& at) {
-            const double cosine = at.next().real();
-            const double w = hz >= low_hz && hz <= high_hz ? k_power(cosine) / hz : 0;
-            reference += w;
-            return w;
-        };
-        for (std::size_t k = 0; k < size / 2; ++k) {
-            const double from = static_cast<double>(k) * spacing;
-            weights[k] = weight(from + offset, up);
-            weights[size - 1 - k] = weight(from + spacing - offset, down);
-        }
-        // X[r + groups*k] is bin k of the size-point transform after
-        // rotating tap i by -2 pi r i / N and summing indices modulo size.
-        const double angle =
-            -2 * std::numbers::pi * static_cast<double>(r) / static_cast<double>(n);
-        // Two real responses at a time, as the parts of a complex one: over
-        // the whole circle, whose weights are the same at f and -f, the
-        // power of the sum is the sum of the powers.
-        bool second = false;
-        const auto add_power = [&] {
-            transform.forward(data);
-            for (std::size_t k = 0; k < size; ++k)
-                power += weights[k] * std::norm(data[k]);
-        };
-        detail::visit_kernels(c, [&](std::size_t, std::size_t, std::size_t count, const auto& tap) {
-            if (!second)
-                std::ranges::fill(data, Complex{});
-            // Coherent sum within a pair, independent inputs and equally
-            // weighted outputs across pairs. Channel delays affect only phase.
-            Phasor turn(angle, second ? std::numbers::pi / 2 : 0);
-            for (std::size_t i = 0; i < count; ++i)
-                data[i & (size - 1)] += tap(i) * turn.next();
+    double power = 0;
+    bool second = false;
+    const auto add_power = [&] {
+        transform.forward(data);
+        for (std::size_t k = 0; k < size; ++k)
+            power += weights[k] * std::norm(data[k]);
+        std::ranges::fill(data, Complex{});
+    };
+    // Coherent sum within a pair, independent inputs and equally weighted
+    // outputs across pairs. Channel delays affect only phase.
+    detail::visit_kernels(c, [&](std::size_t, std::size_t, std::size_t count, const auto& tap) {
+        // Tap i is at i + taper of the first frame, after its rise.
+        for (std::size_t start = 0; start < count + taper; start += step) {
+            const auto part = [&](std::size_t from, std::size_t to, const auto& gain) {
+                // std::complex is laid out as two doubles.
+                double* out = reinterpret_cast<double*>(data.data()) + second;
+                from = std::max(from, start < taper ? taper - start : 0);
+                to = std::min(to, count + taper - start);
+                for (std::size_t n = from; n < to; ++n)
+                    out[2 * n] = tap(start + n - taper) * gain(n);
+            };
+            part(0, taper, [&](std::size_t n) { return rise[n]; });
+            part(taper, step, [](std::size_t) { return 1.; });
+            part(step, size, [&](std::size_t n) { return rise[size - 1 - n]; });
             if (second)
                 add_power();
             second = !second;
-        });
-        if (second)
-            add_power();
-    }
+        }
+    });
+    if (second)
+        add_power();
     if (power < reference * 1e-10)
         return std::nullopt;
     return 10 * std::log10(power / reference);
