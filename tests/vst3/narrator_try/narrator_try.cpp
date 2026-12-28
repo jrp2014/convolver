@@ -193,7 +193,12 @@ int main(int argc, char** argv) {
         narrator_key = VK_INSERT;
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     WNDCLASSW c{};
-    c.lpfnWndProc = DefWindowProcW;
+    static convolver::vst3::win::ScreenReaders* held = nullptr;
+    c.lpfnWndProc = [](HWND h, UINT m, WPARAM w, LPARAM l) -> LRESULT {
+        if (m == WM_TIMER && w == 9 && held)
+            held->say_held();
+        return DefWindowProcW(h, m, w, l);
+    };
     c.hInstance = GetModuleHandleW(nullptr);
     c.lpszClassName = L"NarratorTry";
     c.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
@@ -206,8 +211,9 @@ int main(int argc, char** argv) {
     };
     HWND diagnostics = button(L"Copy Diagnostics", 20), options = button(L"Plot options", 70);
     convolver::vst3::win::ScreenReaders readers;
-    readers.start(window);
+    readers.start(window, 9);
     readers.menu_button(options, L"Plot options");
+    held = &readers;
 
     std::atomic<bool> ready = false, stop = false;
     std::thread listener([&] {
@@ -256,91 +262,61 @@ int main(int argc, char** argv) {
         pump_for(2500);
         say("no menu, '" + utf8(w) + "': last phrase '" + utf8(last_phrase()) + "'");
     }
-    // With the focus told again, how the words are raised: from the
-    // announcer or the button, how they are processed, and how long after;
-    // or given as a property of the button that Narrator reads as it takes
-    // the focus. `group`: which machine tries it.
-    struct Try {
-        int group;
-        const char* name;
-        bool menu;
-        bool from_button;
-        int kind, processing, delay;
-        int property = 0;
-    };
-    const int other = NotificationKind_Other, done = NotificationKind_ActionCompleted;
-    const int all = NotificationProcessing_ImportantAll,
-              latest = NotificationProcessing_ImportantMostRecent,
-              every = NotificationProcessing_All,
-              wait = NotificationProcessing_CurrentThenMostRecent;
-    const Try tries[] = {
-        {1, "latest, 1.5 s", true, false, other, latest, 1500},
-        {1, "latest, 2 s", true, false, other, latest, 2000},
-        {1, "important all, 1 s", true, false, other, all, 1000},
-        {1, "important all, 1.5 s", true, false, other, all, 1500},
-        {1, "important all, 2 s", true, false, other, all, 2000},
-        {1, "important all, 2.5 s", true, false, other, all, 2500},
-        {2, "current then latest, 500 ms", true, false, other, wait, 500},
-        {2, "current then latest, 1 s", true, false, other, wait, 1000},
-        {2, "all, 1 s", true, false, other, every, 1000},
-        {2, "button, latest, 500 ms", true, true, other, latest, 500},
-        {2, "button, done, important all, 500 ms", true, true, done, all, 500},
-        {2, "button, done, important all, 1 s", true, true, done, all, 1000},
-        {3, "help text", true, false, 0, 0, 0, UIA_HelpTextPropertyId},
-        {3, "full description", true, false, 0, 0, 0, UIA_FullDescriptionPropertyId},
-        {3, "item status", true, false, 0, 0, 0, UIA_ItemStatusPropertyId},
-        {3, "no menu, latest, 0 after a focus", false, false, other, latest, 0},
-        {3, "no menu, important all, 0 after a focus", false, false, other, all, 0},
-        {3, "help text again", true, false, 0, 0, 0, UIA_HelpTextPropertyId},
-    };
-    const int group = argc > 2 ? std::atoi(argv[2]) : 1;
-    for (const auto& t : tries) {
-        if (t.group != group)
-            continue;
-        const auto w = words(L"Data copied");
+    // As the window does it now: Copy Data by the keyboard and by the mouse,
+    // Escape, and a refusal after a plain button's menu (Choose Filter's).
+    HWND plain = button(L"Choose Filter", 120);
+    for (const char* t :
+         {"keys", "mouse", "escape", "refusal", "keys", "mouse", "refusal", "keys"}) {
+        const std::string what = t;
+        HWND from = what == "refusal" ? plain : options;
         SetForegroundWindow(window);
         SetFocus(diagnostics);
         pump_for(2000);
-        SetFocus(options);
-        if (t.menu) {
-            pump_for(1500);
-            HMENU menu = CreatePopupMenu();
-            AppendMenuW(menu, MF_STRING, 1, L"Show Cursor");
-            AppendMenuW(menu, MF_STRING, 2, L"Copy Data");
-            std::thread keys([] {
-                Sleep(700);
-                press({VK_DOWN});
-                Sleep(400);
-                press({VK_DOWN});
+        SetFocus(from);
+        pump_for(1500);
+        HMENU menu = CreatePopupMenu();
+        AppendMenuW(menu, MF_STRING, 1, L"Show Cursor");
+        AppendMenuW(menu, MF_STRING, 2, L"Copy Data");
+        RECT r;
+        GetWindowRect(from, &r);
+        std::thread keys([&] {
+            Sleep(700);
+            if (what == "mouse") {
+                SetCursorPos(r.left + 30, r.bottom + 40);
                 Sleep(900);
-                press({VK_RETURN});
-            });
-            RECT r;
-            GetWindowRect(options, &r);
-            readers.menu_open(options, true);
-            // Never left open, should the keys go to another window.
-            const UINT_PTR limit =
-                SetTimer(nullptr, 0, 6000, [](HWND, UINT, UINT_PTR, DWORD) { EndMenu(); });
-            const int chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, r.left, r.bottom,
-                                              0, window, nullptr);
-            readers.menu_open(options, false);
-            KillTimer(nullptr, limit);
-            DestroyMenu(menu);
-            if (t.property)
-                readers.give(options, t.property, w);
-            say(std::string("menu closed, chosen ") + std::to_string(chosen));
-            readers.focus_again(options);
-            keys.join();
-        }
-        if (t.delay)
-            pump_for(t.delay);
-        say("raising: " + std::string(t.name));
-        if (!t.property)
-            readers.raise(t.from_button ? options : nullptr, w, t.kind, t.processing);
-        pump_for(4000);
-        readers.give(options, 0, {});
-        say("RESULT " + std::string(t.name) + ", '" + utf8(w) + "': last phrase '" +
-            utf8(last_phrase()) + "'");
+                for (const DWORD flags : {MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP}) {
+                    INPUT i{};
+                    i.type = INPUT_MOUSE;
+                    i.mi.dwFlags = flags;
+                    SendInput(1, &i, sizeof(INPUT));
+                    Sleep(40);
+                }
+                return;
+            }
+            press({VK_DOWN});
+            Sleep(400);
+            press({VK_DOWN});
+            Sleep(900);
+            press({static_cast<WORD>(what == "escape" ? VK_ESCAPE : VK_RETURN)});
+        });
+        const UINT_PTR limit =
+            SetTimer(nullptr, 0, 6000, [](HWND, UINT, UINT_PTR, DWORD) { EndMenu(); });
+        readers.menu_open(from, true);
+        const int chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, r.left, r.bottom, 0,
+                                          window, nullptr);
+        readers.menu_open(from, false);
+        readers.menu_closed();
+        KillTimer(nullptr, limit);
+        DestroyMenu(menu);
+        const auto w = words(what == "refusal" ? L"Not loaded" : L"Data copied");
+        say("menu closed by " + what + ", chosen " + std::to_string(chosen));
+        if (what == "refusal")
+            pump_for(400); // The load.
+        if (chosen)
+            readers.announce(from, w, what == "refusal");
+        keys.join();
+        pump_for(5000);
+        say("RESULT " + what + ", '" + utf8(w) + "': last phrase '" + utf8(last_phrase()) + "'");
     }
     press({narrator_key, VK_MENU, 'X'});
     pump_for(3000);

@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <utility>
 
 #ifdef _MSC_VER
 #pragma comment(lib, "oleacc.lib")
@@ -101,11 +102,6 @@ class Element final : public IRawElementProviderSimple,
         if (!out)
             return E_INVALIDARG;
         VariantInit(out);
-        if (given_property && property == given_property) {
-            out->vt = VT_BSTR;
-            out->bstrVal = SysAllocString(given.c_str());
-            return S_OK;
-        }
         switch (property) {
         case UIA_ControlTypePropertyId:
             out->vt = VT_I4;
@@ -229,8 +225,6 @@ class Element final : public IRawElementProviderSimple,
         UiaDisconnectProvider(this);
         window_ = nullptr;
     }
-    int given_property = 0;
-    std::wstring given;
     bool connected() const noexcept {
         return window_ != nullptr;
     }
@@ -318,9 +312,10 @@ RaiseNotification raise_notification() {
 }
 } // namespace
 
-void ScreenReaders::start(HWND window) {
+void ScreenReaders::start(HWND window, UINT_PTR timer) {
     com_.emplace();
     window_ = window;
+    timer_ = timer;
 }
 
 void ScreenReaders::stop() {
@@ -337,6 +332,10 @@ void ScreenReaders::stop() {
         announcing_->Release();
         announcing_ = nullptr;
     }
+    if (window_)
+        KillTimer(window_, timer_);
+    held_.clear();
+    quiet_until_ = 0;
     window_ = nullptr;
     if (service_) {
         const std::array<MSAAPROPID, 6> props{PROPID_ACC_NAME,        PROPID_ACC_VALUE,
@@ -407,26 +406,20 @@ void ScreenReaders::menu_open(HWND control, bool open) {
         own->open(open);
 }
 
-void ScreenReaders::focus_again(HWND control) {
-    if (auto* own = element(control); own && GetFocus() == control)
+void ScreenReaders::menu_closed() {
+    if (!window_)
+        return; // The window closed under the menu.
+    quiet_until_ = GetTickCount64() + after_menu_ms;
+    if (auto* own = element(GetFocus()))
         UiaRaiseAutomationEvent(own, UIA_AutomationFocusChangedEventId);
 }
 
-void ScreenReaders::give(HWND control, int property, const std::wstring& words) {
-    if (auto* own = static_cast<Element*>(element(control))) {
-        own->given_property = property;
-        own->given = words;
-    }
-}
-
-void ScreenReaders::raise(HWND control, const std::wstring& words, int kind, int processing) {
-    BSTR said = SysAllocString(words.c_str());
-    BSTR activity = SysAllocString(L"Convolver");
-    raise_notification()(control ? element(control) : announcing_,
-                         static_cast<NotificationKind>(kind),
-                         static_cast<NotificationProcessing>(processing), said, activity);
-    SysFreeString(said);
-    SysFreeString(activity);
+void ScreenReaders::say_held() {
+    if (window_)
+        KillTimer(window_, timer_);
+    quiet_until_ = 0;
+    for (const auto& h : std::exchange(held_, {}))
+        say(h.control, h.words, h.whole);
 }
 
 void ScreenReaders::name(HWND control, const std::wstring& words) {
@@ -470,6 +463,20 @@ bool ScreenReaders::value(HWND control, const std::wstring& text) {
 void ScreenReaders::announce(HWND control, const std::wstring& words, bool whole) {
     if (!control || words.empty())
         return;
+    const auto now = GetTickCount64();
+    if (window_ && now < quiet_until_) {
+        // The latest replaces the one before, as when it is said at once.
+        if (!whole)
+            std::erase_if(held_, [](const Held& h) { return !h.whole; });
+        held_.push_back({control, words, whole});
+        if (SetTimer(window_, timer_, static_cast<UINT>(quiet_until_ - now), nullptr))
+            return;
+        held_.pop_back(); // No timer: said now rather than never.
+    }
+    say(control, words, whole);
+}
+
+void ScreenReaders::say(HWND control, const std::wstring& words, bool whole) {
     if (RaiseNotification raise = raise_notification(); raise && window_) {
         // The announcer: a disabled window of one pixel in the corner (a
         // notification from an element with no size is not delivered),
