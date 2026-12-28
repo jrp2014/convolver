@@ -34,10 +34,14 @@ class FileDialog {
     // Shows the dialog over `owner`'s top-level window, with `title` and
     // its OK button's `ok_label`, until a file is chosen or it is closed.
     Chosen show(HWND owner, const std::wstring& title, const std::wstring& ok_label);
+    // The same for a new .cfg, offered as `to`.
+    Chosen save(HWND owner, const std::wstring& title, const std::wstring& ok_label,
+                const std::filesystem::path& to);
     // Cancels the dialog that is open, if any.
     void close();
 
   private:
+    void run(IFileDialog& dialog, HWND owner, Chosen& chosen);
     IFileDialog* dialog_ = nullptr; // While it is open.
 };
 

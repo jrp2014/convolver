@@ -15,6 +15,7 @@ of their own.
 
 | Entry | Where |
 | --- | --- |
+| Aligned copy of a `.cfg` | [Take the alignment to another program](line-up-speakers.md#4-take-the-alignment-to-another-program) |
 | Aligning speakers | [Line up speakers while listening](line-up-speakers.md) |
 | `all-configurations` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
 | Audio Unit | [Formats](plugins.md#formats), [install](install.md) |

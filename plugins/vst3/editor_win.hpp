@@ -162,10 +162,11 @@ enum MenuCommand : int {
     menu_choose = 990,
     menu_reload,
     menu_watch,
+    menu_save_aligned, // Under Auto-Reload.
     menu_clear_recent,
     menu_recent_first = 1000,
     menu_example_first = 1100,
-    menu_compare_first = 1300, // Under Auto-Reload.
+    menu_compare_first = 1300, // Under Save Aligned Copy….
 };
 
 // PLUG-111: Plot options' menu's commands, which the window also takes as

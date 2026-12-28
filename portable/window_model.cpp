@@ -515,13 +515,10 @@ const char* const choose_prompt = "Choose an IR file, .cfg, configuration list o
                                   ".vstpreset to use as the filter";
 const char* const choose_button = "Load";
 
-namespace {
-// A path's file name ("room.cfg"), or the path itself when it has none.
 std::string file_name(const std::string& path) {
     const auto name = detail::utf8_string(detail::utf8_path(path).filename());
     return name.empty() ? path : name;
 }
-} // namespace
 
 std::string reload_title(const std::string& path) {
     return path.empty() ? "Reload" : "Reload " + file_name(path);

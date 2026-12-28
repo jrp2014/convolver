@@ -41,6 +41,10 @@ typedef BOOL (^ConvolverFileLoader)(NSString* path, BOOL reloaded);
 // did not, or empty.
 typedef BOOL (^ConvolverCompareLoader)(NSString* path);
 typedef convolver::Advice (^ConvolverComparisonEdit)(const convolver::ComparisonEdit& edit);
+// EDGE-20: writes the .cfg that plays to `path`, a new file, with the
+// alignment set in Speakers in it; for an empty one, only finds out whether it
+// could. Answers why not, or empty.
+typedef convolver::Advice (^ConvolverAlignedCopy)(NSString* path);
 // PLUG-10: the playing processor's output meters (portable/host.hpp), or none
 // while the host has the plug-in stopped; and the Clear Peaks action, which
 // returns whether the plug-in took it (the Audio Unit cannot while a load
@@ -75,6 +79,8 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // EDGE-20: carries out what the user does to the outputs in Speakers, and
 // answers why it did not; a format sets it after init.
 @property(copy, nonatomic, nullable) ConvolverOutputEdit outputEdit;
+// The Choose Filter menu's Save Aligned Copy…; a format sets it after init.
+@property(copy, nonatomic, nullable) ConvolverAlignedCopy alignedCopy;
 // EDGE-4: with both, the Choose Filter menu offers to compare the filter with
 // another, and the window shows the two; a format sets them after init.
 @property(copy, nonatomic, nullable) ConvolverCompareLoader compareLoader;
@@ -104,6 +110,11 @@ typedef BOOL (^ConvolverMeterReset)(void);
 - (BOOL)finishChoosing:(NSUInteger)request URL:(nullable NSURL*)url;
 // The same for a file to compare with the filter that plays (EDGE-4).
 - (NSUInteger)startComparing;
+// EDGE-20: and for the aligned copy to save, which also asks whether to use
+// it. Returns whether it was saved.
+- (BOOL)finishSaving:(NSUInteger)request URL:(nullable NSURL*)url;
+// What Save Aligned Copy… says: why it was not saved, or whether to use it.
+@property(readonly, nonatomic, nullable) NSAlert* alignedMessage;
 // What choosing the Choose Filter menu's comparison item called `title` does.
 - (BOOL)chooseComparison:(NSString*)title;
 // The question it asks, or the box for a name, a sheet on the window while it

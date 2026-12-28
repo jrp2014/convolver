@@ -17,6 +17,8 @@ measurement plays, without editing the `.cfg` and loading it again.
   route sound and never take a speaker above the level the filter gives it.
 - They belong to the output's number, stay when you load another filter, and
   are saved with the project.
+- **Save Aligned Copy…** writes them into a new `.cfg`, for another program or
+  instance to play.
 - If a tweeter is connected directly, tick **Never play unfiltered sound**.
 
 **Status:** the window with these controls is on macOS (VST® 3 and Audio Unit)
@@ -88,7 +90,45 @@ Convolver never makes a speaker louder while a new filter is on its way: unmute
 one or raise its trim just after choosing a file and it waits for the new
 filter, for up to three seconds. The window says so meanwhile.
 
-## 4. Start again
+## 4. Take the alignment to another program
+
+The settings live in the project. To play the same alignment in a player that
+reads `.cfg` files, or in another project, put it in a `.cfg`:
+
+1. Open the menu of **Choose Filter** (on Windows, its arrow) and choose
+   **Save Aligned Copy…**. It is dimmed until a `.cfg` plays and a trim, delay
+   or polarity is set. A reopened project knows its filter but not the file: choose
+   the `.cfg` again first, and the settings stay.
+2. Keep the folder that the dialog offers, because the copy names the same IR
+   files as the original, and change the name if you like (`main aligned.cfg`).
+   Convolver never replaces a file: a name already taken is refused.
+3. Choose **Use the Copy** to go on with the copy here, or **Not Now** to leave
+   everything as it is.
+
+The copy is the original text with only the output delays and gains changed, so
+its comments and layout stay. A `.cfg` cannot hold a mute, so a muted speaker
+plays when the copy is used elsewhere, and the message names it.
+
+**Use the Copy** sounds the same, but for a short fade out and in. The copy
+holds the alignment, so **Trim**, **Delay** and **Polarity** go back to
+neutral. Names, mutes and **Never play unfiltered sound** stay. In Auto and
+Clip-safe, **Gain** changes to Manual at the gain that was playing, because
+those modes would work out another for the copy. The original has no alignment
+in it: if you choose it again, set the speakers again.
+
+Choosing the copy later with **Choose File…** does the same while the settings
+it was made from are still set, so an alignment never applies twice. Where that
+cannot be done without changing the sound, the copy is refused, what plays
+stays, and the message says what to do first. That is so while you compare two
+filters, while Bypass or Mix lets unfiltered sound through, when a
+configuration list or a preset of two filters holds the copy, and in LV2,
+where the copy plays in a new instance. A preset of the copy from the host's
+own menu also puts the settings back to neutral, but plays at the preset's Gain.
+
+A configuration list, an IR file, and a `.cfg` that has changed since it was
+loaded cannot be copied.
+
+## 5. Start again
 
 **Reset Alignment…** clears the selected speaker's mute, trim, delay and
 polarity, and **Reset All Alignment…** clears every speaker's. Both first say
@@ -119,8 +159,8 @@ its filter. Update Convolver on every computer that opens the project.
 
 If a speaker stays silent, see
 [a plug-in plays silence](troubleshooting.md#a-plug-in-plays-silence). To use the
-same alignment in a player that reads the `.cfg`, write the delays and gains in
-that file yourself ([line up speakers in time](configuration-examples.md#line-up-speakers-in-time)).
+same alignment in a player that reads the `.cfg`,
+[save an aligned copy](#4-take-the-alignment-to-another-program).
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
 

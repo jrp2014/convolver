@@ -1971,6 +1971,25 @@ void output_settings_state(host::World& world, const fs::path& work) {
     check(p->restore(state_of(load_configuration(files.b)), chunk(world)) == LV2_STATE_SUCCESS &&
               decode_host_state(p->save().bytes).outputs == state.outputs,
           "output settings: a state without them leaves them alone");
+    // A host cannot be told of the neutral settings an aligned copy goes with,
+    // so it is refused beside the ones it was made from, not aligned twice.
+    const auto copy = work / "worker" / "aligned.cfg";
+    write_text(copy,
+               "48000 2 2 0\n0 0\n0 0\nimpulse.wav\n0\n0.75\n-0.1\nimpulse.wav\n0\n1.75\n1\n");
+    state.outputs = {{"", -20, 0, true, false}, {}};
+    check(p->restore(encode_host_state(state), chunk(world)) == LV2_STATE_SUCCESS,
+          "aligned copy: restored");
+    p->set_filter(files.b.string());
+    settle(*p);
+    const auto original = last(*p);
+    p->set_filter(copy.string());
+    settle(*p);
+    check(reported(*p) == files.b.string() && last(*p) == original && p->failure(),
+          "aligned copy: taken beside the settings it holds");
+    auto fresh = with_file(world, host::Worker::threaded, copy);
+    const auto alone = last(*fresh);
+    check(near(alone.first, original.first) && near(alone.second, original.second),
+          "aligned copy: a new instance plays it at another level");
     // "Never play unfiltered sound", in a session with no filter.
     HostState box;
     box.never_unfiltered = true;

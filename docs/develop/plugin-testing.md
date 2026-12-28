@@ -519,6 +519,13 @@ each read back from the plug-in; what is typed out of range, and Escape; each
 question answered both ways; and the box. It keeps pictures of the panel
 (`…-outputs`, `…-solo` and `…-adjusted` beside `vst3-editor`).
 
+`aligned_copy()`, in both windows' tests, saves the alignment to a new `.cfg`
+from the Choose Filter menu, answers the question after it each way, has a
+refusal explained, closes the window under each dialog, and uses the copy. On
+Windows it goes through the system's own file dialog; on macOS the panel's
+answer is given instead. `window_aligned_copy` in `vst3.adapter` and
+`au.adapter` checks what the host is told and the project then holds.
+
 EDGE-4: `comparison()`, in the macOS and Windows windows' tests, compares two filters as a user
 does: the second added, each side pressed with the pointer and the keyboard,
 Match levels, a name typed and cancelled, the reference mark, a file that is

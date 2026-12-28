@@ -2612,6 +2612,112 @@ void comparison(const std::filesystem::path& picture) {
     [host close];
     session.close();
 }
+
+// EDGE-20: Save Aligned Copy…, from the menu to the question whether to use
+// the copy, which leaves the speakers' settings neutral. The save panel is the
+// system's: what it answers is given instead.
+void aligned_copy() {
+    const auto folder = std::filesystem::absolute("vst3-window-aligned");
+    std::filesystem::remove_all(folder);
+    TwoFilters session(folder);
+    Controller& c = session.c;
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "aligned copy: view");
+    NSWindow* host =
+        [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, size.getWidth(), size.getHeight())
+                                    styleMask:NSWindowStyleMaskTitled
+                                      backing:NSBackingStoreBuffered
+                                        defer:NO];
+    host.releasedWhenClosed = NO;
+    require(view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "aligned copy: attach");
+    CONVOLVER_DIAGNOSTIC_VIEW* shown = find_view(host.contentView);
+    require(shown != nil, "aligned copy: no view");
+    [host orderFrontRegardless];
+    const auto settle = [&] {
+        play(session.p, .25f, 40, 2);
+        [shown refresh];
+    };
+    const auto offered = [&] {
+        [shown updateFilterMenu];
+        NSMenuItem* found = [shown.chooseButton.menu itemWithTitle:@"Save Aligned Copy…"];
+        require(found != nil, "aligned copy: not in the menu");
+        return found;
+    };
+    const auto settings = [&] { return c.report()->speaker_settings.settings; };
+    // Presses a button of what it then says, or closes the window under it.
+    const auto answer = [&](const std::string& title, int which) {
+        NSAlert* says = shown.alignedMessage;
+        require(says && text(says.messageText) == title,
+                "aligned copy: says " + (says ? text(says.messageText) : "nothing"));
+        for (int i = 0; i < 100 && host.attachedSheet != says.window; ++i)
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        require(host.attachedSheet == says.window, "aligned copy: the message did not show");
+        if (which < 0) {
+            require(view->removed() == kResultOk, "aligned copy: remove under the question");
+            view->release();
+        } else
+            [says.buttons[static_cast<NSUInteger>(which)] performClick:nil];
+        for (int i = 0; i < 100 && (shown.alignedMessage || host.attachedSheet); ++i)
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        require(!shown.alignedMessage && !host.attachedSheet, "aligned copy: it stayed open");
+    };
+    const auto save = [&](const std::filesystem::path& to) {
+        return [shown finishSaving:[shown startChoosing] URL:[NSURL fileURLWithPath:@(to.c_str())]];
+    };
+    settle();
+    require(!offered().enabled && text(offered().toolTip) == "choose a .cfg first",
+            "aligned copy: offered without a .cfg");
+    const auto main = session.aligned();
+    settle();
+    require(offered().enabled && text(offered().toolTip).ends_with("main.cfg stays as it is."),
+            "aligned copy: the menu says " + text(offered().toolTip));
+    const auto set = settings();
+
+    // Saved and not used: everything stays. The name gets its .cfg.
+    require(save(folder / "copy"), "aligned copy: not saved");
+    answer("Use “copy.cfg” here now?", 1);
+    require(std::filesystem::exists(folder / "copy.cfg") && settings() == set &&
+                c.report()->filter_path == main,
+            "aligned copy: Not Now");
+    // It never replaces a file, and a cancelled panel says nothing.
+    require(!save(folder / "copy.cfg"), "aligned copy: replaced a file");
+    answer("No aligned copy was saved", 0);
+    require(![shown finishSaving:[shown startChoosing] URL:nil] && !shown.alignedMessage,
+            "aligned copy: a cancelled panel");
+    // One that cannot be made says why, before any panel.
+    std::filesystem::rename(folder / "one.wav", folder / "gone.wav");
+    NSMenuItem* item = offered();
+    [NSApp sendAction:item.action to:item.target from:item];
+    answer("No aligned copy was saved", 0);
+    std::filesystem::rename(folder / "gone.wav", folder / "one.wav");
+    // The window closed under the question: the copy is not used.
+    require(save(folder / "later.cfg"), "aligned copy: a second");
+    answer("Use “later.cfg” here now?", -1);
+    require(settings() == set, "aligned copy: used by a window that closed");
+    view = c.createView(ViewType::kEditor);
+    require(view &&
+                view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "aligned copy: attach again");
+    shown = find_view(host.contentView);
+    settle();
+    // Used: it is the filter, its settings are neutral, and Gain is in Manual.
+    require(save(folder / "used.cfg"), "aligned copy: a third");
+    answer("Use “used.cfg” here now?", 0);
+    settle();
+    require(text(shown.filterNameField.stringValue) == "used.cfg" &&
+                settings()->front() == convolver::HostOutputSettings{} &&
+                gain_mode(c.getParamNormalized(gain_mode_id)) == convolver::GainMode::set &&
+                !offered().enabled,
+            "aligned copy: Use the Copy: " + text(shown.filterNameField.stringValue));
+    require(view->removed() == kResultOk, "aligned copy: remove");
+    view->release();
+    [host close];
+    session.close();
+}
 } // namespace
 
 // `argv[1]`, when given, is where to keep the window's picture.
@@ -2658,6 +2764,8 @@ int main(int argc, char** argv) {
             outputs_panel(picture);
             step("comparison");
             comparison(picture);
+            step("aligned_copy");
+            aligned_copy();
             step("host_keys");
             host_keys();
             step("window_freed_with_the_view_in_it");

@@ -206,6 +206,11 @@ Editor::Editor(Controller& controller) : EditorView(&controller), link_(std::mak
         Controller* c = held->controller;
         return c ? c->edit_outputs(edit) : convolver::Advice{};
     };
+    view_.alignedCopy = ^convolver::Advice(NSString* path) {
+        Controller* c = held->controller;
+        const char* utf8 = path.UTF8String;
+        return c && utf8 ? c->save_aligned_copy(utf8) : convolver::Advice{};
+    };
     // EDGE-4: a file to compare with the filter, and what the user does to the
     // two, as above.
     view_.compareLoader = ^BOOL(NSString* path) {

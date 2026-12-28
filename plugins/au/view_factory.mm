@@ -229,6 +229,24 @@ CONVOLVER_SETTING* choice(AudioUnit unit, AudioUnitParameterID parameter_id,
         return {.problem = "The plug-in could not make this change",
                 .fix = "Reload the filter and try again."};
     };
+    // By path too; the unit is then asked why it was refused.
+    view.alignedCopy = ^convolver::Advice(NSString* path) {
+        CFStringRef value = (__bridge CFStringRef)path;
+        if (AudioUnitSetProperty(unit, convolver::au::save_aligned_copy_property,
+                                 kAudioUnitScope_Global, 0, &value, sizeof value) == noErr)
+            return {};
+        id why = CFBridgingRelease(property_value(unit, convolver::au::save_aligned_copy_property));
+        NSArray<NSString*>* parts =
+            [why isKindOfClass:[NSString class]] ? [why componentsSeparatedByString:@"\n"] : @[];
+        const auto part = [&](NSUInteger i) {
+            const char* text = i < parts.count ? parts[i].UTF8String : nullptr;
+            return std::string(text ? text : "");
+        };
+        convolver::Advice refused{.problem = part(0), .cause = part(1), .fix = part(2)};
+        if (refused.empty())
+            refused.problem = "the plug-in could not write it";
+        return refused;
+    };
     // EDGE-4: a file to compare with the filter, by path as above, and what the
     // user does to the two, as bytes. The report says beforehand what the unit
     // would refuse, so its answer needs no words here either.

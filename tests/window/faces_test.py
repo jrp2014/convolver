@@ -2141,9 +2141,15 @@ def check(args, env, scratch, notes, host_libraries):
         xdo('key', 'Escape')
         no_question('at Escape in the box for a name')
         wait_for(lambda: 'Filter menu' in (with_focus() or ''), lambda: f'the keyboard back, not {with_focus()}')
-        naming()
+        box = naming()
         xdo('type', '--delay', '8', '<b>Nig')
-        wait_for(lambda: screen.typed(screen.focused_entry(face)) == '<b>Nig', 'the name typed')
+        wait_for(
+            lambda: screen.typed(screen.focused_entry(face)) == '<b>Nig',
+            lambda: (
+                f'the name typed in place of the old one: the box holds "{screen.typed(box)}" and '
+                f'the keyboard is with {with_focus()}'
+            ),
+        )
         # Chosen again, it has the keyboard again, and typing goes on.
         naming('<b>Nig')
         xdo('type', '--delay', '8', 'ht')

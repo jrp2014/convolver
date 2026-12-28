@@ -429,7 +429,8 @@ struct LoudCase {
                                           now.gain_mode = GainMode::estimate;
                                           if (audio)
                                               audio();
-                                      }};
+                                      },
+                                      false};
     static Configuration tap(float gain) {
         return {48000, 1, 1, 0, {}, {}, {{{gain}, {{0, 1}}, {{0, 1}}}}};
     }

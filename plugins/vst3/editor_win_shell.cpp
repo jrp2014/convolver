@@ -51,11 +51,48 @@ FileDialog::Chosen FileDialog::show(HWND owner, const std::wstring& title,
     dialog->SetTitle(title.c_str());
     dialog->SetFileNameLabel(L"IR file, .cfg, list or .vstpreset:");
     dialog->SetOkButtonLabel(ok_label.c_str());
-    dialog_ = dialog;
-    chosen.result = dialog->Show(GetAncestor(owner, GA_ROOT));
+    run(*dialog, owner, chosen);
+    return chosen;
+}
+
+FileDialog::Chosen FileDialog::save(HWND owner, const std::wstring& title,
+                                    const std::wstring& ok_label, const std::filesystem::path& to) {
+    Chosen chosen;
+    resources::Com com;
+    IFileSaveDialog* dialog = nullptr;
+    chosen.result = CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                     IID_IFileSaveDialog, reinterpret_cast<void**>(&dialog));
+    if (FAILED(chosen.result))
+        return chosen;
+    chosen.opened = true;
+    FILEOPENDIALOGOPTIONS options = 0;
+    dialog->GetOptions(&options);
+    // It never offers to replace a file: the caller refuses one that exists.
+    dialog->SetOptions((options | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST) &
+                       ~static_cast<FILEOPENDIALOGOPTIONS>(FOS_OVERWRITEPROMPT));
+    constexpr COMDLG_FILTERSPEC types[] = {{L"Configurations", L"*.cfg"}};
+    dialog->SetFileTypes(static_cast<UINT>(std::size(types)), types);
+    dialog->SetDefaultExtension(L"cfg");
+    dialog->SetTitle(title.c_str());
+    dialog->SetOkButtonLabel(ok_label.c_str());
+    dialog->SetFileName(to.filename().c_str());
+    IShellItem* folder = nullptr;
+    if (SUCCEEDED(SHCreateItemFromParsingName(to.parent_path().c_str(), nullptr, IID_IShellItem,
+                                              reinterpret_cast<void**>(&folder)))) {
+        dialog->SetFolder(folder);
+        folder->Release();
+    }
+    run(*dialog, owner, chosen);
+    return chosen;
+}
+
+// Shows the dialog, puts what was chosen in `chosen` and releases it.
+void FileDialog::run(IFileDialog& dialog, HWND owner, Chosen& chosen) {
+    dialog_ = &dialog;
+    chosen.result = dialog.Show(GetAncestor(owner, GA_ROOT));
     if (SUCCEEDED(chosen.result)) {
         IShellItem* item = nullptr;
-        chosen.result = dialog->GetResult(&item);
+        chosen.result = dialog.GetResult(&item);
         if (SUCCEEDED(chosen.result) && item) {
             PWSTR path = nullptr;
             chosen.result = item->GetDisplayName(SIGDN_FILESYSPATH, &path);
@@ -67,16 +104,24 @@ FileDialog::Chosen FileDialog::show(HWND owner, const std::wstring& title,
         }
     }
     // A dialog opened meanwhile, after close(), is that one's.
-    if (dialog_ == dialog)
+    if (dialog_ == &dialog)
         dialog_ = nullptr;
-    dialog->Release();
-    return chosen;
+    dialog.Release();
 }
 
 void FileDialog::close() {
     if (IFileDialog* dialog = dialog_) {
         dialog_ = nullptr;
-        dialog->Close(HRESULT_FROM_WIN32(ERROR_CANCELLED));
+        // Its Cancel button: Close(), called while the dialog's loop ran a
+        // timer, left it on the screen (Windows Server 2025; not in Wine).
+        HWND window = nullptr;
+        IOleWindow* shown = nullptr;
+        if (SUCCEEDED(dialog->QueryInterface(IID_IOleWindow, reinterpret_cast<void**>(&shown)))) {
+            shown->GetWindow(&window);
+            shown->Release();
+        }
+        if (!window || !PostMessageW(window, WM_COMMAND, IDCANCEL, 0))
+            dialog->Close(HRESULT_FROM_WIN32(ERROR_CANCELLED));
     }
 }
 

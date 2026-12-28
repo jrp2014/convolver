@@ -210,6 +210,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     bool chosen_manual_gain(const TakenGain&) override;
     LoadAnswer load_chosen(const ChosenLoad&) override;
     OutputEdited edit_outputs(const OutputEdit&) override;
+    Advice save_aligned_copy(const std::string& path) override;
     ComparisonAnswer edit_comparison(const ComparisonEdit&, double gain_db) override;
     std::uint64_t restored_at() const noexcept override {
         return restored_at_.load();
@@ -576,6 +577,8 @@ class Controller final : public Steinberg::Vst::EditController,
     // nothing, for the window to say; empty when it was carried out. The host
     // is told that the project changed, but for solo, which is never saved.
     Advice edit_outputs(const OutputEdit&);
+    // Save Aligned Copy… (ProcessorLink), which changes nothing here.
+    Advice save_aligned_copy(const std::string& path);
     // EDGE-4: what the user did to the filters compared, as above.
     Advice edit_comparison(const ComparisonEdit&);
     // PLUG-112: the processor's stamp of the last restore it accepted
