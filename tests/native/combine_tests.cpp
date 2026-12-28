@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <random>
 #include <string>
@@ -53,7 +54,8 @@ Planar play(const Configuration& c, const Planar& input) {
             }
     Planar output;
     for (const auto& s : sums)
-        output.emplace_back(s.begin(), s.end());
+        std::ranges::transform(s, std::back_inserter(output.emplace_back()),
+                               [](long double v) { return static_cast<double>(v); });
     return output;
 }
 // combine(filters) against the cascade, from an impulse on each input.
