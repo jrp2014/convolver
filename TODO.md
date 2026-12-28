@@ -82,8 +82,7 @@ one pull request is open at a time (jrp, 24 December 2026).
 
 | Order | Group | Items | What is taken together | Starts after |
 | --- | --- | --- | --- | --- |
-| 1 | Blind comparison | **EDGE-4** | Rounds that hide which filter plays, with a tally at the end (step 3 of the [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery)) | Now |
-| 2 | Response and Speakers together | **EDGE-2**, **EDGE-20** (input peak) | Speakers beside Response where both fit, annotations for several speakers, the input's peak and clip indicator, Audio Unit resize checks | Group 1 |
+| 1 | Response and Speakers together | **EDGE-2**, **EDGE-20** (input peak) | Speakers beside Response where both fit, annotations for several speakers, the input's peak and clip indicator, Audio Unit resize checks | Now |
 
 ### Decisions that start the next groups
 
@@ -96,7 +95,6 @@ design is agreed.
 | Banks of three to eight, switched by the host | **EDGE-4**, **VST3-2** | Built now, as designed, before the pair has been heard in a real host. The size limits come from measurements he confirms. Released after the weekend's release |
 | Reverb controls | **EDGE-14**, **EDGE-26** | Match loudness and stereo width are offered, each designed first. Released after the weekend's release |
 | Reverb shaping | **EDGE-6** | Waits for the week of 4 January 2027, with pictures of the window agreed first |
-| Bringing filters in | **EDGE-19** | Three imports: stepping through a folder's files, a left and a right file as one true-stereo filter, and a folder of rates as one list; kept in the saved state, with nothing written beside the files |
 | A filter's own delay | **EDGE-13** | Reported to the host by one tick box, off by default, for filters whose paths share one linear-phase delay. Released after the weekend's release |
 | Evidence | **EDGE-5** | The guides make two measured claims, and the timings beside other open-source convolvers wait |
 
@@ -125,9 +123,8 @@ groups that are ready together:
 2. Filter banks: the pair, then blind comparison, then three to eight
    (EDGE-4, VST3-2).
 3. The Outputs panel (EDGE-20), then the Response display (EDGE-2).
-4. Browsing and importing impulse responses (EDGE-19).
-5. EDGE-13, EDGE-14, EDGE-6, EDGE-26, EDGE-5 and EDGE-21.
-6. Held platform work (HOST-2).
+4. EDGE-13, EDGE-14, EDGE-6, EDGE-26, EDGE-5 and EDGE-21.
+5. Held platform work (HOST-2).
 
 Cosmetic deduplication stays frozen (jrp, 26 December 2026).
 
@@ -245,10 +242,10 @@ and preserves its
   macOS, Windows and Linux adds, switches, matches and removes one, or compares
   with **No filter**. On macOS and Windows a file saved again is compared
   with the version before, and Response draws both filters and their
-  difference.
-  **Remains:** banks of three or more, host switching, automation, blind
-  mode, Clip-safe qualification and meeting load limits for matched 30 s
-  pairs.
+  difference. **Start Blind Test** hides which of the two plays until Reveal.
+  **Remains:** banks of three or more, host switching, automation, the blind
+  test in the Linux window, Clip-safe qualification and meeting load limits
+  for matched 30 s pairs.
 - [ ] **VST3-2 — Switch filters from the host without an editor.** Program
   list (`IUnitInfo`, `IProgramListData`) named Filter Bank over the Filter
   Slot parameter, paired with EDGE-4.
@@ -267,13 +264,6 @@ and preserves its
   compared. **Remains:** Speakers beside Response where both fit
   (decision 21), multi-speaker annotations in wider windows, Audio Unit
   resize checks, and screen-reader checks (tracked in HOST-1).
-- [ ] **EDGE-19 — Effortless IR browsing and collection import.** Prev/next
-  stepping through IR files in the current folder without reopening file
-  dialogs, plus dropping split true-stereo pairs (`_L`/`_R`), `left.wav`/
-  `right.wav` pairs or folders of rates onto the window without writing a
-  `.cfg` or list (asking before guessing ambiguous layouts and warning before
-  applying a single channel file to stereo). The result is kept in the saved
-  state, with no conversion to another rate and no export.
 - [ ] **EDGE-13 — Report a filter's own delay, as an option.** Opt-in
   filter delay added to reported latency with matching dry delay: one tick
   box, off by default, for filters whose paths share one linear-phase delay,
@@ -425,6 +415,10 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **EDGE-19 — Effortless IR browsing and collection import.** 28 December
+  2026, PR #937, in the macOS and Windows windows: a folder's filters one by
+  one, a left and a right file as one filter, and a folder of sample rates as
+  one list ([loading a filter](docs/use/plugin-filters.md#a-folder-of-sample-rates)).
 - [x] **VST3-53 — Narrator says nothing after Copy Data.** 28 December 2026.
   The focus is told again; that Narrator drops the
   announcement is recorded as its limitation

@@ -2182,6 +2182,16 @@ Contents: [direction](#direction) · [releases](#releases) ·
   "introduce an arbitrary delay" to work round it (jrp's recommendation after
   testing 1.5.0). See the
   [record](../archive/reviews/2026-12-28-reaper-size-and-narrator-after-menus.md).
+- **28 December 2026.** jrp agreed the design of EDGE-19's three imports:
+  Previous and Next buttons that step through the folder of the filter
+  playing, a left and a right file as one filter, and a folder of sample
+  rates as one list, with no new setting, host parameter or saved-state
+  version, and nothing written beside the files. The Linux window, LV2, the
+  command-line tools, conversion and export are left out for now. A mono file
+  on a stereo track is asked about only when its name says that it is one side
+  of a pair and the other side is missing ("Agree, warn only for one side"),
+  not for every mono file. See
+  [pairs and folders](../develop/plugin-contract.md#pairs-and-folders).
 
 ## Identities and file formats
 
