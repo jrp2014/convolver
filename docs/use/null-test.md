@@ -42,7 +42,7 @@ second prints both files' rate, channels and length, then the largest
 difference and the verdict:
 
 ```text
-Largest difference: 1.49e-07 (-129.77 dB relative to the expected peak of 0.459), channel 2, frame 38672 (805.67 ms), within the limit. This difference is expected to be inaudible at normal playback levels.
+Largest difference: 1.34e-07 (-130.69 dB relative to the expected peak of 0.459), channel 1, frame 28336 (590.33 ms), within the limit. This difference is expected to be inaudible at normal playback levels.
 Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
 ```
 

@@ -83,5 +83,6 @@ nav:
       - Convolver's window: plugin-window.md
       - Notes for particular hosts: plugin-hosts.md
       - The LV2 plug-in: plugin-lv2.md
+      - What one plug-in can handle: supported-workloads.md
       - Limits: limits.md
       - Index: index-of-terms.md

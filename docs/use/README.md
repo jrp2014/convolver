@@ -89,6 +89,7 @@ you need that proof.
 | [Plug-in status and the Convolver log](plugin-status.md) | Reference | What each Status means, and where the log is |
 | [Convolver's window](plugin-window.md) | Reference | Each part of the window in the Audio Unit and in the VST3 plug-in on macOS and Windows, and the smaller VST3 window on Linux |
 | [Notes for particular hosts](plugin-hosts.md) | Reference | Host controls, channels, files and workarounds |
+| [What one plug-in can handle](supported-workloads.md) | Reference | Processor time, memory and saved size of twelve common filters, on named machines |
 | [The LV2 plug-in](plugin-lv2.md) | Reference | Its channel layouts, ports and Filter parameter |
 | [Limits](limits.md) | Reference | What Convolver does not do |
 | [Index](index-of-terms.md) | Reference | Every option, setting, `.cfg` field, message code and term, and the page that explains it |

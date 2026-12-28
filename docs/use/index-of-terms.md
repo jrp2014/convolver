@@ -67,6 +67,7 @@ of their own.
 | Linux, the plug-in window on | [On Linux](plugin-window.md#on-linux), [what it needs](install.md#linux) |
 | LV2 | [The LV2 plug-in](plugin-lv2.md) |
 | Match levels, Match timing | [Switch between two filters](compare-two-filters.md#2-switch-between-them) |
+| Memory, what a filter takes | [What one plug-in can handle](supported-workloads.md) |
 | Mid and side | [Mid and side](configuration-examples.md#mid-and-side) |
 | Mix | [Settings](plugin-settings.md#settings) |
 | Mono IR file | [Mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files) |
@@ -85,7 +86,7 @@ of their own.
 | `output-format` | [Output formats](command-line-formats.md#output-formats) |
 | Paths in a `.cfg` | [File layout](configuration.md#file-layout) |
 | Paths to files | [Paths and configuration lists](configuration.md#paths-and-configuration-lists) |
-| Performance, processor load | [What costs processor time](processing.md#what-costs-processor-time), [measured load](limits.md#filter-length-channels-and-processor-load), [the window's Processing time](plugin-window.md#what-the-window-shows) |
+| Performance, processor load | [What costs processor time](processing.md#what-costs-processor-time), [what one plug-in can handle](supported-workloads.md), [the window's Processing time](plugin-window.md#what-the-window-shows) |
 | PipeWire, `pipewire-config` | [System-wide filtering with PipeWire](pipewire.md), [PipeWire configuration](command-line.md#pipewire-configuration) |
 | Polarity | [Route numbers](configuration.md#route-numbers-combine-a-channel-and-a-gain), [invert one channel's polarity](configuration-examples.md#invert-one-channels-polarity), [in the window](line-up-speakers.md#2-set-level-time-and-polarity) |
 | Precision | [Precision](processing.md#precision), [test that the output is correct](null-test.md) |
@@ -100,6 +101,7 @@ of their own.
 | `sample-rate` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
 | Sample rate, another | [A filter for another sample rate](configuration.md#a-filter-for-another-sample-rate) |
 | Silence after the tail | [What costs processor time](processing.md#what-costs-processor-time) |
+| Size of a saved project | [What one plug-in can handle](supported-workloads.md), [size limit](plugin-filters.md#when-a-filter-does-not-fit) |
 | Solo | [Find each speaker](line-up-speakers.md#1-find-each-speaker) |
 | Speaker mask, `speaker-map` | [Speaker labels](command-line-formats.md#speaker-labels) |
 | Status | [The Status parameter](plugin-status.md#the-status-parameter) |

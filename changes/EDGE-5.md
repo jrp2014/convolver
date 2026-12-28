@@ -12,6 +12,16 @@
   quiet, and has the steps for the plug-ins in a host. The exact output does
   not come from Convolver: a short Python script beside it does the sums in
   whole numbers, and anyone can run it again.
+- What one plug-in can handle (EDGE-5): a new guide,
+  [what one plug-in can handle](../docs/use/supported-workloads.md), gives
+  twelve common filters at 48 and 96 kHz, from stereo room correction to a
+  60-second true-stereo reverb, with the processor time each takes, its
+  slowest buffers, its memory and what it adds to a saved project, on four
+  named machines. Every one keeps up with room to spare except a full 8 × 8
+  matrix at 96 kHz, which is over the project's limit on three of them. The
+  figures replace those of November in [limits](../docs/use/limits.md) and
+  [features](../docs/use/features.md): on the same Apple M5 Max a
+  30-second stereo reverb now takes 0.54% of a core, against 0.89% then.
 
 ## For contributors
 
@@ -22,4 +32,5 @@
 - Workload measurements (EDGE-5): `convolver_callback_benchmark --scenario
   state` gives the size of the plug-in state that saves a filter, and
   `workloads.py` records it for each workload instead of working it out from
-  the number of samples.
+  the number of samples. The figures of 28 December 2026 are in
+  [their record](../docs/archive/reviews/2026-12-28-edge-5-workloads.md).

@@ -50,6 +50,7 @@ These pages are in `docs/use/` and are shipped in the release packages.
 | [Using Convolver](use/README.md) | How-to | Choosing how to run it; the tools in a package |
 | [Concepts](use/concepts.md) | Background | What a filter, an impulse response, a configuration and a preset are and where each comes from; audio terms, latency, tails, files versus streams |
 | [How Convolver processes audio](use/processing.md) | Background | Partitioned convolution, latency and processor time, precision, cost and how to lower it, measuring it, sample rates and clocks |
+| [What one plug-in can handle](use/supported-workloads.md) | Reference | Twelve common filters measured on named machines: processor time, slowest buffers, preparation, memory and the size of the saved project |
 | [Crossovers, Bypass and Mix](use/crossovers-and-bypass.md) | Background | Why unfiltered sound can damage a tweeter, when Bypass and Mix let it through, which crossovers Convolver cannot recognise, and how to stay safe |
 | [Convolver features and performance](use/features.md) | Background | Demonstrations, processing load and host checks |
 | [Your first filter](use/first-filter.md) | Tutorial | The bundled examples with the command-line tool |
