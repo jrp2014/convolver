@@ -80,7 +80,12 @@ SPDX_EXEMPT = ('portable/third_party/', 'tests/fuzz/seeds/', 'tests/fuzz/regress
 # DOC-2: where each Convolver tool's options are parsed, and the page that
 # documents them. Options are the "--name" string literals outside comments.
 TOOL_SOURCES = {
-    'convolver': ('portable/main.cpp', 'portable/inspection_cli.cpp', 'portable/compare_cli.cpp'),
+    'convolver': (
+        'portable/main.cpp',
+        'portable/inspection_cli.cpp',
+        'portable/compare_cli.cpp',
+        'portable/combine_cli.cpp',
+    ),
     'convolver-preset': ('portable/preset_main.cpp',),
     'convolver-equalizer-apo': ('portable/equalizer_apo_main.cpp',),
     'convolver-doctor': ('portable/doctor_main.cpp',),

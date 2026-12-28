@@ -55,20 +55,11 @@ std::string route_text(std::size_t c, double gain) {
         cannot_hold(c, "trim");
     return sign + text;
 }
-// A delay of `frames`, which the reader cuts down to whole frames.
 std::string delay_text(std::size_t c, std::size_t frames, int rate) {
-    const auto read = [&](const std::string& t) {
-        return static_cast<std::size_t>(static_cast<float>(rate) * as_read(t) / 1000.0);
-    };
-    const double ms = static_cast<double>(frames) * 1000 / rate;
-    for (int places = 1; places <= 9; ++places) {
-        // Rounded up, never down to the frame before.
-        const double unit = std::pow(10.0, places);
-        auto text = detail::fixed_text(std::ceil(ms * unit) / unit, places);
-        if (read(text) == frames)
-            return text;
-    }
-    cannot_hold(c, "delay");
+    auto text = detail::delay_token(frames, rate);
+    if (text.empty())
+        cannot_hold(c, "delay");
+    return text;
 }
 
 // The tokens of the physical line `raw`, without its comment.
