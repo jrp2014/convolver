@@ -3,7 +3,7 @@
 // one that does not run adds to a callback: the limit of host switching
 // (max_switched_bytes) and the speed at which an idle filter catches up rest on
 // these figures
-// (docs/develop/fft-measurements.md#banks-of-filters).
+// (docs/archive/reviews/2026-12-28-banks-of-filters.md).
 #include "convolver/host.hpp"
 #include "host_instance.hpp"
 #include "noise_fixture.hpp"

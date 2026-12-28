@@ -545,6 +545,12 @@ def bank_tests(root):
             'filters A and C cannot play on the same track',
         ),
         (('--bank', *pair, '--slot', f'C={work / "cd.wav"}', new), 1, 'A and C cannot play on the same track'),
+        # Each beside a mono filter, but not beside each other.
+        (
+            ('--bank', '--slot', f'A={work / "mono.wav"}', *pair[2:], '--slot', f'C={work / "three.wav"}', new),
+            1,
+            'filters B and C cannot play on the same track',
+        ),
         (('--bank', *a, '--slot', f'B={work / "three.wav"}', new), 1, 'cannot play on the same track'),
     ):
         message = run(*args, ok=False, status=status).stderr

@@ -88,7 +88,7 @@ HostInstance::HostInstance(int max_channels, std::string tag)
     : filter(static_cast<std::size_t>(max_channels)), tag_(std::move(tag)) {}
 
 void HostInstance::follow_host(const HostProcessor* processor) noexcept {
-    // Read before the processor's own choice, which host_slot() makes first.
+    followed_ = asked_.load(std::memory_order_acquire);
     const auto asked = asked_slot();
     const auto refused = filter.refused_slot();
     const bool moved = filter.follow(processor, settling.last_start(), asked);
@@ -97,9 +97,12 @@ void HostInstance::follow_host(const HostProcessor* processor) noexcept {
 }
 
 void HostInstance::ask_for_what_plays(const HostProcessor* processor) noexcept {
-    auto asked = asked_slot_.load(std::memory_order_acquire);
-    follow_host(processor);
-    asked_slot_.compare_exchange_strong(asked, filter.slot().letter, std::memory_order_acq_rel);
+    auto asked = followed_;
+    if (!asked_.compare_exchange_strong(asked, next_request(asked, filter.slot().letter),
+                                        std::memory_order_acq_rel, std::memory_order_acquire))
+        while (!asked_.compare_exchange_weak(asked, next_request(asked, slot_of(asked)),
+                                             std::memory_order_acq_rel, std::memory_order_acquire))
+            ;
     follow_host(processor); // Nothing it asked for before is refused now.
 }
 

@@ -241,6 +241,7 @@ Which settings a host can automate, and how a change sounds:
 | **Gain mode** | No: choose it from the menu | Fades like Gain |
 | **Match loudness** | No | Fades like Gain |
 | **Latency** and **Report filter delay** | No, except in LV2 hosts built on JUCE, which automate them anyway | Leaves a short gap ([latency and tail](#latency-and-tail)) |
+| **Filter Slot** | Yes, in every format: which of [several filters](compare-two-filters.md#switch-from-the-host-or-among-more-than-two) plays | Crossfades over 5.3 ms: at once to the filter heard before, otherwise after a short wait, the same in every export |
 | **Status** | No: it only reports | None |
 
 The fades last 1.3 ms at every sample rate (64 frames at 48 kHz, 128 at

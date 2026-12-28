@@ -225,21 +225,19 @@ Input compared(const std::vector<Slot>& slots, const convolver::ConfigurationSel
         return convolver::suits_host(*other.filter,
                                      {c.sample_rate, c.input_channels, c.output_channels});
     };
-    const auto& a = bank.slots[0];
-    for (const auto& b : bank.slots) {
-        if (!a.filter || !b.filter || beside(a, b) || beside(b, a))
-            continue;
-        const auto made_for = [](const convolver::HostSlot& s) {
-            return std::string(1, letter_of(s)) + " is for " +
-                   std::to_string(s.filter->sample_rate) + " Hz with " +
-                   convolver::detail::counts(s.filter->input_channels, s.filter->output_channels);
-        };
-        throw convolver::detail::AdvisedError<std::invalid_argument>(
-            {.problem = std::string("filters ") + letter_of(a) + " and " + letter_of(b) +
-                        " cannot play on the same track",
-             .cause = made_for(a) + ", and " + made_for(b) + ".",
-             .fix = "Choose filters for the same sample rate and channels."});
-    }
+    const auto made_for = [](const convolver::HostSlot& s) {
+        return std::string(1, letter_of(s)) + " is for " + std::to_string(s.filter->sample_rate) +
+               " Hz with " +
+               convolver::detail::counts(s.filter->input_channels, s.filter->output_channels);
+    };
+    for (const auto& a : bank.slots)
+        for (const auto& b : bank.slots)
+            if (a.filter && b.filter && !beside(a, b) && !beside(b, a))
+                throw convolver::detail::AdvisedError<std::invalid_argument>(
+                    {.problem = std::string("filters ") + letter_of(a) + " and " + letter_of(b) +
+                                " cannot play on the same track",
+                     .cause = made_for(a) + ", and " + made_for(b) + ".",
+                     .fix = "Choose filters for the same sample rate and channels."});
     bank.playing = bank.slots[0].letter;
     bank.partner = bank.slots[1].letter;
     bank.match_levels = true;

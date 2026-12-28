@@ -153,6 +153,75 @@ void rapid_requests() {
     }
 }
 
+// A host renders on for the longest tail of all, whichever plays when it asks.
+void longest_tail() {
+    const auto late = decay(5000, 9);
+    const std::vector<Configuration> filters{decay(200, 2), decay(300, 3), late, decay(40, 4)};
+    HostProcessor host(bank_of(filters), 64);
+    const auto tail = host.tail_frames();
+    require(tail == HostProcessor(filter_playback(late), 64).tail_frames(),
+            "the longest tail of the bank is not reported");
+    auto input = noise(4000);
+    input.resize(4000 + tail);
+    const auto output = play(host, input, 64, {selected(3000, 2)});
+    require(host.tail_frames() == tail, "a switch changed the tail");
+    const auto before = uninterrupted({filters[0], {}}, input),
+               after = uninterrupted({late, {}}, input);
+    close(output, joined(before, after, 3000 + 200), "the longest tail");
+}
+
+// A bank loaded while music plays has kept only what came since: a filter chosen
+// then waits until all it did not hear has left its tail.
+void loaded_in_the_music() {
+    std::vector<float> late(2000);
+    late.front() = .5f;
+    late[1900] = .25f;
+    const std::vector<Configuration> filters{mono({.1f}), mono({.2f}), mono(late)};
+    const std::vector<float> ones(8000, 1.f);
+    for (const std::size_t loaded : {std::size_t{900}, std::size_t{5000}})
+        for (const std::size_t kept : {std::size_t{0}, std::size_t{300}, std::size_t{1000}}) {
+            HostProcessor host(filter_playback(filters[0]), 64);
+            const auto output = play(host, ones, 64,
+                                     {{loaded, [&](HostProcessor& h) { h.play(bank_of(filters)); }},
+                                      selected(loaded + kept, 2)});
+            // It had either .1 or, once whole, .75: never .5 in between.
+            for (std::size_t t = loaded; t < output.size(); ++t)
+                require(std::abs(output[t] - output[t - 1]) < .02f,
+                        "a filter was heard without its whole tail, loaded at " +
+                            std::to_string(loaded) + " and chosen after " + std::to_string(kept));
+            require(output.back() == .75f, "the filter chosen was not heard");
+        }
+}
+
+// The input kept for idle filters goes with the last of them, and one added
+// later starts it again.
+void bank_shrinks() {
+    const std::vector<Configuration> filters{decay(300, 2), decay(400, 3), decay(500, 4)};
+    const auto input = noise(12000);
+    HostProcessor host(bank_of(filters), 64);
+    const auto two = [&] {
+        auto b = bank_of({filters[0], filters[1]});
+        b.held = 0;
+        const_cast<HostPlayback&>(*b.partner).held = 1;
+        return b;
+    };
+    const auto output =
+        play(host, input, 64,
+             {{2000, [](HostProcessor& h) { require(h.remove(2), "C was not removed"); }},
+              selected(3000, 1),
+              {5000, [&](HostProcessor& h) { h.play(bank_of(filters)); }},
+              selected(7000, 2),
+              {9000, [&](HostProcessor& h) { h.play(two()); }}});
+    require(std::ranges::all_of(output, [](float v) { return std::abs(v) < 2; }), "a level");
+    std::vector<std::vector<float>> alone;
+    for (const auto& c : filters)
+        alone.push_back(uninterrupted({c, {}}, input));
+    close({output.begin(), output.begin() + 5000},
+          joined({alone[0].begin(), alone[0].begin() + 5000},
+                 {alone[1].begin(), alone[1].begin() + 5000}, 3000),
+          "a bank that shrank");
+}
+
 // What the host may choose, and what it may not.
 void host_choices() {
     auto bank = bank_of({mono({.5f}), mono({.25f}), mono({.125f}), mono({1.f})});
@@ -277,6 +346,74 @@ void bank_refused() {
     pairs::require_text(note(i), "Filter Slot chose B, which is empty; A plays");
 }
 
+// A project or preset opened while nothing plays has its own slot, whatever the
+// host chose before it.
+void restored_while_stopped() {
+    for (const std::uint32_t chosen : {2u, 4u}) {
+        pairs::Instance i;
+        i.load(pairs::state(bank_of_levels({.1f, .2f, .3f})));
+        i.settled();
+        ask(i, chosen); // E is empty.
+        i.settled();
+        look(i);
+        i.core.stop(true);
+        i.load(pairs::state(bank_of_levels({.5f, .6f, .7f, .8f, .9f})), HostRequestKind::session);
+        require(i.core.asked_slot() == 0u && i.bank().playing == 0 && !i.filter().refused_slot(),
+                "the slot asked for before is that of the project opened");
+        look(i);
+        require(i.core.start(i.host, 512, i.settings, false), "a start");
+        require(i.heard() == .5f && i.settled() == .5f, "another slot than the project's plays");
+    }
+}
+
+pairs::Instance* loading = nullptr;
+std::uint32_t asked_then = 0;
+bool in_a_call = false;
+// What the host chooses while another bank is prepared: what that bank has is
+// heard, and anything else leaves the slot that was saved.
+void chosen_while_loading() {
+    struct Try {
+        std::uint32_t chosen, saved;
+        float heard;
+    };
+    // To A to D, D or B saved, from A, B, C and H.
+    for (const auto& [chosen, saved, heard] :
+         {Try{7, 3, .8f}, Try{7, 1, .6f}, Try{2, 1, .7f}, Try{3, 1, .8f}, Try{0, 3, .5f}})
+        for (const bool in_call : {true, false}) {
+            pairs::Instance i;
+            auto before = bank_of_levels({.1f, .2f, .3f});
+            before.slots.push_back(pairs::slot(7, pairs::level(.4f), "h.cfg"));
+            i.load(pairs::state(before));
+            i.settled();
+            loading = &i;
+            asked_then = chosen;
+            in_a_call = in_call;
+            preparing_filter_for_tests = [] {
+                if (auto* const now = std::exchange(loading, nullptr)) {
+                    if (in_a_call)
+                        ask(*now, asked_then);
+                    else
+                        now->core.ask_slot(asked_then);
+                    now->heard(64);
+                }
+            };
+            auto next = bank_of_levels({.5f, .6f, .7f, .8f});
+            next.playing = saved;
+            next.partner = 2;
+            i.load(pairs::state(next));
+            preparing_filter_for_tests = nullptr;
+            const auto what = slot_letter(chosen) + " chosen while a bank saved on " +
+                              slot_letter(saved) + " was prepared: ";
+            i.core.take_slot(i.playing());
+            require(i.settled() == heard, what + "heard");
+            look(i);
+            require(i.bank().playing == (chosen < 4 ? chosen : saved), what + "saved");
+            require(i.core.asked_slot() == chosen &&
+                        i.filter().refused_slot().has_value() == (chosen > 3),
+                    what + "the host's control");
+        }
+}
+
 // Filter Slot chosen while nothing plays, as a host does before it starts.
 void chosen_before_playing() {
     pairs::Instance i;
@@ -292,6 +429,12 @@ void chosen_before_playing() {
     i.core.ask_slot(1);
     require(i.core.take_slot(i.playing()) && !i.core.take_slot(i.playing()) && i.settled() == .25f,
             "a slot asked for outside the audio call");
+    // The same slot again, after a load that moved Filter Slot and before a call.
+    look(i);
+    i.load(pairs::state(bank_of_levels({.5f, .6f, .7f})));
+    require(i.core.asked_slot() == 0u, "a load leaves Filter Slot where it was");
+    i.core.ask_slot(1);
+    require(i.core.take_slot(i.playing()) && i.settled() == .6f, "the same slot chosen again");
 }
 
 // A bank matched: all as loud as the quietest, which slots nobody listens to
@@ -302,9 +445,10 @@ void bank_matched() {
     i.load(pairs::state(saved));
     for (const std::uint32_t slot : {0u, 1u, 2u, 3u}) {
         ask(i, slot);
-        require(pairs::near_db(i.settled(), .25),
+        const auto heard = i.settled();
+        require(pairs::near_db(heard, .25),
                 "slot " + std::to_string(slot) +
-                    " is not as loud as the quietest: " + std::to_string(i.last.back()));
+                    " is not as loud as the quietest: " + std::to_string(heard));
     }
     saved.slots.push_back(pairs::slot(4, pairs::level(0), "silence.cfg"));
     i.load(pairs::state(saved));
@@ -373,6 +517,40 @@ void bank_timing() {
     require(!i.bank().match_timing, "refused, and on");
 }
 
+// A filter that does not suit the host is neither compared nor delayed, and
+// takes nothing from the others.
+void timing_beside_unsuited() {
+    pairs::Instance i;
+    auto saved = bank_of_levels({.5f, .5f, .5f});
+    saved.slots[1].filter = std::make_shared<const Configuration>(pairs::level(.5f, 48000, 1200));
+    saved.slots[2].filter = std::make_shared<const Configuration>(pairs::level(.5f, 48000, 2400));
+    saved.slots.push_back(pairs::slot(pairs::F, pairs::level(.5f, 96000), "fast.cfg"));
+    i.load(pairs::state(saved));
+    i.settled();
+    look(i);
+    const auto later = report(i).comparison.sides[1].later_ms;
+    require(later && std::abs(*later - 25) < .05, "how much later B arrives");
+    using Edit = ComparisonEdit;
+    require(edit(i, {.kind = Edit::Kind::match_timing, .on = true}).refused.problem.empty(),
+            "Match timing was refused");
+    const auto delayed = [](pairs::Instance& of, double a, double b) {
+        const auto ms = [&](std::uint32_t letter) { return of.filter().slot(letter)->delay_ms; };
+        require(of.filter().comparison().match_timing && std::abs(ms(pairs::A) - a) < .05 &&
+                    std::abs(ms(pairs::B) - b) < .05 && ms(pairs::C) == 0 && ms(pairs::F) == 0,
+                "the delays of Match timing");
+    };
+    delayed(i, 50, 25);
+    // Where another of them suits, all are worked out again.
+    i.start({96000, 2, 2});
+    delayed(i, 0, 0);
+    i.start(pairs::stereo);
+    delayed(i, 50, 25);
+    // From a project, alike.
+    pairs::Instance other;
+    other.load(decode_host_state(i.saved()));
+    delayed(other, 50, 25);
+}
+
 // More than the host may switch: it says so, and the window still switches.
 void too_large() {
     pairs::Instance i;
@@ -401,7 +579,13 @@ int main(int argc, char** argv) {
     const std::vector<test::Case> cases = {
         {"idle_switches", idle_switches},
         {"many_paths", many_paths},
+        {"longest_tail", longest_tail},
         {"rapid_requests", rapid_requests},
+        {"loaded_in_the_music", loaded_in_the_music},
+        {"bank_shrinks", bank_shrinks},
+        {"restored_while_stopped", restored_while_stopped},
+        {"chosen_while_loading", chosen_while_loading},
+        {"timing_beside_unsuited", timing_beside_unsuited},
         {"host_choices", host_choices},
         {"bank_restored", bank_restored},
         {"bank_refused", bank_refused},
