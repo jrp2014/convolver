@@ -529,7 +529,7 @@ escapes. Each line gets one reply, in order.
     neither changes. Where that would take `gain_db` out of its range, neither
     changes either: the filter keeps what matching took off as an offset of its
     own, whatever `gain_db` is set to later, until another file is loaded in
-    its place. `plays_at_db` includes it.
+    its place or a later `remove` can take it over. `plays_at_db` includes it.
   - Settings act on both filters. So `remove` goes alone in its group, and so
     does a `play` that switches, unless the same group loads that slot: the
     group's settings then come with the new filter, and the old one keeps its
@@ -545,10 +545,12 @@ escapes. Each line gets one reply, in order.
     arrive at different times skip or repeat a little at a switch.
   <a id="cancelling-a-switch"></a>
   - Cancelling a switch, by a `play` or `remove` before the new filter is
-    heard, cancels only the switch. The other settings of its group stay in
-    force and now act on the filter that plays on: its gain moves to theirs,
-    and mutes they lift are lifted. To return to the old settings, send them
-    in a group of their own before the cancel.
+    heard, leaves the rest of its group in force, now for the filter that
+    plays on: its gain moves to that one, and mutes they lift are lifted. That
+    filter is then matched to the new one too, so it can get quieter, and a
+    `remove` leaves that in `gain_db`. To keep a mute, send it again before the
+    cancel. To return to the old level, `remove` the new filter, then send the
+    old `gain_db` and `gain_mode`.
 - A reply such as `{"ok":true,"queued":1}` accepts the entire update.
   The pump applies it immediately before the next block. The revision
   advances after that block, with the processor's ordinary ramps and
