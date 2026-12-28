@@ -77,12 +77,9 @@ and what only a person can check afterwards joins the
 [decided](#decisions-that-start-the-next-groups) are built side by side
 where they touch different files.
 
-**One after another:** these share the macOS and Windows windows, where only
-one pull request is open at a time (jrp, 24 December 2026).
-
-| Order | Group | Items | What is taken together | Starts after |
-| --- | --- | --- | --- | --- |
-| 1 | Response and Speakers together | **EDGE-2**, **EDGE-20** (input peak) | Speakers beside Response where both fit, annotations for several speakers, the input's peak and clip indicator, Audio Unit resize checks | Now |
+**One after another:** nothing waits here either. Groups that share the
+macOS and Windows windows are built one after another, with only one pull
+request open at a time (jrp, 24 December 2026).
 
 ### Decisions that start the next groups
 
@@ -105,8 +102,8 @@ One sitting on each machine clears a row. The steps are in
 
 | Where | Items | What to check |
 | --- | --- | --- |
-| Mac, with REAPER, GarageBand and Logic | **PLUG-99**, **AU-25**, **PLUG-119**, **TEST-8**, **HOST-1** | The two small diagnostic buttons, keys in the Audio Unit window, Logic's undo, new guide pictures, a 2x display, a pair of filters by ear, and the rest of HOST-1's Mac list |
-| Windows, with REAPER and Narrator | **PLUG-124**, **HOST-1** | A second monitor at another scale, and the rest of HOST-1's Windows list |
+| Mac, with REAPER, GarageBand and Logic | **PLUG-99**, **AU-25**, **PLUG-119**, **TEST-8**, **EDGE-2**, **HOST-1** | The two small diagnostic buttons, keys in the Audio Unit window, Logic's undo, new guide pictures, a 2x display, a pair of filters by ear, Response with VoiceOver, and the rest of HOST-1's Mac list |
+| Windows, with REAPER and Narrator | **PLUG-124**, **EDGE-2**, **HOST-1** | A second monitor at another scale, Response with Narrator, and the rest of HOST-1's Windows list |
 | Linux desktop with a sound card | **LV2-4** | The LV2 plug-in's hosts, and the window's comparison |
 | Any computer with FFmpeg and headphones | **EDGE-21** | Music through `convolver-stream` while its page changes settings and switches between two filters ([command](docs/develop/build.md#live-pcm-and-local-control)) |
 | Someone new to Convolver | **REL-3**, then **REL-4** | The newest release with only its guides; then the steps that make it findable |
@@ -122,7 +119,7 @@ groups that are ready together:
 1. The independent newcomer walkthrough (REL-3) and the host checks.
 2. Filter banks: the pair, then blind comparison, then three to eight
    (EDGE-4, VST3-2).
-3. The Outputs panel (EDGE-20), then the Response display (EDGE-2).
+3. The Response display (EDGE-2).
 4. EDGE-13, EDGE-14, EDGE-6, EDGE-26, EDGE-5 and EDGE-21.
 5. Held platform work (HOST-2).
 
@@ -132,7 +129,7 @@ Cosmetic deduplication stays frozen (jrp, 26 December 2026).
 
 | Item | What remains | Waits for |
 | --- | --- | --- |
-| **HOST-2** | CLAP adapter (#766) | EDGE-4 and EDGE-20 to settle the window and shared model |
+| **HOST-2** | CLAP adapter (#766) | EDGE-4 to settle the window and shared model |
 | **TEST-7**, **TEST-9**, **TEST-13**, **TEST-28**, **TEST-31**, **TEST-33** | Nothing to do unless one comes back: a 32-bit Windows window test's exit, 32-bit VSTHost's silent time limit, Ardour 9.11's startup crashes, Linux `vst3.editor` stopped at its time limit, a slow call in macOS `vst3.load_timing`, an Audio Unit window test with no result | Close at the end of March 2027 if none recurs with its new diagnostics |
 
 ### Parked
@@ -249,21 +246,10 @@ and preserves its
 - [ ] **VST3-2 — Switch filters from the host without an editor.** Program
   list (`IUnitInfo`, `IProgramListData`) named Filter Bank over the Filter
   Slot parameter, paired with EDGE-4.
-- [ ] **EDGE-20 — An Outputs panel: mute, solo, trim, delay, polarity and
-  meters.** Per-output controls after the filter (ramped, tweeter-safe,
-  allocation-free, tested against an independent computation) paired with
-  graphical peak/level bars, and a **Never play unfiltered sound** box, are
-  built in the macOS and Windows windows; the Linux window has the settings in
-  words, **Reset All Alignment…** and the box
-  ([design](docs/project/plans/2026-12-26-outputs-panel.md)). **Save Aligned
-  Copy…** writes the settings into a new `.cfg`, on macOS and Windows.
-  **Remains:** an input peak/clip indicator. The full panel in the Linux
-  window is parked ([EDGE-28](docs/project/deferred.md#parked-platform-and-format-work)).
 - [ ] **EDGE-2 — Finish the filter display.** `--inspect --response` and
   both windows' Response views are built, with the overlay of two filters
-  compared. **Remains:** Speakers beside Response where both fit
-  (decision 21), multi-speaker annotations in wider windows, Audio Unit
-  resize checks, and screen-reader checks (tracked in HOST-1).
+  compared, Speakers beside Response and the notes a wide plot adds.
+  **Remains:** screen-reader checks (tracked in HOST-1).
 - [ ] **EDGE-13 — Report a filter's own delay, as an option.** Opt-in
   filter delay added to reported latency with matching dry delay: one tick
   box, off by default, for filters whose paths share one linear-phase delay,
@@ -293,15 +279,15 @@ and preserves its
 
 <a id="vst3-sdk-features-not-yet-used"></a><a id="ffmpeg-integration"></a><a id="fft-libraries-and-performance"></a><a id="kernel-rounding"></a><a id="loading-responsiveness"></a>
 
-Held until PLUG-119, EDGE-4 and EDGE-20 settle the window and shared model
-(jrp, 26 December 2026). FFmpeg, Media Foundation and conditional FFT/kernel
+Held until PLUG-119 and EDGE-4 settle the window and shared model, as the
+Outputs panel now has (jrp, 26 December 2026). FFmpeg, Media Foundation and conditional FFT/kernel
 studies live in [deferred items](docs/project/deferred.md); kernel rounding
 and the loading-responsiveness history remain
 [archived](docs/archive/todo/2026-11-20-open-item-history.md#kernel-rounding)
 and in [load timing](docs/develop/load-timing.md).
 
 - [ ] **HOST-2 — CLAP plug-in adapter.** Held in draft (#766) until EDGE-4
-  and EDGE-20 land, then carried through windows, packages and REAPER checks
+  lands, then carried through windows, packages and REAPER checks
   ([CLAP plan](docs/project/plans/2026-12-21-clap-adapter.md)).
 
 ## Engineering hygiene and CI watches
@@ -366,7 +352,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | Narrator does not say "Data copied" after **Copy Data**: it drops what is announced just after a menu closes. **Copied** shows beside the button (PLUG-111) | None | [The window](docs/use/plugin-window.md) |
 | In a host built on JUCE, VST3's Gain can stay at an earlier value when Status changes just as automation ends | Upstream (JUCE) | [Hosts built on JUCE](docs/use/plugin-hosts.md#hosts-built-on-juce) |
 | Bypass, and Mix below 100%, send unfiltered sound through a crossover that sums its inputs into every output, or a filter that feeds each driver from its own input: the filter alone does not show that it protects a driver. **Never play unfiltered sound** stops both, but LV2, which has no window, cannot tick it | LV2-6 | [The tick box](docs/use/crossovers-and-bypass.md#never-play-unfiltered-sound) |
-| On Linux, and in LV2, each speaker's mute, trim, delay and polarity play as a project or preset holds them, but nothing there can change one; the VST3 window on Linux lists them and can clear them all | EDGE-20 (Linux window), LV2-6 | [Line up speakers while listening](docs/use/line-up-speakers.md) |
+| On Linux, and in LV2, each speaker's mute, trim, delay and polarity play as a project or preset holds them, but nothing there can change one; the VST3 window on Linux lists them and can clear them all | EDGE-28 (Linux window), LV2-6 | [Line up speakers while listening](docs/use/line-up-speakers.md) |
 | In LV2, which has no window, two filters to compare play as a project or preset holds them, but nothing there switches between them | LV2-6, VST3-2 (host switching) | [Compare two filters by ear](docs/use/compare-two-filters.md) |
 | A host rate that is not a whole number of hertz plays silence or is refused | None | [When a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit) |
 | A WAV with unfilled sizes is read to the end of the file, so one left by an interrupted write reads as complete; one of 4 GiB or more is refused | None | [Input files](docs/use/command-line.md#input-files) |
@@ -375,7 +361,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | Convolver Doctor checks that the libraries the plug-in needs are present, not that the Visual C++ runtime is new enough for it | None | [Convolver Doctor](docs/use/report-a-problem.md#convolver-doctor) |
 | One VST3 input and output bus of 1–16 channels | VST3-2 | [Loading a filter](docs/use/plugin-filters.md#loading-a-filter) |
 | On Linux, a key pressed in the first tenth of a second after the window's file dialog closes goes to the host (up to about two and a half seconds while the desktop's own dialog is still closing): the window takes the keyboard back only after the window manager has given it to the host | None | [On Linux](docs/use/plugin-window.md#on-linux) |
-| The VST3 window on Linux is a smaller one (no Response, Speakers or Details), needs Qt 6 or GTK 4 on the computer, and the LV2 plug-in has no window | EDGE-20, LV2-6: steps 4 and 5 of the [Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps) | [On Linux](docs/use/plugin-window.md#on-linux) |
+| The VST3 window on Linux is a smaller one (no Response, Speakers or Details), needs Qt 6 or GTK 4 on the computer, and the LV2 plug-in has no window | LV2-6, EDGE-28: steps 4 and 5 of the [Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps) | [On Linux](docs/use/plugin-window.md#on-linux) |
 | No migration of old VST2 project state | VST3-6 | [Identities](docs/use/plugins.md#identities) |
 | No device playback or clock management | None | [Concepts](docs/use/concepts.md#files-and-continuous-streams) |
 | One FFT backend per binary; only FFTW has measured plans and wisdom | None | [FFT guide](docs/develop/fft-backends.md#selection-and-contract) |
@@ -415,6 +401,12 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **EDGE-20 — An Outputs panel: mute, solo, trim, delay, polarity and
+  meters.** 28 December 2026, PRs #901, #913, #918 and #943: each output's
+  controls, level and peak, **Never play unfiltered sound**, **Save Aligned
+  Copy…** and the input's peak, in the macOS and Windows windows; the settings
+  in words in the Linux window, whose full panel is parked as EDGE-28
+  ([line up speakers](docs/use/line-up-speakers.md)).
 - [x] **EDGE-19 — Effortless IR browsing and collection import.** 28 December
   2026, PR #937, in the macOS and Windows windows: a folder's filters one by
   one, a left and a right file as one filter, and a folder of sample rates as

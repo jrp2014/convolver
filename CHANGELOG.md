@@ -27,6 +27,22 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Added
 
+- The plug-in window on macOS and Windows (EDGE-20): Speakers shows the peak of
+  the sound coming into Convolver, and warns when it is over full scale before
+  the filter, or only reaches it and may already be clipped. When both the
+  input and an output are over, the advice is to lower the level coming in, not
+  the Gain. **Copy Diagnostics** has the figure too. See
+  [the input's peak](docs/use/plugin-window.md#input-peak).
+- The plug-in window on macOS and Windows (EDGE-2): **Speakers beside
+  Response**, a check box at the end of the **Show** bar in a window wide
+  enough for both, keeps the levels and each speaker's settings next to the
+  plot. A speaker chosen in one is chosen in the other, and the next window
+  remembers the box. See
+  [Speakers beside Response](docs/use/plugin-window.md#speakers-beside-response).
+- Response in the plug-in window on macOS and Windows (EDGE-2): a plot wider
+  than about 700 points marks the other speakers' largest boost and cut too,
+  and lists the trim, delay and polarity set for each speaker. See
+  [the window](docs/use/plugin-window.md#what-the-window-shows).
 - Plug-in window on macOS and Windows (EDGE-4): **Start Blind Test**, while you
   compare two filters, calls them 1 and 2 at random and hides which is which.
   Say which you prefer, or **No Preference**, in as many rounds as you like;
@@ -202,6 +218,11 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- EDGE-20: `HostMeters::inputs` holds each input's peak and its samples at full
+  scale, and the encoding of the meters is 5.
+- Tests (EDGE-2): `au.editor` takes the window through sizes of the host's own,
+  across the width where Speakers fits beside Response, and checks that the
+  view never answers with a size of its own.
 - EDGE-4: a blind comparison is kept with the filters held and in no saved state,
   and `host_report()` itself hides what would tell the two apart. The encoding of
   a comparison's edits is 3, the report's is 14 and the levels' is 4. See
