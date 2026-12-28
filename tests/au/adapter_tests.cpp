@@ -2275,9 +2275,13 @@ void filter_slot() {
     require(shown() == 2 && unit.saved().bank->playing == 2, "slot C is not recorded");
     set_parameter(unit, au::filter_slot_parameter, 6);
     plays(2, "an empty slot was chosen");
-    require(shown() == 6 && unit.saved().bank->playing == 2 &&
-                report(unit).note.find("Filter Slot chose G, which is empty; C plays") !=
-                    std::string::npos,
+    require(shown() == 6 && unit.saved().bank->playing == 2, "the empty slot is recorded");
+    // A report read while the Latency queue holds the lock is the one before,
+    // and the window reads again when that work notifies it.
+    require(eventually([&] {
+                return report(unit).note.find("Filter Slot chose G, which is empty; C plays") !=
+                       std::string::npos;
+            }),
             "the empty slot: " + report(unit).note);
     // Chosen while the unit does not run, it plays from the first render.
     unit.uninitialize();

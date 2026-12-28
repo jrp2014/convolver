@@ -164,6 +164,10 @@ class Plugin {
     // leaves them unconnected, as lv2:connectionOptional allows.
     float output_peak = 1, overs = -1;
     void connect_meters(bool connected);
+    // EDGE-4's filter_slot, unconnected until connect_slot(), as a host that
+    // knows an earlier Convolver leaves it.
+    float filter_slot = 0;
+    void connect_slot(bool connected);
     // The state interface, called directly with the property under <base>state.
     LV2_State_Status restore(std::span<const std::byte>, LV2_URID type);
     LV2_State_Status restore_empty(); // No properties at all.
@@ -271,7 +275,7 @@ class Plugin {
     std::uint32_t enabled_port_ = 0, latency_port_ = 0, status_port_ = 0;
     std::uint32_t control_port_ = 0, notify_port_ = 0;
     std::uint32_t gain_port_ = 0, mix_port_ = 0, latency_frames_port_ = 0, gain_mode_port_ = 0;
-    std::uint32_t output_peak_port_ = 0, overs_port_ = 0;
+    std::uint32_t output_peak_port_ = 0, overs_port_ = 0, slot_port_ = 0;
     // Atom buffers, 8-byte aligned.
     std::vector<std::uint64_t> control_, notify_;
     std::vector<std::pair<bool, std::pair<std::string, LV2_URID>>> messages_; // set?, path, type

@@ -133,7 +133,7 @@ AlignmentTaken take_alignment(const HostFilter& filter, const HostState& next,
                       "neutral for all.",
                       "Choose the copy itself, or reset the alignment first.");
     if (chosen && (request.beside || filter.partner()))
-        return refuse("Speakers' settings apply to both filters compared, so in this one they "
+        return refuse("Speakers' settings apply to every filter compared, so in this one they "
                       "would apply twice.",
                       filter.partner()
                           ? "Keep one filter alone, then choose the copy with Choose Filter."

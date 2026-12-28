@@ -491,6 +491,11 @@ if(CONVOLVER_BUILD_NATIVE)
         target_include_directories(convolver_comparison_benchmark PRIVATE portable)
         target_link_libraries(convolver_comparison_benchmark PRIVATE Convolver::host)
         list(APPEND native_targets convolver_comparison_benchmark)
+        # EDGE-4: opening a bank of filters, and the host's switch of it.
+        add_executable(convolver_banks_benchmark tests/native/benchmarks/banks.cpp)
+        target_include_directories(convolver_banks_benchmark PRIVATE portable)
+        target_link_libraries(convolver_banks_benchmark PRIVATE Convolver::host)
+        list(APPEND native_targets convolver_banks_benchmark)
         add_executable(convolver_benchmark tests/native/benchmark.cpp)
         target_include_directories(convolver_benchmark PRIVATE portable)
         target_link_libraries(convolver_benchmark PRIVATE convolver_core)
@@ -697,6 +702,9 @@ if(CONVOLVER_BUILD_NATIVE)
         # EDGE-4: two filters running side by side, and switching between them.
         convolver_native_test(native.pair convolver_pair_tests
             SOURCES tests/native/pair_tests.cpp LIBRARIES Convolver::host Threads::Threads)
+        # EDGE-4: a bank of up to eight, two of which run, and the host's switch of it.
+        convolver_native_test(native.bank convolver_bank_tests
+            SOURCES tests/native/bank_tests.cpp LIBRARIES Convolver::host Threads::Threads)
         # EDGE-4: a pair of filters restored, chosen beside and saved.
         convolver_native_test(native.saved_pair convolver_saved_pair_tests
             SOURCES tests/native/saved_pair_tests.cpp LIBRARIES Convolver::host)

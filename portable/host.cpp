@@ -473,9 +473,6 @@ FilterGains filter_gains(const Configuration& c) {
 }
 
 void HostFilter::AcceptedFilter::find_figures(std::size_t nonfinite_path) {
-    taps = 0;
-    for (const auto& path : filter->paths)
-        taps += path.impulse.size();
     // PERF-47: a filter accepted before in this process has its figures
     // already.
     if (const auto cached = detail::cached_figures({identity, keyed})) {
@@ -718,7 +715,6 @@ HostSwitching HostFilter::switching(std::span<const HeldFilter* const> all,
             continue;
         const auto times = plays_on_each_channel(*f.filter, host) ? host.inputs : 1;
         s.prepared_bytes += f.bytes * times;
-        s.taps += f.taps * times;
         longest = std::max(longest, f.tail);
     }
     if (all.size() > 2) // The input an idle one starts with.
@@ -734,16 +730,6 @@ HostSwitching HostFilter::switching(std::span<const HeldFilter* const> all,
                                 " filters prepared would need " + mib(s.prepared_bytes) +
                                 ", and at most " + mib(max_switched_bytes) +
                                 " is prepared for host switching",
-                     .fix = fix};
-    } else if (s.taps > max_switched_taps) {
-        const auto thousands = [](std::uint64_t taps) {
-            return std::to_string((taps + 999) / 1000) + ",000";
-        };
-        s.refused = {.problem = "Host switching is off: the " + count + " filters hold " +
-                                thousands(s.taps) + " samples, and at most " +
-                                thousands(max_switched_taps) +
-                                " are prepared for host switching, so that a project opens "
-                                "without a delay",
                      .fix = fix};
     }
     s.on = s.refused.empty();
@@ -823,6 +809,15 @@ bool HostFilter::follow_slots(std::size_t playing, std::optional<std::size_t> co
     if (auto* const other = compared ? find(*compared) : nullptr; other && other != &*partner_)
         std::swap(*partner_, *other);
     comparison_.partner = partner_->slot.letter;
+    try {
+        std::vector<HeldFilter*> all{&held_, &*partner_};
+        for (auto& other : others_)
+            all.push_back(&other);
+        if (host &&
+            std::ranges::all_of(all, [](const HeldFilter* held) { return held->unsuited.empty(); }))
+            measure_lags(std::span(all).first(2), all, *host);
+    } catch (...) { // Out of memory: the window shows no lag.
+    }
     std::ranges::sort(others_, {}, [](const HeldFilter& h) { return h.slot.letter; });
     touch();
     return moves;
@@ -1123,24 +1118,8 @@ Advice HostFilter::no_filter_refusal() const {
     return refused ? refused->why : Advice{};
 }
 
-void HostFilter::compare(std::span<HeldFilter* const> all, HostBankHead& head,
-                         const HostLayout& host, bool timed) {
-    for (auto* held : all) {
-        if (held->none())
-            continue;
-        auto& loudness = held->loudness[held->entry];
-        if (loudness.state != HostLoudness::State::not_measured)
-            continue;
-        // A filter as true stereo is as loud as it is as read.
-        const auto db = pink_level_db(*held->chosen.filter);
-        loudness = {db ? HostLoudness::State::measured : HostLoudness::State::silent,
-                    db.value_or(0)};
-    }
-    if (!timed) {
-        for (auto* held : all)
-            held->lag = {};
-        return;
-    }
+void HostFilter::measure_lags(std::span<HeldFilter* const> which, std::span<HeldFilter* const> all,
+                              const HostLayout& host) {
     // The filters as they are laid out for the host decide the lags, each
     // against the bank's first, so that what plays changes none of them.
     const auto& first = **std::ranges::min_element(
@@ -1152,7 +1131,7 @@ void HostFilter::compare(std::span<HeldFilter* const> all, HostBankHead& head,
         const auto& c = *held.chosen.filter;
         return plays_on_each_channel(c, host) ? on_each_channel(c, host.inputs) : c;
     };
-    for (auto* held : all) {
+    for (auto* held : which) {
         auto& lag = held->lag;
         if (lag.first == first.chosen.filter && lag.other == held->chosen.filter &&
             lag.host == host)
@@ -1171,6 +1150,30 @@ void HostFilter::compare(std::span<HeldFilter* const> all, HostBankHead& head,
         }
         lag = std::move(found);
     }
+}
+
+void HostFilter::compare(std::span<HeldFilter* const> all, HostBankHead& head,
+                         const HostLayout& host, bool timed) {
+    for (auto* held : all) {
+        if (held->none())
+            continue;
+        auto& loudness = held->loudness[held->entry];
+        if (loudness.state != HostLoudness::State::not_measured)
+            continue;
+        // A filter as true stereo is as loud as it is as read.
+        const auto db = pink_level_db(*held->chosen.filter);
+        loudness = {db ? HostLoudness::State::measured : HostLoudness::State::silent,
+                    db.value_or(0)};
+    }
+    if (!timed) {
+        for (auto* held : all)
+            held->lag = {};
+        return;
+    }
+    // The window shows the lag of the two compared; Match timing needs them all.
+    // It takes most of the time a bank does, so the others wait
+    // (follow_slots(), widest_lag_ms()).
+    measure_lags(head.match_timing ? all : all.first(2), all, host);
     const auto entry = [](const HeldFilter& held) {
         return held.list ? static_cast<std::uint32_t>(held.entry) : 0U;
     };
@@ -1200,12 +1203,19 @@ std::optional<double> HostFilter::partner_lag_ms() const noexcept {
 }
 
 double HostFilter::widest_lag_ms() const {
-    double latest = 0, earliest = 0;
-    for (const auto* held : all_of(*this)) {
-        latest = std::max(latest, held->lag.ms.value_or(0));
-        earliest = std::min(earliest, held->lag.ms.value_or(0));
-    }
-    return latest - earliest;
+    const auto host = held_.lag.host;
+    if (!partner_ || !held_.lag.first) // Not measured: they do not suit the host.
+        return 0;
+    std::vector<HeldFilter> measured;
+    std::vector<HeldFilter*> all;
+    for (const auto* held : all_of(*this))
+        measured.push_back(*held);
+    for (auto& held : measured)
+        all.push_back(&held);
+    measure_lags(all, all, host);
+    const auto [earliest, latest] = std::ranges::minmax(
+        measured, {}, [](const HeldFilter& held) { return held.lag.ms.value_or(0); });
+    return latest.lag.ms.value_or(0) - earliest.lag.ms.value_or(0);
 }
 
 HostLevels HostFilter::levels(const HostSettings& settings, std::size_t inputs) const noexcept {
