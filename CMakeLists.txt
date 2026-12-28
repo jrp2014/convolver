@@ -346,7 +346,7 @@ if(CONVOLVER_BUILD_NATIVE)
     # EDGE-2: the response analysis, with its own double-precision copy of
     # Ooura's transform, compiled whatever the engine's FFT backend.
     set(ooura_double_source portable/third_party/ooura/fftsg_double.cpp)
-    add_library(convolver_analysis STATIC portable/comparison.cpp portable/response.cpp
+    add_library(convolver_analysis STATIC portable/combine.cpp portable/comparison.cpp portable/response.cpp
         portable/response_codec.cpp portable/response_worker.cpp ${ooura_double_source})
     # Third-party code is compiled as published, without the project's warnings;
     # strict floating point on MSVC ARM64 as for the single-precision copy (FFT-11).
@@ -442,7 +442,7 @@ if(CONVOLVER_BUILD_NATIVE)
         endif()
         list(APPEND native_targets convolver_stream)
         add_executable(convolver_cli portable/cli_entry.cpp portable/main.cpp portable/inspection_cli.cpp
-            portable/cli_files.cpp portable/compare_cli.cpp portable/dither_advice.cpp)
+            portable/cli_files.cpp portable/combine_cli.cpp portable/compare_cli.cpp portable/dither_advice.cpp)
         set_target_properties(convolver_cli PROPERTIES OUTPUT_NAME convolver)
         target_link_libraries(convolver_cli PRIVATE Convolver::core Convolver::io convolver_analysis)
         add_executable(convolver_preset_tool portable/cli_entry.cpp portable/preset_main.cpp portable/cli_files.cpp)
@@ -597,6 +597,10 @@ if(CONVOLVER_BUILD_NATIVE)
             LABELS native real-libraries response-analysis)
         convolver_native_test(native.response convolver_response_tests
             SOURCES tests/native/response_tests.cpp LIBRARIES convolver_analysis
+            LABELS native real-libraries response-analysis)
+        # EDGE-22: filters in series against a direct cascade.
+        convolver_native_test(native.combine convolver_combine_tests
+            SOURCES tests/native/combine_tests.cpp LIBRARIES convolver_analysis
             LABELS native real-libraries response-analysis)
         convolver_native_test(native.decay_times convolver_decay_time_tests
             SOURCES tests/native/decay_time_tests.cpp LIBRARIES convolver_analysis
@@ -966,7 +970,7 @@ if(CONVOLVER_BUILD_TESTS)
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/stream_tests.py" "$<TARGET_FILE:convolver_stream>")
             set_tests_properties(native.stream PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 60)
         endif()
-        foreach(case IN ITEMS cli fft_planning inspection_cli pipewire_config compare_cli null_test)
+        foreach(case IN ITEMS cli fft_planning inspection_cli pipewire_config compare_cli combine_cli null_test)
             add_test(NAME native.${case} COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/${case}_tests.py" "$<TARGET_FILE:convolver_cli>")
             set_tests_properties(native.${case} PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 120)

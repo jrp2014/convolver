@@ -28,6 +28,7 @@ of their own.
 | Clip-safe Gain mode | [Settings](plugin-settings.md#settings) |
 | Clipping | [File rendering](command-line.md#file-rendering), [gain](command-line.md#gain-and-attenuation) |
 | Clocks | [Sample rates and clocks](processing.md#sample-rates-and-clocks) |
+| `combine`, filters in series | [Combining filters](command-line.md#combining-filters) |
 | Compare two filters | [Compare two filters by ear](compare-two-filters.md), [two or more in one preset](presets.md#two-or-more-filters-in-one-preset) |
 | `compare` | [Comparing two files](command-line-checks.md#comparing-two-files) |
 | Configuration list | [Paths and configuration lists](configuration.md#paths-and-configuration-lists), [in a plug-in](plugin-filters.md#configuration-lists) |

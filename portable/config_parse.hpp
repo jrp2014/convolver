@@ -153,6 +153,10 @@ std::filesystem::path real_owner(const std::filesystem::path& owner);
 std::filesystem::path resolve_from(const std::filesystem::path& owner, const ParsedReference&,
                                    const FileExists& = {});
 
+// A delay of `frames` at `rate` as a .cfg writes it: the fewest decimals of
+// milliseconds that parse_configuration_text() cuts down to those frames;
+// empty when single precision holds none.
+std::string delay_token(std::size_t frames, int rate);
 // Header, delays and routes without coefficients.
 Configuration configuration_graph(const ParsedConfiguration&);
 // Zero expected values are unspecified and match anything.
