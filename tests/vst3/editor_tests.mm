@@ -3572,6 +3572,8 @@ void bringing_filters_in(const std::filesystem::path& picture) {
             [urls addObject:[NSURL fileURLWithPath:@((sides / file).c_str())]];
         return [shown finishChoosing:[shown startChoosing] URLs:urls];
     };
+    // Return's; its button keeps no key equivalent once the sheet shows.
+    const auto default_button = [&] { return shown.filesQuestion.window.defaultButtonCell; };
     // Presses the button titled so, or closes the window under the question.
     const auto answer = [&](const std::string& title, NSString* button) {
         NSAlert* asked = shown.filesQuestion;
@@ -3601,15 +3603,14 @@ void bringing_filters_in(const std::filesystem::path& picture) {
     answer("Use both files of this pair?", @"Only This File");
     require(name() == "Hall R.wav", says("Only This File"));
     require(!choose_files({"Hall R.wav"}) &&
-                [shown.filesQuestion.buttons[0].keyEquivalent isEqualToString:@"\r"],
+                default_button() == shown.filesQuestion.buttons[0].cell,
             says("Use Both is Return's"));
     answer("Use both files of this pair?", @"Use Both");
     require(name() == "Hall (L + R).wav", says("Use Both"));
     require(!choose_files({"Alone L.wav"}), says("one side alone"));
     answer("Play one side on both channels?", @"Cancel");
     require(name() == "Hall (L + R).wav", says("Cancel"));
-    require(!choose_files({"a.wav", "b.wav"}) &&
-                shown.filesQuestion.buttons[0].keyEquivalent.length == 0,
+    require(!choose_files({"a.wav", "b.wav"}) && default_button() == nil,
             says("which is the left side has a default"));
     answer("Which file is the left side?", @"b.wav");
     const auto pair = c.report()->filter_path;
