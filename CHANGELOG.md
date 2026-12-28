@@ -27,6 +27,24 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Added
 
+- Plug-in window on macOS and Windows (EDGE-4): when **Auto-Reload While Window
+  Is Open** reads a filter you saved again, the version before stays beside it.
+  Switch between **Before** and **Now**, equally loud, and click **Keep Before**
+  or **Keep Now** when you have decided. Each later save replaces Now. See
+  [compare a file before and after an edit](docs/use/compare-two-filters.md#compare-a-file-before-and-after-an-edit).
+- Response in the plug-in window on macOS and Windows (EDGE-2): while two
+  filters are compared, every view draws both, the one that plays solid and the
+  other dashed. Under Frequency a strip shows the difference, which **Show
+  Difference** in Plot options turns off, and the finding says how the two
+  differ at the selected speaker, such as `Now is 1.8 dB quieter than Before at
+  63 Hz`. See
+  [two filters in Response](docs/use/plugin-window.md#two-filters-in-response).
+- Command line (EDGE-22): `convolver --combine room.cfg crossover.cfg
+  --output both.cfg` makes one filter of two or more that the sound goes
+  through in turn, such as a room correction and then a crossover. It writes
+  a new `.cfg` with one WAV beside it, which plays wherever a `.cfg` does,
+  and never replaces a file
+  ([combining filters](docs/use/command-line.md#combining-filters)).
 - A null test anyone can run (EDGE-5): every package now holds, in
   `examples/null-test/`, a recording, a three-second true-stereo reverb and
   the exact output the one should give through the other. The new guide
@@ -95,6 +113,21 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Changed
 
+- VST3 plug-in on Windows (VST3-53): after a menu of Convolver's window
+  closes, Narrator is told that the focus is back on the button it came from,
+  such as **Plot options**, and reads it, where it used to say nothing (tried
+  in a test window, not in a host). It still does not say "Data copied"
+  after **Copy Data**: it drops what is announced in the second or so after a
+  menu closes. **Copied** beside the button shows that the data is on
+  the clipboard ([the window](docs/use/plugin-window.md)).
+- The guide says what REAPER does with a small window on Windows (PLUG-133):
+  it lets its FX window go below Convolver's least size and scrolls it, so
+  Bypass and the settings can be out of sight until you make the window
+  larger ([REAPER](docs/use/plugin-hosts.md#reaper)).
+- Plug-in window on Linux (VST3-13): the status has a symbol in its colour,
+  as on macOS, and is in bold, further from **Bypass**. A green
+  tick says Active, a red cross Load failed, and orange a problem. See
+  [on Linux](docs/use/plugin-window.md#on-linux).
 - LV2 (LV2-12): the `status` output has a sixth value, 5 Mismatch, for a
   filter that Convolver keeps, silent, because it does not fit the session's
   sample rate or channels. It showed Load failed before, although nothing
@@ -109,6 +142,22 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Fixed
 
+- Plug-ins on macOS and Windows (PLUG-132): in Response, a long name beside
+  the plot, such as "Front left, all frequencies" with **Show Bands**, was
+  cut off in the middle of a letter, however wide the window. A wide window
+  now shows it whole, and one too small for it ends the name in an ellipsis.
+- Plug-ins on macOS and Windows (EDGE-22): **Save Aligned Copy…** refused a
+  few delays of seconds, such as one of 3050.01 ms at 44.1 kHz, as ones a
+  `.cfg` cannot hold. It now writes every one up to 12 seconds.
+- `convolver-stream` (ROBUST-65): its browser page no longer undoes what
+  another page or program has just changed. After **Play**, **Remove** or
+  **Match levels**, a page that had not yet shown the other's change sent its
+  old settings with the next **Apply together**: that could raise the gain and
+  turn off **Never play unfiltered sound**. The page now says which settings it
+  has shown, and the player refuses a change made on older ones; other clients
+  can do the same with `revision`. The program is experimental and built from
+  source only. See
+  [live PCM and local control](docs/develop/build.md#live-pcm-and-local-control).
 - VST3 plug-in on Windows (EDGE-20): a file dialog of Convolver's window, such
   as **Choose File…**'s, now closes with the window. When a host closed the
   window under it, the dialog stayed on the screen.
@@ -131,6 +180,31 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- VST3-53: `ScreenReaders::menu_closed()` raises the focus event, which
+  `vst3.editor` listens for. What Narrator says after a menu, with and without
+  a delay, was measured
+  ([record](docs/archive/reviews/2026-12-28-reaper-size-and-narrator-after-menus.md)).
+- PLUG-132: `end_label_room()` gives both windows the names' room, and
+  `curve_names()` in `vst3.editor` reads the drawn plot on macOS and Windows.
+- EDGE-4: `HostRequest::followed` marks a file that Auto-Reload read, and
+  `HostBankHead::before` a comparison of two versions, which no state holds: a
+  project saves the version that plays, as loud as it is heard. The Audio Unit
+  has `follow_property` for it, and the report's encoding is 12. See
+  [comparing from the window](docs/develop/plugin-contract.md#comparing-from-the-window).
+- Tests (EDGE-4): `native.file_versions`, and `file_versions` in the VST3 and
+  Audio Unit adapter tests and both windows' tests.
+- EDGE-2: `portable/response_comparison.*` holds the figures and words of a
+  difference. `ResponseAnalysis` keeps the results of the filter that plays and
+  of the one compared with it, so a switch analyses nothing. The Audio Unit's
+  window reads the second with `other_response_property`, and the encoding of
+  an analysis is 3.
+- CI (CI-145): when a package download runs out of time on Ubuntu 22.04, which
+  builds the Linux packages, `apt_install.sh` stops it before trying another
+  mirror. That system's `sudo` ignores a signal from its own process group, so
+  the time limit around it left `apt-get` running with apt's lock, and both
+  later tries failed at once (28 December 2026). A stalled package index was
+  not stopped at all. The limit now runs under `sudo`
+  ([dependency caches](docs/develop/ci.md#action-versions-and-dependency-caches)).
 - `native.null_test` checks the null test's reference script and its files
   (EDGE-5). A documented command marked as run by the release checks may now
   set `--block-size` or `--gain-db`, and a comparison may be marked as one
