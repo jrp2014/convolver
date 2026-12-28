@@ -14,7 +14,7 @@
 
 - Plug-ins on macOS and Windows (EDGE-22): **Save Aligned Copy…** refused a
   few delays of seconds, such as one of 3050.01 ms at 44.1 kHz, as ones a
-  `.cfg` cannot hold. It writes them now.
+  `.cfg` cannot hold. It now writes every one up to 12 seconds.
 
 ## Done
 
