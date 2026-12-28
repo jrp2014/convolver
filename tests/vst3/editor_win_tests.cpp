@@ -3706,22 +3706,26 @@ void plot_options(const fs::path& picture) {
                 text(options) == L"Plot options \u25BC",
             "options: Copy Data, by keys: label '" + utf8(text(response_copied)) + "', button '" +
                 utf8(text(options)) + "'");
+    // VST3-53: a second menu, open for half a second while the answer still
+    // waits. The answer is said once, `after_menu_ms` after this one closes,
+    // not after the first. Opened at once, before anything slow is asked.
+    auto closing = Heard::Clock::now();
+    if (heard) {
+        OpenMenu menu(
+            [&](HWND) {
+                Sleep(500);
+                closing = Heard::Clock::now();
+            },
+            {VK_ESCAPE});
+        click(options);
+        menu.check("a second menu while an answer waits");
+    }
     if (!under_wine()) {
         require(spoken_name(options) == L"Plot options",
                 "options: Copy Data changed spoken name to " + utf8(spoken_name(options)));
     }
     closed("showing Copy Data's answer");
     if (heard) {
-        // VST3-53: a second menu while the answer still waits. It is said
-        // once, that long after this one closes, not over it or soon after.
-        Heard::wait([] { return false; }, Heard::Milliseconds(500));
-        require(heard->said().empty(), "options: Copy Data's answer came at once after its menu");
-        const auto again = Heard::Clock::now();
-        {
-            OpenMenu menu([](HWND) {}, {VK_ESCAPE});
-            click(options);
-            menu.check("a second menu while an answer waits");
-        }
         const std::wstring answer =
             copied ? L"Data copied" : L"Could not copy the data. Try again.";
         Heard::wait_for_words([&] { return !heard->said().empty(); });
@@ -3729,7 +3733,7 @@ void plot_options(const fs::path& picture) {
         require(said.size() == 1 && said.front() == answer,
                 "options: Copy Data's answer was said " + std::to_string(said.size()) +
                     " times: " + (said.empty() ? "" : utf8(said.front())));
-        require(Heard::Clock::now() - again >= Heard::Milliseconds(win::after_menu_ms),
+        require(Heard::Clock::now() - closing >= Heard::Milliseconds(win::after_menu_ms),
                 "options: Copy Data's answer was said while Narrator reads the focus");
         // Narrator is told that the focus is back on the button. The desktop's
         // other windows are heard too.

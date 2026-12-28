@@ -35,7 +35,11 @@ A small window with the plug-in's own `ScreenReaders` announced words to
 Narrator on GitHub's Windows machines, and read back what Narrator had said
 from its Speech Recap and its "copy last phrase" key. No plug-in host was
 involved. The first tries ran on Windows 11 on Arm (build 26200), each in a
-button with the plug-in's own element, as **Plot options** is:
+button with the plug-in's own element, as **Plot options** is
+(runs of [`9908ccae`](https://github.com/jrp2014/convolver/actions/runs/52280436655),
+[`3b290209`](https://github.com/jrp2014/convolver/actions/runs/52281154471),
+[`c6200c3f`](https://github.com/jrp2014/convolver/actions/runs/52281984169) and
+[`a214f746`](https://github.com/jrp2014/convolver/actions/runs/52283046755)):
 
 | After the menu closes | Narrator says |
 | --- | --- |
@@ -54,10 +58,10 @@ after the focus moved.
 
 So there were two causes: the focus event was missing, and Narrator drops
 words while it reads the window and control after a menu. The window now
-raises the event and holds words for 2.5 s. That was tried at commit
-`8f21a21c` ([first run](https://github.com/jrp2014/convolver/actions/runs/52284478730),
-[second](https://github.com/jrp2014/convolver/actions/runs/52285145455), on
-Windows 11 only):
+raises the event and holds words for 2.5 s. That was tried at commits
+`8f21a21c` ([run](https://github.com/jrp2014/convolver/actions/runs/52284478730)) and
+`973aa92c` ([run](https://github.com/jrp2014/convolver/actions/runs/52285145455),
+Windows 11 only), whose announcement code is the same:
 
 | Machine | A choice by keys | A choice by the mouse | Escape | A refusal |
 | --- | --- | --- | --- | --- |
