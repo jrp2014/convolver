@@ -799,6 +799,20 @@ class Stream(unittest.TestCase):
         self.assertEqual(step(0, refresh=True)['gain'], -20)
         step(0, submit=True)
         self.assertAlmostEqual(self.last(2), 0.025, places=6)
+        # The same when another change of its own follows before it looks: the
+        # matched Gain is taken from the status that has both.
+        step(0, refresh=True)
+        step(0, set={'gain': '0', 'load': '1', 'into': 'beside'}, submit=True)
+        self.last(2)
+        step(0, refresh=True)
+        step(0, click='removeB')
+        self.last(2)
+        step(0, set={'match': False}, change='match')
+        self.last(2)
+        shown = step(0, refresh=True)
+        self.assertAlmostEqual(shown['gain'], -DECIBELS, places=4)
+        step(0, submit=True)
+        self.assertAlmostEqual(self.last(2), 0.125, places=6)
 
     def test_a_revision_already_changed(self):
         self.start()

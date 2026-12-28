@@ -102,7 +102,7 @@ async function refresh(){
   const s=await command({status:true});
   // Read before this page's own change was queued: the next one says more.
   if(!s.pending && s.revision<known)return;
-  if(known<0){names=s.files;names.forEach((name,i)=>el('load').add(new Option(name,i)))}
+  if(!names.length){names=s.files;names.forEach((name,i)=>el('load').add(new Option(name,i)))}
   // Apply sends every control, so a page left open must not bring back what
   // another one has changed since.
   if(!s.pending && s.revision>known){
@@ -111,8 +111,11 @@ async function refresh(){
    s.outputs.forEach((o,i)=>addOutput(o,i,s.soloed.includes(i)));el('never').checked=s.never_unfiltered;
    el('gain').value=s.gain_db;el('mix').value=s.mix*100;el('bypass').checked=s.bypass;el('mode').value=s.gain_mode;known=s.revision;
   }
-  // The filter kept takes over the level it was compared at, in Gain.
-  if(!s.pending && s.revision===removal){el('gain').value=s.gain_db;el('mode').value=s.gain_mode;removal=-1}
+  // The filter kept takes over the level it was compared at, in Gain. This page
+  // may have changed something else before it looked again.
+  if(!s.pending && removal>=0 && s.revision>=removal){
+   el('gain').value=s.gain_db;el('mode').value=s.gain_mode;removal=-1;
+  }
   el('apply').disabled=s.pending;showPair(s);
   if(!s.pending && el('message').textContent==='Queued revision '+s.revision)
    el('message').textContent='Applied revision '+s.revision;
