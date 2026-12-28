@@ -18,8 +18,8 @@
 //
 // The spreading check (see spreading()) counts each callback's share of the
 // large blocks' work through the engine's test probe. Stress trials check,
-// against the reference: every output frame (within
-// 1e-5 of the output peak), that two host callback patterns give identical
+// against the reference: every output frame (within 1e-5 of the peak, see
+// Expected), that two host callback patterns give identical
 // samples, that a reset part-way through gives the same samples as a fresh
 // engine, and that a reset engine is silent. The soak runs one engine for the
 // given seconds of audio at 48 kHz with loud, quiet, tiny and silent passages
@@ -102,12 +102,25 @@ std::vector<float> filter(std::mt19937& random, std::size_t length, std::size_t 
     return h;
 }
 
+// A reference value: the output, and the largest part any one route from an
+// input through a path to the output gave it. Routes can nearly cancel (one
+// path sent to an output at 0.176 and again at -0.175), which leaves an output
+// far smaller than what was added up in 32-bit floats to make it. Rounding
+// follows the parts, so errors are judged against the larger of the two peaks
+// (TEST-35). Taps that cancel within a filter are not excused.
+struct Expected {
+    double output = 0, largest_part = 0;
+    [[nodiscard]] double scale() const {
+        return std::max(std::abs(output), largest_part);
+    }
+};
+
 // Output frame t's reference value for output channel o, from interleaved
 // input history `x` (frame f at x[f * inputs + channel]; frames before 0 or at
 // or after `frames` are silence).
-double reference(const Configuration& c, const Taps& taps, std::size_t latency,
-                 const std::vector<float>& x, std::size_t frames, std::size_t t, std::size_t o) {
-    double sum = 0;
+Expected reference(const Configuration& c, const Taps& taps, std::size_t latency,
+                   const std::vector<float>& x, std::size_t frames, std::size_t t, std::size_t o) {
+    Expected expected;
     for (std::size_t p = 0; p < c.paths.size(); ++p) {
         const auto& path = c.paths[p];
         for (const auto& out : path.outputs) {
@@ -130,11 +143,47 @@ double reference(const Configuration& c, const Taps& taps, std::size_t latency,
                 for (; tap != end && tap->index <= at; ++tap)
                     route += static_cast<double>(input[(at - tap->index) * c.input_channels]) *
                              tap->value;
-                sum += route * in.gain * out.gain;
+                const double part = route * in.gain * out.gain;
+                expected.output += part;
+                expected.largest_part = std::max(expected.largest_part, std::abs(part));
             }
         }
     }
-    return sum;
+    return expected;
+}
+
+// The worst error of `actual`, relative to the peak (Expected::scale()), after
+// checking every frame of it. `peaks` receives the output's own peak and that
+// of the largest part.
+double check_output(const std::string& context, const Configuration& c, const Taps& taps,
+                    std::size_t latency, const std::vector<float>& in, std::size_t in_frames,
+                    const std::vector<float>& actual, Expected* peaks = nullptr) {
+    const auto outputs = c.output_channels;
+    Expected peak;
+    double error = 0, wanted = 0;
+    std::size_t at = 0;
+    for (std::size_t i = 0; i < actual.size(); ++i) {
+        const auto e = reference(c, taps, latency, in, in_frames, i / outputs, i % outputs);
+        peak.output = std::max(peak.output, std::abs(e.output));
+        peak.largest_part = std::max(peak.largest_part, e.largest_part);
+        if (!std::isfinite(actual[i]))
+            throw std::runtime_error(context + ": non-finite output at sample " +
+                                     std::to_string(i));
+        if (const auto off = std::abs(actual[i] - e.output); off > error) {
+            error = off;
+            wanted = e.output;
+            at = i;
+        }
+    }
+    if (peaks)
+        *peaks = peak;
+    const auto relative = peak.scale() > 0 ? error / peak.scale() : error;
+    if (relative > 1e-5)
+        throw std::runtime_error(
+            context + ": error " + std::to_string(relative) + " of the peak at frame " +
+            std::to_string(at / outputs) + ", output " + std::to_string(at % outputs) + " (" +
+            std::to_string(actual[at]) + " against " + std::to_string(wanted) + ")");
+    return relative;
 }
 
 struct Worst {
@@ -227,32 +276,9 @@ void stress(std::uint32_t seed, std::size_t trials, std::size_t longest) {
             std::to_string(length_of_longest) + " taps, " + std::to_string(in_frames) +
             " input frames, callbacks " + describe(first);
         // Every frame against the reference.
-        std::vector<double> expected(a.size());
-        double peak = 0;
-        for (std::size_t t = 0; t < frames; ++t)
-            for (std::size_t o = 0; o < outputs; ++o) {
-                expected[t * outputs + o] = reference(c, taps, latency, in, in_frames, t, o);
-                peak = std::max(peak, std::abs(expected[t * outputs + o]));
-            }
-        double error = 0;
-        std::size_t at = 0;
-        for (std::size_t i = 0; i < a.size(); ++i) {
-            if (!std::isfinite(a[i]))
-                throw std::runtime_error(context + ": non-finite output at sample " +
-                                         std::to_string(i));
-            if (const auto e = std::abs(a[i] - expected[i]); e > error) {
-                error = e;
-                at = i;
-            }
-        }
-        const auto relative = peak > 0 ? error / peak : error;
+        const auto relative = check_output(context, c, taps, latency, in, in_frames, a);
         if (relative > worst.relative)
             worst = {relative, context};
-        if (relative > 1e-5)
-            throw std::runtime_error(
-                context + ": error " + std::to_string(relative) + " of the peak at frame " +
-                std::to_string(at / outputs) + ", output " + std::to_string(at % outputs) + " (" +
-                std::to_string(a[at]) + " against " + std::to_string(expected[at]) + ")");
         // Another callback pattern after a reset part-way through noise: the
         // same samples as the first run, exactly.
         std::vector<float> noise((1 + random() % (2 * length_of_longest + 100)) * inputs);
@@ -274,6 +300,43 @@ void stress(std::uint32_t seed, std::size_t trials, std::size_t longest) {
     std::cout << "engine stress: " << trials << " trials passed (seed " << seed << ", up to "
               << longest << " taps); worst error " << worst.relative << " of the peak, in "
               << worst.where << '\n';
+}
+
+// TEST-35: routes that nearly cancel, in each place where the engine adds
+// them up. The first is the overnight run's of 28 December 2026 (seed
+// 677385025, trial 52), with a shorter filter.
+void cancelling_routes() {
+    std::mt19937 random(35);
+    std::uniform_real_distribution<float> sample(-.6f, .6f);
+    constexpr std::size_t latency = 2048, length = 20000, in_frames = 20000;
+    const auto impulse = filter(random, length, length, latency, 500);
+    std::vector<float> in(in_frames * 2);
+    for (auto& x : in)
+        x = sample(random);
+    const FilterPath twice_out{
+        impulse, {{0, 1}, {1, -.359269828f}}, {{0, .175880551f}, {0, -.174655467f}}};
+    const FilterPath twice_in{impulse, {{0, 1}, {0, -.999f}}, {{0, .5f}}};
+    const FilterPath one{impulse, {{0, 1}}, {{0, .5f}}},
+        opposite{impulse, {{0, 1}}, {{0, -.4995f}}};
+    struct Case {
+        const char* name;
+        std::vector<FilterPath> paths;
+    };
+    for (const auto& [name, paths] : {Case{"one path twice into an output", {twice_out}},
+                                      Case{"one input twice into a path", {twice_in}},
+                                      Case{"two paths into an output", {one, opposite}}}) {
+        const Configuration c{48000, 2, 2, 0, {}, {}, paths};
+        Engine engine(c, latency);
+        const auto out = run(engine, in, in_frames + engine.tail_frames() + latency, {4096});
+        const auto context = std::string("cancelling routes, ") + name;
+        Expected peaks;
+        const auto worst =
+            check_output(context, c, nonzero(c), latency, in, in_frames, out, &peaks);
+        if (!(peaks.output > 0 && peaks.output * 100 < peaks.largest_part))
+            throw std::runtime_error(context + ": the routes no longer nearly cancel");
+        std::cout << context << ": worst error " << worst << " of the largest part's peak, "
+                  << worst * peaks.largest_part / peaks.output << " of the output's\n";
+    }
 }
 
 // The PERF-2 independent review: spreading a large block's work over the
@@ -605,7 +668,8 @@ void soak(double seconds, std::uint32_t seed) {
                     for (std::size_t o = 0; o < 2; ++o) {
                         // Frame position + i, relative to the window.
                         const auto e =
-                            reference(c, taps, latency, window, span, position + i - first, o);
+                            reference(c, taps, latency, window, span, position + i - first, o)
+                                .output;
                         peak = std::max(peak, std::abs(e));
                         error = std::max(error, std::abs(out[i * 2 + o] - e));
                     }
@@ -675,6 +739,7 @@ int main(int argc, char** argv) {
         else {
             callback_peaks();
             spreading(seed);
+            cancelling_routes();
             stress(seed, trials, std::max<std::size_t>(longest, 2));
         }
     } catch (const std::exception& e) {
