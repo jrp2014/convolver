@@ -223,15 +223,6 @@ jobs:
           status=0
           "$RUNNER_TEMP/remote_view" aufx,Conv,CONV --in-process || status=1
           "$RUNNER_TEMP/remote_view" aufx,Conv,CONV || status=1
-          # TEMPORARY (TEST-33): the time limits themselves, removed before review.
-          sed 's/after(90)/after(0.01)/' tests/au/remote_view.swift > "$RUNNER_TEMP/short.swift"
-          xcrun swiftc -O -o "$RUNNER_TEMP/short" "$RUNNER_TEMP/short.swift"
-          sed -e 's/after(90)/after(3)/' -e 's/[.]now() + 100/.now() + 8/' \
-            -e 's/^\( *let given = NSSize.*\)$/\1; Thread.sleep(forTimeInterval: 30)/' \
-            tests/au/remote_view.swift > "$RUNNER_TEMP/held.swift"
-          xcrun swiftc -O -o "$RUNNER_TEMP/held" "$RUNNER_TEMP/held.swift"
-          "$RUNNER_TEMP/short" aufx,Conv,CONV && status=1
-          "$RUNNER_TEMP/held" aufx,Conv,CONV --in-process && status=1
           exit "$status"
       # COMPAT-1: the ClassInfo each published preview's Audio Unit saved
       # (tests/upgrade/*/au.json), restored in this build's installed unit
