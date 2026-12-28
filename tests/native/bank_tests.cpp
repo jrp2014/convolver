@@ -701,6 +701,26 @@ void timing_beside_unsuited() {
     delayed(other, 50, 25);
 }
 
+// Neither a lag measured against it nor anything else keeps a filter once it
+// has gone.
+void nothing_keeps_a_filter() {
+    pairs::Instance i;
+    auto saved = bank_of_levels({.5f, .4f, .3f, .2f});
+    saved.match_timing = true; // All are measured, against A.
+    i.load(pairs::state(saved));
+    i.settled();
+    const std::weak_ptr<const Configuration> first = i.filter().filter();
+    require(!first.expired(), "A is not held");
+    saved.match_timing = false;
+    saved.slots.erase(saved.slots.begin());
+    saved.playing = 1;
+    saved.partner = 2;
+    i.load(pairs::state(saved));
+    i.settled();
+    look(i);
+    require(first.expired(), "a filter that went is still in memory");
+}
+
 // More than the host may switch: it says so, and the window still switches.
 void too_large() {
     pairs::Instance i;
@@ -736,6 +756,7 @@ int main(int argc, char** argv) {
         {"restored_while_stopped", restored_while_stopped},
         {"chosen_while_loading", chosen_while_loading},
         {"timing_beside_unsuited", timing_beside_unsuited},
+        {"nothing_keeps_a_filter", nothing_keeps_a_filter},
         {"input_kept", input_kept},
         {"choice_while_prepared", choice_while_prepared},
         {"gain_of_a_project_opened", gain_of_a_project_opened},
