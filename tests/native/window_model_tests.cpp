@@ -303,6 +303,14 @@ void latency_tests() {
     require(latency_note(256, 48000, false, true) ==
                 "Adds 5.3 ms; applies when the host next starts the plug-in",
             latency_note(256, 48000, false, true));
+    // EDGE-13: the filter's own delay, reported with it.
+    require(latency_note(0, 48000, false, false, 682.7) ==
+                    "Reports 682.7 ms: the filter's own delay" &&
+                latency_note(512, 48000, false, false, 682.7) ==
+                    "Reports 693.4 ms with the filter's delay" &&
+                latency_note(512, 48000, false, true, 682.7) ==
+                    "Reports 693.4 ms; applies when the host next starts the plug-in",
+            latency_note(512, 48000, false, false, 682.7));
     require(latency_note(256, 0, false, true) == "Applies when the host next starts the plug-in",
             "stopped without a rate");
 }
@@ -787,12 +795,12 @@ void frame_tests() {
 
     // The notes' slots hold every text they can show.
     const auto gains = gain_note_texts();
-    require(gains.size() == 9 && std::ranges::any_of(gains,
-                                                     [](const std::string& t) {
-                                                         return t.find("Plays far quieter") == 0 &&
-                                                                t.find("199.9 dB.") !=
-                                                                    std::string::npos;
-                                                     }),
+    require(gains.size() == 11 && std::ranges::any_of(gains,
+                                                      [](const std::string& t) {
+                                                          return t.find("Plays far quieter") == 0 &&
+                                                                 t.find("199.9 dB.") !=
+                                                                     std::string::npos;
+                                                      }),
             "the Gain note's texts");
     // PLUG-119: none of the window's own is longer than the gain note's
     // longest, "No filtered sound…". On the Mac one more line under Gain, for
@@ -810,7 +818,7 @@ void frame_tests() {
                                       }) == 6,
             "the Mix note's texts");
     const auto latencies = latency_note_texts();
-    require(latencies.size() == 9 &&
+    require(latencies.size() == 15 &&
                 std::ranges::any_of(latencies,
                                     [](const std::string& t) {
                                         return t == "Adds 512.0 ms; pending: the previous latency "

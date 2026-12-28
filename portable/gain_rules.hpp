@@ -27,9 +27,10 @@ inline constexpr double loud_file_db = 12;
 std::optional<double> too_loud_db(const HostSettings& s, const FilterGains&) noexcept;
 // EDGE-14: `s` as ticking or clearing Match loudness in the window leaves it.
 // Ticked, a filter plays as loud as its input: Gain mode is Manual and Gain
-// 0 dB. Cleared in Manual, what it added goes into Gain, within its range, so
-// that the filter with these figures plays on at the level heard.
-HostSettings with_match_loudness(HostSettings s, const FilterGains&, bool on) noexcept;
+// 0 dB. Cleared in Manual, what it added to the filter that plays
+// (HostReverb::match_db, 0 for none) goes into Gain, within its range, so that
+// the filter plays on at the level heard.
+HostSettings with_match_loudness(HostSettings s, double match_db, bool on) noexcept;
 // The note under Gain once PLUG-119 has: "Set to Auto: this filter would play about
 // 36 dB too loud at 0 dB."
 std::string too_loud_note(double db);

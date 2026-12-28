@@ -11,8 +11,10 @@
 #include "host_instance.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
+#include "host_report_codec.hpp"
 #include "oracle.hpp"
 #include "require.hpp"
+#include "window_model.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -266,23 +268,24 @@ void match_from_the_window() {
     require(too_loud_db(s, loud) == 31, "a loud file");
     s.gain_db = -6;
     s.gain_mode = GainMode::estimate;
-    const auto on = with_match_loudness(s, loud, true);
+    const auto on = with_match_loudness(s, match_loudness_db(loud), true);
     require(on.match_loudness && on.gain_mode == GainMode::set && on.gain_db == 0,
             "ticking it makes Gain Manual at 0 dB");
     require(!too_loud_db(on, loud), "a matched file is not too loud");
     require(too_loud_db(on, FilterGains{-31, {}, false, false, {}}) == 31,
             "a loud configuration is not matched, so it still is");
-    auto off = with_match_loudness(on, loud, false);
+    auto off = with_match_loudness(on, match_loudness_db(loud), false);
     require(!off.match_loudness &&
                 std::abs(*applied_gain_db(off, loud) - *applied_gain_db(on, loud)) < 1e-9,
             "clearing it changes the level heard");
     auto automatic = on;
     automatic.gain_mode = GainMode::no_clipping;
-    off = with_match_loudness(automatic, loud, false);
+    off = with_match_loudness(automatic, match_loudness_db(loud), false);
     require(off.gain_db == on.gain_db && off.gain_mode == GainMode::no_clipping,
             "clearing it in Auto changes nothing else");
     loud.level_db = 130;
-    require(with_match_loudness(on, loud, false).gain_db == min_gain_db, "Gain keeps its range");
+    require(with_match_loudness(on, match_loudness_db(loud), false).gain_db == min_gain_db,
+            "Gain keeps its range");
 }
 
 // A filter left alone keeps its level in Gain, which Match loudness still adds
@@ -650,6 +653,92 @@ void said_in_words() {
                 "no dry signal), latency 0 frames",
             settings_words(HostSettings{}, f, stereo).c_str());
 }
+
+// What the window says beside the three.
+void window_notes() {
+    HostFilter f(8);
+    HostReportFacts facts;
+    facts.host = stereo;
+    facts.running = true;
+    auto& s = facts.settings;
+    const auto notes = [&] { return host_report(f, facts).reverb; };
+    const auto says = [](const std::string& said, const std::string& wanted) {
+        require(said == wanted, "\"" + said + "\" instead of \"" + wanted + "\"");
+    };
+    auto r = notes();
+    says(r.match, "Tick to play each reverb file as loud as the sound going in.");
+    require(!r.match_db && r.match_advice.empty() && r.width_note.empty() && r.delay_note.empty(),
+            "notes without a filter");
+    s.report_filter_delay = true;
+    require(notes().delay_note.empty(), "a delay without a filter");
+
+    // Ten times as loud, and linear phase 100 frames in.
+    auto taps = linear_phase(100, .5, 10);
+    HostState room;
+    room.configuration = straight({taps, taps});
+    HostRequest named;
+    named.name = "Hall.wav";
+    f.load(room, stereo, {}, named);
+    s.report_filter_delay = false;
+    r = notes();
+    require(r.match_db && std::abs(*r.match_db + 20) < .5, "the match given to the window");
+    const std::string figure = "20.0 dB";
+    says(r.match, "Hall.wav plays " + figure + " louder than the sound going in at 0 dB Gain.");
+    says(r.match_advice, "Tick to match it: Gain mode becomes Manual at 0 dB.");
+    require(r.match_brief.empty() && !r.delay_ms && r.delay_note.empty(), "notes while all is off");
+    s.match_loudness = true;
+    r = notes();
+    says(r.match, "Hall.wav is turned down " + figure + " to play as loud as the sound going in.");
+    says(r.match_advice, "Gain is added to that, and stays when you choose another reverb.");
+    says(r.match_brief, "takes off " + figure + " first");
+    says(host_report(f, facts).gain_note,
+         "0 dB is as loud as the input: Match loudness takes off " + figure + " first.");
+    s.gain_mode = GainMode::estimate;
+    says(notes().match, "Match loudness waits for Gain mode Manual: Auto sets the gain now.");
+    s.gain_mode = GainMode::set;
+    s.report_filter_delay = true;
+    r = notes();
+    require(r.delay_ms && std::abs(*r.delay_ms - 100 / 48.) < 1e-9 && r.delay_note.empty(),
+            "the delay the host is told");
+    f.set_never_unfiltered(true, nullptr);
+    says(notes().width_note, "Width is off while Never play unfiltered sound is on: it could mix "
+                             "one speaker's sound into another's.");
+
+    // Far too quiet for 24 dB.
+    room.configuration = straight({{.001f}, {.001f}});
+    HostFilter quiet(8);
+    quiet.load(room, stereo, {}, named);
+    r = host_report(quiet, facts).reverb;
+    says(r.match, "Hall.wav is turned up 24.0 dB, the most Match loudness adds, and still plays "
+                  "36.0 dB quieter than the sound going in.");
+    says(host_report(quiet, facts).gain_note,
+         "Match loudness adds 24.0 dB first, the most it can.");
+    says(r.delay_note, "This filter has no delay of its own to report.");
+
+    // A crossover's shape, without a name.
+    Configuration ways{48000, 2, 6, 0, {}, {}, {}};
+    for (std::size_t o = 0; o < 6; ++o)
+        ways.paths.push_back({reverb(300, unsigned(o)), {{o % 2, 1}}, {{o, 1}}});
+    HostFilter crossover(8);
+    crossover.load(HostState{ways}, HostLayout{48000, 2, 6}, {}, {});
+    facts.host = HostLayout{48000, 2, 6};
+    r = host_report(crossover, facts).reverb;
+    require(!r.match_db, "a configuration is matched");
+    says(r.match, "This filter is a configuration, so it plays as it was designed.");
+    says(r.width_note, "Width is off for this filter: it needs two inputs and two outputs, each "
+                       "output fed by the input of its own number. This one is 2 in \u2192 6 out.");
+    says(r.delay_note,
+         "The filter's delay is not reported: it is not the same at every frequency.");
+    require(host_report(crossover, facts).gain_note.empty(), "a note under Gain with no match");
+
+    // And through the report's encoding, with the room each window keeps.
+    const auto whole = host_report(f, facts);
+    require(decode_report(encode_report(whole)) == whole, "the notes through the encoding");
+    for (const auto& texts :
+         {view::match_note_texts(), view::width_note_texts(), view::filter_delay_note_texts()})
+        require(!texts.empty() && std::ranges::none_of(texts, &std::string::empty),
+                "a text the window keeps room for is empty");
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -666,7 +755,8 @@ int main(int argc, char** argv) {
          {"replaced_in_place", replaced_in_place},
          {"instance_restarts_for_a_delay", instance_restarts_for_a_delay},
          {"pair_reports_a_shared_delay", pair_reports_a_shared_delay},
-         {"said_in_words", said_in_words}},
+         {"said_in_words", said_in_words},
+         {"window_notes", window_notes}},
         argc, argv);
     if (failed)
         return 1;

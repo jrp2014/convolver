@@ -335,6 +335,7 @@ if(CONVOLVER_BUILD_NATIVE)
         portable/output_settings.cpp portable/alignment.cpp
         portable/recent_files.cpp portable/state.cpp portable/window_model.cpp portable/file_stamp.cpp
         portable/outputs_view.cpp portable/response_view.cpp portable/gain_rules.cpp
+        portable/reverb_notes.cpp
         portable/filter_delay.cpp)
     add_library(Convolver::host ALIAS convolver_host)
     set_target_properties(convolver_host PROPERTIES EXPORT_NAME host POSITION_INDEPENDENT_CODE ON)

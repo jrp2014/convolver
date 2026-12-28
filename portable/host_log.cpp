@@ -662,8 +662,19 @@ LatencyChange change_latency(HostFilter& filter, const HostLayout& host, std::si
 }
 
 std::string gain_note(const HostSettings& s, const FilterGains& gains, bool has_filter) {
-    if (s.gain_mode == GainMode::set)
-        return {};
+    if (s.gain_mode == GainMode::set) {
+        if (!s.match_loudness || !has_filter || !gains.level_db)
+            return {};
+        // EDGE-14: the box shows Gain alone, and this is what plays under it.
+        const double match = match_loudness_db(gains);
+        const auto figure = detail::fixed_text(std::abs(match), 1) + " dB first";
+        if (match == max_match_db && *gains.level_db < -max_match_db)
+            return "Match loudness adds " + figure + ", the most it can.";
+        if (figure.starts_with("0.0 "))
+            return "0 dB is as loud as the input.";
+        return std::string("0 dB is as loud as the input: Match loudness ") +
+               (match < 0 ? "takes off " : "adds ") + figure + ".";
+    }
     // DIAG-39: "gain", not "figure", which a listener does not know; whole
     // in itself, as the message (gain_silence()) is not shown in every state.
     if (!has_filter)

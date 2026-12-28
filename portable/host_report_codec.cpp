@@ -14,7 +14,7 @@ namespace {
 // same order by the two classes below, so the encoding cannot drift from
 // the decoding. Numbers are 8 bytes, least significant first; a text is its
 // length then its bytes; a list is its count then its items.
-constexpr std::uint64_t report_encoding = 11; // The first number; bump on any change.
+constexpr std::uint64_t report_encoding = 12; // The first number; bump on any change.
 
 class ReportWriter {
   public:
@@ -275,6 +275,11 @@ template <class Io, class Comparison> bool comparison_io(Io& io, Comparison& c) 
            io.text(c.no_filter_refused) && io.text(c.reference_refused) && io.text(c.put_back) &&
            io.decibels(c.own_offset_db) && io.flag(c.clearing_is_louder);
 }
+template <class Io, class Reverb> bool reverb_io(Io& io, Reverb& r) {
+    return io.decibels(r.match_db) && io.text(r.match) && io.text(r.match_advice) &&
+           io.text(r.match_brief) && io.text(r.width_note) && io.decibels(r.delay_ms) &&
+           io.text(r.delay_note);
+}
 // Every field, in one order, for either class. Report is HostReport or
 // const HostReport.
 template <class Io, class Report> bool report_io(Io& io, Report& r) {
@@ -292,9 +297,9 @@ template <class Io, class Report> bool report_io(Io& io, Report& r) {
            io.text(r.bypass_silence) && io.mode(r.reported_gain_mode) && io.text(r.gain_note) &&
            io.text(r.gain_played) && io.decibels(r.gain_played_db) && io.pairs(r.reference) &&
            io.outputs(r.outputs) && io.speakers(r.speaker_settings) && io.text(r.outputs_note) &&
-           comparison_io(io, r.comparison) && io.decibels(r.manual_gain_db) &&
-           io.text(r.log_path) && io.flag(r.log_written) && io.status(r.playback_status) &&
-           io.text(r.refusal_advice);
+           comparison_io(io, r.comparison) && reverb_io(io, r.reverb) &&
+           io.decibels(r.manual_gain_db) && io.text(r.log_path) && io.flag(r.log_written) &&
+           io.status(r.playback_status) && io.text(r.refusal_advice);
 }
 } // namespace
 

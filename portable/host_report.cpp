@@ -9,6 +9,7 @@
 #include "host_log.hpp"
 #include "host_report_text.hpp"
 #include "output_settings.hpp"
+#include "reverb_notes.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <atomic>
@@ -1219,6 +1220,10 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
             : r.gain_played_db;
     r.mix_note = c && no_filter(filter.slot()) ? no_filter_note()
                                                : mix_note(dry); // PLUG-23 (dry_signal_rule()).
+    r.reverb = reverb_notes(facts.settings, filter, host,
+                            heading_name(accepted, "").empty() && filter.slot().name.empty()
+                                ? "This filter"
+                                : r.filter_name);
     r.sample_rate = host ? host->sample_rate : 0;
     r.latency_waits = latency_waits(facts);
     r.latency_next_start = !facts.running && !r.latency_waits;

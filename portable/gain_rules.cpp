@@ -39,7 +39,7 @@ std::optional<double> too_loud_db(const HostSettings& s, const FilterGains& gain
     return -*gains.estimate_db;
 }
 
-HostSettings with_match_loudness(HostSettings s, const FilterGains& gains, bool on) noexcept {
+HostSettings with_match_loudness(HostSettings s, double match_db, bool on) noexcept {
     if (on == s.match_loudness)
         return s;
     s.match_loudness = on;
@@ -47,7 +47,7 @@ HostSettings with_match_loudness(HostSettings s, const FilterGains& gains, bool 
         s.gain_mode = GainMode::set;
         s.gain_db = 0;
     } else if (s.gain_mode == GainMode::set) {
-        s.gain_db = std::clamp(s.gain_db + match_loudness_db(gains), min_gain_db, max_gain_db);
+        s.gain_db = std::clamp(s.gain_db + match_db, min_gain_db, max_gain_db);
     }
     return s;
 }

@@ -79,7 +79,10 @@ following the playing filter's files for Auto-Reload While Window Is Open
 (AU-11), with the single-line note at the end of the description's line
 (`watch_note()`). What choosing a file or Manual in the window does to Gain
 (PLUG-119) is in [`gain_rules.hpp`](../../portable/gain_rules.hpp)
-([contract](plugin-contract.md#gain-from-the-window)). Also shared for
+([contract](plugin-contract.md#gain-from-the-window)). What a window says
+beside Match loudness, Width and Report filter's delay (EDGE-14, EDGE-26,
+EDGE-13) comes in the report from
+[`reverb_notes.hpp`](../../portable/reverb_notes.hpp). Also shared for
 PLUG-119: the words of an empty window (`WindowContent::start`), the notice
 of late blocks (`LateBlocks`, `late_message()`), and, in
 [`response_view.hpp`](../../portable/response_view.hpp), a decay's one
@@ -179,7 +182,7 @@ flowchart TD
 | Target | Sources | Links | Used by |
 | --- | --- | --- | --- |
 | `convolver_core` (`Convolver::core`, installed) | `engine.cpp`, `partitions.cpp`, the kernels, `attenuation.cpp`, the build's one FFT backend | The FFT library, threads | Everything below |
-| `convolver_host` (`Convolver::host`) | `host.cpp`, `host_processor.cpp`, `host_log.cpp`, `host_report.cpp`, `host_report_codec.cpp`, `host_report_text.cpp`, `gain_rules.cpp`, `output_settings.cpp`, `alignment.cpp`, `outputs_view.cpp`, `comparison_edit.cpp`, `comparison_view.cpp`, `figure_cache.cpp`, `filter_delay.cpp`, `state.cpp`, `recent_files.cpp`, `window_model.cpp` | core | Every plug-in, `convolver-preset`, the native host tests |
+| `convolver_host` (`Convolver::host`) | `host.cpp`, `host_processor.cpp`, `host_log.cpp`, `host_report.cpp`, `host_report_codec.cpp`, `host_report_text.cpp`, `gain_rules.cpp`, `reverb_notes.cpp`, `output_settings.cpp`, `alignment.cpp`, `outputs_view.cpp`, `comparison_edit.cpp`, `comparison_view.cpp`, `figure_cache.cpp`, `filter_delay.cpp`, `state.cpp`, `recent_files.cpp`, `window_model.cpp` | core | Every plug-in, `convolver-preset`, the native host tests |
 | `convolver_presets` | `presets.cpp` | host | `convolver-preset`, `convolver_chosen_file`, LV2, and tests |
 | `convolver_configuration_objects` and `convolver_configuration` | `config.cpp`, `config_parse.cpp`, `sound_files.cpp`, compiled once as objects (IO-20) | core | `Convolver::io` carries the objects inside itself; `convolver_configuration` is the same objects as a library for this build's own targets |
 | `convolver_io` (`Convolver::io`, installed when `CONVOLVER_BUILD_IO`) | `io.cpp`, `inspection.cpp` and the configuration objects | core; libsndfile, privately | The CLI, the Equalizer APO tool, LV2, the VST3 plug-in on Linux and Windows |

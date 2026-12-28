@@ -125,6 +125,25 @@ struct HostComparison {
     bool operator==(const HostComparison&) const = default;
 };
 
+// EDGE-14, EDGE-26 and EDGE-13: what the window says beside Match loudness,
+// Width and Report filter's delay (reverb_notes()).
+struct HostReverb {
+    // What Match loudness adds to the filter that plays, on or off; none when
+    // it has nothing to match.
+    std::optional<double> match_db;
+    // What it does to that filter, or would do; what follows for Gain, less
+    // prominent; and the first again for a window with one short line, empty
+    // while the setting is off.
+    std::string match, match_advice, match_brief;
+    // Why Width does nothing to what plays; empty where it applies.
+    std::string width_note;
+    // The filter's own delay, while the host is told it; otherwise, while
+    // Report filter delay is on, why not.
+    std::optional<double> delay_ms;
+    std::string delay_note;
+    bool operator==(const HostReverb&) const = default;
+};
+
 struct HostWindowFacts {
     // "Convolver 0.6.0, Audio Unit #2 in REAPER": which instance this is, in the
     // program that runs it (a host's separate plug-in process where it has one).
@@ -175,7 +194,8 @@ struct HostWindowFacts {
     std::string mix_note;
     // PLUG-50: for the window's Gain row in Estimated and Clip-safe: the
     // gain the mode plays, as its box writes it (gain_played()), and what
-    // that box cannot say, under the row (gain_note()). Both empty in Manual.
+    // that box cannot say, under the row (gain_note()). In Manual the first is
+    // empty, and the note says what Match loudness does first (EDGE-14).
     GainMode reported_gain_mode = GainMode::set; // Identifies the figure during a mode change.
     std::string gain_note, gain_played;
     // PLUG-55: the same gain as a number, for the dimmed Gain slider, so no
@@ -195,6 +215,7 @@ struct HostWindowFacts {
     HostOutputs speaker_settings;
     std::string outputs_note;
     HostComparison comparison;
+    HostReverb reverb;
     std::string log_path; // UTF-8; empty when there is none.
     // The two as one note, as the text report gives it ("Filter note").
     std::string filter_note() const {
