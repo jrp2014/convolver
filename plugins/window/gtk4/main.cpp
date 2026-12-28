@@ -295,13 +295,22 @@ void show_slider(Face& face, Row& row, const convolver::window::Slider& shown) {
         const std::string was = gtk_editable_get_text(box), now = valid(shown.text);
         if (now != was) {
             int from = 0, to = 0;
-            const bool all = gtk_editable_get_selection_bounds(box, &from, &to) &&
-                             to - from == g_utf8_strlen(was.c_str(), -1);
+            const int length = static_cast<int>(g_utf8_strlen(was.c_str(), -1));
+            const bool all =
+                gtk_editable_get_selection_bounds(box, &from, &to) && to - from == length;
             face.showing = true;
-            gtk_editable_set_text(box, now.c_str());
-            face.showing = false;
-            if (all)
+            if (all) {
+                // Put beside the old text, which goes last, so that something
+                // is selected all the time: GTK 4.6 takes a selection given
+                // up and taken again within a millisecond for a lost one, as
+                // for the name (VST3-55, below).
+                int end = length;
+                gtk_editable_insert_text(box, now.c_str(), -1, &end);
                 gtk_editable_select_region(box, 0, -1);
+                gtk_editable_delete_text(box, 0, length);
+            } else
+                gtk_editable_set_text(box, now.c_str());
+            face.showing = false;
         }
         row.typed = false;
     }
