@@ -20,6 +20,10 @@
 //   choose PID LABEL ITEM...  in the control named LABEL (a menu button or
 //                             a row of segments), the first ITEM it has
 //   press PID LABEL           the button named LABEL
+//   answer PID TEXT BUTTON    when a window of the program has TEXT in its
+//                             title or in a line of its text, the button
+//                             named BUTTON in that window; exits 3 when no
+//                             window has
 //   focus PID LABEL           puts the keys in the text box named LABEL and
 //                             selects its text
 //   value PID LABEL           the value of the element named LABEL
@@ -38,8 +42,9 @@
 // Reading and working another program needs the Accessibility permission,
 // window names and pictures the Screen Recording permission.
 // Exits 0 when the command did its work, 1 when it could not (the reason on
-// standard error), 2 for a wrong command line, 4 when a key was not pressed
-// because another program was in front.
+// standard error), 2 for a wrong command line, 3 when answer found no
+// window with its text, 4 when a key was not pressed because another
+// program was in front.
 
 import AppKit
 import ApplicationServices
@@ -386,6 +391,27 @@ case "press":
     let result = AXUIElementPerformAction(control, kAXPressAction as CFString)
     print("pressed \(describe(control)): \(result.rawValue)")
     exit(result == .success || result == .cannotComplete ? 0 : 1)
+
+case "answer":
+    // A question the program asks in a window of its own (a first start's,
+    // say): looked for once, and answered only in the window that asks it.
+    let (text, button) = (argument(2, "the question's words"), argument(3, "the button's name"))
+    for window in windows(process()) {
+        let all = walk([window]).map { $0.0 }
+        let asks = word(window, kAXTitleAttribute).contains(text) || all.contains {
+            word($0, kAXRoleAttribute) == "AXStaticText" && word($0, kAXValueAttribute).contains(text)
+        }
+        if !asks { continue }
+        guard let control = all.first(where: { word($0, kAXRoleAttribute) == "AXButton" && named($0, button) }) else {
+            fail("the window with \"\(text)\" has no button named \"\(button)\"")
+        }
+        let shown = describe(control)
+        AXUIElementSetMessagingTimeout(control, 3)
+        let result = AXUIElementPerformAction(control, kAXPressAction as CFString)
+        print("answered \"\(text)\" with \(shown): \(result.rawValue)")
+        exit(result == .success || result == .cannotComplete ? 0 : 1)
+    }
+    exit(3)
 
 case "focus":
     let pid = process()

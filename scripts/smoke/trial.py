@@ -87,6 +87,12 @@ VST_SETTINGS = 837 | 8192 | 32768
 WINDOW_SETTINGS = ('recent-filters.txt', 'response-view.txt')
 # window_tool's exit status when another program is in front: it sent no key.
 NOT_IN_FRONT = 4
+# window_tool's exit status when no window asks what `answer` was given.
+NOT_ASKED = 3
+# What REAPER asks on a first start with new settings, by words of the
+# question, and the answer that lets it go on to the script: asked which
+# sound device to use, it is left with none chosen.
+FIRST_START = (('You have not yet selected an audio device', 'No'),)
 # What the copy in Downloads may hold: an example is a few small files.
 COPY_FILES, COPY_BYTES = 32, 64 << 20
 
@@ -204,6 +210,9 @@ def private_profile(folder, settings=()):
 class Session:
     """One REAPER process running serve.lua, which does a command at a time."""
 
+    # Seconds between looks at what REAPER asks while it starts.
+    look = 3
+
     def __init__(self, reaper, folder, name='serve', arguments=('-new',), profile=None, *, started=True):
         self.folder = folder
         self.command = folder / f'{name}-command.txt'
@@ -248,10 +257,11 @@ class Session:
                 self.close(ask=False)
                 raise
 
-    def started(self, timeout=90):
-        """Waits for the script's first answer. The caller stops REAPER
-        (close) when this raises."""
-        self.wait(0, timeout)
+    def started(self, timeout=90, meanwhile=None):
+        """Waits for the script's first answer, calling `meanwhile` every
+        few seconds until it comes. The caller stops REAPER (close) when
+        this raises."""
+        self.wait(0, timeout, meanwhile)
 
     def last_start_message(self):
         try:
@@ -262,8 +272,9 @@ class Session:
             f'the last of its {len(lines)} start-up message(s): {lines[-1][:200]!r}' if lines else 'no start-up message'
         )
 
-    def wait(self, number, timeout):
+    def wait(self, number, timeout, meanwhile=None):
         end = time.monotonic() + timeout
+        look = time.monotonic() + self.look
         while time.monotonic() < end:
             try:
                 fields = self.answer.read_text(encoding='utf-8').rstrip('\n').split('\t')
@@ -276,6 +287,9 @@ class Session:
                 return values
             if self.process.poll() is not None:
                 raise StoppedError(f'REAPER exited (status {self.process.returncode}) before answering')
+            if meanwhile and time.monotonic() >= look:
+                meanwhile()
+                look = time.monotonic() + self.look
             time.sleep(0.05)
         raise StoppedError(f'no answer within {timeout} s: REAPER did not run the script, or stopped at a dialog')
 
@@ -592,6 +606,7 @@ class Trial:
         self.au_filter = Path(args.au_filter).resolve() if args.au_filter else None
         self.all_pictures = args.all_pictures
         self.reaper_settings = tuple(args.reaper_setting)
+        self.said = set()
         self.results = Results(self.folder / 'trial-results.tsv')
         self.cli = self.package / CLI if self.package else None
         self.session = None
@@ -1115,6 +1130,19 @@ class Trial:
             window.tree('not-started', 'no window has this title, so all of them')
         self.whole_screen('reaper-not-started')
 
+    def first_start(self):
+        """Answers what REAPER asks on a first start with new settings, in
+        the window that asks it and by its button, not by a key."""
+        if not self.window_tool:
+            return
+        for words, button in FIRST_START:
+            status, text = run([self.window_tool, 'answer', self.session.process.pid, words, button], timeout=30)
+            if status == 0:
+                self.results.add('reaper.first-start', 'info', f'REAPER asked: {text.strip()}')
+            elif status != NOT_ASKED and text not in self.said:
+                self.said.add(text)
+                self.results.add('reaper.first-start', 'info', f'could not look for "{words}": {text.strip()}')
+
     def in_reaper(self):
         results = self.results
         profile, bundle = private_profile(self.folder, self.reaper_settings)
@@ -1123,7 +1151,7 @@ class Trial:
             return
         self.session = Session(self.reaper, self.folder, profile=profile, started=False)
         try:
-            self.session.started()
+            self.session.started(meanwhile=self.first_start)
         except (RefusedError, StoppedError) as error:
             self.part('reaper.not-started', lambda reason=str(error): self.not_started(reason))
             self.session.close(ask=False)

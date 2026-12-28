@@ -161,46 +161,86 @@ jobs:
           echo "== a key for a program that cannot come to the front (status 4 expected)"
           sleep 30 &
           trial/tools/window_tool key $! escape || echo "status $?"
-      - name: A new REAPER profile, looked at while it starts
+      - name: A new REAPER profile and its sound device
         if: always() && github.event_name == 'workflow_dispatch'
         run: |
           TOOL="$RUNNER_TEMP/trial/tools/window_tool"
-          BARE="$RUNNER_TEMP/bare"
-          mkdir -p "$BARE/pictures"
-          : >"$BARE/reaper.ini"
-          echo 'reaper.Main_OnCommand(40004, 0)' >"$BARE/quit.lua"
           REAPER=/Applications/REAPER.app/Contents/MacOS/REAPER
-          "$REAPER" -cfgfile "$BARE/reaper.ini" -newinst -nosplash -splashlog "$BARE/start.log" -ignoreerrors -new \
-            "$BARE/quit.lua" >"$BARE/output.txt" 2>&1 &
-          pid=$!
-          for look in 1 2 3 4; do
-            sleep 15
+          ASKS="You have not yet selected an audio device"
+          # start NAME: REAPER with the settings in bare-NAME and a script that notes its sound device and quits.
+          start() {
+            B="$RUNNER_TEMP/bare-$1"
+            mkdir -p "$B/pictures"
+            touch "$B/reaper.ini"
+            {
+              echo "local f = io.open([[$B/device.txt]], 'w')"
+              echo "for _, k in ipairs({'MODE', 'IDENT_IN', 'IDENT_OUT', 'BSIZE', 'SRATE', 'BPS'}) do"
+              echo "  local ok, v = reaper.GetAudioDeviceInfo(k, '')"
+              echo "  f:write(k, '=', tostring(ok), ' ', tostring(v), string.char(10))"
+              echo "end"
+              echo "f:close()"
+              echo "reaper.Main_OnCommand(40004, 0)"
+            } >"$B/quit.lua"
+            "$REAPER" -cfgfile "$B/reaper.ini" -newinst -nosplash -splashlog "$B/start.log" -ignoreerrors -new \
+              "$B/quit.lua" >"$B/output.txt" 2>&1 &
+            pid=$!
+          }
+          # finish NAME: waits for REAPER to quit, then what the script noted and what REAPER wrote.
+          finish() {
+            for _ in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+            if kill -0 "$pid" 2>/dev/null; then
+              echo "REAPER ($1) was still running and is stopped"
+              "$TOOL" windows "$pid" || true
+              "$TOOL" tree "$pid" "no window has this title" | cut -c1-300 | sed -n 1,60p || true
+              screencapture -x "$B/pictures/screen-stuck.png" || true
+              kill "$pid" || true
+              sleep 2
+            fi
+            echo "== $1: the device the script saw"; cat "$B/device.txt" || true
+            echo "== $1: the last start-up messages"; tail -4 "$B/start.log" || true
+            echo "== $1: reaper.ini"; cat "$B/reaper.ini" || true
+          }
+          # Asked for a sound device, answered Yes, then OK in the settings REAPER opens.
+          start yes
+          for _ in $(seq 1 20); do
+            sleep 2
             kill -0 "$pid" 2>/dev/null || break
-            echo "== look $look: REAPER's windows"
-            "$TOOL" windows "$pid" || true
-            "$TOOL" tree "$pid" "no window has this title" | cut -c1-300 || true
-            screencapture -x "$BARE/pictures/screen-$look.png" || true
-            # Whatever REAPER asks when it is new: the button a person would press to go on.
-            for label in "Still Evaluating" OK Close Continue Later No Skip Cancel; do
-              if "$TOOL" press "$pid" "$label" 2>/dev/null; then echo "pressed $label"; break; fi
-            done
+            if "$TOOL" answer "$pid" "$ASKS" Yes; then
+              sleep 4
+              echo "== after Yes"
+              "$TOOL" windows "$pid" || true
+              "$TOOL" tree "$pid" Preferences | cut -c1-300 || true
+              screencapture -x "$B/pictures/screen-after-yes.png" || true
+              "$TOOL" answer "$pid" Preferences OK || echo "no OK pressed in a Preferences window: status $?"
+              sleep 3
+              screencapture -x "$B/pictures/screen-after-ok.png" || true
+              "$TOOL" windows "$pid" || true
+            fi
           done
-          for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
-          if kill -0 "$pid" 2>/dev/null; then echo "REAPER was still running and is stopped"; kill "$pid"; fi
-          sleep 2
-          echo "== start-up messages"; cat "$BARE/start.log" || true
-          echo "== output"; cat "$BARE/output.txt" || true
-          echo "== reaper.ini"; cat "$BARE/reaper.ini" || true
-          ls "$BARE"
-          log show --last 6m --style compact --predicate 'process == "tccd" AND eventMessage CONTAINS[c] "reaper"' |
-            cut -c1-300 | tail -20 || true
+          finish yes
+          # New settings again, holding only the lines about sound that the first run wrote.
+          mkdir -p "$RUNNER_TEMP/bare-seeded"
+          awk '/^\[/ || tolower($0) ~ /audio/' "$RUNNER_TEMP/bare-yes/reaper.ini" \
+            >"$RUNNER_TEMP/bare-seeded/reaper.ini" || true
+          echo "== seeded with"; cat "$RUNNER_TEMP/bare-seeded/reaper.ini"
+          start seeded
+          asked=no
+          for _ in $(seq 1 10); do
+            sleep 2
+            kill -0 "$pid" 2>/dev/null || break
+            if "$TOOL" answer "$pid" "$ASKS" No; then asked=yes; fi
+          done
+          echo "seeded: REAPER asked for a sound device: $asked"
+          finish seeded
       - name: Pictures
         if: always() && github.event_name == 'workflow_dispatch'
         run: |
           cd "$RUNNER_TEMP"
           mkdir -p all
           cp trial/results/pictures/*.png all/ 2>/dev/null || true
-          for picture in bare/pictures/*.png; do cp "$picture" "all/bare-$(basename "$picture")" || true; done
+          for picture in bare-*/pictures/*.png; do
+            cp "$picture" "all/$(basename "$(dirname "$(dirname "$picture")")")-$(basename "$picture")" || true
+          done
           for picture in all/*.png; do sips -Z 1100 "$picture" >/dev/null 2>&1 || true; done
           echo "== pictures begin"
           tar -cJf - all | base64 -b 120

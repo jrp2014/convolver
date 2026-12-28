@@ -39,8 +39,9 @@ SPEC.loader.exec_module(trial)
 # effect is switched off. Given -cfgfile, it lists the plug-ins in the
 # folder that reaper.ini names in a cache beside it, as REAPER does (and one
 # more with FAKE_REAPER_SCANS=more). FAKE_REAPER=exit quits before
-# answering and FAKE_REAPER=slow takes a minute to; FAKE_REAPER_HANGS and
-# FAKE_REAPER_DIES name a command at which it stops answering or exits.
+# answering, FAKE_REAPER=slow takes a minute to and FAKE_REAPER=asks waits
+# until the stand-in window tool has answered its question; FAKE_REAPER_HANGS
+# and FAKE_REAPER_DIES name a command at which it stops answering or exits.
 FAKE_REAPER = textwrap.dedent(
     r"""
     #!/usr/bin/env python3
@@ -49,6 +50,8 @@ FAKE_REAPER = textwrap.dedent(
         sys.exit(3)
     if os.environ.get('FAKE_REAPER') == 'slow':
         time.sleep(60)
+    while os.environ.get('FAKE_REAPER') == 'asks' and not os.path.exists(os.environ['FAKE_COUNTER'] + '.answered'):
+        time.sleep(0.05)
     text = open(sys.argv[-1], encoding='utf-8').read()
     config = dict(re.findall(r'^  (\w+) = "(.*)",$', text, re.MULTILINE))
     if '-cfgfile' in sys.argv:
@@ -171,7 +174,9 @@ FAKE_CLI = textwrap.dedent(
 # exit 4, as the tool does when another program is in front. A path that
 # holds FAKE_PAUSE_AT is noted in FAKE_COUNTER.paused and then takes a
 # minute to type. A path typed joins the list in FAKE_RECENT, as a filter
-# chosen in Convolver's window joins Recent Filters.
+# chosen in Convolver's window joins Recent Filters. "answer" finds no
+# question (exit 3), but for one with FAKE_REAPER=asks, whose answer it
+# notes in FAKE_COUNTER.answered.
 FAKE_WINDOW_TOOL = textwrap.dedent(
     """
     #!/usr/bin/env python3
@@ -217,6 +222,12 @@ FAKE_WINDOW_TOOL = textwrap.dedent(
             if sys.argv[3] == 'return':
                 open(os.environ['FAKE_COUNTER'] + '.gain', 'w').write(open(typed).read() + '.0')
             os.remove(typed)
+    elif command == 'answer':
+        answered = os.environ['FAKE_COUNTER'] + '.answered'
+        if os.environ.get('FAKE_REAPER') != 'asks' or os.path.exists(answered):
+            sys.exit(3)
+        open(answered, 'w').write(sys.argv[3] + ': ' + sys.argv[4])
+        print(f'answered "{sys.argv[3]}" with AXButton title="{sys.argv[4]}": 0')
     elif command == 'value':
         for name in ('.typed', '.gain'):
             if os.path.exists(os.environ['FAKE_COUNTER'] + name):
@@ -794,7 +805,9 @@ class Run(unittest.TestCase):
     def stopped_run(self, **environment):
         wait = trial.Session.wait
         quick = mock.patch.object(
-            trial.Session, 'wait', lambda session, number, timeout: wait(session, number, min(timeout, 1.5))
+            trial.Session,
+            'wait',
+            lambda session, number, timeout, meanwhile=None: wait(session, number, min(timeout, 1.5), meanwhile),
         )
         (self.base / 'Downloads').mkdir()
         with quick, mock.patch.dict(os.environ, environment):
@@ -885,6 +898,16 @@ class Run(unittest.TestCase):
         self.assertIn('REAPER wrote no start-up messages', results['reaper.started'][1])
         self.assertNotIn('rates.48000', results)
         self.assertEqual(results['au.keys.return-sets'][0], 'pass')
+
+    def test_what_reaper_asks_on_a_first_start_is_answered_in_its_own_window(self):
+        with mock.patch.object(trial.Session, 'look', 0.2), mock.patch.dict(os.environ, {'FAKE_REAPER': 'asks'}):
+            status, results = self.run_trial('--reaper', str(self.reaper), *self.mac_tools()[:2])
+        self.assertEqual(status, 0)
+        self.assertIn('answered "You have not yet selected an audio device" with', results['reaper.first-start'][1])
+        answered = pathlib.Path(os.environ['FAKE_COUNTER'] + '.answered').read_text(encoding='utf-8')
+        self.assertEqual(answered, 'You have not yet selected an audio device: No')
+        self.assertNotIn('reaper.started', results)
+        self.assertEqual(results['reaper.quit'][0], 'pass')
 
     def test_no_key_is_pressed_while_another_program_is_in_front(self):
         (self.base / 'Downloads').mkdir()
