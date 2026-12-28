@@ -128,10 +128,38 @@ git diff --name-only --diff-filter=ACMR "$(git merge-base origin/main HEAD)" -- 
 A header is analysed only through the sources that include it
 (`HeaderFilterRegex` in `.clang-tidy`), and the command above lists none for
 a change to a header alone, so a change to any header in `portable/` or
-`include/convolver/` needs the whole-set command.
+`include/convolver/` needs the whole-set command, and one in `plugins/` the
+plug-in command below.
 
-In a build with `-DCONVOLVER_BUILD_LV2=ON`, also run it on `plugins/lv2/plugin.cpp` (the
-[LV2 workflow](.github/workflows/lv2.yml) checks it). Match
+The plug-in sources that a Linux build compiles are analysed in the same
+way, from a build with their options on: the LV2 adapter
+(`-DCONVOLVER_BUILD_LV2=ON`; the [LV2 workflow](.github/workflows/lv2.yml)
+checks it), the VST3 adapter (`-DCONVOLVER_BUILD_VST3=ON`) and the Linux
+window, which is `plugins/window/` and the adapter's `editor_linux.cpp`
+(`-DCONVOLVER_BUILD_LINUX_WINDOW=ON` as well; without it the build compiles
+`editor_none.cpp` in its place). The
+[VST3 workflow](.github/workflows/vst3.yml) checks those two in its
+address-sanitizer jobs (CI-143). The command needs `jq`, and a build
+configured with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`, as the presets are.
+Without that option an LV2-only build writes no `compile_commands.json`,
+and a build with the VST3 SDK writes one that holds the adapters and
+leaves out `plugins/window/` and `portable/`, so the command would pass
+over those sources without a word:
+
+```sh
+mkdir -p build/once
+jq 'unique_by(.file)' build/compile_commands.json > build/once/compile_commands.json
+run-clang-tidy.py -quiet -p build/once "^$PWD/plugins/(vst3|lv2|window)/.+\.cpp$"
+```
+
+The first two lines keep one compile command for each source. A build
+with tests compiles the VST3 adapter a second time for them, from the same
+code with other compiler options, and clang-tidy analyses a source once
+for each of its commands: on a 4-core cloud session the adapter took 60 s
+that way and 35 s once, with the same result.
+
+The Windows and macOS windows and the Audio Unit are not analysed: only
+their own platforms compile them, and no job there runs clang-tidy. Match
 the analyzer to the compiler/SDK headers: older analyzers may not parse newer
 Apple SDKs. CI upgrades the standalone clang-tidy package before each analysis
 run and prints its version. Fix real diagnostics rather than adding blanket suppressions. These tools are development dependencies;
