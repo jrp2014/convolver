@@ -62,4 +62,6 @@
   the X server to say so, as the step for the keyboard after a dialog does,
   and requires at once that the host got no key. With the wait taken out
   and Qt 6.4, a Tab pressed at once went to the host in one run of two.
-  Not shown with Qt 6.2 itself, which no machine here has.
+  Not shown with Qt 6.2 itself, which no machine here has. The guide and
+  TODO's limitations table now state that a key pressed in that moment
+  goes to the host.

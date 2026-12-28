@@ -836,8 +836,11 @@ says what a filter does. The LV2 plug-in has no window.
   the window or restoring the project withdraws the question. When a preset
   lifts a mute or unticks the box, a notice says so until you press **OK**.
 - **Keyboard and screen readers.** Tab and Shift+Tab reach every control,
-  unless the host takes those keys for itself first. Each control has a
-  name for a screen reader. When a load you asked for in the window
+  unless the host takes those keys for itself first. When the file dialog
+  closes, the window takes the keyboard back about a tenth of a second
+  later (a little longer after the desktop's own dialog), once the desktop
+  has given it to the host: a key pressed in that moment goes to the host.
+  Each control has a name for a screen reader. When a load you asked for in the window
   finishes, Orca says the result once: "Loaded room.cfg.", or the problem
   as the window shows it ("Problem:" and what was refused, then what still
   plays, why, the fix and the cause; of a very long problem, the lines
