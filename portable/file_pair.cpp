@@ -102,7 +102,8 @@ std::vector<Number> numbers_in(std::string_view name) {
         double value = 0;
         for (; digit_at(i); ++i)
             value = std::min(value * 10 + (text[i] - '0'), 1e9);
-        const bool size = value == 16 || value == 24 || value == 32 || value == 64;
+        const bool size = (value == 16 || value == 24 || value == 32 || value == 64) &&
+                          !word(i, std::array{"khz", "hz", "k"});
         if (const auto type = size ? type_before(number.at) : std::nullopt) {
             number.at = *type;
             number.kind = Number::Kind::sample_size;

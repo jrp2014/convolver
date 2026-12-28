@@ -200,6 +200,7 @@ void names() {
              Rate{"Hall 44100 32 bit float", "Hall 32 bit float"},
              Rate{"Hall 32f", "Hall 32f"},
              Rate{"Hall 32", "Hall"},
+             Rate{"Hall S 32k", "Hall S"}, // But 32 kHz is.
              Rate{"Hall_44100_32", "Hall_32"},
              Rate{"Hall_32_44100", "Hall_32"},
              Rate{"Hall_44100_float32", "Hall_float32"},
