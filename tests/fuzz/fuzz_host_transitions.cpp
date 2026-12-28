@@ -119,7 +119,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     constexpr std::size_t blocks[] = {1, 17, 64, 256, 512};
     const std::size_t block = blocks[b.next() % std::size(blocks)];
     HostSettings settings;
-    settings.latency = host_latencies[b.next() % host_latencies.size()];
+    const auto timing = b.next();
+    settings.latency = host_latencies[timing % host_latencies.size()];
+    settings.report_filter_delay = timing >= 128; // EDGE-13
     const HostLayout host{48000, inputs, outputs};
 
     HostFilter accepted(8);
@@ -128,6 +130,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     // An empty instance plays its input, as an adapter starts one.
     processor.emplace(unfiltered_playback(host, false, true), block, settings);
     const auto install = [&](const HostPlayback& p) {
+        if (!processor->same_filter_delay(p)) { // EDGE-13: as HostInstance does.
+            processor.emplace(p, block, p.settings.value_or(settings));
+            return;
+        }
         if (!processor->keep(p))
             processor->replace(p);
     };
@@ -222,6 +228,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         processor->set_gain_db(settings.gain_db);
         processor->set_gain_mode(settings.gain_mode);
         processor->set_mix(settings.mix);
+        processor->set_match_loudness(settings.match_loudness);
+        processor->set_width(settings.width);
     };
 
     // EDGE-4: the slot asked for, whatever has a filter. A load is for slot 0.
@@ -304,10 +312,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             const auto v = b.next();
             settings.gain_db = min_gain_db + (max_gain_db - min_gain_db) * v / 255.0;
             settings.mix = b.next() / 255.0;
-            settings.gain_mode = static_cast<GainMode>(b.next() % gain_mode_count);
+            // EDGE-14, EDGE-26: from the same byte, so that the seeds read as
+            // before; below 3 both are at their defaults.
+            const auto mode = b.next();
+            settings.gain_mode = static_cast<GainMode>(mode % gain_mode_count);
+            settings.match_loudness = mode >= 128;
+            settings.width = (21 + mode / 3) % 43 / 21.0;
             processor->set_gain_db(settings.gain_db);
             processor->set_mix(settings.mix);
             processor->set_gain_mode(settings.gain_mode);
+            processor->set_match_loudness(settings.match_loudness);
+            processor->set_width(settings.width);
             break;
         }
         case 5:

@@ -162,6 +162,7 @@ bool run(const Run& run) {
                 break;
             case 3:
                 processor.set_gain_mode(a.below(2) ? GainMode::set : GainMode::no_clipping);
+                processor.set_width(static_cast<double>(a.below(201)) / 100.0);
                 break;
             default:
                 break;

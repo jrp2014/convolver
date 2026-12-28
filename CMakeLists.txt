@@ -334,7 +334,8 @@ if(CONVOLVER_BUILD_NATIVE)
         portable/comparison_edit.cpp portable/comparison_view.cpp
         portable/output_settings.cpp portable/alignment.cpp
         portable/recent_files.cpp portable/state.cpp portable/window_model.cpp portable/file_stamp.cpp
-        portable/outputs_view.cpp portable/response_view.cpp portable/gain_rules.cpp)
+        portable/outputs_view.cpp portable/response_view.cpp portable/gain_rules.cpp
+        portable/filter_delay.cpp)
     add_library(Convolver::host ALIAS convolver_host)
     set_target_properties(convolver_host PROPERTIES EXPORT_NAME host POSITION_INDEPENDENT_CODE ON)
     target_link_libraries(convolver_host PUBLIC Convolver::core)
@@ -691,6 +692,9 @@ if(CONVOLVER_BUILD_NATIVE)
         # PLUG-10: gain and mix.
         convolver_native_test(native.host_settings convolver_host_settings_tests
             SOURCES tests/native/host_settings_tests.cpp LIBRARIES Convolver::host)
+        # EDGE-14, EDGE-26, EDGE-13: Match loudness, Width and Report filter delay.
+        convolver_native_test(native.reverb_settings convolver_reverb_settings_tests
+            SOURCES tests/native/reverb_settings_tests.cpp LIBRARIES Convolver::host)
         # EDGE-4: a filter replaced during playback, without a hole in the sound.
         convolver_native_test(native.replacement convolver_replacement_tests
             SOURCES tests/native/replacement_tests.cpp LIBRARIES Convolver::host Threads::Threads)

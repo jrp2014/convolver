@@ -440,8 +440,9 @@ std::optional<double> figure_db(double peak) {
         return std::nullopt;
     return db;
 }
+constexpr int lowest_loudness_rate = 1000;
 // filter_gains() with the bound and the noise gain already found (HostFilter
-// has them). The estimate is absent, with estimate_failed set, when the
+// has them, so it is valid). The estimate is absent, with estimate_failed set, when the
 // noise peaks beyond the largest float; FFT-5: only a filter whose bound
 // does too, so it has no figure at all.
 FilterGains gains_for(const Configuration& c, double worst_peak, double noise_gain) {
@@ -457,6 +458,11 @@ FilterGains gains_for(const Configuration& c, double worst_peak, double noise_ga
         g.estimate_db.reset();
         g.estimate_failed = true;
     }
+    // EDGE-14: against as many inputs unfiltered. Loudness has no meaning at a
+    // rate whose band ends near 20 Hz.
+    if (plays_a_sound_file(c) && c.sample_rate >= lowest_loudness_rate)
+        if (const auto level = pink_level_db(c, true); level && std::isfinite(*level))
+            g.level_db = *level - channels_level_db(c.input_channels);
     return g;
 }
 } // namespace
@@ -464,6 +470,20 @@ FilterGains gains_for(const Configuration& c, double worst_peak, double noise_ga
 bool bound_far_above_music(double peak, double noise) noexcept {
     constexpr double far_above = 21;
     return noise > 0 && peak > 0 && 20 * std::log10(peak / noise) > far_above;
+}
+
+double match_loudness_db(const FilterGains& gains) noexcept {
+    return gains.level_db ? std::min(max_match_db, -*gains.level_db) : 0;
+}
+
+bool plays_a_sound_file(const Configuration& c) noexcept {
+    const auto undelayed = [&] {
+        for (const auto* delays : {&c.input_delays, &c.output_delays})
+            if (std::ranges::any_of(*delays, [](std::size_t d) { return d != 0; }))
+                return false;
+        return true;
+    };
+    return detail::read_as_is(c) || (true_stereo_routing(c) && undelayed());
 }
 
 FilterGains filter_gains(const Configuration& c) {
@@ -481,6 +501,8 @@ void HostFilter::AcceptedFilter::find_figures(std::size_t nonfinite_path) {
         silent = cached->silent;
         dry = cached->dry;
         gains = cached->gains;
+        file_level_db = gains.level_db;
+        delay = cached->delay;
         return;
     }
     // Validate first so an invalid filter is rejected before summing kernels.
@@ -491,7 +513,9 @@ void HostFilter::AcceptedFilter::find_figures(std::size_t nonfinite_path) {
     gains = gains_for(*filter, peak, sums.noise_gain);
     silent = detail::plays_silence(*filter); // PLUG-69: once per accepted filter.
     dry = own_dry(*filter, sums.own_inputs);
-    detail::cache_figures({identity, keyed}, {peak, tail, silent, dry, gains});
+    file_level_db = gains.level_db;
+    delay = filter_delay(*filter);
+    detail::cache_figures({identity, keyed}, {peak, tail, silent, dry, gains, delay});
 }
 
 // EDGE-3: one with one input and one output plays on each of the host's
@@ -858,8 +882,12 @@ HostFilter::figures_for(std::shared_ptr<const Configuration> filter) const {
                 if (!found && same(*f))
                     found = f;
     }
-    if (found)
-        return *found;
+    if (found) {
+        // EDGE-14: as a filter of its own, whatever it is in a list.
+        auto again = *found;
+        again.gains.level_db = again.file_level_db;
+        return again;
+    }
     AcceptedFilter accepted;
     accepted.filter = std::move(filter);
     accepted.identity = key.identity;
@@ -881,6 +909,9 @@ HostFilter::HeldFilter HostFilter::hold(std::shared_ptr<const Configuration> fil
             if (e.sound_file && !e.ambisonic && c.input_channels == 4 && detail::read_as_is(c))
                 f.true_stereo =
                     figures_for(std::make_shared<const Configuration>(detail::as_true_stereo(c)));
+            // EDGE-14: the list says which entries are .cfg files.
+            if (!e.sound_file)
+                f.as_read.gains.level_db.reset();
             held.entries.push_back(std::move(f));
         }
         // figures_for already hashed every tap. The list names the
@@ -968,7 +999,11 @@ void HostFilter::compare(HeldFilter& one, HeldFilter& other, HostBankHead& head,
         if (loudness.state != HostLoudness::State::not_measured)
             continue;
         // A filter as true stereo is as loud as it is as read.
-        const auto db = pink_level_db(*held->chosen.filter);
+        const auto& c = *held->chosen.filter;
+        const auto db =
+            held->chosen.file_level_db
+                ? std::optional(*held->chosen.file_level_db + channels_level_db(c.input_channels))
+                : pink_level_db(c, true);
         loudness = {db ? HostLoudness::State::measured : HostLoudness::State::silent,
                     db.value_or(0)};
     }
@@ -1007,6 +1042,13 @@ void HostFilter::compare(HeldFilter& one, HeldFilter& other, HostBankHead& head,
         (ms > 0 ? one : other).slot.delay_ms = std::abs(ms);
 }
 
+namespace {
+// EDGE-4: what Match timing's `ms` is in whole samples.
+std::size_t matched_frames(double ms, int rate) noexcept {
+    return static_cast<std::size_t>(std::llround(ms * rate / 1000));
+}
+} // namespace
+
 std::optional<double> HostFilter::partner_lag_ms() const noexcept {
     return partner_ ? lag_.ms : std::nullopt;
 }
@@ -1021,6 +1063,8 @@ std::array<HostSideLevel, 2> HostFilter::levels(const HostSettings& settings,
         auto& l = levels[i];
         l.gain_db =
             held->none() ? std::optional(0.) : applied_gain_db(settings, held->chosen.gains);
+        if (settings.match_loudness && !held->none())
+            l.loudness_match_db = match_loudness_db(held->chosen.gains);
         l.offset_db = held->slot.offset_db;
         l.level_db = level_db(*held, inputs);
     }
@@ -1052,9 +1096,38 @@ HostPlayback HostFilter::side(const HeldFilter& held, const HostBankHead& head,
     p.level_db = level_db(held, host.inputs);
     // Alone, a filter keeps the delay it was compared with.
     if (suits && (head.match_timing || !head.partner))
-        p.delay_frames =
-            static_cast<std::size_t>(std::llround(held.slot.delay_ms * host.sample_rate / 1000));
+        p.delay_frames = matched_frames(held.slot.delay_ms, host.sample_rate);
     return p;
+}
+
+FilterDelay HostFilter::delay_of(const HeldFilter& one, const HeldFilter* other,
+                                 const HostBankHead& head) noexcept {
+    // No filter, as a side, is as early as its input.
+    const auto side_delay = [&](const HeldFilter& held) {
+        auto d = held.none() ? FilterDelay{FilterDelay::Kind::shared, 0, 0} : held.chosen.delay;
+        // As side() delays it.
+        if (held.chosen.filter && (head.match_timing || !head.partner)) {
+            const auto late = matched_frames(held.slot.delay_ms, held.chosen.filter->sample_rate);
+            d.frames += d.kind == FilterDelay::Kind::shared ? late : 0;
+            d.loudest += late;
+        }
+        return d;
+    };
+    auto d = side_delay(one);
+    if (other) {
+        // Whichever has none says why.
+        const auto beside = side_delay(*other);
+        if (d.kind == FilterDelay::Kind::shared && beside.kind != d.kind)
+            d.kind = beside.kind;
+        else if (d.kind == FilterDelay::Kind::shared && beside.frames != d.frames)
+            d.kind = FilterDelay::Kind::filters_differ;
+    }
+    if (d.kind == FilterDelay::Kind::shared && one.chosen.filter &&
+        d.frames > matched_frames(max_slot_delay_ms, one.chosen.filter->sample_rate))
+        d.kind = FilterDelay::Kind::too_long;
+    if (d.kind != FilterDelay::Kind::shared)
+        d.frames = 0;
+    return d;
 }
 
 HostPlayback HostFilter::playback(const HeldFilter& one, bool one_suits, const HeldFilter* other,
@@ -1067,6 +1140,9 @@ HostPlayback HostFilter::playback(const HeldFilter& one, bool one_suits, const H
             std::make_shared<const HostPlayback>(side(*other, head, host, other->unsuited.empty()));
         p.match_levels = head.match_levels;
     }
+    // EDGE-13: one that does not suit the host plays nothing to line up.
+    const bool both = one_suits && (!other || other->unsuited.empty());
+    p.own_delay_frames = both ? delay_of(one, other, head).reported() : 0;
     return p;
 }
 
@@ -2052,7 +2128,8 @@ std::optional<double> applied_gain_db(const HostSettings& settings,
     case GainMode::set:
         break;
     }
-    return clamp_gain_db(settings.gain_db);
+    const double db = clamp_gain_db(settings.gain_db);
+    return settings.match_loudness ? db + match_loudness_db(gains) : db;
 }
 
 UnfilteredSound unfiltered_sound(const HostSettings& settings) {

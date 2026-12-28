@@ -885,6 +885,8 @@ the plan's Gain modes (12 November 2026); its meters follow later
   Not automatable. The load meter the archived
   [editor plan](../archive/plans/2026-10-24-plugin-editor.md#settings) puts
   beside it is for a later preview (PLUG-10).
+- **Match loudness, Width and Report filter delay** have
+  [their own section](#match-loudness-width-and-report-filter-delay).
 - **Saved form:** each format's own way. The Audio Unit's parameters are
   saved by `AUBase::SaveState` in `ClassInfo` ("data"); VST3 saves them in
   host state version 3, defaults included since PLUG-35 (VST3-4,
@@ -1060,6 +1062,57 @@ the plan's Gain modes (12 November 2026); its meters follow later
   from its own thread and a load preparing a filter must not hold it up;
   while another call holds the lock, it returns the value it last read
   ([calls that do not wait](#calls-that-do-not-wait-for-the-control-lock)).
+
+### Match loudness, Width and Report filter delay
+
+EDGE-14, EDGE-26 and EDGE-13 (jrp, 28 December 2026;
+[design](../project/plans/2026-12-28-loudness-width-and-delay.md)). Off, 100%
+and off are the defaults, at which every output sample is as it was before they
+existed. `native.reverb_settings` checks what follows on the shared code.
+
+**Match loudness** adds the filter's own figure to Gain in Manual:
+`match_loudness_db()`, which plays pink noise through the filter as loud as
+the same inputs unfiltered (`FilterGains::level_db`, from `pink_level_db()`),
+turning a filter up by 24 dB at most. The other Gain modes are left alone. It
+has a figure only for a sound file used directly: `plays_a_sound_file()` tells
+one by its routes, as a saved filter does not say where it came from, and a
+list's entry by its kind. A `.cfg` plays as it was designed. The figure is
+found once for an accepted filter and kept with its others. The gain that plays
+(`applied_gain_db()`) includes it, and so do the log, the report, the predicted
+peak and the gain reduction a host is given; the settings, and a level kept
+from a comparison (`into_gain()`), hold Gain without it. A file is not
+[turned to Auto](#gain-from-the-window) for being too loud when it is matched.
+
+**Width** acts on the filtered signal after Gain and before Mix. With the middle
+M = (L + R) / 2 and the side S = (L − R) / 2, below 100% S is multiplied by the
+width, and above it M is divided by it, so that no width raises an output's
+bound and Clip-safe holds. It needs two inputs, two outputs and a
+[dry signal](#bypass), which is how Convolver tells a stereo filter from a
+crossover, and is 100% for any other filter, for No filter and while **Never
+play unfiltered sound** is on (`no_width_reason()`). It ramps as Gain does.
+
+#### Report filter delay
+
+`filter_delay()` looks for one delay that every route of the filter has at every
+frequency: each response, with its channels' delays, mirrors about its middle,
+and all the middles come at the same time. What does not mirror may hold −40 dB
+of a route's energy, which a dithered 16-bit file meets and a minimum-phase
+filter does not by far. Half a sample is left out, and a delay beyond 2 seconds
+is not reported. For two filters compared, both must have the same delay once
+**Match timing** has delayed them (`HostFilter::delay()`).
+`no_filter_delay_reason()` says why there is none.
+
+While it is on, `HostProcessor` delays the dry signal by that much beside the
+Latency, for Mix and Bypass, and an adapter tells its host
+`reported_latency_frames()`, the two together. `latency_frames()` stays the
+Latency chosen. As the length of the dry signal's delay cannot change while a
+processor plays, a filter with another delay, or the setting itself when there is
+a delay to add or take away, needs a new processor, with the same pause as a new
+Latency: `HostProcessor::same_filter_delay()` says when,
+`HostInstance::install()` and `edit_comparison()` build it with the filter they
+accept, and `HostInstance::change_latency()` builds it for the setting. A filter
+with the same delay crossfades in as any other. The speakers' delays
+([output settings](#output-settings)) are not reported.
 
 ### Gain from the window
 

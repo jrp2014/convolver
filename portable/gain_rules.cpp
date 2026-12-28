@@ -32,12 +32,24 @@ const char* short_name(GainMode mode) noexcept {
 }
 } // namespace
 
-std::optional<double> too_loud_db(const HostSettings& s,
-                                  const std::optional<double>& estimate_db) noexcept {
-    if (s.gain_mode != GainMode::set || !same_gain(s.gain_db, 0) || !estimate_db ||
-        !(*estimate_db < -loud_file_db))
+std::optional<double> too_loud_db(const HostSettings& s, const FilterGains& gains) noexcept {
+    if (s.gain_mode != GainMode::set || !same_gain(s.gain_db, 0) || !gains.estimate_db ||
+        !(*gains.estimate_db < -loud_file_db) || (s.match_loudness && gains.level_db))
         return std::nullopt;
-    return -*estimate_db;
+    return -*gains.estimate_db;
+}
+
+HostSettings with_match_loudness(HostSettings s, const FilterGains& gains, bool on) noexcept {
+    if (on == s.match_loudness)
+        return s;
+    s.match_loudness = on;
+    if (on) {
+        s.gain_mode = GainMode::set;
+        s.gain_db = 0;
+    } else if (s.gain_mode == GainMode::set) {
+        s.gain_db = std::clamp(s.gain_db + match_loudness_db(gains), min_gain_db, max_gain_db);
+    }
+    return s;
 }
 
 std::string too_loud_note(double db) {

@@ -150,7 +150,10 @@ std::optional<HostSettings> into_gain(double& own_offset_db, const HostSideLevel
     own_offset_db = 0;
     if (offset_db == 0)
         return std::nullopt;
-    const auto total = level.gain_db ? std::optional(*level.gain_db + offset_db) : std::nullopt;
+    // EDGE-14: Match loudness goes on adding its part.
+    const auto total = level.gain_db
+                           ? std::optional(*level.gain_db + offset_db - level.loudness_match_db)
+                           : std::nullopt;
     if (!total || *total < min_gain_db || *total > max_gain_db) {
         own_offset_db = offset_db;
         return std::nullopt;
@@ -324,12 +327,14 @@ std::optional<double> manual_takeover_db(const HostFilter& filter, const HostSet
         const auto heard = *levels[0].level_db + *levels[0].total_db();
         std::optional<double> quietest;
         for (std::size_t i = 0; i < 2; ++i)
-            if (const auto own = *levels[i].level_db + levels[i].offset_db;
+            if (const auto own =
+                    *levels[i].level_db + levels[i].offset_db + levels[i].loudness_match_db;
                 !none[i] && (!quietest || own < *quietest))
                 quietest = own;
         if (quietest)
             return heard - *quietest;
     }
-    return none[0] ? levels[1].gain_db : levels[0].gain_db;
+    const auto& plays = levels[none[0] ? 1 : 0];
+    return plays.gain_db ? std::optional(*plays.gain_db - plays.loudness_match_db) : std::nullopt;
 }
 } // namespace convolver

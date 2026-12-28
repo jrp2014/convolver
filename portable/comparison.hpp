@@ -11,8 +11,9 @@ namespace convolver {
 // The loudness of uncorrelated pink noise on every input, K-weighted from
 // 20 Hz to 20 kHz and summed over the outputs, relative to the same noise on
 // one channel. Nothing for a filter more than 100 dB below it, which has no
-// level to match.
-std::optional<double> pink_level_db(const Configuration&);
+// level to match. `validated` when validate_configuration() has passed it, so
+// its samples are not read again to check them (PERF-84).
+std::optional<double> pink_level_db(const Configuration&, bool validated = false);
 
 // What a filter with one input and one output adds to that when it plays on
 // each of `channels`, and the whole figure of No filter.

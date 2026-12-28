@@ -1,6 +1,15 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # EDGE-14
 
+## Added
+
+- **Match loudness** plays a reverb as loud as the sound going in, whatever
+  level its file was made at, with Gain on top. It acts on sound files used
+  directly; a `.cfg` plays as it was designed. A project or preset saved with
+  it, or with Width or Report filter delay, does not open in the VST3 plug-in
+  of 1.5.0 or earlier, and in the Audio Unit and LV2 plug-ins of those versions
+  the reverb plays at its full level.
+
 ## Decisions: Configuration and sound
 
 - **28 December 2026.** Match loudness, Width and Report filter delay

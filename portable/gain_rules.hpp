@@ -21,11 +21,16 @@ namespace convolver {
 inline constexpr double loud_file_db = 12;
 // How far above the level Auto (Estimated) plays it at a chosen file would
 // play under `s`, in decibels, when Convolver turns Gain mode to Estimated
-// for it: Gain mode is Manual, Gain is 0 dB and `estimate_db`, the filter's
-// FilterGains::estimate_db, is below -loud_file_db. Otherwise nothing.
-std::optional<double> too_loud_db(const HostSettings& s,
-                                  const std::optional<double>& estimate_db) noexcept;
-// The note under Gain once it has: "Set to Auto: this filter would play about
+// for it: Gain mode is Manual, Gain is 0 dB and the filter's
+// FilterGains::estimate_db is below -loud_file_db. Otherwise nothing, as for a
+// file that Match loudness turns down already (EDGE-14).
+std::optional<double> too_loud_db(const HostSettings& s, const FilterGains&) noexcept;
+// EDGE-14: `s` as ticking or clearing Match loudness in the window leaves it.
+// Ticked, a filter plays as loud as its input: Gain mode is Manual and Gain
+// 0 dB. Cleared in Manual, what it added goes into Gain, within its range, so
+// that the filter with these figures plays on at the level heard.
+HostSettings with_match_loudness(HostSettings s, const FilterGains&, bool on) noexcept;
+// The note under Gain once PLUG-119 has: "Set to Auto: this filter would play about
 // 36 dB too loud at 0 dB."
 std::string too_loud_note(double db);
 // The Convolver log's line for the same.

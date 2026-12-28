@@ -897,7 +897,7 @@ void apply_latency(Instance& p) noexcept {
     auto settings = p.settings();
     settings.latency = frames;
     const auto change = change_latency(p.filter, p.layout, p.max_block, settings,
-                                       p.bypass.load(std::memory_order_relaxed), before, nullptr,
+                                       p.bypass.load(std::memory_order_relaxed), *p.host(), nullptr,
                                        [&p](std::unique_ptr<HostProcessor> next) noexcept {
                                            pause_at(p, WorkerPoint::latency_built);
                                            p.stage(std::move(next));

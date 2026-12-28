@@ -75,8 +75,9 @@ double k_power(double c) {
 }
 } // namespace
 
-std::optional<double> pink_level_db(const Configuration& c) {
-    validate_configuration(c);
+std::optional<double> pink_level_db(const Configuration& c, bool validated) {
+    if (!validated)
+        validate_configuration(c);
     if (c.sample_rate <= 40)
         throw std::invalid_argument("No usable band above 20 Hz");
     // At most 1 Hz spacing for short filters. Use a common grid so a

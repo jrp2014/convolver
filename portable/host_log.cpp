@@ -386,9 +386,7 @@ std::string accepted_line(const HostFilter& filter, const std::optional<HostLayo
         return "The filters compared were changed in Convolver's window." +
                (settings_applied
                     ? " Settings now: " +
-                          settings_words(settings, dry_signal_rule(filter, known.value_or(current)),
-                                         filter.filter() ? &filter.gains() : nullptr) +
-                          "."
+                          settings_words(settings, filter, known.value_or(current)) + "."
                     : std::string()) +
                (filter.filter() ? comparison_sentence(filter)
                                 : std::string(" No filter was kept, so the input plays.")) +
@@ -403,9 +401,7 @@ std::string accepted_line(const HostFilter& filter, const std::optional<HostLayo
         line += (filter.accepted().aligned              ? " Settings now: "
                  : kind == HostRequestKind::chosen_file ? " Settings from the preset: "
                                                         : " Restored settings: ") +
-                settings_words(settings, dry_signal_rule(filter, known.value_or(current)),
-                               filter.filter() ? &filter.gains() : nullptr) +
-                ".";
+                settings_words(settings, filter, known.value_or(current)) + ".";
     line += comparison_sentence(filter);
     // EDGE-20: what the load did to the output settings, then what they are.
     if (const auto& note = filter.outputs_load_note(); !note.empty())
@@ -516,10 +512,15 @@ std::string figure_text(double db) {
 } // namespace
 
 std::string gain_words(const HostSettings& s, const FilterGains* gains) {
-    if (s.gain_mode == GainMode::set)
+    if (s.gain_mode == GainMode::set) {
         // ROBUST-14: the gain that plays; a host's NaN plays as 0 dB.
-        return "gain " + setting_text(detail::clamp_gain_db(s.gain_db), min_gain_db, max_gain_db) +
-               " dB";
+        const auto set = setting_text(detail::clamp_gain_db(s.gain_db), min_gain_db, max_gain_db);
+        const double match = s.match_loudness && gains ? match_loudness_db(*gains) : 0;
+        if (match == 0)
+            return "gain " + set + " dB";
+        return "gain " + figure_text(*applied_gain_db(s, *gains)) + " (" + set + " dB, and " +
+               figure_text(match) + " from Match loudness)";
+    }
     const std::string mode = gain_mode_name(s.gain_mode);
     if (!gains)
         return "gain by " + mode;
@@ -534,7 +535,8 @@ std::string gain_words(const HostSettings& s, const FilterGains* gains) {
 std::string gain_mode_line(const HostSettings& s, const FilterGains& gains, bool has_filter) {
     auto line = std::string("Gain mode set to ") + gain_mode_name(s.gain_mode);
     if (s.gain_mode == GainMode::set)
-        line += ": " + gain_words(s, &gains) + ", the Gain setting.";
+        line += ": " + gain_words(s, &gains) +
+                (s.match_loudness && match_loudness_db(gains) != 0 ? "." : ", the Gain setting.");
     else if (!has_filter)
         line += ". No filter is loaded; each filter gets its own gain when it loads.";
     else
@@ -561,16 +563,65 @@ GainModeChange change_gain_mode(const HostFilter& filter, const HostSettings& ch
     return change;
 }
 
-std::string latency_changed_line(std::size_t before, std::size_t after) {
-    return "Latency changed from " + std::to_string(before) + " to " + std::to_string(after) +
-           " frames; the sound paused briefly while the filter engine restarted.";
+HostTiming timing_of(const HostProcessor& p) noexcept {
+    return {p.latency_frames(), p.filter_delay_frames()};
+}
+
+std::string latency_changed_line(const HostTiming& before, const HostTiming& after) {
+    const auto frames = [](std::size_t n) { return std::to_string(n) + " frames"; };
+    std::string line;
+    if (before.latency != after.latency)
+        line = "Latency changed from " + std::to_string(before.latency) + " to " +
+               frames(after.latency);
+    const auto was = before.filter_delay, now = after.filter_delay;
+    if (was != now) {
+        line += line.empty() ? "The" : ", and the";
+        line += was && now ? " filter delay reported to the host changed from " +
+                                 std::to_string(was) + " to " + frames(now)
+                           : " filter's own delay, " + frames(now ? now : was) +
+                                 (now ? ", is now reported to the host"
+                                      : ", is no longer reported to the host");
+    }
+    return line + "; the sound paused briefly while the filter engine restarted.";
+}
+
+std::string no_filter_delay_reason(const FilterDelay& delay) {
+    switch (delay.kind) {
+    case FilterDelay::Kind::no_filter:
+        return "no filter plays";
+    case FilterDelay::Kind::uneven:
+        return "it is not the same at every frequency";
+    case FilterDelay::Kind::routes_differ:
+        return "it is not the same on every output";
+    case FilterDelay::Kind::filters_differ:
+        return "the two filters compared do not have the same one";
+    case FilterDelay::Kind::too_long:
+        return "it is longer than " + setting_text(max_slot_delay_ms / 1000, 0, 1e9) + " seconds";
+    case FilterDelay::Kind::shared:
+        break;
+    }
+    return {};
+}
+
+std::string report_filter_delay_line(const HostFilter& filter, bool on) {
+    if (!on)
+        return "Report filter delay turned off.";
+    const auto delay = filter.delay();
+    if (const auto why = no_filter_delay_reason(delay); !why.empty())
+        return "Report filter delay turned on. The filter's own delay is not reported: " + why +
+               ".";
+    return delay.frames ? "Report filter delay turned on. The filter's own delay is " +
+                              std::to_string(delay.frames) + " frames."
+                        : "Report filter delay turned on. The filter has no delay of its own.";
 }
 
 LatencyChange change_latency(HostFilter& filter, const HostLayout& host, std::size_t max_frames,
-                             const HostSettings& chosen, bool bypassed, std::size_t before,
-                             void (*prepare)(), ProcessorOffer offer,
+                             const HostSettings& chosen, bool bypassed,
+                             const HostProcessor& playing, void (*prepare)(), ProcessorOffer offer,
                              const void* context) noexcept {
     LatencyChange change;
+    const auto before = timing_of(playing); // Freed once the new one plays.
+    auto after = before;
     std::string why;
     try {
         if (prepare)
@@ -578,7 +629,9 @@ LatencyChange change_latency(HostFilter& filter, const HostLayout& host, std::si
         // Nothing after start() can fail. The audio side plays the new
         // processor from its next call; the one it replaces is freed once
         // the audio side has let it go.
-        offer(context, filter.start(host, max_frames, chosen, bypassed));
+        auto next = filter.start(host, max_frames, chosen, bypassed);
+        after = timing_of(*next);
+        offer(context, std::move(next));
         change.changed = true;
     } catch (const std::exception& e) {
         try {
@@ -591,12 +644,18 @@ LatencyChange change_latency(HostFilter& filter, const HostLayout& host, std::si
     // window's report says the chosen one is not in use.
     change.problem = !change.changed;
     try { // Best effort: out of memory for the line changes nothing else.
-        const auto frames = chosen.latency;
-        change.line = change.changed ? latency_changed_line(before, frames)
-                                     : "Latency " + std::to_string(frames) +
-                                           " frames could not be applied, so the plug-in keeps " +
-                                           std::to_string(before) + " frames" +
-                                           (why.empty() ? std::string(".") : ": " + why);
+        if (change.changed)
+            change.line = after == before
+                              ? report_filter_delay_line(filter, chosen.report_filter_delay)
+                              : latency_changed_line(before, after);
+        else
+            change.line = (chosen.latency == before.latency
+                               ? "Report filter delay could not be applied, so the plug-in goes "
+                                 "on as it was"
+                               : "Latency " + std::to_string(chosen.latency) +
+                                     " frames could not be applied, so the plug-in keeps " +
+                                     std::to_string(before.latency) + " frames") +
+                          (why.empty() ? std::string(".") : ": " + why);
     } catch (...) {
     }
     return change;
@@ -657,6 +716,36 @@ std::string settings_words(const HostSettings& s, HostDrySignal dry, const Filte
                latency;
     return gain + ", mix " + setting_text(100 * detail::clamp_mix(s.mix), 0, 100) + "% wet" +
            latency;
+}
+
+std::string no_width_reason(const HostFilter& filter, const std::optional<HostLayout>& host) {
+    const auto& c = filter.filter();
+    if (!c || filter.slot().kind == HostSlotHead::Kind::no_filter)
+        return {};
+    if (const auto dry = dry_signal_rule(filter, host); dry != HostDrySignal::present)
+        return no_dry_reason(dry);
+    const bool each = host && plays_on_each_channel(*c, *host);
+    return (each ? host->inputs : c->input_channels) == 2 ? std::string()
+                                                          : "it is for two channels";
+}
+
+std::string settings_words(const HostSettings& s, const HostFilter& filter,
+                           const std::optional<HostLayout>& host) {
+    auto words = settings_words(s, dry_signal_rule(filter, host),
+                                filter.filter() ? &filter.gains() : nullptr);
+    if (const double width = detail::clamp_width(s.width); width != 1) {
+        words += ", width " + setting_text(100 * width, 0, 100 * max_width) + "%";
+        if (const auto why = no_width_reason(filter, host); !why.empty())
+            words += " (no effect: " + why + ")";
+    }
+    if (s.report_filter_delay) {
+        const auto delay = filter.delay();
+        const auto why = no_filter_delay_reason(delay);
+        words += why.empty() ? ", filter delay of " + std::to_string(delay.frames) +
+                                   " frames reported to the host"
+                             : ", filter delay not reported (" + why + ")";
+    }
+    return words;
 }
 
 std::string bypass_sentence(bool host_known, bool dry) {
@@ -726,10 +815,7 @@ std::string started_line(const HostFilter& filter, const HostLayout& host, std::
                 ", blocks of up to " + std::to_string(max_frames) + " frames. " +
                 playing_words(filter, host, settings ? *settings : HostSettings{}, bypassed);
     if (settings)
-        line += " Settings: " +
-                settings_words(*settings, dry_signal_rule(filter, host),
-                               filter.filter() ? &filter.gains() : nullptr) +
-                ".";
+        line += " Settings: " + settings_words(*settings, filter, host) + ".";
     return line + comparison_sentence(filter) +
            detail::outputs_sentences(filter.outputs(), host.sample_rate);
 }
