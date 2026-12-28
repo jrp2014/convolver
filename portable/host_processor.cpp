@@ -410,6 +410,8 @@ struct HostProcessor::Impl {
     // Control side: the slot each place stands for (HostPlayback::slot), three
     // bits a place, so that a filter given another slot plays on where it is.
     std::atomic<std::uint32_t> slot_map{076543210};
+    // HostProcessor::set_match_levels(). Here to keep the padding low.
+    std::atomic<bool> matching{false};
     static std::size_t slot_in(std::uint32_t map, std::size_t place) noexcept {
         return map >> 3 * place & 7;
     }
@@ -432,8 +434,6 @@ struct HostProcessor::Impl {
     // Odd while the control side holds what it took back from `pending`
     // (take_back()), until the rest of it is pending again.
     std::atomic<std::uint64_t> handing{0};
-    // HostProcessor::set_match_levels().
-    std::atomic<bool> matching{false};
     // Control side: the filter each place was given last. Only the control
     // side publishes and removes, and a filter is retired only after one of
     // the two, so these are alive for update_gains().

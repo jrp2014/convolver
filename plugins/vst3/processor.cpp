@@ -170,6 +170,12 @@ std::uint32_t filter_slot(ParamValue v) noexcept {
 ParamValue normalized_slot(std::uint32_t slot) noexcept {
     return std::min<ParamValue>(slot, max_bank_slots - 1) / (max_bank_slots - 1);
 }
+double width(ParamValue v) noexcept {
+    return std::isnan(v) ? 1 : std::clamp(v, 0.0, 1.0) * max_width;
+}
+ParamValue normalized_width(double width) noexcept {
+    return std::isnan(width) ? 1 / max_width : std::clamp(width, 0.0, max_width) / max_width;
+}
 double gain_reduction_db(const HostFilter& filter, bool running,
                          const std::optional<HostLayout>& host, const HostSettings& settings,
                          bool bypassed) noexcept {
@@ -341,10 +347,23 @@ uint32 PLUGIN_API Processor::getTailSamples() {
 void Processor::publish_timing() noexcept {
     const auto* const p = host();
     tail_.store(published_tail(p, core_.filter)); // PLUG-71: as the Audio Unit publishes it.
-    active_latency_.store(p ? p->latency_frames() : inactive);
+    std::size_t delay = 0;
+    try {
+        if (!p && report_filter_delay_.load())
+            delay = core_.filter.delay().reported();
+    } catch (...) { // Out of memory: the next start tells the host.
+    }
+    idle_delay_.store(delay);
+    active_latency_.store(p ? p->reported_latency_frames() : inactive);
 }
 HostSettings Processor::settings() const noexcept {
-    return {gain_db_.load(), mix_.load(), latency_.load(), gain_mode_.load()};
+    return {.gain_db = gain_db_.load(),
+            .mix = mix_.load(),
+            .latency = latency_.load(),
+            .gain_mode = gain_mode_.load(),
+            .match_loudness = match_loudness_.load(),
+            .width = width_.load(),
+            .report_filter_delay = report_filter_delay_.load()};
 }
 tresult PLUGIN_API Processor::canProcessSampleSize(int32 size) {
     return size == kSample32 || size == kSample64 ? kResultOk : kResultFalse;
@@ -659,7 +678,21 @@ PairView Processor::view_locked(std::uint64_t report_shown) {
 void Processor::chosen_latency(std::size_t frames) {
     {
         const Locked lock(*this);
-        choose_latency(frames);
+        choose_timing(frames, report_filter_delay_.load());
+    }
+    core_.write_log();
+}
+void Processor::chosen_report_filter_delay(bool on) {
+    {
+        const Locked lock(*this);
+        choose_timing(latency_.load(), on);
+    }
+    core_.write_log();
+}
+void Processor::chosen_match_loudness(bool on) {
+    {
+        const Locked lock(*this);
+        choose_level(gain_mode_.load(), on);
     }
     core_.write_log();
 }
@@ -675,12 +708,14 @@ bool Processor::chosen_manual_gain(const TakenGain& taken) {
         const Locked lock(*this);
         if (restored_at_.load() != taken.restored_at)
             return false;
-        // Gain first: segment() reads the mode first, so a block that plays
-        // Manual plays this Gain, or the host's newer one.
-        double earlier = taken.earlier_db;
-        gain_db_.compare_exchange_strong(earlier,
-                                         std::clamp(taken.gain_db, min_gain_db, max_gain_db));
-        choose_gain_mode(GainMode::set);
+        // Together: a block that plays Manual, and Match loudness as chosen,
+        // plays this Gain, or the host's newer one.
+        change_level([&]() noexcept {
+            double earlier = taken.earlier_db;
+            gain_db_.compare_exchange_strong(earlier,
+                                             std::clamp(taken.gain_db, min_gain_db, max_gain_db));
+            choose_level(GainMode::set, taken.match_loudness);
+        });
     }
     core_.write_log();
     return true;
@@ -715,7 +750,12 @@ ComparisonAnswer Processor::edit_comparison(const ComparisonEdit& edit, double g
         const auto mode_before = gain_mode_.load();
         auto now = settings();
         now.gain_db = gain_db;
-        auto done = core_.edit_comparison(edit, now, bypass_.load(), layout());
+        auto done = core_.edit_comparison(edit, now, bypass_.load(), layout(), restart_with(),
+                                          [this](std::unique_ptr<HostProcessor> built,
+                                                 const HostInstance::Installed& accepted) noexcept {
+                                              take(accepted);
+                                              play_next(std::move(built));
+                                          });
         answer.refused = std::move(done.refused);
         if (const auto& installed = done.installed) {
             settle(*installed, mode_before);
@@ -817,35 +857,52 @@ void Processor::explain_faults() {
 // the audio thread, as an activation builds it; process() switches to it at
 // its next block, which starts empty, so the sound pauses briefly, as in the
 // Audio Unit (apply_latency()).
-void Processor::choose_latency(std::size_t frames) noexcept {
+void Processor::choose_timing(std::size_t frames, bool report) noexcept {
     // VST3-32 (pre-1.0 review of 0.19.21): the same Latency again, from a
     // restored state, retries one whose processor could not be built, as
     // the Audio Unit does; while nothing plays it, the next activation
     // builds it anyway.
-    if (latency_.exchange(frames) == frames &&
-        (!host() || host()->latency_frames() == frames || !core_.settling.last_start()))
-        return;
-    if (!host() || !core_.settling.last_start() || host()->latency_frames() == frames) {
-        core_.lines.add([&] { return "Latency set to " + std::to_string(frames) + " frames."; },
-                        false);
+    const bool same_latency = latency_.exchange(frames) == frames;
+    const bool same_report = report_filter_delay_.exchange(report) == report;
+    if (!host() || !core_.settling.last_start() || core_.keeps_timing(settings())) {
+        if (!same_latency)
+            core_.lines.add([&] { return "Latency set to " + std::to_string(frames) + " frames."; },
+                            false);
+        if (!same_report)
+            core_.lines.add([&] { return report_filter_delay_line(core_.filter, report); }, false);
+        publish_timing();
         return;
     }
     observe_faults(); // Before the processor that counted them goes.
     // PLUG-71: the same change in every format. process() plays the new
     // processor from its next block.
-    core_.change_latency(static_cast<std::size_t>(processSetup.maxSamplesPerBlock), settings(),
-                         bypass_.load(), latency_preparation_for_tests,
-                         [this](std::unique_ptr<HostProcessor> next) noexcept {
-                             core_.playing.offer(std::move(next));
-                             publish_timing();
-                         });
+    core_.change_latency(
+        static_cast<std::size_t>(processSetup.maxSamplesPerBlock), settings(), bypass_.load(),
+        latency_preparation_for_tests,
+        [this](std::unique_ptr<HostProcessor> next) noexcept { play_next(std::move(next)); });
+}
+void Processor::play_next(std::unique_ptr<HostProcessor> next) noexcept {
+    core_.playing.offer(std::move(next));
+    publish_timing(); // The new latency at once.
+}
+HostInstance::Restart Processor::restart_with() const noexcept {
+    return {.max_frames = static_cast<std::size_t>(processSetup.maxSamplesPerBlock),
+            .bypassed = bypass_.load(),
+            .prepare = latency_preparation_for_tests,
+            .settings = settings()};
 }
 void Processor::choose_gain_mode(GainMode mode) noexcept {
-    if (gain_mode_.exchange(mode) == mode)
-        return;
-    // Played from the next audio call, with the figure found when the
+    choose_level(mode, match_loudness_.load());
+}
+void Processor::choose_level(GainMode mode, bool match) noexcept {
+    const bool same_mode = gain_mode_.exchange(mode) == mode;
+    const bool same_match = match_loudness_.exchange(match) == match;
+    // Played from the next audio call, with the figures found when the
     // filter was accepted.
-    core_.change_gain_mode(settings());
+    if (!same_mode)
+        core_.change_gain_mode(settings());
+    else if (!same_match)
+        core_.change_match_loudness(settings());
 }
 tresult PLUGIN_API Processor::setProcessing(TBool state) {
     // Hosts may call this on the audio thread or another one, even while
@@ -926,15 +983,11 @@ HostInstance::Installed Processor::install(HostState next, const HostRequest& re
     // once; the settings are in place before process() can play it.
     const auto mode_before = gain_mode_.load();
     auto installed = core_.install(
-        std::move(next), request, now,
-        {.max_frames = static_cast<std::size_t>(processSetup.maxSamplesPerBlock),
-         .bypassed = bypass_.load(),
-         .prepare = latency_preparation_for_tests},
+        std::move(next), request, now, restart_with(),
         [this](std::unique_ptr<HostProcessor> built,
                const HostInstance::Installed& accepted) noexcept {
             take(accepted);
-            core_.playing.offer(std::move(built));
-            publish_timing(); // As choose_latency() does: the new latency at once.
+            play_next(std::move(built));
             if (const auto hook = offered_for_tests)
                 hook();
         },
@@ -962,8 +1015,8 @@ void Processor::settle(const HostInstance::Installed& installed, GainMode mode_b
                                           core_.filter.filter() != nullptr);
                 },
                 false);
-        if (!installed.restarted) // Restarted: plays already, and logged.
-            choose_latency(saved->latency);
+        // Restarted: these play already, and nothing changes.
+        choose_timing(saved->latency, saved->report_filter_delay);
     }
 }
 void Processor::take(const HostInstance::Installed& installed) noexcept {
@@ -973,12 +1026,18 @@ void Processor::take(const HostInstance::Installed& installed) noexcept {
         shown_bypass_.store(*change.bypass);
     }
     if (const auto& saved = change.settings) {
-        gain_db_.store(saved->gain_db);
+        change_level([&]() noexcept {
+            gain_db_.store(saved->gain_db);
+            gain_mode_.store(saved->gain_mode);
+            match_loudness_.store(saved->match_loudness);
+        });
         mix_.store(saved->mix);
         shown_mix_.store(saved->mix);
-        gain_mode_.store(saved->gain_mode);
-        if (installed.restarted)
+        width_.store(saved->width);
+        if (installed.restarted) {
             latency_.store(saved->latency);
+            report_filter_delay_.store(saved->report_filter_delay);
+        }
     }
 }
 void Processor::refused() noexcept {
@@ -1149,12 +1208,20 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
     }
     const bool bypass = bypass_.load();
     host.set_bypass(bypass);
-    // PLUG-119: the mode first (chosen_manual_gain()).
-    host.set_gain_mode(gain_mode_.load());
+    // PLUG-119 and EDGE-14: these three as change_level() stored them; what
+    // it is storing now plays from the next block.
+    const auto changes = level_changes_.load();
+    const auto mode = gain_mode_.load();
+    const bool match = match_loudness_.load();
     const double gain = gain_db_.load();
-    host.set_gain_db(gain);
+    if (changes % 2 == 0 && level_changes_.load() == changes) {
+        host.set_gain_mode(mode);
+        host.set_match_loudness(match);
+        host.set_gain_db(gain);
+    }
     const double mix = mix_.load();
     host.set_mix(mix);
+    host.set_width(width_.load());
     const bool processed = host.process(std::span(in).first(static_cast<std::size_t>(inputs_)),
                                         std::span(out).first(static_cast<std::size_t>(outputs_)),
                                         static_cast<std::size_t>(count));
@@ -1181,7 +1248,7 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
     const auto began =
         timed ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     // VST3-16: the processor this call plays, which a new Latency may
-    // replace on another thread meanwhile (choose_latency()). Held before
+    // replace on another thread meanwhile (choose_timing()). Held before
     // the call is checked, so that a refusal is counted as one while active
     // or not (ROBUST-16).
     const auto held = core_.playing.hold<0>(); // process() is its one reader.
@@ -1212,7 +1279,7 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
     if (host)
         core_.take_slot(*host);
     if (d.inputParameterChanges) {
-        // VST3-4: Gain and Mix take the last value of the block, as the
+        // VST3-4: Gain, Mix and Width take the last value of the block, as the
         // SDK's examples do; HostProcessor ramps each change over 1.33 ms.
         // Latency is not read here: the controller gives it to the processor.
         const auto queues = d.inputParameterChanges->getParameterCount();
@@ -1235,7 +1302,7 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
                     p.queue = std::min(p.queue, i);
                     p.last = i;
                 }
-            if (id != gain_id && id != mix_id)
+            if (id != gain_id && id != mix_id && id != width_id)
                 continue;
             int32 offset = 0;
             ParamValue value = 0;
@@ -1247,6 +1314,8 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
                 const double gain = gain_db(value);
                 gain_trace_.receive(gain);
                 gain_db_.store(gain);
+            } else if (id == width_id) {
+                width_.store(width(value));
             } else {
                 mix_trace_.receive(std::clamp(value, 0.0, 1.0));
                 mix_.store(std::clamp(value, 0.0, 1.0));

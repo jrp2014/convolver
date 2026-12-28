@@ -409,6 +409,8 @@ class HostInstance {
     }
     // PLUG-64: a new Gain mode, logged (change_gain_mode()).
     void change_gain_mode(const HostSettings& chosen) noexcept;
+    // EDGE-14: Match loudness turned on or off, logged.
+    void change_match_loudness(const HostSettings& chosen) noexcept;
     // PLUG-119: too_loud_db() of the accepted file, while the Gain mode it
     // changed still stands, for the report's note (HostReportFacts).
     std::optional<double> turned_down_db() const noexcept {

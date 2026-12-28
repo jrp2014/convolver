@@ -1116,6 +1116,17 @@ accept, and `HostInstance::change_latency()` builds it for the setting. A filter
 with the same delay crossfades in as any other. The speakers' delays
 ([output settings](#output-settings)) are not reported.
 
+#### Their controls in each format
+
+**VST3** has Match loudness (1006), Width (1007) and Report filter delay (1008)
+after Filter Slot. Width is automatable and arrives in `process()` as Mix does.
+The other two are not, and go from the controller to the processor at once, as
+Gain mode and Latency do (`Controller::chosen_ids`). `getLatencySamples()`
+includes the filter's delay while the setting is on; before the first start, and
+after a stop, that is the accepted filter's own (`HostFilter::delay()`). The
+window ticks and clears Match loudness with `manual_from_window()`, one step for
+the host, as [choosing Manual](#gain-from-the-window) is.
+
 ### Gain from the window
 
 PLUG-119 (jrp, 26 December 2026,
@@ -1159,9 +1170,9 @@ and words its notes alike.
   reaches a VST3 processor through the host's parameter queue, a block or more
   after the mode, which the controller hands over directly. So the controller
   gives the host the Gain edit, then calls
-  `ProcessorLink::chosen_manual_gain()`, which stores Gain and then the mode,
-  while the audio thread reads the mode and then Gain. Then the host gets the
-  mode edit, in one group with Gain's, and the queue brings the same Gain
+  `ProcessorLink::chosen_manual_gain()`, which stores Gain, the mode and Match
+  loudness as one change (`change_level()`): a block that reads them while they
+  change plays on as the one before. Then the host gets the mode edit, in one group with Gain's, and the queue brings the same Gain
   later. A host's redo of that group is the host's own change: its mode can
   arrive a block before its Gain. The Audio Unit sets its Gain parameter, then
   its mode parameter, and `Render` reads them the other way round.

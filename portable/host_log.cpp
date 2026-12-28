@@ -579,6 +579,19 @@ std::string gain_mode_line(const HostSettings& s, const FilterGains& gains, bool
     return line;
 }
 
+std::string match_loudness_line(const HostSettings& s, const FilterGains& gains, bool has_filter) {
+    auto line = std::string("Match loudness turned ") + (s.match_loudness ? "on" : "off");
+    if (s.gain_mode != GainMode::set)
+        return line + ". It changes the gain in Manual only, and Gain mode is " +
+               gain_mode_name(s.gain_mode) + ".";
+    if (!has_filter)
+        return line + ". No filter is loaded.";
+    if (!gains.level_db)
+        return line + ". It is only for a sound file used directly, so nothing changes for this "
+                      "filter.";
+    return line + ": " + gain_words(s, &gains) + ".";
+}
+
 GainModeChange change_gain_mode(const HostFilter& filter, const HostSettings& chosen) noexcept {
     GainModeChange change;
     change.problem = filter.filter() && !applied_gain_db(chosen, filter.gains());

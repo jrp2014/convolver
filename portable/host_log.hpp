@@ -193,6 +193,8 @@ std::string gain_words(const HostSettings&, const FilterGains* gains);
 // PLUG-10: logged when the Gain mode changes: the new mode and the gain it
 // plays for the filter (`has_filter`).
 std::string gain_mode_line(const HostSettings&, const FilterGains&, bool has_filter);
+// EDGE-14: the same for Match loudness turned on or off.
+std::string match_loudness_line(const HostSettings&, const FilterGains&, bool has_filter);
 // PLUG-64: a new Gain mode, the same in every format: the line
 // gain_mode_line() gives for `chosen`, and whether it reports a problem (the
 // mode has no figure for the filter, so it plays silence). Every figure was

@@ -397,4 +397,10 @@ void HostInstance::change_gain_mode(const HostSettings& chosen) noexcept {
     lines.add(std::move(change.line), change.problem); // Empty (out of memory): nothing.
 }
 
+void HostInstance::change_match_loudness(const HostSettings& chosen) noexcept {
+    lines.add(
+        [&] { return match_loudness_line(chosen, filter.gains(), filter.filter() != nullptr); },
+        false);
+}
+
 } // namespace convolver

@@ -41,6 +41,10 @@ FROZEN = {
     # EDGE-4 and VST3-2 (names approved by jrp 13 December 2026, numbers reserved then).
     ('vst3', 'filter_slot_parameter_id'): 1005,
     ('vst3', 'filter_bank_program_list_id'): 1,
+    # EDGE-14, EDGE-26 and EDGE-13 (jrp, 28 December 2026).
+    ('vst3', 'match_loudness_parameter_id'): 1006,
+    ('vst3', 'width_parameter_id'): 1007,
+    ('vst3', 'report_filter_delay_parameter_id'): 1008,
     ('au', 'type'): 'aufx',
     ('au', 'subtype'): 'Conv',
     ('au', 'manufacturer'): 'CONV',
@@ -52,6 +56,10 @@ FROZEN = {
     ('au', 'mix_parameter_id'): 1003,
     ('au', 'latency_parameter_id'): 1004,
     ('au', 'filter_slot_parameter_id'): 1005,
+    # EDGE-14, EDGE-26 and EDGE-13 (jrp, 28 December 2026).
+    ('au', 'match_loudness_parameter_id'): 1006,
+    ('au', 'width_parameter_id'): 1007,
+    ('au', 'report_filter_delay_parameter_id'): 1008,
     ('lv2', 'base_uri'): 'https://github.com/jrp2014/convolver/lv2#',
     ('lv2', 'bundle'): 'convolver.lv2',
     ('macos_installer', 'vst3_package_id'): 'io.github.jrp2014.convolver.pkg.vst3',

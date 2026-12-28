@@ -32,10 +32,12 @@ Contents: [the identities](#the-identities) · [forks](#if-you-distribute-a-modi
 | VST3 | macOS bundle identifier | `io.github.jrp2014.convolver.vst3` | `CFBundleIdentifier` in `Convolver.vst3` |
 | VST3 | Parameter IDs | Bypass `1000`, Status `1001` | Hosts keep automation and control mappings by ID. IDs 1 and 2 stay free: with 0 they were the 2006 VST2 plug-in's Attenuation dB, Partitions and Planning rigour, and a host replacing it with the VST3 maps VST2 parameter *n* to VST3 ID *n* (VST3-6). |
 | VST3 | Parameter IDs | Gain `0`, Gain mode `1002`, Mix `1003`, Latency `1004` | The [settings](plugin-contract.md#settings) (VST3-4; Gain mode PLUG-10, 12 November 2026), the same IDs as the Audio Unit. Gain takes ID 0, the 2006 VST2 Attenuation's, with a new range (−100 to +24 dB). |
+| VST3 | Parameter IDs | Match loudness `1006`, Width `1007`, Report filter delay `1008` | [Match loudness, Width and Report filter delay](plugin-contract.md#match-loudness-width-and-report-filter-delay) (EDGE-14, EDGE-26, EDGE-13; jrp, 28 December 2026), the same IDs as the Audio Unit. |
 | AU | Type, subtype, manufacturer | `aufx`, `Conv`, `CONV` | |
 | AU | macOS bundle identifier | `io.github.jrp2014.convolver.au` | For `Convolver.component` (AU-1) |
 | AU | Parameter ID | Status `1001` (global scope) | The read-only Status (DIAG-1), the same number as in VST3. Bypass is Apple's property, not a parameter. |
 | AU | Parameter IDs | Gain `0`, Gain mode `1002`, Mix `1003`, Latency `1004` (global scope) | The [settings](plugin-contract.md#settings) (AU-7; Gain mode PLUG-10, its ID approved 25 October 2026). Gain takes ID 0, the 2006 VST2 Attenuation's, with a new range (−100 to +24 dB); the VST3 parameters have the same IDs. |
+| AU | Parameter IDs | Match loudness `1006`, Width `1007`, Report filter delay `1008` (global scope) | As in VST3, with the same IDs (EDGE-14, EDGE-26, EDGE-13; jrp, 28 December 2026). |
 | LV2 | URI base | `https://github.com/jrp2014/convolver/lv2#` | Plug-in URIs add a [fixed layout](#channel-layouts)'s id; state keys and the filter parameter use the same base |
 | LV2 | Bundle | `convolver.lv2` | |
 | macOS installer | Package identifiers | `io.github.jrp2014.convolver.pkg.vst3`, `….pkg.au`, `….pkg.tools`, `….pkg.examples` | Installer receipts (`pkgutil --pkgs`). `….pkg.examples` holds the shared Try an Example filters, installed with either plug-in or the tools (REL-46) |
