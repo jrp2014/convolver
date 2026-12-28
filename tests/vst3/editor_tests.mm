@@ -3312,12 +3312,21 @@ void blind_comparison(const std::filesystem::path& picture) {
     [reveal performClick:nil];
     settle();
     require([shown.stepButtons isEnabledForSegment:1], "blind: Next after Reveal");
-    require(!session.held().blind && !start.hidden && host.firstResponder == start &&
-                reveal.hiddenOrHasHiddenAncestor && line().starts_with("You preferred ") &&
-                line().ends_with(" in 1 of 2 rounds, with no preference in 1.") &&
-                [shown.descriptionField.toolTip hasPrefix:@"In the last round, 1 was "] &&
-                [row.detailFields[0].stringValue containsString:@"was "],
+    require(!session.held().blind, "blind: it goes on after Reveal");
+    require(!start.hidden && reveal.hiddenOrHasHiddenAncestor, "blind: the buttons after Reveal");
+    NSResponder* const focus = host.firstResponder;
+    require(focus == start,
+            "blind: the focus after Reveal: " + text(NSStringFromClass([focus class])) + " " +
+                ([focus isKindOfClass:[NSButton class]] ? text(static_cast<NSButton*>(focus).title)
+                                                        : std::string()));
+    require(line().starts_with("You preferred ") &&
+                line().ends_with(" in 1 of 2 rounds, with no preference in 1."),
             says("revealed"));
+    require([shown.descriptionField.toolTip hasPrefix:@"In the last round, 1 was "],
+            "blind: the tip after Reveal: " +
+                text(shown.descriptionField.toolTip ? shown.descriptionField.toolTip : @""));
+    require([row.detailFields[0].stringValue containsString:@"was "],
+            "blind: the first side after Reveal: " + text(row.detailFields[0].stringValue));
     require(shown.descriptionField.fittingSize.width <= NSWidth(shown.descriptionField.frame) + 1,
             says("cut"));
     require(NSEqualRects(shown.frame, before), "blind: the window's size");
@@ -3445,33 +3454,12 @@ void aligned_copy() {
     session.close();
 }
 
-// A real click on one of `control`'s segments, all as wide. The button comes up
-// in the queue first, where the control's own loop looks for it. A momentary
-// control does not keep a segment selected in code, so its action cannot be
-// tried by sending it.
+// Presses one of `control`'s segments. A momentary control forgets a segment
+// selected in code before a sent action reads it; performClick: gives the action
+// what a click of the mouse does.
 void click_segment(NSSegmentedControl* control, NSInteger segment) {
-    [control.superview layoutSubtreeIfNeeded];
-    const NSRect all = control.bounds;
-    const NSPoint at = [control
-        convertPoint:NSMakePoint(NSMinX(all) + NSWidth(all) *
-                                                   (static_cast<CGFloat>(segment) + 0.5) /
-                                                   static_cast<CGFloat>(control.segmentCount),
-                                 NSMidY(all))
-              toView:nil];
-    const auto mouse = [&](NSEventType type) {
-        return [NSEvent mouseEventWithType:type
-                                  location:at
-                             modifierFlags:0
-                                 timestamp:NSProcessInfo.processInfo.systemUptime
-                              windowNumber:control.window.windowNumber
-                                   context:nil
-                               eventNumber:0
-                                clickCount:1
-                                  pressure:type == NSEventTypeLeftMouseDown ? 1 : 0];
-    };
-    NSEvent* down = mouse(NSEventTypeLeftMouseDown);
-    [NSApp postEvent:mouse(NSEventTypeLeftMouseUp) atStart:YES];
-    [control mouseDown:down];
+    control.selectedSegment = segment;
+    [control performClick:nil];
 }
 
 // EDGE-19: the ways of bringing filters in: stepping through a folder, a left
