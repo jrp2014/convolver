@@ -1504,12 +1504,11 @@ void filter_slot_after_a_project() {
             if (slot)
                 add_edit(changes, slot_id, normalized_slot(*slot));
             std::pair<float, float> heard{};
+            Block block(2, 2, 512);
+            for (auto& channel : block.in)
+                channel.assign(channel.size(), 1.f);
             for (int i = 0; i < 150; ++i) {
-                Block block(2, 2, 512);
-                for (auto& channel : block.in)
-                    std::ranges::fill(channel, 1.f);
-                if (!i)
-                    block.data.inputParameterChanges = &changes;
+                block.data.inputParameterChanges = i ? nullptr : &changes;
                 require(p.process(block.data) == kResultOk, "slot after a project process");
                 heard = {std::max(heard.first, *std::ranges::max_element(block.out[0])),
                          block.out[0].back()};
