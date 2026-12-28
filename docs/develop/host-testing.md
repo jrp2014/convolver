@@ -171,7 +171,7 @@ These are tools for developers, not evidence that a DAW works.
     window (SDK 3.8.1's `editorhost.cpp` quits only then), so it cannot run
     unattended. pluginval's editor tests, which open the window and change
     parameters while it is open, run on macOS and Windows CI instead (`vst3.pluginval`;
-    Linux keeps `--skip-gui-tests` until its window ships).
+    Linux keeps `--skip-gui-tests` for now, TEST-32).
   - `audiohost` (cross-platform, but tested by Steinberg only on Linux; needs a
     running JACK server) loads the plug-in and activates it with its default
     stereo layout, but never activates its buses, so Convolver receives and

@@ -25,6 +25,8 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-27
+
 ### Added
 
 - VST3-13: the VST3 plug-in on Linux has a window: **Choose Filter…**,
@@ -4586,7 +4588,8 @@ The [first release](https://github.com/jrp2014/convolver/releases/tag/v1.0.0) af
 The developer previews, 0.1.0 to 0.23.2 (18 October to 6 December 2026), are
 in the [changelog before 1.0.0](docs/archive/releases/2026-12-06-changelog-before-1.0.md).
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.4.99...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/jrp2014/convolver/compare/v1.4.99...v1.5.0
 [1.4.99]: https://github.com/jrp2014/convolver/compare/v1.4.82...v1.4.99
 [1.4.82]: https://github.com/jrp2014/convolver/compare/v1.4.71...v1.4.82
 [1.4.71]: https://github.com/jrp2014/convolver/compare/v1.4.53...v1.4.71

@@ -50,7 +50,7 @@ Contents: [parked platform and format work](#parked-platform-and-format-work) ·
   needs named speakers in LV2.
 - [ ] **LV2-6 — Editor report and UI (optional).** The report on the notify
   port, then an LV2 UI reusing the plug-in views. **Worth doing when** Linux
-  LV2 users ask for one, after VST3-13 settles.
+  LV2 users ask for one; the VST3 window (VST3-13) is in 1.5.0.
 - [ ] **REL-42 — Windows code signing and Linux packaging.** Windows signing
   is left parked as complex during beta (jrp, 26 December 2026); releases keep
   shipping unsigned Windows installers and a Linux ZIP
