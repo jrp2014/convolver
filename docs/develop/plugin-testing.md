@@ -229,6 +229,11 @@ settings are read from the state the check has already saved.
 A failure prints the sequence, for example
 `start state-A play state-empty file-refused listen`, and the check that
 failed; `lifecycle::parse` turns it into a fixed regression.
+CTest runs `vst3.lifecycle` and `au.lifecycle` with the
+[Convolver log's](../use/plugin-status.md#the-convolver-log) file off, except
+on Windows, since writing it took most of their time on macOS (CI-82). To see
+the log of a failed sequence, run the test's program yourself with
+`CONVOLVER_LOG` set to a file.
 
 | Test | Driver | Operations beyond loading state, playing, bypass, reset, stop, start and reopen |
 | --- | --- | --- |
@@ -514,7 +519,7 @@ each read back from the plug-in; what is typed out of range, and Escape; each
 question answered both ways; and the box. It keeps pictures of the panel
 (`…-outputs`, `…-solo` and `…-adjusted` beside `vst3-editor`).
 
-EDGE-4: `comparison()`, in both windows' tests, compares two filters as a user
+EDGE-4: `comparison()`, in the macOS and Windows windows' tests, compares two filters as a user
 does: the second added, each side pressed with the pointer and the keyboard,
 Match levels, a name typed and cancelled, the reference mark, a file that is
 refused, a plug-in out of reach, the removal with the Gain it leaves, Put Back
@@ -1039,7 +1044,10 @@ Latency as labels (not words in prose) on elements wholly inside the
 window, through its accessibility, the view's own or the system's, or
 else reads each label from a capture of the window with Vision's text
 recognition, waiting for each step by polling up to a time limit; a
-resized window must then keep its size for 2 seconds. The same job then runs two Debug builds, each in a
+resized window must then keep its size for 2 seconds. It prints each
+stage as it begins and, after 90 seconds without a result, names the one it
+is waiting in: macOS making the unit, macOS giving its view, or a check of
+the window. The same job then runs two Debug builds, each in a
 folder of its own and even when a Release step failed (CI-51; they were two
 more macOS jobs): the AU tests again with ASan and UBSan, built with the fallbacks
 (`CONVOLVER_AU_FILE_READER=LIBSNDFILE`, `CONVOLVER_FFT_BACKEND=FFTW`) so that

@@ -299,15 +299,19 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   five frames written by Python's `wave` module, which leaves out the final
   padding byte (the test checks that it did), renders as a filter and as an
   input (IO-10).
-- `native.stream` (Unix): `convolver-stream` and its browser launcher as
+- `native.stream`: `convolver-stream` and its browser launcher as
   subprocesses. Change groups apply together at one block or not at all,
-  each output's settings and a mute lifted with a new filter included,
+  each output's settings and a mute lifted with a new filter included, a
+  second filter is matched, switched to, waited for and removed without a
+  click or a louder sample,
   NDJSON framing and limits, stereo PCM, ten seconds of audio under 160
   queued groups ending bit-exact, a controller, browser or launcher that
   goes away while audio keeps playing, a partial last frame, 100 exits
   straight after start-up, an exit while replies wait unread, the channel
   closing at the end while a load waits on a named pipe, and the
   launcher's refusals (missing token, foreign origin or host, non-JSON).
+  Windows skips the three cases that need Ctrl-C sent to one process or a
+  named pipe in the file system.
 - `native.inspection`: the inspection API's selection traversal, located and
   chained diagnostics, syntax-only null fields, all-entry validation after
   failures, raw filters (including AU files named `.raw` and `.pcm`, read

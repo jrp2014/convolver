@@ -3,6 +3,7 @@
 // EDGE-4: what the user does in a window to the filters an instance compares.
 // Private to the plug-in library.
 #include "convolver/host.hpp"
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -50,6 +51,15 @@ struct ComparisonEdited {
 };
 ComparisonEdited edited(const HostFilter& filter, const ComparisonEdit& edit,
                         const HostSettings& now, std::size_t inputs);
+
+// What Match levels takes off the louder of two filters, into its `match_db`,
+// as HostProcessor's matched() does on the audio thread.
+void match_sides(std::array<HostSideLevel, 2>& sides) noexcept;
+// Puts the level of a filter that stays alone, `offset_db` from what Gain or
+// its Gain mode plays, into Gain, or leaves it as the filter's own offset where
+// Gain cannot go. The settings to use, if they change.
+std::optional<HostSettings> into_gain(double& own_offset_db, const HostSideLevel& level,
+                                      double offset_db, HostSettings now) noexcept;
 
 // Why the filter that plays cannot be the uncorrected reference, or empty.
 Advice reference_refusal(const HostFilter& filter);

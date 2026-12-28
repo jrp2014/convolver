@@ -583,6 +583,33 @@ std::wstring finding(HWND shown) {
            text(item(shown, win::response_more));
 }
 
+// What has the test's keyboard focus, and which window Windows shows as
+// active: another program that opens a window takes the focus from this one.
+std::string focus_now() {
+    const auto described = [](HWND window) {
+        if (!window)
+            return std::string("no window");
+        wchar_t kind[64] = {}, title[64] = {};
+        GetClassNameW(window, kind, 64);
+        GetWindowTextW(window, title, 64);
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        std::wstring program(MAX_PATH, L'\0');
+        auto length = static_cast<DWORD>(program.size());
+        HANDLE opened = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
+        if (!opened || !QueryFullProcessImageNameW(opened, 0, program.data(), &length))
+            length = 0;
+        if (opened)
+            CloseHandle(opened);
+        program.resize(length);
+        return utf8(kind) + " '" + utf8(title) + "', control " +
+               std::to_string(GetDlgCtrlID(window)) + ", of " +
+               (length ? utf8(fs::path(program).filename().wstring()) : "an unknown program");
+    };
+    return "the focus is on " + described(GetFocus()) + "; the active window is " +
+           described(GetForegroundWindow());
+}
+
 // PLUG-111: does what opens a menu, which runs the menu's own loop until it
 // closes, and calls `seen` with the menu's window once it is open; then
 // `keys` go to it, as a person presses them. A timer does both, since its
@@ -3505,7 +3532,7 @@ void plot_options(const fs::path& picture) {
     HWND options = item(shown, win::response_options);
     require(IsWindowVisible(options), "options: no Plot options");
     SetFocus(options);
-    require(GetFocus() == options, "options: Plot options took no focus");
+    require(GetFocus() == options, "options: Plot options took no focus: " + focus_now());
 
     // Return and Space are the button's, however a host routes keys; every
     // other key stays the host's.
@@ -3570,8 +3597,9 @@ void plot_options(const fs::path& picture) {
         menu.check("Return");
     }
     pump();
-    require(smoothed(L"1/3") && GetFocus() == options,
-            "options: a smoothing chosen with the keys: " + utf8(finding(shown)));
+    require(smoothed(L"1/3"), "options: a smoothing chosen with the keys: " + utf8(finding(shown)));
+    require(GetFocus() == options,
+            "options: the button lost the focus after its menu closed: " + focus_now());
     closed("after a choice");
 
     // Space, as REAPER offers it: Show Cursor.

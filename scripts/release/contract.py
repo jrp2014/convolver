@@ -14,6 +14,21 @@ from helpers import sha256  # noqa: F401
 # The release policy's channel for previews (REL-23): never a production one.
 PREVIEW_CHANNEL = 'developer-preview'
 
+# The checkout, or the source archive, these scripts belong to.
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def macos_target(source=ROOT):
+    """The oldest macOS the packages run on, such as '15.0': the default
+    deployment target in a source tree's CMakeLists.txt, its one home
+    (CI-114). The dependencies are built for it too, and the installer's
+    Distribution.xml is held to it by a test."""
+    text = (Path(source) / 'CMakeLists.txt').read_text(encoding='utf-8')
+    found = re.findall(r'^\s*set\(CMAKE_OSX_DEPLOYMENT_TARGET "(\d+\.\d+)" CACHE STRING ', text, re.MULTILINE)
+    if len(found) != 1:
+        raise ValueError(f'CMakeLists.txt must set CMAKE_OSX_DEPLOYMENT_TARGET once, as "15.0"; found {found}')
+    return found[0]
+
 
 def version_lines(version, channel):
     """REL-26: the lines of a package's VERSION.txt, which

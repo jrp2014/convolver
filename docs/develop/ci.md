@@ -67,7 +67,10 @@ it then (CI-27, from jrp's review of `f2dc691`). Each VST3 and Audio Unit
 test, `release.stage` and `native.host.exit` have a folder of their own for it,
 `test-logs/<test>/convolver-tests.log` in the folder of the build that adds
 the test (`plugins/vst3/`, for example), set by `convolver_test_logs()` in
-the top-level `CMakeLists.txt`, because the
+the top-level `CMakeLists.txt`, except that `vst3.lifecycle` and
+`au.lifecycle` write no log file outside Windows
+([lifecycle sequences](plugin-testing.md#lifecycle-sequences-plug-7), CI-82).
+The folders are separate because the
 plug-ins keep the recent filters beside the log `CONVOLVER_LOG` names: tests that shared a folder
 shared that list, and `vst3.editor`, which counts it, failed when another
 test added a filter meanwhile (`vst3.adapter` and `vst3.preset` load
@@ -129,6 +132,12 @@ These still apply to new work:
 - A check that joins several conditions in one message cannot say which
   failed when it fails once on a busy runner: check each apart, and name
   the record that broke it (TEST-12, `native.load_timing_harness`).
+- A Windows desktop has one keyboard focus, so a test that checks it must
+  not run beside a program that opens a window: pluginval's took it from
+  `vst3.editor` as a menu closed (TEST-34). Give both the CTest
+  `RESOURCE_LOCK` named `keyboard_focus`, as `plugins/vst3/CMakeLists.txt`
+  does. The Plot options step of `vst3.editor` names the active window's
+  program when it finds the focus gone.
 - A Python script that must end on a signal cannot rely on it to wake a wait
   without a limit: Python acts on a signal only when its main thread runs
   again, and the signal can go to another thread or come just before the
@@ -387,8 +396,12 @@ platform branch of a portable file, such as the Windows path handling under
 kernels. Such a change is platform-specific all the same: before marking the
 pull request ready, start that platform's workflows by hand on the branch
 and link the runs in the pull request
-([full CI runs](workflow.md#full-ci-runs)). CI-85 measures, after a few weeks, the pull requests'
-macOS runner-minutes and the platform failures first found on `main`.
+([full CI runs](workflow.md#full-ci-runs)).
+
+In its first three weeks the scope saved about 36 macOS runner-minutes on
+each portable pull request, and none of the 47 merged brought a macOS or
+Windows fault to `main`
+([CI-85's count](../archive/reviews/2026-12-28-ci-85-portable-scope.md)).
 
 ### Documentation-only pull requests
 

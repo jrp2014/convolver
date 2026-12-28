@@ -685,6 +685,12 @@ if(CONVOLVER_BUILD_IO)
                 set_tests_properties(vst3.pluginval.acceptance PROPERTIES
                     LABELS "vst3;real-libraries;pluginval" TIMEOUT 600 SKIP_RETURN_CODE 77)
             endif()
+            # TEST-34: a desktop has one keyboard focus. pluginval's window took
+            # it from vst3.editor's, which then failed, so on Windows, where that
+            # was seen, the two do not run at the same time.
+            if(WIN32 AND TEST vst3.editor)
+                set_property(TEST vst3.editor vst3.pluginval APPEND PROPERTY RESOURCE_LOCK keyboard_focus)
+            endif()
         endif()
     endif()
 endif()

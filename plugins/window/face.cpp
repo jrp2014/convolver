@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "face.hpp"
+#include <algorithm>
 #include <charconv>
 #include <cstring>
 #include <fcntl.h>
@@ -97,6 +98,22 @@ Session::Update Session::read() {
         shown_.gain_mode = summary->gain_mode;
         shown_.latency = summary->latency;
         shown_.speakers = summary->speakers;
+        shown_.compared = summary->compared;
+        shown_.filter_menu = summary->filter_menu;
+        yes_ = shown_.speakers.yes;
+        no_ = shown_.speakers.no;
+        asks_ = shown_.speakers.asks;
+        // A name is asked for no longer once the item it is for has gone
+        // (other filters), the project was restored or the window hidden, or
+        // the plug-in asks something itself.
+        const auto& items = shown_.filter_menu.items;
+        const bool asks = !no_.empty() && asks_ != answered_;
+        if (summary->request != naming_request_ || asks ||
+            std::none_of(items.begin(), items.end(), [this](const FilterItem& item) {
+                return item.does == FilterItem::Does::name && item.act == naming_;
+            }))
+            naming_.clear();
+        buttons();
         shown_.said = summary->said;
         // A slider the user holds stays where the user has it, unless it
         // no longer takes changes: then the hold is over. Nor does it stay
@@ -140,13 +157,15 @@ void Session::closed_by_host() {
     closed_ = true;
     send(socket_, Kind::closed, {}, Wait::for_room);
 }
-void Session::choosing() {
+void Session::choosing(bool beside) {
     asked_ = request_;
+    beside_ = beside;
 }
 void Session::choose(const std::string& path) {
     // No number: the plug-in has already retired this dialog.
     if (asked_ && !path.empty() && path.size() <= most_payload - 8)
-        send(socket_, Kind::load, request(*asked_, path), Wait::for_room);
+        send(socket_, beside_ ? Kind::load_beside : Kind::load, request(*asked_, path),
+             Wait::for_room);
     asked_.reset();
 }
 void Session::set_bypass(bool on) {
@@ -231,6 +250,65 @@ void Session::pressed(Press::What what) {
         shown_.speakers.ticked = what == Press::What::tick; // As for Bypass.
     send(socket_, Kind::press, request(request_, press({what, shown_.speakers.asks})),
          Wait::for_room);
+}
+void Session::send_act(const Act& act) {
+    if (!act.act.empty())
+        send(socket_, Kind::act, request(request_, window::act(act)), Wait::for_room);
+}
+void Session::play(std::size_t side) {
+    const auto& c = shown_.compared;
+    if (c.shown && side < c.sides.size() && !c.sides[side].plays && c.sides[side].enabled)
+        send_act({c.sides[side].act, {}});
+}
+void Session::match_levels(bool on) {
+    auto& box = shown_.compared.levels;
+    box.ticked = on; // As for Bypass.
+    send_act({on ? box.tick : box.untick, {}});
+}
+void Session::match_timing(bool on) {
+    auto& box = shown_.compared.timing;
+    box.ticked = on;
+    send_act({on ? box.tick : box.untick, {}});
+}
+void Session::act(const FilterItem& item) {
+    if (item.does == FilterItem::Does::act && item.enabled)
+        send_act({item.act, {}});
+}
+// The buttons beside the message, or beside a name asked for: a question of
+// the window's own, counted apart from the plug-in's, which count up from 0.
+void Session::buttons() {
+    shown_.naming = !naming_.empty();
+    auto& s = shown_.speakers;
+    s.yes = shown_.naming ? shown_.filter_menu.yes : yes_;
+    s.no = shown_.naming ? shown_.filter_menu.no : no_;
+    s.asks = shown_.naming ? ~named_ : asks_;
+}
+void Session::name(const FilterItem& item) {
+    // (The menu may have been opened before the filters changed.)
+    const auto& items = shown_.filter_menu.items;
+    if (item.does != FilterItem::Does::name || !item.enabled ||
+        std::none_of(items.begin(), items.end(), [&item](const FilterItem& one) {
+            return one.does == item.does && one.act == item.act;
+        }))
+        return;
+    // The plug-in's question is left for this one. A summary that still has
+    // it may be on its way.
+    if (!no_.empty() && naming_.empty()) {
+        answered_ = asks_;
+        send(socket_, Kind::press, request(request_, press({Press::What::no, asks_})),
+             Wait::for_room);
+    }
+    naming_ = item.act;
+    naming_request_ = request_;
+    ++named_;
+    no_.clear();
+    buttons();
+}
+void Session::named(const std::optional<std::string>& text) {
+    if (text)
+        send_act({naming_, *text});
+    naming_.clear();
+    buttons();
 }
 void Session::missed(const std::string& why) {
     send(socket_, Kind::missed, why.substr(0, most_payload), Wait::for_room);

@@ -203,6 +203,7 @@ add_custom_command(OUTPUT "${guides_dir}.stamp"
         --revision "${source_commit}" --stamp "${guides_dir}.stamp" --packaged-dir docs/use/images
         ${packaged_guides}
     DEPENDS ${guide_sources} ${guide_images} "${PROJECT_SOURCE_DIR}/scripts/release/package_docs.py"
+        "${PROJECT_SOURCE_DIR}/scripts/helpers.py"
     VERBATIM)
 add_custom_target(convolver_packaged_guides ALL DEPENDS "${guides_dir}.stamp")
 install(DIRECTORY "${guides_dir}/" DESTINATION docs COMPONENT PluginDistribution)

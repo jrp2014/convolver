@@ -59,9 +59,7 @@ and what only a person can check afterwards joins the
 | Group | Items | What is taken together | Starts |
 | --- | --- | --- | --- |
 | Diagnostics report split | **PLUG-104** | `host_report.cpp`'s assembly, Audio Unit codec and text apart, with every byte and word unchanged | Now, and before the window groups below, which add to the report |
-| Tests and CI | **CI-114**, **CI-85**, **CI-82**, **TEST-33**, the version 7 fixture of **EDGE-20** | The last duplicated release rules; what the portable scope saves, then fewer macOS minutes; a slow Audio Unit test that names its stage; a project saved by 1.5.0 with speaker settings in `tests/upgrade/` | Now. jrp decides on CI-85's result |
 | Linux window's comparison | **EDGE-4** (Linux part) | Switch between two filters, match them and keep one, in both window programs | Now. Auto-Reload's Before and Now follow with the group below |
-| Streaming player | **EDGE-21** | Two filters and the switch between them on `convolver-stream`'s control channel, and its Windows transport | Now. Built from source only, so nothing published changes |
 | Gain in JUCE hosts | **VST3-54** | Whether a real host's automation meets it, then the fix or the limit in the guide | Now |
 
 **One after another:** these share the macOS and Windows windows, where only
@@ -99,6 +97,7 @@ One sitting on each machine clears a row. The steps are in
 | Mac, with REAPER, GarageBand and Logic | **PLUG-99**, **AU-25**, **PLUG-119**, **TEST-8**, **HOST-1** | The two small diagnostic buttons, keys in the Audio Unit window, Logic's undo, new guide pictures, a 2x display, a pair of filters by ear, and the rest of HOST-1's Mac list |
 | Windows, with REAPER and Narrator | **PLUG-124**, **VST3-53**, **PLUG-133**, **HOST-1** | A second monitor at another scale, the fixes of group 2, and the rest of HOST-1's Windows list |
 | Linux desktop with a sound card | **LV2-4** | The LV2 plug-in's hosts, and the window's comparison |
+| Any computer with FFmpeg and headphones | **EDGE-21** | Music through `convolver-stream` while its page changes settings and switches between two filters ([command](docs/develop/build.md#live-pcm-and-local-control)) |
 | Someone new to Convolver | **REL-3**, then **REL-4** | The newest release with only its guides; then the steps that make it findable |
 
 ### Order after 1.0
@@ -125,7 +124,7 @@ Cosmetic deduplication stays frozen (jrp, 26 December 2026).
 | Item | What remains | Waits for |
 | --- | --- | --- |
 | **HOST-2** | CLAP adapter (#766) | EDGE-4 and EDGE-20 to settle the window and shared model |
-| **TEST-7**, **TEST-9**, **TEST-13**, **TEST-28**, **TEST-31** | Nothing to do unless one comes back: a 32-bit Windows window test's exit, 32-bit VSTHost's silent time limit, Ardour 9.11's startup crashes, Linux `vst3.editor` stopped at its time limit, a slow call in macOS `vst3.load_timing` | Close at the end of March 2027 if none recurs with its new diagnostics |
+| **TEST-7**, **TEST-9**, **TEST-13**, **TEST-28**, **TEST-31**, **TEST-33** | Nothing to do unless one comes back: a 32-bit Windows window test's exit, 32-bit VSTHost's silent time limit, Ardour 9.11's startup crashes, Linux `vst3.editor` stopped at its time limit, a slow call in macOS `vst3.load_timing`, an Audio Unit window test with no result | Close at the end of March 2027 if none recurs with its new diagnostics |
 
 ### Parked
 
@@ -266,11 +265,11 @@ and preserves its
   the window, host automation and program lists (VST3-2). A filter replaced
   during playback already waits until it can play without a gap, and the
   engine holds two filters, matched in level and time. Projects and presets
-  keep both, `convolver-preset --bank` makes such a preset, and the macOS and
-  Windows windows add, switch, match and remove one, or compare with **No
-  filter**.
+  keep both, `convolver-preset --bank` makes such a preset, and the window on
+  macOS, Windows and Linux adds, switches, matches and removes one, or compares
+  with **No filter**.
   **Remains:** Before/Now for Auto-Reload, the other filter's curve in
-  Response, the Linux window's rows, banks of three or more, host switching, automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.
+  Response, banks of three or more, host switching, automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.
 - [ ] **VST3-2 — Switch filters from the host without an editor.** Program
   list (`IUnitInfo`, `IProgramListData`) named Filter Bank over the Filter
   Slot parameter, paired with EDGE-4.
@@ -287,10 +286,9 @@ and preserves its
   built in the macOS and Windows windows; the Linux window has the settings in
   words, **Reset All Alignment…** and the box
   ([design](docs/project/plans/2026-12-26-outputs-panel.md)). **Remains:**
-  **Save Aligned Copy…**, an input peak/clip indicator, the full panel in the
+  **Save Aligned Copy…**, an input peak/clip indicator and the full panel in the
   Linux window (with step 5 of its
-  [plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps)), and a saved
-  version 7 project in `tests/upgrade/` from the first release that writes one.
+  [plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps)).
 - [ ] **EDGE-2 — Finish the filter display.** `--inspect --response` and
   both windows' Response views are built. **Remains:** Speakers beside
   Response where both fit (decision 21), multi-speaker annotations in wider
@@ -325,10 +323,9 @@ and preserves its
   writes. Also keep `convolver-preset` (whole-list embedding) and
   `convolver-equalizer-apo` routing consistent across CLI tools.
 - [ ] **EDGE-21 — Control a running engine from other applications.**
-  The experimental `convolver-stream` loads filters and sets gain, mix,
-  bypass and each output. **Remains:** a second filter beside the one that
-  plays and the switch between them (EDGE-4), a Windows transport, and a
-  listening check by a person.
+  The experimental `convolver-stream` loads filters, compares two of them and
+  sets gain, mix, bypass and each output, on every platform. **Remains:** a
+  listening check by a person, the switch between two filters included.
 
 ## Held platform and format work
 
@@ -361,20 +358,6 @@ plus active CI checks and passive flake watches.
 - [ ] **PLUG-104 — Report assembly, codec and text apart.** Separate
   `host_report.cpp`'s report assembly, Audio Unit byte codec and text
   formatting with audio, state and messages unchanged.
-- [ ] **CI-85 — Check what the portable pull request scope saves.** Compare
-  macOS runner-minutes and post-merge platform failures of the weeks since
-  CI-84 (6 December 2026) with those before, so that jrp can keep, widen or
-  drop the scope.
-- [ ] **CI-82 — Spend fewer macOS runner-minutes.** Once CI-85 has measured
-  the portable scope, profile and trim macOS CTest runtime (starting with
-  `native.kernel_divergence`) without losing coverage.
-- [ ] **CI-114 — One place for GitHub API calls and release policy.**
-  The API calls (#875), the parser bugs and the two `main()`s (#905) are done.
-  **Remains:** the macOS deployment target, written in `CMakeLists.txt` and
-  three files of `scripts/release/`, and the image patterns of `ci_scope.py`
-  and `package_docs.py`: the second misses an image with a title or a space
-  before its address, the first cuts a quoted address at the other kind of
-  quote. **Done when** each has one home, with tests of those cases.
 - [ ] **TEST-7 — Watch: 32-bit Windows `vst3.editor` exit `0xc0000409`.**
   Seen once on `main` (22 December 2026); test now logs step, listener start
   time and `std::terminate`. Close if not seen again by the end of March 2027.
@@ -406,14 +389,14 @@ plus active CI checks and passive flake watches.
   ([evidence](https://github.com/jrp2014/convolver/pull/892#issuecomment-8128552371)).
   jrp keeps the limits. Look further if the slow call comes back at the same
   point; close if not seen again by the end of March 2027.
-- [ ] **TEST-33 — A slow Audio Unit window test that names its stage.** On
+- [ ] **TEST-33 — Watch: an Audio Unit window test with no result.** On
   `main` at `89f13b5` (28 December 2026) the `au` job's
   `tests/au/remote_view.swift` ended out of process with "no result within 90
   seconds" ([the job](https://github.com/jrp2014/convolver/actions/runs/52191887981/job/161393463642));
-  the next commit passed. The log cannot tell whether macOS did not make the
-  unit or did not give its view, so the cause is not known. **Done when** the
-  test names the stage it waits in; then a watch like those above, closed if
-  not seen again by the end of March 2027.
+  the next commit passed. The log could not tell whether macOS did not make
+  the unit or did not give its view, so the cause is not known; the test now
+  names the stage it waits in and says when its main thread is blocked. Close
+  if not seen again by the end of March 2027.
 
 ## Documented limitations
 
@@ -427,7 +410,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | Closing LV2 in a JUCE-based host can still let queued work reach the freed instance | Upstream (JUCE) | [Format notes](docs/develop/plugin-contract.md#format-notes) |
 | Bypass, and Mix below 100%, send unfiltered sound through a crossover that sums its inputs into every output, or a filter that feeds each driver from its own input: the filter alone does not show that it protects a driver. **Never play unfiltered sound** stops both, but LV2, which has no window, cannot tick it | LV2-6 | [The tick box](docs/use/crossovers-and-bypass.md#never-play-unfiltered-sound) |
 | On Linux, and in LV2, each speaker's mute, trim, delay and polarity play as a project or preset holds them, but nothing there can change one; the VST3 window on Linux lists them and can clear them all | EDGE-20 (Linux window), LV2-6 | [Line up speakers while listening](docs/use/line-up-speakers.md) |
-| On Linux, and in LV2, two filters to compare play as a project or preset holds them, but nothing there switches between them | EDGE-4 (Linux window), VST3-2 (host switching) | [Compare two filters by ear](docs/use/compare-two-filters.md) |
+| In LV2, which has no window, two filters to compare play as a project or preset holds them, but nothing there switches between them | LV2-6, VST3-2 (host switching) | [Compare two filters by ear](docs/use/compare-two-filters.md) |
 | A host rate that is not a whole number of hertz plays silence or is refused | None | [When a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit) |
 | A WAV with unfilled sizes is read to the end of the file, so one left by an interrupted write reads as complete; one of 4 GiB or more is refused | None | [Input files](docs/use/command-line.md#input-files) |
 | An input from a pipe must be WAV or AIFF and is not checked for a cut-short end; `--inspect` reads a filter from a pipe only when it is a WAV or AIFF IR file needing no default routing; a configuration from a pipe must name its files by full path | None | [Input files](docs/use/command-line.md#input-files) |

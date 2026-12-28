@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.20)
 # PLUG-15: every Mac build targets the macOS the packages are built for, unless
 # the command line or MACOSX_DEPLOYMENT_TARGET says otherwise. CMake reads it
 # before the first project() (its CMAKE_OSX_DEPLOYMENT_TARGET documentation).
+# scripts/release/contract.py reads the version from the set() line (CI-114).
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET AND
    NOT DEFINED ENV{MACOSX_DEPLOYMENT_TARGET})
     set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Oldest macOS the binaries run on")
@@ -118,6 +119,10 @@ endfunction()
 # folder's last add_test and set_tests_properties. A test that sets
 # CONVOLVER_LOG through ENVIRONMENT or ENVIRONMENT_MODIFICATION stops the
 # configuration.
+# CI-82: vst3.lifecycle and au.lifecycle open tens of thousands of instances,
+# and on macOS writing each log line took most of their time. They read none
+# of it, so their log file is off (an empty CONVOLVER_LOG); the lines are still
+# composed. Windows cannot hold an empty variable, so there they write the file.
 function(convolver_test_logs)
     if(ARGN)
         set(tests ${ARGN})
@@ -132,8 +137,11 @@ function(convolver_test_logs)
                     "convolver_test_logs() gives each test its own log and recent-filters.txt (CI-76)")
             endif()
         endforeach()
-        set_property(TEST ${test} APPEND PROPERTY ENVIRONMENT
-            "CONVOLVER_LOG=${CMAKE_CURRENT_BINARY_DIR}/test-logs/${test}/convolver-tests.log")
+        set(log "${CMAKE_CURRENT_BINARY_DIR}/test-logs/${test}/convolver-tests.log")
+        if(test MATCHES "^(vst3|au)\\.lifecycle$" AND NOT WIN32)
+            set(log "")
+        endif()
+        set_property(TEST ${test} APPEND PROPERTY ENVIRONMENT "CONVOLVER_LOG=${log}")
     endforeach()
 endfunction()
 # PLUG-7: lifecycle sequences are enumerated up to this many operations after
@@ -417,13 +425,21 @@ if(CONVOLVER_BUILD_NATIVE)
         list(APPEND native_targets convolver_io)
     endif()
     if(CONVOLVER_BUILD_CLI)
-        if(UNIX)
-            # EDGE-21: local socket transport, built from source only.
-            add_executable(convolver_stream portable/stream_main.cpp portable/stream_control.cpp)
-            set_target_properties(convolver_stream PROPERTIES OUTPUT_NAME convolver-stream)
-            target_link_libraries(convolver_stream PRIVATE Convolver::host Convolver::io Threads::Threads)
-            list(APPEND native_targets convolver_stream)
+        # EDGE-21: local socket transport, built from source only.
+        add_executable(convolver_stream portable/cli_entry.cpp portable/stream_main.cpp
+            portable/stream_control.cpp)
+        set_target_properties(convolver_stream PROPERTIES OUTPUT_NAME convolver-stream)
+        target_link_libraries(convolver_stream PRIVATE Convolver::host Convolver::io Threads::Threads)
+        if(WIN32)
+            target_sources(convolver_stream PRIVATE portable/stream_channel_windows.cpp)
+            target_link_libraries(convolver_stream PRIVATE ws2_32)
+        else()
+            target_sources(convolver_stream PRIVATE portable/stream_channel_posix.cpp)
         endif()
+        if(MINGW)
+            target_link_options(convolver_stream PRIVATE -municode)
+        endif()
+        list(APPEND native_targets convolver_stream)
         add_executable(convolver_cli portable/cli_entry.cpp portable/main.cpp portable/inspection_cli.cpp
             portable/cli_files.cpp portable/compare_cli.cpp portable/dither_advice.cpp)
         set_target_properties(convolver_cli PROPERTIES OUTPUT_NAME convolver)
