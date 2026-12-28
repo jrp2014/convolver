@@ -573,7 +573,7 @@ void wide_marks() {
     (*s.speakers.settings)[2].muted = true;
     (*s.speakers.settings)[1].muted = true;
     require(words(0) == "- Left: trim \u22123.0 dB, inverted\n", "muted: " + words(0));
-    // More than there is room for are counted.
+    // More than there is room for are counted, and a flat curve has no mark.
     Configuration eight;
     eight.sample_rate = rate;
     eight.input_channels = 1;
@@ -605,7 +605,7 @@ void wide_mark_boxes() {
     }
     p.curves.push_back(k);
     p.wide_marks = {{50, 5., "a"},
-                    {50, 6., "b"},
+                    {50, 20., "b"},
                     {97, 50., "c"},
                     {0, std::nullopt, "d"},
                     {0, std::nullopt, "e"}};
@@ -630,6 +630,11 @@ void wide_mark_boxes() {
     // The lines one under the other at the bottom right, clear of the curve.
     require(at[3]->left == 714 && at[3]->top == 386 && at[4]->left == 714 && at[4]->top == 400,
             "the corner: " + std::to_string(at[3]->left) + ", " + std::to_string(at[3]->top));
+    // A ring over words already there would hide them: that mark is left out.
+    p.wide_marks = {{50, 50., "a"}, {52, 52., "b"}};
+    const auto close = wide_mark_places(p, plot, {}, {100, 100}, 14, 6);
+    require(close[0] && !close[1], "a ring over another's words");
+    p.wide_marks = {{50, 5., "a"}, {50, 6., "b"}, {97, 50., "c"}, {0, std::nullopt, "d"}};
     require(!wide_mark_places(p, plot, {plot}, widths, 14, 6)[3] &&
                 !wide_mark_places(p, plot, {plot}, widths, 14, 6)[0],
             "nowhere to go");

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Temporary (EDGE-2): the window tests alone on macOS and Windows, each step
-# after a failure too, and the new pictures in the log.
+# after a failure too, and the new pictures in the log. Second run.
 ---
 name: Temporary window probe
 on:  # yamllint disable-line rule:truthy

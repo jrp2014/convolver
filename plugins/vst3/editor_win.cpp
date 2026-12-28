@@ -2291,9 +2291,9 @@ void Editor::create_controls() {
 }
 
 // Speakers (PLUG-10, EDGE-20), in reading order: the summary with Clear
-// Peaks at its end and the input's peak under it; the box for unfiltered sound, Clear Solo and
-// Reset All Alignment…, always in their places; the list of outputs, which scrolls; the Adjust box;
-// and the line under it.
+// Peaks at its end and the input's peak under it; the box for unfiltered sound,
+// Clear Solo and Reset All Alignment…, always in their places; the list of
+// outputs, which scrolls; the Adjust box; and the line under it.
 void Editor::make_outputs() {
     const DWORD label = SS_LEFT | SS_NOPREFIX, button = WS_TABSTOP | BS_PUSHBUTTON;
     const DWORD box = WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL;
@@ -4218,6 +4218,10 @@ void Editor::show_response() {
     answer_ = controller ? owner().response() : ResponseAnalysis::Answer{};
     response_source_ = response_source(answer_, read_ ? &*read_ : nullptr, plain(gain_id),
                                        plain(gain_mode_id), plain(mix_id));
+    // EDGE-2: with Speakers beside it, a new filter shows the row selected
+    // there, from an Input that reaches it.
+    if (shown().beside)
+        response_input_ = input_reaching(response_source_, response_input_, response_output_);
     if (apply_response() && !arrange_held_)
         relayout();
 }
@@ -4555,9 +4559,9 @@ void Editor::response_chosen(bool remember) {
 }
 
 // EDGE-2: beside Response, Speakers shows the speaker Response does. An Input
-// that does not reach the one chosen shows another.
+// chosen that does not reach the one selected shows another.
 void Editor::follow_response() {
-    if (!shown().beside || response_.legend.empty() || response_.output == response_output_)
+    if (response_.legend.empty() || response_.output == response_output_)
         return;
     response_output_ = response_.output;
     show_outputs();
@@ -4597,7 +4601,8 @@ bool Editor::response_command(int id, int code, HWND control) {
             static_cast<std::size_t>(chosen()) < response_.input_numbers.size()) {
             response_input_ = response_.input_numbers[static_cast<std::size_t>(chosen())];
             response_chosen(false);
-            follow_response();
+            if (shown().beside)
+                follow_response();
         }
         return true;
     default:
@@ -5583,8 +5588,6 @@ void Editor::show_workspaces(bool clicked) {
             owner().stop_response();
         size_routing_columns();
         show_response();
-        if (was.workspace == Workspace::response)
-            follow_response();
         show_outputs();
         if (shown_) // A solo is said there in Speakers itself (EDGE-20).
             show_message(message_now(), false);
@@ -5993,6 +5996,9 @@ void Editor::command(int id, int code, HWND control) {
                 preferences_.beside = SendMessageW(beside_, BM_GETCHECK, 0, 0) == BST_CHECKED;
                 if (const auto file = response_preferences_path(); !file.empty())
                     write_response_preferences(file, with_remembered_size(file, preferences_));
+                // Speakers comes beside what Response shows.
+                if (preferences_.beside && showing_ == ShownWorkspaces{})
+                    follow_response();
                 show_workspaces();
             }
             break;

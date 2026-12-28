@@ -81,6 +81,8 @@ typedef void (^ConvolverResponseStop)(void);
 // The row of `output` was chosen in Speakers: with an Input that reaches it
 // (input_reaching()).
 - (void)speakerChosen:(std::size_t)output;
+// A new filter keeps `output`, with an Input that reaches it.
+@property(nonatomic) BOOL keepsOutput;
 // Another speaker, or an Input that shows another, was chosen here.
 @property(copy, nonatomic, nullable) void (^speakerChanged)(void);
 // EDGE-2: Speakers beside Response, remembered with what is chosen here.

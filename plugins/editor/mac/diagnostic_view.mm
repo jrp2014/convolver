@@ -1646,8 +1646,6 @@ bool buttons_under(const TopMessage& m) {
         _responseStop();
     if (!_responseWorkspace.hidden)
         [self showResponse];
-    if (now.beside && was.workspace == Workspace::response)
-        [self followResponse];
     if (shown_) {
         [self showSpeakers];
         // A solo is said there in Speakers itself (EDGE-20).
@@ -1697,14 +1695,17 @@ bool buttons_under(const TopMessage& m) {
 - (void)besideToggled:(NSButton*)box {
     _responseWorkspace.speakersBeside = box.state == NSControlStateValueOn;
     const ShownWorkspaces was = showing_;
+    // Speakers comes beside what Response shows.
+    if (_responseWorkspace.speakersBeside && was == ShownWorkspaces{})
+        [self followResponse];
     const BOOL changed = [self updateWorkspaces];
     [self fit];
     if (changed)
         [self restorePlaceFrom:was clicked:NO];
 }
 
-// Beside Response, Speakers shows the speaker Response does: an Input that does
-// not reach the one chosen shows another.
+// Beside Response, Speakers shows the speaker Response does: an Input chosen
+// that does not reach the one selected shows another.
 - (void)followResponse {
     const auto content = _responseWorkspace.content;
     if (!content.legend.empty())
@@ -2165,6 +2166,9 @@ bool buttons_under(const TopMessage& m) {
         return static_cast<double>(NAN);
     };
     const auto answer = _responseSource ? _responseSource() : convolver::ResponseAnalysis::Answer{};
+    // EDGE-2: with Speakers beside it, a new filter shows the row selected
+    // there, from an Input that reaches it.
+    _responseWorkspace.keepsOutput = showing_.beside;
     const BOOL changed = [_responseWorkspace showAnswer:answer
                                                  report:read_ ? &*read_ : nullptr
                                                    gain:value(ConvolverSettingKind::gain)

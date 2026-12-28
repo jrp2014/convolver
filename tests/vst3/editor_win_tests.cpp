@@ -4441,6 +4441,27 @@ void speakers_beside(const fs::path& picture) {
     require(text(item(shown, win::adjust_heading)) == L"Adjust Out 5" &&
                 checked(item(shown, win::response_legend_first + 2)),
             "beside: a row chosen");
+    // A filter whose In 1 does not reach that row: it stays the one in both.
+    const auto after_filter = [&](int input) {
+        const HWND inputs = item(shown, win::response_input);
+        const auto now = [&] { return SendMessageW(inputs, CB_GETCURSEL, 0, 0); };
+        for (int i = 0; i < 400 && now() != input; ++i) {
+            Sleep(25);
+            pump();
+            tick(shown, win::refresh_timer);
+        }
+        require(now() == input && text(item(shown, win::adjust_heading)) == L"Adjust Out 5",
+                "beside: a new filter: In " + std::to_string(now() + 1) + ", " +
+                    utf8(text(item(shown, win::adjust_heading))));
+    };
+    session.restore({0, 0, 1, 1, 1, 1});
+    after_filter(1);
+    require(checked(item(shown, win::response_legend_first + 2)), "beside: Out 5 not in both");
+    resize(700, 760);
+    resize(1200, 760);
+    after_filter(1);
+    session.restore({0, 1, 0, 1, 0, 1});
+    after_filter(0);
     click(item(shown, win::response_legend_first + 1));
     require(text(item(shown, win::adjust_heading)) == L"Adjust Out 3" &&
                 checked(output_part(shown, 2, win::output_select)),
@@ -4564,6 +4585,7 @@ void speakers_beside(const fs::path& picture) {
     DestroyWindow(host);
     open();
     box = item(shown, win::speakers_beside);
+    resize(1200, 760); // A small screen opens it narrower.
     require(checked(box) && both(), "beside: not remembered");
     click(box);
     require(

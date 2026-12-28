@@ -2533,6 +2533,25 @@ void speakers_beside(const std::filesystem::path& picture) {
     [s.rows[4].selectButton performClick:nil];
     require(text(s.adjustField.stringValue) == "Adjust Out 5" && r.content.output == 4,
             "beside: a row chosen: " + std::to_string(r.content.output));
+    // A filter whose In 1 does not reach that row: it stays the one in both.
+    const auto after_filter = [&](std::size_t input) {
+        for (int i = 0; i < 400 && !(r.content.message.empty() && r.content.input == input); ++i) {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.025, false);
+            [shown refresh];
+        }
+        require(r.content.message.empty() && r.content.input == input && r.content.output == 4 &&
+                    text(s.adjustField.stringValue) == "Adjust Out 5",
+                "beside: a new filter: In " + std::to_string(r.content.input + 1) + ", Out " +
+                    std::to_string(r.content.output + 1) + ", " + text(s.adjustField.stringValue));
+    };
+    session.restore({0, 0, 1, 1, 1, 1});
+    after_filter(1);
+    choose(r.inputMenu, 0); // Out 1, the first it reaches, in both.
+    require(r.content.output == 0 && text(s.adjustField.stringValue) == "Adjust Out 1",
+            "beside: an Input chosen: " + text(s.adjustField.stringValue));
+    [s.rows[4].selectButton performClick:nil];
+    session.restore({0, 1, 0, 1, 0, 1});
+    after_filter(0);
     [r.legendButtons[1] performClick:nil];
     require(text(s.adjustField.stringValue) == "Adjust Out 3" && on(s.rows[2].selectButton),
             "beside: a curve chosen: " + text(s.adjustField.stringValue));
@@ -2551,9 +2570,9 @@ void speakers_beside(const std::filesystem::path& picture) {
     require(!r.hidden && s.hidden && shown.besideButton.hidden &&
                 labels() == "Response* Outputs Details " && !focused(s.trimField),
             "beside: too narrow for both: " + labels());
-    const bool waits = focused(shown.workspaceBar);
+    require(focused(shown.workspaceBar), "beside: the focus did not wait on the bar");
     resize(1200, 760);
-    require(both() && labels() == "Response* Details " && focused(s.trimField) == waits &&
+    require(both() && labels() == "Response* Details " && focused(s.trimField) &&
                 NSEqualRects(at(shown.besideButton), box) &&
                 text(s.adjustField.stringValue) == "Adjust Out 3",
             "beside: wide again: " + labels());
@@ -2635,11 +2654,10 @@ void speakers_beside(const std::filesystem::path& picture) {
     [shown refresh];
     {
         std::string marks;
-        for (const auto& m : r.content.panels.at(0).wide_marks)
+        const auto content = r.content;
+        for (const auto& m : content.panels.at(0).wide_marks)
             marks += m.text + "; ";
-        require(marks.starts_with("Out 1: largest cut \u22123.0 dB at ") &&
-                    marks.ends_with("; Out 1: trim \u22123.0 dB; "),
-                "beside: on the wide plot: " + marks);
+        require(marks == "Out 1: trim \u22123.0 dB; ", "beside: on the wide plot: " + marks);
     }
     keep("-wide");
     [shown showWorkspace:1];

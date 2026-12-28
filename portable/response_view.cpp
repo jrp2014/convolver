@@ -20,6 +20,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <ranges>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -1217,6 +1218,13 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
             }
             if (c.compared || p->silent)
                 continue;
+            if (cells.cells.empty())
+                continue;
+            // A flat curve has no place of its own to mark.
+            const auto span = std::ranges::minmax(
+                cells.cells | std::views::transform([&](std::size_t i) { return v[i]; }));
+            if (span.max - span.min < 1)
+                continue;
             const auto theirs = extremes(v, cells);
             if (theirs.boost)
                 add(p->output, *theirs.boost, v[*theirs.boost], v[*theirs.boost],
@@ -1796,13 +1804,16 @@ std::vector<std::optional<PlotBox>> wide_mark_places(const PlotPanel& panel, con
         for (std::size_t i = 0; i < k.x.size(); ++i)
             if (std::isfinite(k.y[i]))
                 points.push_back({across(k.x[i]), down(k.y[i]), k.faint ? 1 : 4});
+    const auto free = [&](const PlotBox& box) {
+        return std::ranges::none_of(taken, [&](const PlotBox& t) {
+            return t.left < box.left + box.width && box.left < t.left + t.width &&
+                   t.top < box.top + box.height && box.top < t.top + t.height;
+        });
+    };
     // How much of the curves `box` covers; nothing where it may not go.
     const auto covers = [&](const PlotBox& box) -> std::optional<int> {
         if (box.left < plot.left || box.left + box.width > right || box.top < plot.top ||
-            box.top + box.height > bottom || std::ranges::any_of(taken, [&](const PlotBox& t) {
-                return t.left < box.left + box.width && box.left < t.left + t.width &&
-                       t.top < box.top + box.height && box.top < t.top + t.height;
-            }))
+            box.top + box.height > bottom || !free(box))
             return std::nullopt;
         int covered = 0;
         for (const auto& p : points)
@@ -1832,13 +1843,16 @@ std::vector<std::optional<PlotBox>> wide_mark_places(const PlotPanel& panel, con
             continue;
         }
         const double x = across(marks[i].x), y = down(*marks[i].y), w = widths[i];
+        const PlotBox ring{x - gap / 2, y - gap / 2, gap, gap};
+        if (!free(ring))
+            continue;
         at[i] = best({{{x + gap, y - line - 2, w, line},
                        {x - gap - w, y - line - 2, w, line},
                        {x + gap, y + 2, w, line},
                        {x - gap - w, y + 2, w, line}}});
         if (at[i]) {
             taken.push_back(*at[i]);
-            taken.push_back({x - gap / 2, y - gap / 2, gap, gap}); // Its ring.
+            taken.push_back(ring);
         }
     }
     if (lines == 0)

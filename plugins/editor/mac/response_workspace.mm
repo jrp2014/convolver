@@ -1103,6 +1103,8 @@ NSString* legend_title(const LegendEntry& e) {
                mix:(double)mix {
     answer_ = answer;
     source_ = response_source(answer_, report, gain, mode, mix);
+    if (_keepsOutput)
+        input_ = input_reaching(source_, input_, _output);
     return [self apply];
 }
 
