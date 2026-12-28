@@ -732,10 +732,22 @@ add:
   thread safety, allocations during processing and oversized blocks, at
   several sample rates and block sizes. On macOS and Windows its editor
   tests also open Convolver's window (VST3-11, VST3-12) and change
-  parameters while it is open; on Linux the test still passes
-  `--skip-gui-tests` (TEST-32). `CONVOLVER_PLUGINVAL_ARGS`
+  parameters while it is open; on Linux, where this test's bundle has no
+  window, it passes `--skip-gui-tests`. `CONVOLVER_PLUGINVAL_ARGS`
   adds options; CI adds `--rtcheck;relaxed` on macOS with pluginval 2, which
   can flag real-time-unsafe calls in process callbacks.
+- `vst3.pluginval.qt6` and `vst3.pluginval.gtk4`, in place of
+  `vst3.pluginval` in a build with
+  [the Linux window](build.md#the-linux-window-prototype): the same
+  validation with the editor tests, allowed only the window program named.
+  pluginval passes a view that opens and stays empty, so the test itself
+  also requires that program's window on the screen in `Editor Automation`
+  (10 seconds of parameter changes) and in `Background thread state` (a
+  state restored), no line about the window in the Convolver log, and no
+  window program left afterwards. On Linux, pluginval's other editor tests
+  close the view within about 0.1 s of opening it, before a window program can
+  show a window, so they test only that starting and stopping one is safe.
+  Needs `Xvfb` and `xdotool`. CI's Linux window job runs both.
 - `vst3.pluginval.acceptance`: makes presets from a stereo impulse WAV (block
   size 300) and a cross-feed `.cfg` (block size 61), loads each through the
   host's state call, renders noise with `pluginval test`, and compares the

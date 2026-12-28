@@ -916,7 +916,7 @@ queries, a tail that ends exactly at the reported length (latency included),
 input flagged silent that is still read, the Bypass parameter's text
 conversions, automation offsets and failed state restore rollback.
 `vst3.harness` runs the [PLUG-2 comparisons](plugin-testing.md#plug-in-comparisons).
-Given `-DCONVOLVER_PLUGINVAL=/path/to/pluginval`, two more load the bundle in
+Given `-DCONVOLVER_PLUGINVAL=/path/to/pluginval`, more tests load the bundle in
 [pluginval](plugin-testing.md#pluginval), a host that does not share
 the SDK's hosting code. None of these establishes compatibility in a particular
 commercial DAW.
