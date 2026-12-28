@@ -30,6 +30,14 @@ std::string decibels(double db, double end) {
 const char* short_name(GainMode mode) noexcept {
     return mode == GainMode::no_clipping ? "Clip-safe" : "Auto";
 }
+
+// What Gain was before a note's change, to end it.
+std::string it_was(GainMode mode, double gain_db) {
+    return " It was " +
+           (mode == GainMode::set ? decibels(gain_db, min_gain_db)
+                                  : std::string("set to ") + short_name(mode)) +
+           ".";
+}
 } // namespace
 
 std::optional<double> too_loud_db(const HostSettings& s, const FilterGains& gains) noexcept {
@@ -39,15 +47,18 @@ std::optional<double> too_loud_db(const HostSettings& s, const FilterGains& gain
     return -*gains.estimate_db;
 }
 
-HostSettings with_match_loudness(HostSettings s, double match_db, bool on) noexcept {
+HostSettings with_match_loudness(HostSettings s, const std::optional<double>& match_db,
+                                 bool on) noexcept {
     if (on == s.match_loudness)
         return s;
     s.match_loudness = on;
+    if (!match_db)
+        return s;
     if (on) {
         s.gain_mode = GainMode::set;
         s.gain_db = 0;
     } else if (s.gain_mode == GainMode::set) {
-        s.gain_db = std::clamp(s.gain_db + match_db, min_gain_db, max_gain_db);
+        s.gain_db = std::clamp(s.gain_db + *match_db, min_gain_db, max_gain_db);
     }
     return s;
 }
@@ -99,18 +110,35 @@ ManualGain manual_gain(GainMode from, const std::optional<double>& played_db, do
 }
 
 std::string kept_gain_note(double gain_db, GainMode mode_before, double gain_before_db) {
-    auto note =
-        "Gain is " + decibels(gain_db, min_gain_db) + ", the level you compared at. It was ";
-    note += mode_before == GainMode::set ? decibels(gain_before_db, min_gain_db)
-                                         : std::string("set to ") + short_name(mode_before);
-    return note + ".";
+    return "Gain is " + decibels(gain_db, min_gain_db) + ", the level you compared at." +
+           it_was(mode_before, gain_before_db);
 }
 
+namespace {
+// EDGE-14: the note once Match loudness is ticked, or cleared with Gain now
+// `gain_db`, which plays `off_db` from the level heard.
+std::string matched_note(GainMode before, double before_db) {
+    return "Match loudness set Gain to 0 dB." + it_was(before, before_db);
+}
+std::string unmatched_note(double gain_db, double off_db, double before_db) {
+    if (std::abs(off_db) >= 0.05)
+        return "Stopped at " + decibels(gain_db, 0) + ": the filter plays " +
+               decibels(std::abs(off_db), 0) + (off_db < 0 ? " quieter" : " louder") +
+               " than it did." + it_was(GainMode::set, before_db);
+    return "Gain is " + decibels(gain_db, min_gain_db) + ", which keeps the level you heard." +
+           it_was(GainMode::set, before_db);
+}
+} // namespace
+
 std::vector<std::string> gain_rule_texts() {
-    return {too_loud_note(199.9), manual_gain(GainMode::no_clipping, -199.9, 0).note,
+    return {too_loud_note(199.9),
+            manual_gain(GainMode::no_clipping, -199.9, 0).note,
             manual_gain(GainMode::no_clipping, -99.9, -99.9).note,
             manual_gain(GainMode::no_clipping, 199.9, -99.9).note,
-            kept_gain_note(-99.9, GainMode::no_clipping, 0)};
+            kept_gain_note(-99.9, GainMode::no_clipping, 0),
+            matched_note(GainMode::no_clipping, 0),
+            unmatched_note(-99.9, 0, -99.9),
+            unmatched_note(max_gain_db, -23.9, max_gain_db)};
 }
 
 void ManualGainNote::read(std::uint64_t filter, GainMode reported,
@@ -141,6 +169,27 @@ ManualGain ManualGainNote::choose() {
         for_.mode = static_cast<double>(GainMode::set);
     if (chosen.gain_db)
         for_.gain_db = *chosen.gain_db;
+    return chosen;
+}
+
+ManualGain ManualGainNote::match_loudness(const std::optional<double>& match_db, bool on) {
+    ManualGain chosen;
+    // As read(): a mode or Gain the host cannot give is left alone.
+    if (!match_db || !std::isfinite(now_.mode) || !std::isfinite(now_.gain_db))
+        return chosen;
+    HostSettings before;
+    before.gain_mode = static_cast<GainMode>(std::lround(now_.mode));
+    before.gain_db = now_.gain_db;
+    before.match_loudness = !on;
+    const auto after = with_match_loudness(before, match_db, on);
+    if (after.gain_mode == before.gain_mode && same_gain(after.gain_db, before.gain_db))
+        return chosen;
+    chosen.gain_db = after.gain_db;
+    chosen.note = on ? matched_note(before.gain_mode, before.gain_db)
+                     : unmatched_note(after.gain_db, after.gain_db - before.gain_db - *match_db,
+                                      before.gain_db);
+    note_ = chosen.note;
+    for_ = {now_.filter, static_cast<double>(after.gain_mode), after.gain_db};
     return chosen;
 }
 

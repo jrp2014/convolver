@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// AU-6, VST3-11: the settings in Convolver's window (Gain, Gain mode, Mix and Latency), apart
+// AU-6, VST3-11: the settings in Convolver's window (Gain, Gain mode, Mix, Latency,
+// and since EDGE-14 those of Reverb and the box beside Latency), apart
 // from the window's layout (AU-10, jrp's review of 1 November 2026). Each
 // setting is a full control, because a host that shows the window shows it
 // instead of its generic controls: a slider with its value typed beside it
@@ -33,7 +34,16 @@ typedef void (^ConvolverSettingSetter)(double value);
 typedef void (^ConvolverSettingGesture)(void);
 // Host parameter metadata and edit callbacks for one control in the window.
 // Each format names this Objective-C class separately, like the view itself.
-enum class ConvolverSettingKind { gain, gainMode, mix, latency, bypass };
+enum class ConvolverSettingKind {
+    gain,
+    gainMode,
+    mix,
+    latency,
+    matchLoudness,
+    width,
+    reportFilterDelay,
+    bypass
+};
 @interface CONVOLVER_SETTING : NSObject
 @property(nonatomic) ConvolverSettingKind kind;
 @property(readonly, nonatomic) NSString* name;
@@ -47,6 +57,9 @@ enum class ConvolverSettingKind { gain, gainMode, mix, latency, bypass };
 // format whose Gain and mode reach the audio side separately. Without it the
 // rows set Gain, then the mode, each an edit of its own.
 @property(copy, nonatomic, nullable) ConvolverSettingSetter takeManualGain;
+// EDGE-14, Match loudness' alone: the box ticked or cleared together with
+// Manual at this Gain, so that no sound plays at one without the other.
+@property(copy, nonatomic, nullable) void (^takeMatchedGain)(double gain, BOOL on);
 @end
 
 @interface CONVOLVER_SETTING_ROWS : NSObject
@@ -61,8 +74,9 @@ enum class ConvolverSettingKind { gain, gainMode, mix, latency, bypass };
 // the latency note and identifies which mode calculated the displayed gain.
 - (void)readSettings:(const convolver::HostWindowFacts&)report;
 @property(nonatomic, readonly) BOOL gainPending;
-// PLUG-50: whether setting `i` (Gain mode) sits in the row before it, which
-// `rows` then holds at both indexes; the window shows that row once.
+// PLUG-50: whether setting `i` sits in another's row, which `rows` then holds
+// at both indexes: Gain mode in Gain's, and Report filter's delay (EDGE-13) in
+// Latency's. The window shows that row once.
 - (BOOL)joinsRowBefore:(NSUInteger)i;
 // EDGE-4: what the user is about to do ends a comparison, or its matching:
 // the next reading says what that made of Gain (ManualGainNote::ending()).
@@ -84,7 +98,8 @@ enum class ConvolverSettingKind { gain, gainMode, mix, latency, bypass };
 @property(readonly, nonatomic) NSArray<NSView*>* rows;
 // Each setting's slider or menu, and its value: an editable number field for
 // a slider, the time it adds for the Latency menu, and for the Gain mode
-// menu the note under the Gain row.
+// menu the note under the Gain row. The settings of Reverb and the box beside
+// Latency are apart, below.
 @property(readonly, nonatomic) NSArray<NSSlider*>* sliders;
 @property(readonly, nonatomic) NSArray<NSPopUpButton*>* menus;
 @property(readonly, nonatomic) NSArray<NSTextField*>* values;
@@ -94,6 +109,18 @@ enum class ConvolverSettingKind { gain, gainMode, mix, latency, bypass };
 // The note beside the Latency menu, for its slot the same; nil without
 // Latency.
 @property(readonly, nonatomic, nullable) NSTextField* latencyNoteField;
+// EDGE-14, EDGE-26: what Reverb lays out: Match loudness' box, and Width's
+// slider with its words and its value; nil where the format gave no such
+// setting.
+@property(readonly, nonatomic, nullable) NSButton* matchButton;
+@property(readonly, nonatomic, nullable) NSTextField* matchNoteField; // What it does.
+@property(readonly, nonatomic, nullable) NSStackView* widthRow;
+@property(readonly, nonatomic, nullable) NSSlider* widthSlider;
+@property(readonly, nonatomic, nullable) NSTextField* widthField;
+// EDGE-13: the box at the end of the Latency row, and the line over that row
+// that says why the filter's delay is not reported.
+@property(readonly, nonatomic, nullable) NSButton* reportDelayButton;
+@property(readonly, nonatomic, nullable) NSTextField* filterDelayNoteField;
 @end
 
 NS_ASSUME_NONNULL_END

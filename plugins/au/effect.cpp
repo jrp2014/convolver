@@ -189,10 +189,12 @@ Effect::Effect(AudioComponentInstance instance)
     Globals()->SetParameter(latency_parameter, default_latency_index);
     Globals()->SetParameter(gain_mode_parameter,
                             static_cast<AudioUnitParameterValue>(defaults.gain_mode));
-    Globals()->SetParameter(match_loudness_parameter, defaults.match_loudness ? 1 : 0);
+    Globals()->SetParameter(match_loudness_parameter,
+                            static_cast<AudioUnitParameterValue>(defaults.match_loudness));
     Globals()->SetParameter(width_parameter,
                             static_cast<AudioUnitParameterValue>(100 * defaults.width));
-    Globals()->SetParameter(report_filter_delay_parameter, defaults.report_filter_delay ? 1 : 0);
+    Globals()->SetParameter(report_filter_delay_parameter,
+                            static_cast<AudioUnitParameterValue>(defaults.report_filter_delay));
     main_notices_ = std::make_unique<MainNotices>(*this);
     latency_queue_ = std::make_unique<LatencyQueue>(*this);
 }

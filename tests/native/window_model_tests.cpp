@@ -1610,6 +1610,10 @@ void top_tests() {
                 std::string(workspace_name(Workspace::response, true)) == "Response" &&
                 std::string(workspace_name(Workspace::details, true)) == "Details",
             "the bar: Response, Speakers, then Details (decision 24)");
+    require(workspaces.size() == 4 && workspaces[2] == Workspace::reverb &&
+                workspaces.back() == Workspace::details &&
+                std::string(workspace_name(Workspace::reverb, true)) == "Reverb",
+            "Reverb before Details (EDGE-14)");
     // Outputs while no output names a speaker (jrp's review of #675).
     require(std::string(workspace_name(Workspace::speakers, false)) == "Outputs" &&
                 std::string(workspace_name(Workspace::speakers, true)) == "Speakers",

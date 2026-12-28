@@ -119,6 +119,7 @@ HostReverb reverb_notes(const HostSettings& s, const HostFilter& filter,
         return r;
     }
     if (!c || (filter.list() && !host)) {
+        r.match_db = 0;
         r.match = s.match_loudness
                       ? "Each reverb file you load will play as loud as the sound going in."
                       : "Tick to play each reverb file as loud as the sound going in.";
@@ -127,12 +128,16 @@ HostReverb reverb_notes(const HostSettings& s, const HostFilter& filter,
     const auto& gains = filter.gains();
     if (gains.level_db)
         r.match_db = match_loudness_db(gains);
+    if (s.match_loudness && s.gain_mode == GainMode::set)
+        r.adds_db = r.match_db;
     auto note = loudness_note(s, plays_a_sound_file(*c), gains, name);
     r.match = std::move(note.text);
     r.match_advice = std::move(note.advice);
     if (s.match_loudness)
         r.match_brief = std::move(note.brief);
     r.width_note = width_note(filter, *c, host);
+    if (r.width_note.empty() && s.width != 1)
+        r.width = s.width;
     if (s.report_filter_delay) {
         const auto delay = filter.delay();
         r.delay_note = delay_note(delay);
@@ -153,7 +158,9 @@ ReverbNoteTexts reverb_note_texts() {
             s.gain_mode = mode;
             for (const double level : {99.9, -99.9}) {
                 gains.level_db = level;
-                texts.match.push_back(loudness_note(s, true, gains, name).text);
+                auto note = loudness_note(s, true, gains, name);
+                texts.match.push_back(std::move(note.text));
+                texts.advice.push_back(std::move(note.advice));
             }
         }
     }

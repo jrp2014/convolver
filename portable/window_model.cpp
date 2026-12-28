@@ -458,6 +458,9 @@ std::vector<std::string> filter_delay_note_texts() {
 std::vector<std::string> match_note_texts() {
     return reverb_note_texts().match;
 }
+std::vector<std::string> match_advice_texts() {
+    return reverb_note_texts().advice;
+}
 std::vector<std::string> width_note_texts() {
     auto texts = reverb_note_texts().width;
     texts.emplace_back(words::dry_unchanged);
@@ -1121,6 +1124,8 @@ const char* workspace_name(Workspace workspace, bool speakers_named) {
         return words::response;
     case Workspace::speakers:
         return speakers_named ? words::speakers : words::outputs;
+    case Workspace::reverb:
+        return words::reverb;
     case Workspace::details:
         return words::details;
     }

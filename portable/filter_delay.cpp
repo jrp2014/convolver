@@ -50,12 +50,12 @@ std::optional<std::ptrdiff_t> middle_of(std::size_t n, const Tap& tap, double en
 
 FilterDelay filter_delay(const Configuration& c) {
     using Kind = FilterDelay::Kind;
-    struct Route {
+    struct Feed {
         std::size_t output;
         double energy;
         std::optional<std::size_t> middle; // In half samples, delays included.
     };
-    std::vector<Route> routes;
+    std::vector<Feed> routes;
     std::vector<double> heard(c.output_channels); // Each output's energy.
     FilterDelay found;
     double loudest = 0;
@@ -80,24 +80,24 @@ FilterDelay filter_delay(const Configuration& c) {
             found.loudest = late + at;
         }
         heard[o] += energy;
-        Route route{o, energy, std::nullopt};
+        Feed route{o, energy, std::nullopt};
         if (const auto middle = middle_of(n, tap, energy, moment / energy, at))
             route.middle = 2 * late + static_cast<std::size_t>(*middle);
         routes.push_back(route);
     });
     // A route too quiet to be a feed (own_input_share), such as the dither in
     // an unused cell of a crossover's matrix, does not count.
-    std::erase_if(routes, [&](const Route& r) {
+    std::erase_if(routes, [&](const Feed& r) {
         return r.energy <= detail::own_input_share * heard[r.output];
     });
     if (routes.empty())
         return found;
-    if (std::ranges::any_of(routes, [](const Route& r) { return !r.middle; })) {
+    if (std::ranges::any_of(routes, [](const Feed& r) { return !r.middle; })) {
         found.kind = Kind::uneven;
         return found;
     }
     const auto middle = *routes.front().middle;
-    if (std::ranges::any_of(routes, [&](const Route& r) { return *r.middle != middle; })) {
+    if (std::ranges::any_of(routes, [&](const Feed& r) { return *r.middle != middle; })) {
         found.kind = Kind::routes_differ;
         return found;
     }

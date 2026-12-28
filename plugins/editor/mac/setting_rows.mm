@@ -6,6 +6,7 @@
 #include <cmath>
 
 using namespace convolver::view;
+using convolver::ManualGain;
 
 @implementation CONVOLVER_SETTING
 - (NSString*)name {
@@ -18,6 +19,12 @@ using namespace convolver::view;
         return @(words::mix);
     case ConvolverSettingKind::latency:
         return @(words::latency);
+    case ConvolverSettingKind::matchLoudness:
+        return @(words::match_loudness);
+    case ConvolverSettingKind::width:
+        return @(words::width);
+    case ConvolverSettingKind::reportFilterDelay:
+        return @(words::report_filter_delay);
     case ConvolverSettingKind::bypass:
         return @(words::bypass);
     }
@@ -27,6 +34,8 @@ using namespace convolver::view;
         return @(words::gain_unit);
     if (_kind == ConvolverSettingKind::mix)
         return @(words::mix_unit);
+    if (_kind == ConvolverSettingKind::width)
+        return @(words::width_unit);
     return @"";
 }
 @end
@@ -34,6 +43,26 @@ using namespace convolver::view;
 // The typed boxes tell the rows when the user first changes their text.
 @interface CONVOLVER_SETTING_ROWS () <NSTextFieldDelegate>
 @end
+
+namespace {
+bool ticks(ConvolverSettingKind kind) {
+    return kind == ConvolverSettingKind::matchLoudness ||
+           kind == ConvolverSettingKind::reportFilterDelay;
+}
+// The words under a slider's ends, and at its middle if there is one.
+NSStackView* words_under(NSArray<NSString*>* words) {
+    NSMutableArray<NSView*>* labels = [NSMutableArray array];
+    for (NSString* word in words) {
+        NSTextField* text = label([NSFont systemFontOfSize:10], secondary_text());
+        text.stringValue = word;
+        text.selectable = NO;
+        [labels addObject:text];
+    }
+    NSStackView* row = stack(labels, NSUserInterfaceLayoutOrientationHorizontal, 0);
+    row.distribution = NSStackViewDistributionEqualSpacing;
+    return row;
+}
+} // namespace
 
 @implementation CONVOLVER_SETTING_ROWS {
     NSArray<CONVOLVER_SETTING*>* settings_;
@@ -50,6 +79,9 @@ using namespace convolver::view;
     NSString* gainPlayed_;  // PLUG-50: the gain Estimated or Clip-safe plays, for the box.
     convolver::ManualGainNote manualNote_; // PLUG-119.
     NSUInteger joined_; // PLUG-50: the Gain mode menu, in the row before it (or NSNotFound).
+    // EDGE-14: what Match loudness adds, and EDGE-13: the delay the host is told.
+    std::optional<double> matchDb_, filterDelayMs_;
+    NSArray<NSTextField*>* fields_; // Each setting's value or note, in settings_ order.
 }
 
 - (instancetype)initWithSettings:(NSArray<CONVOLVER_SETTING*>*)settings
@@ -73,13 +105,52 @@ using namespace convolver::view;
     NSMutableArray<NSSlider*>* sliders = [NSMutableArray array];
     NSMutableArray<NSPopUpButton*>* menus = [NSMutableArray array];
     NSMutableArray<NSTextField*>* values = [NSMutableArray array];
+    NSMutableArray<NSTextField*>* fields = [NSMutableArray array];
     for (NSUInteger i = 0; i < settings_.count; ++i) {
         CONVOLVER_SETTING* setting = settings_[i];
         NSView* content = nil;
         NSControl* control = nil;
         NSTextField* value = nil;
         NSArray<NSString*>* choices = setting.choices;
-        if (choices) {
+        if (ticks(setting.kind)) {
+            NSButton* box = [NSButton checkboxWithTitle:setting.name
+                                                 target:self
+                                                 action:@selector(boxTicked:)];
+            box.translatesAutoresizingMaskIntoConstraints = NO;
+            [box setContentCompressionResistancePriority:NSLayoutPriorityRequired
+                                          forOrientation:NSLayoutConstraintOrientationHorizontal];
+            control = box;
+            content = box;
+            const BOOL match = setting.kind == ConvolverSettingKind::matchLoudness;
+            value = wrapping(match ? body_font() : small_font(),
+                             match ? [NSColor labelColor] : secondary_text(), layout::form_content);
+            if (match) {
+                box.font = [NSFont systemFontOfSize:[NSFont systemFontSize]
+                                             weight:NSFontWeightSemibold];
+                box.toolTip = @(match_loudness_help);
+                _matchButton = box;
+                _matchNoteField = value;
+            } else {
+                // EDGE-13: at the end of Latency's line, as small and quiet
+                // as the rest of it (PLUG-119).
+                box.controlSize = NSControlSizeSmall;
+                box.attributedTitle = [[NSAttributedString alloc]
+                    initWithString:setting.name
+                        attributes:@{
+                            NSFontAttributeName : small_font(),
+                            NSForegroundColorAttributeName : secondary_text()
+                        }];
+                box.toolTip = @(report_filter_delay_help);
+                if (_latencyNoteField) {
+                    auto* row = static_cast<NSStackView*>(_latencyNoteField.superview);
+                    [row addArrangedSubview:box];
+                    _latencyNoteField.preferredMaxLayoutWidth -= 12 + ceil(box.fittingSize.width);
+                    content = row;
+                }
+                _reportDelayButton = box;
+                _filterDelayNoteField = value;
+            }
+        } else if (choices) {
             // A choice from a list (Gain mode, Latency): the item's index is the value.
             NSPopUpButton* menu = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
             [menu addItemsWithTitles:choices];
@@ -143,19 +214,22 @@ using namespace convolver::view;
             slider.translatesAutoresizingMaskIntoConstraints = NO;
             stretches(slider);
             control = slider;
-            [sliders addObject:slider];
+            if (setting.kind == ConvolverSettingKind::width)
+                _widthSlider = slider;
+            else
+                [sliders addObject:slider];
             NSView* track = slider;
-            if (setting.kind == ConvolverSettingKind::mix) {
+            const BOOL width = setting.kind == ConvolverSettingKind::width;
+            if (setting.kind == ConvolverSettingKind::mix || width) {
                 // Words under the ends (Mix: Dry and Wet, as reverbs label it).
-                NSTextField* left = label([NSFont systemFontOfSize:10], secondary_text());
-                NSTextField* right = label([NSFont systemFontOfSize:10], secondary_text());
-                left.stringValue = @(words::dry);
-                right.stringValue = @(words::wet);
-                right.alignment = NSTextAlignmentRight;
-                left.selectable = right.selectable = NO;
+                // EDGE-26: Width's middle has a word and a mark of its own.
                 NSStackView* ends =
-                    stack(@[ left, right ], NSUserInterfaceLayoutOrientationHorizontal, 0);
-                ends.distribution = NSStackViewDistributionEqualSpacing;
+                    words_under(width ? @[ @(words::mono), @(words::as_recorded), @(words::wide) ]
+                                      : @[ @(words::dry), @(words::wet) ]);
+                if (width) {
+                    slider.numberOfTickMarks = 3;
+                    slider.allowsTickMarkValuesOnly = NO;
+                }
                 NSStackView* column =
                     stack(@[ slider, ends ], NSUserInterfaceLayoutOrientationVertical, 0);
                 [NSLayoutConstraint activateConstraints:@[
@@ -191,18 +265,27 @@ using namespace convolver::view;
                 stack(@[ track, value, unit ], NSUserInterfaceLayoutOrientationHorizontal, 8);
             row.distribution = NSStackViewDistributionFill;
             content = row;
+            if (setting.kind == ConvolverSettingKind::width) {
+                _widthRow = row;
+                _widthField = value;
+            }
         }
         control.tag = static_cast<NSInteger>(i);
         control.accessibilityLabel = setting.name;
         // PLUG-65: what each menu does; PLUG-52: what each slider does, then
         // how to reset it. The Windows window shows the same words.
         const char* name = setting.name.UTF8String;
-        const auto help = choices ? choice_help(name) : slider_help(name, "Option-click");
-        control.toolTip = @(help.c_str());
+        if (!ticks(setting.kind)) {
+            const auto help = choices ? choice_help(name) : slider_help(name, "Option-click");
+            control.toolTip = @(help.c_str());
+        }
         [rows addObject:content];
         [controls addObject:control];
-        [values addObject:value];
+        [fields addObject:value];
+        if (!ticks(setting.kind) && setting.kind != ConvolverSettingKind::width)
+            [values addObject:value];
     }
+    fields_ = fields;
     controls_ = controls;
     _rows = rows;
     _sliders = sliders;
@@ -212,7 +295,8 @@ using namespace convolver::view;
 }
 
 - (BOOL)joinsRowBefore:(NSUInteger)i {
-    return i == joined_;
+    return i == joined_ || (settings_[i].kind == ConvolverSettingKind::reportFilterDelay &&
+                            _rows[i] == _latencyNoteField.superview);
 }
 
 // PLUG-52: where slider `i` sits for a setting's `value`, and the value at
@@ -239,7 +323,7 @@ using namespace convolver::view;
 // (PLUG-22).
 - (NSString*)latencyNote:(NSPopUpButton*)menu {
     const auto note = latency_choice_note(menu.indexOfSelectedItem, sampleRate_, latencyWaits_,
-                                          latencyNextStart_);
+                                          latencyNextStart_, filterDelayMs_);
     return @(note.c_str());
 }
 
@@ -247,6 +331,11 @@ using namespace convolver::view;
 // typing there) and as VoiceOver's value for the slider ("50% wet"). A menu
 // shows its choice itself, with the time it adds beside it.
 - (void)show:(double)value at:(NSUInteger)i {
+    if (ticks(settings_[i].kind)) {
+        static_cast<NSButton*>(controls_[i]).state =
+            value >= 0.5 ? NSControlStateValueOn : NSControlStateValueOff;
+        return;
+    }
     if ([controls_[i] isKindOfClass:[NSPopUpButton class]]) {
         auto* menu = static_cast<NSPopUpButton*>(controls_[i]);
         const auto index = static_cast<NSInteger>(std::lround(value));
@@ -254,17 +343,17 @@ using namespace convolver::view;
             [menu selectItemAtIndex:index];
         // PLUG-50: under the Gain row, what its box cannot say.
         if (i == joined_) {
-            _values[i].stringValue = gainNote_ ? gainNote_ : @"";
-            _values[i].accessibilityElement = _values[i].stringValue.length > 0;
+            fields_[i].stringValue = gainNote_ ? gainNote_ : @"";
+            fields_[i].accessibilityElement = fields_[i].stringValue.length > 0;
         } else {
-            _values[i].stringValue = [self latencyNote:menu];
+            fields_[i].stringValue = [self latencyNote:menu];
         }
         return;
     }
     NSString* number = [self number:value of:settings_[i]];
     // Return commits the text but leaves the field editor focused. Protect
     // only an unfinished edit, and leave the selection alone on idle reads.
-    NSTextField* field = _values[i];
+    NSTextField* field = fields_[i];
     if (!field.currentEditor)
         edits_->drop_typing(i); // AppKit can abort the edit without sending the field's action.
     if (!edits_->typed(i) && ![field.stringValue isEqualToString:number])
@@ -293,13 +382,13 @@ using namespace convolver::view;
 // the field restored the typed -3.5). Typing in the other box stays.
 - (void)dropTyping:(NSUInteger)i {
     edits_->drop_typing(i);
-    NSTextField* field = _values[i];
+    NSTextField* field = fields_[i];
     if (field.currentEditor)
         [field abortEditing];
 }
 
 - (void)dropAllTyping {
-    for (NSUInteger i = 0; i < _values.count; ++i)
+    for (NSUInteger i = 0; i < fields_.count; ++i)
         [self dropTyping:i];
 }
 
@@ -330,6 +419,30 @@ using namespace convolver::view;
         }
     }
     return chosen.refused || chosen.gain_db;
+}
+
+// The user ticked or cleared a box. EDGE-14: Match loudness takes Gain and its
+// mode with it (ManualGainNote::match_loudness()).
+- (void)boxTicked:(NSButton*)box {
+    const auto i = static_cast<NSUInteger>(box.tag);
+    const BOOL on = box.state == NSControlStateValueOn;
+    [self endGesture];
+    ManualGain chosen;
+    if (settings_[i].kind == ConvolverSettingKind::matchLoudness && joined_ != NSNotFound &&
+        settings_[i].takeMatchedGain) {
+        if (chosen_)
+            chosen_(); // Reads the report; the box shows the old setting until the edit.
+        chosen = manualNote_.match_loudness(matchDb_, on);
+    }
+    if (chosen.gain_db) {
+        [self dropTyping:joined_ - 1]; // A Gain half typed is older than this one.
+        settings_[i].takeMatchedGain(*chosen.gain_db, on);
+        [self show:on at:i];
+    } else {
+        [self set:on at:i];
+    }
+    if (chosen_)
+        chosen_();
 }
 
 - (void)endingComparison {
@@ -434,7 +547,7 @@ using namespace convolver::view;
     if (std::isfinite(value))
         controls_[i].doubleValue = [self position:value at:i];
     [self show:[self sliderValue:i] at:i];
-    [_values[i] selectText:nil];
+    [fields_[i] selectText:nil];
     return YES;
 }
 
@@ -468,15 +581,26 @@ using namespace convolver::view;
     sampleRate_ = report.sample_rate;
     latencyWaits_ = report.latency_waits;
     latencyNextStart_ = report.latency_next_start;
+    matchDb_ = report.reverb.match_db;
+    _matchNoteField.stringValue = ns(report.reverb.match);
+    filterDelayMs_ = report.reverb.delay_ms;
+    if (_filterDelayNoteField) {
+        _filterDelayNoteField.stringValue = ns(report.reverb.delay_note);
+        _filterDelayNoteField.accessibilityElement = !report.reverb.delay_note.empty();
+    }
     const double choice = joined_ != NSNotFound ? settings_[joined_].readValue() : NAN;
     const auto display = gain_display(choice, report.reported_gain_mode);
     _gainPending = display == GainDisplay::pending;
     if (joined_ != NSNotFound)
         manualNote_.read(report.filter_request, report.reported_gain_mode, report.manual_gain_db,
                          choice, settings_[joined_ - 1].readValue());
-    gainNote_ = !manualNote_.text().empty()         ? @(manualNote_.text().c_str())
-                : display == GainDisplay::automatic ? @(report.gain_note.c_str())
-                                                    : @"";
+    gainNote_ = !manualNote_.text().empty() ? @(manualNote_.text().c_str())
+                // EDGE-14: in Manual, what Match loudness adds first.
+                : display == GainDisplay::automatic ||
+                        (display == GainDisplay::manual &&
+                         report.reported_gain_mode == convolver::GainMode::set)
+                    ? @(report.gain_note.c_str())
+                    : @"";
     gainPlayed_ = _gainPending ? @"…" : @(report.gain_played.c_str());
     if (dragging_ >= 0 && [NSEvent pressedMouseButtons] == 0) {
         dragging_ = -1; // The drag ended without a final action.
@@ -490,8 +614,8 @@ using namespace convolver::view;
         if (std::isnan(value)) {
             edits_->drop_typing(i); // Disabling the box ends its editing unread.
             controls_[i].enabled = NO;
-            _values[i].enabled = NO;
-            _values[i].stringValue = @"";
+            fields_[i].enabled = NO;
+            fields_[i].stringValue = @"";
             continue;
         }
         if (joined_ == i + 1 && display != GainDisplay::manual) {
@@ -501,7 +625,7 @@ using namespace convolver::view;
             edits_->hold(i);
             [self dropTyping:i]; // Its field editor too.
             controls_[i].enabled = NO;
-            NSTextField* field = _values[i];
+            NSTextField* field = fields_[i];
             field.editable = NO;
             field.selectable = NO;
             field.enabled = gainPlayed_.length > 0;
@@ -516,11 +640,18 @@ using namespace convolver::view;
                                      : gainNote_;
             continue;
         }
-        controls_[i].enabled = YES;
-        _values[i].enabled = YES;
-        if (joined_ == i + 1 && !_values[i].editable) {
-            _values[i].editable = YES;
-            _values[i].toolTip = @(value_box_help);
+        // EDGE-26: Width is grey while it does nothing; Reverb says why.
+        const BOOL applies =
+            settings_[i].kind != ConvolverSettingKind::width || report.reverb.width_note.empty();
+        controls_[i].enabled = applies;
+        fields_[i].enabled = applies;
+        if (ticks(settings_[i].kind)) {
+            [self show:value at:i];
+            continue;
+        }
+        if (joined_ == i + 1 && !fields_[i].editable) {
+            fields_[i].editable = YES;
+            fields_[i].toolTip = @(value_box_help);
         }
         if ([controls_[i] isKindOfClass:[NSPopUpButton class]]) {
             [self show:value at:i];

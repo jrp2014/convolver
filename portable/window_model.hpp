@@ -383,6 +383,7 @@ std::vector<std::string> latency_note_texts();
 // longer than the one these have.
 std::vector<std::string> filter_delay_note_texts();
 std::vector<std::string> match_note_texts();
+std::vector<std::string> match_advice_texts();
 std::vector<std::string> width_note_texts();
 
 // PLUG-52: tooltips both windows give. slider_help() is for the Gain, Mix or
@@ -819,16 +820,19 @@ class OutputMeterReader {
 
 // PLUG-102: today's window in the Option E layout (step 1 of the filter
 // banks plan): the top line; the problems area; the filter described; the
-// bar, "Show: Response · Speakers · Details"; the workspace it shows;
+// bar, "Show: Response · Speakers · Reverb · Details"; the workspace it shows;
 // playback.
 //
 // The bar's workspaces, in order. EDGE-2 step 7 (decision 24): Response,
 // the plot and what it shows (response_view.hpp), joined them first, and
 // the window opens on it: listening is the default activity, and the
 // response is what the filter does to what is heard.
-enum class Workspace { response, speakers, details };
-inline constexpr std::array<Workspace, 3> workspaces{Workspace::response, Workspace::speakers,
-                                                     Workspace::details};
+//
+// EDGE-14, EDGE-26: Reverb, for what suits a reverb rather than a speaker's
+// filter, stands before Details.
+enum class Workspace { response, speakers, reverb, details };
+inline constexpr std::array<Workspace, 4> workspaces{Workspace::response, Workspace::speakers,
+                                                     Workspace::reverb, Workspace::details};
 // The Speakers workspace is named "Outputs" while no output has a
 // speaker's name, from the filter or the host (jrp's review of #675).
 const char* workspace_name(Workspace workspace, bool speakers_named);

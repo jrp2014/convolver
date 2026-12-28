@@ -188,6 +188,10 @@ void effective_and_caption() {
                                 "\u221210.5 dB."),
             c.caption);
     require(c.heard.starts_with("At Mix 70%, you hear this at "), c.heard);
+    s.width = 1.4;
+    require(response_content(s, ch).heard == c.heard + " The plot leaves out Width, now 140%.",
+            "Width in the first view: " + response_content(s, ch).heard);
+    s.width = 1;
     s.mix_applies = false;
     require(response_content(s, ch).caption.find("Mix") == std::string::npos,
             "no dry signal, no Mix words");
@@ -349,6 +353,16 @@ void source_from_report() {
     require(!s.gain_known, "a mode whose figure has not come yet");
     report.mix_note = "No dry signal.";
     report.status.status = HostStatus::bypassed;
+    // EDGE-14, EDGE-26: Match loudness adds to Gain in Manual, and the words
+    // say what the plot cannot show of Width.
+    report.reverb.adds_db = -27.9;
+    report.reverb.width = 1.4;
+    s = response_source(a, &report, -4.5, 0, 100);
+    require(s.gain_db == -4.5 && s.matched_db == -27.9 && s.width == 1.4,
+            "Match loudness and Width as they play");
+    require(response_source(a, &report, -4.5, 1, 100).matched_db == 0,
+            "Match loudness while a Gain mode sets the gain");
+    report.reverb = {};
     s = response_source(a, &report, 0, 0, 30);
     require(!s.mix_applies && s.bypass && s.filter_name == "room.cfg" &&
                 s.outputs.at(0).speaker == "Front left" && s.response == r.get(),

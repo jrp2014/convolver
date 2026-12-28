@@ -286,6 +286,49 @@ void match_from_the_window() {
     loud.level_db = 130;
     require(with_match_loudness(on, match_loudness_db(loud), false).gain_db == min_gain_db,
             "Gain keeps its range");
+    s.match_loudness = false;
+    const auto crossover = with_match_loudness(s, std::nullopt, true);
+    require(crossover.match_loudness && crossover.gain_mode == s.gain_mode &&
+                crossover.gain_db == s.gain_db,
+            "a filter that is not matched changes its gain");
+}
+
+// What the window says under Gain once the box changed it.
+void match_note_under_gain() {
+    const auto ticked = [](GainMode mode, double gain, std::optional<double> match, bool on) {
+        ManualGainNote note;
+        note.read(3, mode, -31., static_cast<double>(mode), gain);
+        const auto chosen = note.match_loudness(match, on);
+        require(!chosen.refused && chosen.note == note.text() &&
+                    chosen.gain_db.has_value() == !chosen.note.empty(),
+                "a note without a change, or a change without one");
+        if (chosen.gain_db) {
+            note.read(3, GainMode::set, {}, 0, *chosen.gain_db);
+            require(note.text() == chosen.note, "the note went with its own change");
+            note.read(3, GainMode::set, {}, 0, *chosen.gain_db + 1);
+            require(note.text().empty(), "the note outlived another Gain");
+        }
+        return chosen;
+    };
+    const auto says = [](const ManualGain& chosen, double gain, const std::string& note) {
+        require(chosen.gain_db && std::abs(*chosen.gain_db - gain) < 1e-9 && chosen.note == note,
+                "\"" + chosen.note + "\" instead of \"" + note + "\"");
+    };
+    says(ticked(GainMode::set, -6, -27.9, true), 0,
+         "Match loudness set Gain to 0 dB. It was \u22126.0 dB.");
+    says(ticked(GainMode::no_clipping, 0, -27.9, true), 0,
+         "Match loudness set Gain to 0 dB. It was set to Clip-safe.");
+    says(ticked(GainMode::set, 0, -27.9, false), -27.9,
+         "Gain is \u221227.9 dB, which keeps the level you heard. It was 0.0 dB.");
+    says(ticked(GainMode::set, 10, 20, false), 24,
+         "Stopped at 24.0 dB: the filter plays 6.0 dB quieter than it did. It was 10.0 dB.");
+    // Nothing to change: Gain is there already, Auto sets it, the filter is
+    // not matched, or the host gives no figure.
+    require(!ticked(GainMode::set, 0, -27.9, true).gain_db &&
+                !ticked(GainMode::estimate, -3, -27.9, false).gain_db &&
+                !ticked(GainMode::estimate, -3, {}, true).gain_db &&
+                !ticked(GainMode::set, std::nan(""), -27.9, true).gain_db,
+            "the box changed Gain");
 }
 
 // A filter left alone keeps its level in Gain, which Match loudness still adds
@@ -699,7 +742,8 @@ void window_notes() {
     };
     auto r = notes();
     says(r.match, "Tick to play each reverb file as loud as the sound going in.");
-    require(!r.match_db && r.match_advice.empty() && r.width_note.empty() && r.delay_note.empty(),
+    require(r.match_db == 0. && r.match_advice.empty() && r.width_note.empty() &&
+                r.delay_note.empty(),
             "notes without a filter");
     s.report_filter_delay = true;
     require(notes().delay_note.empty(), "a delay without a filter");
@@ -723,10 +767,19 @@ void window_notes() {
     says(r.match, "Hall.wav is turned down " + figure + " to play as loud as the sound going in.");
     says(r.match_advice, "Gain is added to that, and stays when you choose another reverb.");
     says(r.match_brief, "takes off " + figure + " first");
+    require(r.adds_db == r.match_db && !r.width, "what plays now");
     says(host_report(f, facts).gain_note,
          "0 dB is as loud as the input: Match loudness takes off " + figure + " first.");
     s.gain_mode = GainMode::estimate;
+    s.width = 1.4;
+    require(!notes().adds_db && notes().width == 1.4, "Auto plays without the match");
+    s.width = 1;
     says(notes().match, "Match loudness waits for Gain mode Manual: Auto sets the gain now.");
+    const auto automatic = host_report(f, facts);
+    require(automatic.gain_played_db && automatic.manual_gain_db &&
+                std::abs(*automatic.manual_gain_db + *r.match_db - *automatic.gain_played_db) <
+                    1e-9,
+            "the Gain Manual takes over leaves out the match");
     s.gain_mode = GainMode::set;
     s.report_filter_delay = true;
     r = notes();
@@ -757,6 +810,8 @@ void window_notes() {
     r = host_report(crossover, facts).reverb;
     require(!r.match_db, "a configuration is matched");
     says(r.match, "This filter is a configuration, so it plays as it was designed.");
+    facts.settings.width = 1.4;
+    require(!host_report(crossover, facts).reverb.width, "a Width that does nothing");
     says(r.width_note, "Width is off for this filter: it needs two inputs and two outputs, each "
                        "output fed by the input of its own number. This one is 2 in \u2192 6 out.");
     says(r.delay_note,
@@ -766,8 +821,8 @@ void window_notes() {
     // And through the report's encoding, with the room each window keeps.
     const auto whole = host_report(f, facts);
     require(decode_report(encode_report(whole)) == whole, "the notes through the encoding");
-    for (const auto& texts :
-         {view::match_note_texts(), view::width_note_texts(), view::filter_delay_note_texts()})
+    for (const auto& texts : {view::match_note_texts(), view::match_advice_texts(),
+                              view::width_note_texts(), view::filter_delay_note_texts()})
         require(!texts.empty() && std::ranges::none_of(texts, &std::string::empty),
                 "a text the window keeps room for is empty");
 }
@@ -779,6 +834,7 @@ int main(int argc, char** argv) {
          {"which_are_matched", which_are_matched},
          {"match_played", match_played},
          {"match_from_the_window", match_from_the_window},
+         {"match_note_under_gain", match_note_under_gain},
          {"match_and_gain_taken_over", match_and_gain_taken_over},
          {"width_played", width_played},
          {"width_left_alone", width_left_alone},

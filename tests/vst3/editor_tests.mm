@@ -1015,7 +1015,7 @@ void window(const std::filesystem::path& picture) {
     // PLUG-110: showing the reference lines (in Details) never changes the
     // view's size or asks the host for another; the workspace scrolls, with
     // a scroll bar in sight (PLUG-109), and nothing outside it moves.
-    [shown showWorkspace:2];
+    [shown showWorkspace:3];
     frame.asked.clear();
     const NSRect before_reference = shown.frame;
     const NSRect gain_before = [shown convertRect:shown.settingSliders[0].bounds
@@ -1700,6 +1700,28 @@ void mix_note() {
                 "Mix not dimmed with a note, refresh " + std::to_string(i) + ": " +
                     text(shown.mixNoteField.stringValue));
     }
+    // EDGE-26, EDGE-13: nor does Width do anything here, and Reverb says why;
+    // and an impulse has no delay to report.
+    [shown showWorkspace:2];
+    CONVOLVER_SETTING_ROWS* reverb = shown.settingRows;
+    require(!shown.reverbWorkspace.hidden && !reverb.widthSlider.enabled &&
+                !reverb.widthField.enabled &&
+                text(shown.reverbWorkspace.widthNoteField.stringValue)
+                    .starts_with("Width is off for this filter") &&
+                [reverb.matchNoteField.stringValue hasSuffix:@"so it plays as it was designed."],
+            "Reverb for a crossover: " + text(shown.reverbWorkspace.widthNoteField.stringValue) +
+                " | " + text(reverb.matchNoteField.stringValue));
+    [reverb.reportDelayButton performClick:nil];
+    [shown refresh];
+    require(text(reverb.filterDelayNoteField.stringValue) ==
+                    "This filter has no delay of its own to report." &&
+                NSMaxY([shown convertRect:reverb.filterDelayNoteField.bounds
+                                 fromView:reverb.filterDelayNoteField]) <=
+                    NSMinY([shown convertRect:shown.settingMenus[1].bounds
+                                     fromView:shown.settingMenus[1]]) +
+                        1,
+            "the line over Latency: " + text(reverb.filterDelayNoteField.stringValue));
+    [reverb.reportDelayButton performClick:nil];
     bool ignored = false;
     for (NSTextField* value in shown.audioValues)
         ignored = ignored ||
@@ -2125,7 +2147,7 @@ void outputs_panel(const std::filesystem::path& picture) {
             "outputs: Solo: " + line());
     keep("-outputs");
     // Every other view says so in the problems area, with its button.
-    [shown showWorkspace:2];
+    [shown showWorkspace:3];
     require(!shown.problemsArea.hidden &&
                 contains(text(shown.problemHeadlineField.stringValue), "Out 6 is soloed") &&
                 text(shown.problemFixButton.title) == "Clear Solo",
@@ -2388,6 +2410,26 @@ void comparison(const std::filesystem::path& picture) {
         play(session.p, .25f, 40, 2);
         [shown refresh];
     };
+    // EDGE-14: Match loudness goes to the host with Gain and its mode, as one
+    // edit; and back, at the level heard.
+    [shown showWorkspace:2];
+    CONVOLVER_SETTING_ROWS* reverb = shown.settingRows;
+    session.handler.edits.clear();
+    [reverb.matchButton performClick:nil];
+    settle();
+    require(session.p.settings().match_loudness && session.p.settings().gain_db == 0 &&
+                session.handler.kinds(match_loudness_id) == "bpe",
+            "Reverb: Match loudness: " + session.handler.kinds(match_loudness_id));
+    keep("-reverb");
+    [reverb.matchButton performClick:nil];
+    settle();
+    require(!session.p.settings().match_loudness &&
+                std::abs(session.p.settings().gain_db - c.report()->reverb.match_db.value_or(99)) <
+                    1e-3,
+            "Reverb: cleared at " + std::to_string(session.p.settings().gain_db) + " dB");
+    c.edit_from_window(gain_id, normalized_gain(0));
+    [shown showWorkspace:0];
+    settle();
     const NSSize opened = shown.frame.size;
     require(row.hidden && listed(@"Compare With Another Filter…").enabled &&
                 listed(@"Compare With No Filter").enabled && !listed(@"Remove A · one.wav") &&

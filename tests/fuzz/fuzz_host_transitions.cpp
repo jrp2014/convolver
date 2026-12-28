@@ -262,7 +262,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             processor->remove(slot);
         else
             processor->set_match_levels(slot);
-        check(processor->playing_slot() < 2u && processor->waiting_frames() < 4u * 48000);
+        check(processor->playing_slot() < max_bank_slots &&
+              processor->waiting_frames() < 4u * 48000);
     };
 
     std::vector<float> in_data(inputs * block), out_data(outputs * block);

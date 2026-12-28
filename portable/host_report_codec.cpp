@@ -276,9 +276,9 @@ template <class Io, class Comparison> bool comparison_io(Io& io, Comparison& c) 
            io.decibels(c.own_offset_db) && io.flag(c.clearing_is_louder);
 }
 template <class Io, class Reverb> bool reverb_io(Io& io, Reverb& r) {
-    return io.decibels(r.match_db) && io.text(r.match) && io.text(r.match_advice) &&
-           io.text(r.match_brief) && io.text(r.width_note) && io.decibels(r.delay_ms) &&
-           io.text(r.delay_note);
+    return io.decibels(r.match_db) && io.decibels(r.adds_db) && io.decibels(r.width) &&
+           io.text(r.match) && io.text(r.match_advice) && io.text(r.match_brief) &&
+           io.text(r.width_note) && io.decibels(r.delay_ms) && io.text(r.delay_note);
 }
 // Every field, in one order, for either class. Report is HostReport or
 // const HostReport.

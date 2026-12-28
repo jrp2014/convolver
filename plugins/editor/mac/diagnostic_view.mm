@@ -328,6 +328,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSLayoutConstraint* gainSlot_;        // The notes' slots under Gain and Mix
     NSLayoutConstraint* mixSlot_;         // and beside Latency, of fixed height
     NSLayoutConstraint* latencySlot_;     // (gain_note_texts()).
+    NSLayoutConstraint* delaySlot_;       // EDGE-13: the line over Latency.
     NSTextField* gainNoteField_;
     NSTextField* latencyNoteField_;
     std::array<CGFloat, workspaces.size()> scrolled_; // Each workspace's scroll position,
@@ -757,7 +758,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [stack_ insertArrangedSubview:_comparisonRow atIndex:0];
 
     // The workspace bar (decision 22): "Show:" and a native segmented
-    // control, centred: Response, Speakers and Details (decision 24).
+    // control, centred: Response, Speakers, Reverb and Details (decision 24).
     // Each segment has the same fixed width, with room for the warning
     // symbol Speakers carries while samples have gone over full scale, so
     // the symbol coming and going moves nothing.
@@ -793,7 +794,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [stack_ insertArrangedSubview:bar atIndex:2];
     [stack_ setCustomSpacing:layout::under_bar afterView:bar];
 
-    // PLUG-110: the workspace, 12 points under the bar: one of the three,
+    // PLUG-110: the workspace, 12 points under the bar: one of the four,
     // whole, in a scroll view that has the height between the bar and
     // playback, so the bar stays where it is and the workspace scrolls as
     // one. Its scroll bar stands in the right margin and stays visible
@@ -859,6 +860,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     };
     [workspaces_ addArrangedSubview:_responseWorkspace];
 
+    settings_ = [[CONVOLVER_SETTING_ROWS alloc] initWithSettings:settings
+                                                          chosen:^{
+                                                            [weakView choiceChanged];
+                                                          }];
+
     // Speakers (PLUG-10, PLUG-102, EDGE-20): the outputs with their levels
     // and the settings made here (outputs_workspace.h).
     _speakersWorkspace = [[CONVOLVER_OUTPUTS_WORKSPACE alloc] initWithWidth:inner];
@@ -872,6 +878,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
       [weakView clearPeaks:nil];
     };
     [workspaces_ addArrangedSubview:_speakersWorkspace];
+
+    // Reverb (EDGE-14, EDGE-26): Match loudness and Width.
+    _reverbWorkspace = [[CONVOLVER_REVERB_WORKSPACE alloc] initWithWidth:inner rows:settings_];
+    [workspaces_ addArrangedSubview:_reverbWorkspace];
 
     // Details: which instance this is, Host and signal, and the folded
     // Technical details. The problem is in the problems area only.
@@ -956,16 +966,26 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         widths_.view(line, inner);
         [playback_ addArrangedSubview:line];
     }
-    settings_ = [[CONVOLVER_SETTING_ROWS alloc] initWithSettings:settings
-                                                          chosen:^{
-                                                            [weakView choiceChanged];
-                                                          }];
     mix_ = NSNotFound;
     _mixNoteField = wrapping(small_font(), secondary_text(), layout::form_content);
     widths_.prose_text(_mixNoteField);
     for (NSUInteger i = 0; i < settings_.rows.count; ++i) {
         if ([settings_ joinsRowBefore:i])
             continue; // PLUG-50: Gain mode, already in the Gain row.
+        if (settings_.rows[i] == settings_.widthRow || settings_.rows[i] == settings_.matchButton)
+            continue; // In Reverb.
+        if (settings[i].kind == ConvolverSettingKind::latency && settings_.filterDelayNoteField) {
+            // EDGE-13: why the filter's delay is not reported, in a slot of
+            // its own over Latency that takes the place of the gap there.
+            NSTextField* note = settings_.filterDelayNoteField;
+            delaySlot_ = [note.heightAnchor constraintEqualToConstant:0];
+            delaySlot_.active = YES;
+            if (NSView* above = playback_.arrangedSubviews.lastObject)
+                [playback_ setCustomSpacing:2 afterView:above];
+            NSStackView* over = [self formRow:@"" content:note];
+            [playback_ addArrangedSubview:over];
+            [playback_ setCustomSpacing:2 afterView:over];
+        }
         NSStackView* row = [self formRow:settings[i].name content:settings_.rows[i]];
         [playback_ addArrangedSubview:row];
         if (settings[i].kind == ConvolverSettingKind::latency) {
@@ -1008,6 +1028,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     for (NSTextField* value in settings_.values)
         if (value.preferredMaxLayoutWidth > 0)
             widths_.prose_text(value); // The notes under Gain and beside Latency.
+    if (settings_.filterDelayNoteField)
+        widths_.prose_text(settings_.filterDelayNoteField);
     [self setContentWidth:opening_width - 2 * margin];
 
     [self selectWorkspace:chosen_workspace()];
@@ -1308,6 +1330,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [_comparisonRow setWidth:wide];
     [_responseWorkspace setWidth:wide];
     [_speakersWorkspace setWidth:wide];
+    [_reverbWorkspace setWidth:wide];
     if (shown_)
         [self showAudio:shown_->audio];
 }
@@ -1320,6 +1343,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         gainSlot_.constant = tallest(gainNoteField_, gain_note_texts());
     if (mixSlot_)
         mixSlot_.constant = tallest(_mixNoteField, mix_note_texts());
+    if (delaySlot_)
+        delaySlot_.constant = tallest(settings_.filterDelayNoteField, filter_delay_note_texts());
     if (latencySlot_)
         latencySlot_.constant = std::max(tallest(latencyNoteField_, latency_note_texts()),
                                          ceil(_settingMenus.lastObject.fittingSize.height));
@@ -1437,6 +1462,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const BOOL leaving = !_responseWorkspace.hidden && workspace != Workspace::response;
     _responseWorkspace.hidden = workspace != Workspace::response;
     _speakersWorkspace.hidden = workspace != Workspace::speakers;
+    _reverbWorkspace.hidden = workspace != Workspace::reverb;
     _detailsWorkspace.hidden = workspace != Workspace::details;
     if (leaving && _responseStop)
         _responseStop();
@@ -1483,6 +1509,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         return _responseWorkspace;
     case Workspace::speakers:
         return _speakersWorkspace;
+    case Workspace::reverb:
+        return _reverbWorkspace;
     case Workspace::details:
         break;
     }
@@ -1843,6 +1871,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _audioValues = values;
 }
 
+- (CONVOLVER_SETTING_ROWS*)settingRows {
+    return settings_;
+}
+
 - (void)choiceChanged {
     [self refresh];
     // The AU worker can still be applying the choice. Give it a turn
@@ -2090,6 +2122,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // whether the chosen Latency is in use yet; the Gain row, the gain
     // Estimated or Clip-safe plays (PLUG-50).
     [settings_ readSettings:c];
+    if ([_reverbWorkspace showReverb:c.reverb] && !_reverbWorkspace.hidden)
+        [self fit];
     [self readBypass];
     // Reading the settings enables every control again.
     [self showMixNote:ns(c.mix_note)];

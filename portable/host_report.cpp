@@ -1217,6 +1217,9 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         gains && filter.partner()
             ? manual_takeover_db(filter, facts.settings, host ? host->inputs : c->input_channels)
             : r.gain_played_db;
+    // EDGE-14: Manual adds the match to it.
+    if (r.manual_gain_db && gains && !filter.partner() && facts.settings.match_loudness)
+        *r.manual_gain_db -= match_loudness_db(*gains);
     r.mix_note = c && no_filter(filter.slot()) ? no_filter_note()
                                                : mix_note(dry); // PLUG-23 (dry_signal_rule()).
     r.reverb = reverb_notes(facts.settings, filter, host,

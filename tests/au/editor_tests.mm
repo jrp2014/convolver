@@ -516,11 +516,11 @@ void window() {
     // of #675).
     const bool named = std::ranges::any_of(
         report(unit).outputs, [](const convolver::HostOutput& o) { return !o.speaker.empty(); });
-    require(view.workspaceBar.segmentCount == 3 &&
+    require(view.workspaceBar.segmentCount == 4 &&
                 [[view.workspaceBar labelForSegment:0] isEqualToString:@"Response"] &&
                 [[view.workspaceBar labelForSegment:1]
                     isEqualToString:named ? @"Speakers" : @"Outputs"] &&
-                [[view.workspaceBar labelForSegment:2] isEqualToString:@"Details"] &&
+                [[view.workspaceBar labelForSegment:3] isEqualToString:@"Details"] &&
                 [view.workspaceBar widthForSegment:0] == [view.workspaceBar widthForSegment:1] &&
                 [view.workspaceBar widthForSegment:1] == [view.workspaceBar widthForSegment:2] &&
                 [view.workspaceBar widthForSegment:0] > 0 &&
@@ -552,7 +552,7 @@ void window() {
     const NSRect on_speakers = view.frame;
     const NSRect bar_then = in_view(view.workspaceBar);
     const NSRect gain_then = in_view(view.settingSliders[0]);
-    [view showWorkspace:2];
+    [view showWorkspace:3];
     require(view.detailsWorkspace.superview && !view.detailsWorkspace.hidden &&
                 view.speakersWorkspace.hidden && view.responseWorkspace.hidden &&
                 NSEqualRects(view.frame, on_speakers) &&
@@ -1193,6 +1193,105 @@ void gain_from_the_window() {
     std::filesystem::remove_all(folder);
 }
 
+// EDGE-14, EDGE-26, EDGE-13: Reverb's box and slider, and the box beside
+// Latency, set the unit's parameters and say what each does.
+void reverb_from_the_window() {
+    const auto folder = ::convolver::test::create_temp_folder("convolver-au-window-reverb");
+    const auto loud = folder / "loud.wav";
+    write_impulse_wav(loud, 44100, 2, 400, 400); // Centred between frames 199 and 200.
+    Unit unit;
+    check(unit.configure(44100, 2, 2, 512), "Reverb formats");
+    check(unit.initialize(), "Reverb initialization");
+    auto* view = open_view(unit);
+    auto* host = host_window<RetainedHostWindow>(view);
+    host.showing = YES;
+    CONVOLVER_SETTING_ROWS* rows = view.settingRows;
+    [view showWorkspace:2];
+    require(!view.reverbWorkspace.hidden && view.detailsWorkspace.hidden &&
+                [[view.workspaceBar labelForSegment:2] isEqualToString:@"Reverb"],
+            "Reverb is not the third view");
+    require([view loadFile:@(loud.c_str())], "Reverb: the loud file was refused");
+    set_parameter(unit, au::gain_parameter, -6, "an earlier Gain");
+    set_parameter(unit, au::gain_mode_parameter, 2, "Clip-safe");
+    [view refresh];
+    NSButton* match = rows.matchButton;
+    const auto click = [&](NSButton* box) {
+        [box performClick:nil];
+        [view refresh];
+    };
+    const auto value = [&](AudioUnitParameterID id) { return parameter(unit, id, "Reverb"); };
+    const auto level = report(unit).reverb.match_db;
+    require(level && *level < -12 && match.state == NSControlStateValueOff && match.enabled,
+            "Reverb: no level to match, or the box is ticked");
+    const auto placed = [&](NSView* v) { return [view convertRect:v.bounds fromView:v]; };
+    const NSRect width_then = placed(rows.widthSlider), gain_then = placed(view.settingSliders[0]);
+
+    click(match);
+    NSTextField* note = view.settingValues[1];
+    require(value(au::match_loudness_parameter) == 1 && value(au::gain_parameter) == 0 &&
+                value(au::gain_mode_parameter) == 0 && match.state == NSControlStateValueOn,
+            "Reverb: ticking the box did not make Gain Manual at 0 dB");
+    require(text(note.stringValue) == "Match loudness set Gain to 0 dB. It was set to Clip-safe." &&
+                contains(rows.matchNoteField.stringValue, "to play as loud as the sound going in"),
+            "Reverb: ticked: " + text(note.stringValue) + " | " +
+                text(rows.matchNoteField.stringValue));
+    require(NSEqualRects(placed(rows.widthSlider), width_then) &&
+                NSEqualRects(placed(view.settingSliders[0]), gain_then),
+            "Reverb: ticking the box moved what is under it");
+    // A Gain half typed is older than what clearing the box sets.
+    [host makeFirstResponder:view.settingValues[0]];
+    [view.settingValues[0].currentEditor insertText:@"12"];
+    click(match);
+    require(std::abs(value(au::gain_parameter) - *level) < 1e-3 &&
+                value(au::match_loudness_parameter) == 0 &&
+                text(note.stringValue).starts_with("Gain is \u2212"),
+            "Reverb: clearing the box did not keep the level: " + text(note.stringValue));
+    [host makeFirstResponder:nil];
+    require(std::abs(value(au::gain_parameter) - *level) < 1e-3,
+            "Reverb: the typed Gain came back");
+    // The host's own control leaves Gain alone.
+    set_parameter(unit, au::match_loudness_parameter, 1, "Match loudness from the host");
+    [view refresh];
+    require(match.state == NSControlStateValueOn &&
+                std::abs(value(au::gain_parameter) - *level) < 1e-3,
+            "Reverb: the host's Match loudness changed Gain");
+    set_parameter(unit, au::match_loudness_parameter, 0, "Match loudness off again");
+
+    require(rows.widthSlider.enabled && rows.widthSlider.doubleValue == 100 &&
+                text(rows.widthField.stringValue) == "100" &&
+                text(view.reverbWorkspace.widthNoteField.stringValue) ==
+                    convolver::view::words::dry_unchanged,
+            "Reverb: Width at its default");
+    rows.widthSlider.doubleValue = 140;
+    [rows.widthSlider sendAction:rows.widthSlider.action to:rows.widthSlider.target];
+    [view refresh];
+    require(std::abs(value(au::width_parameter) - 140) < 1e-3 &&
+                text(rows.widthField.stringValue) == "140",
+            "Reverb: Width's slider: " + text(rows.widthField.stringValue));
+
+    NSButton* reports = rows.reportDelayButton;
+    const NSRect box_then = placed(reports);
+    require(NSMaxX(box_then) <= NSWidth(view.frame) - 20 + 1 &&
+                !NSIntersectsRect(box_then, placed(view.settingValues[3])),
+            "the box beside Latency at " + text(NSStringFromRect(box_then)));
+    require(text(view.settingValues[3].stringValue) == "No added delay", "Latency's note");
+    click(reports);
+    for (int i = 0; i < 50 && !report(unit).reverb.delay_ms; ++i)
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, false);
+    [view refresh];
+    require(value(au::report_filter_delay_parameter) == 1 &&
+                text(view.settingValues[3].stringValue).starts_with("Reports 4.5 ms") &&
+                rows.filterDelayNoteField.stringValue.length == 0 &&
+                NSEqualRects(placed(reports), box_then),
+            "the filter's delay beside Latency: " + text(view.settingValues[3].stringValue) +
+                " | " + text(rows.filterDelayNoteField.stringValue));
+    [view showWorkspace:0];
+    [host close];
+    [view removeFromSuperview];
+    unit.uninitialize();
+    std::filesystem::remove_all(folder);
+}
+
 // EDGE-20: what a user does in Speakers reaches the unit through its property
 // and is saved; a refusal keeps the value and says why beside it. The panel
 // itself is checked with the VST3's window.
@@ -1256,7 +1355,7 @@ void details_scroll() {
         bypass:nil
         loader:nil];
     const NSSize opened = view.frame.size;
-    [view showWorkspace:2]; // PLUG-102: Technical details are in Details.
+    [view showWorkspace:3]; // PLUG-102: Technical details are in Details.
     [view showReference:YES];
     NSTextField* field = view.referenceField;
     NSScrollView* workspace = field.enclosingScrollView;
@@ -1292,7 +1391,7 @@ void details_scroll() {
     // Details comes back where the reader left it.
     [view showWorkspace:1];
     require(NSMinY(clip.bounds) < 1, "Speakers opened at Details' place");
-    [view showWorkspace:2];
+    [view showWorkspace:3];
     require(NSMinY(clip.bounds) == place, "Details lost the reader's place");
 
     // PLUG-109's case: a refusal, then the details opened in a window near
@@ -1449,7 +1548,7 @@ void meters_never_move_the_window() {
                 [speakers.summaryField.stringValue hasPrefix:@"⚠︎"] &&
                 contains(speakers.lineField.stringValue, "Clip-safe") &&
                 [[view.workspaceBar labelForSegment:1] hasPrefix:@"⚠︎"] &&
-                [[view.workspaceBar labelForSegment:2] isEqualToString:@"Details"],
+                [[view.workspaceBar labelForSegment:3] isEqualToString:@"Details"],
             "clipping moved the window to " + text(NSStringFromRect(view.frame)) +
                 " or was not shown: " + text(speakers.summaryField.stringValue));
     // Long words on a row are cut, not wrapped: still no move.
@@ -1458,7 +1557,7 @@ void meters_never_move_the_window() {
             "a long level wrapped: " + text(NSStringFromRect(view.frame)));
     // A selection in Technical details stays too (EDGE-23 holds its
     // Processing time lines back meanwhile), and nothing is fitted.
-    [view showWorkspace:2];
+    [view showWorkspace:3];
     [view showReference:YES];
     // On screen, as in a host: AppKit gave a selectable (not editable)
     // field the focus but no field editor in a window that was never shown.
@@ -1528,7 +1627,7 @@ void meters_never_move_the_window() {
     [host makeFirstResponder:nil];
     [view showReference:NO];
     [view showWorkspace:1];
-    [view showWorkspace:2];
+    [view showWorkspace:3];
     const NSRect on_details = view.frame;
     [view clearPeaks:nil];
     tick(.25f, 0);
@@ -1888,7 +1987,7 @@ void files() {
     // PLUG-110 (jrp, 21 December 2026): changing workspaces, opening the
     // disclosures and changing Gain mode move neither the frame nor any
     // playback control.
-    for (NSInteger segment : {1, 2, 0, 2}) {
+    for (NSInteger segment : {1, 2, 3, 0, 3}) {
         [view showWorkspace:segment];
         stays_put("a workspace");
     }
@@ -2557,7 +2656,7 @@ void response_workspace() {
     }
     [board releaseGlobally];
     // Another workspace stops reading; Response comes back as it was.
-    [view showWorkspace:2];
+    [view showWorkspace:3];
     require(response.hidden, "Response hidden in Details");
     [view showWorkspace:0];
     require(!response.hidden && response.content.view == ResponseView::frequency, "Response again");
@@ -2749,8 +2848,10 @@ void usable_everywhere() {
             require(shown(view.workspaceBar),
                     at + ": the workspace bar at " +
                         text(NSStringFromRect(in_view(view.workspaceBar))));
-            NSArray<NSView*>* workspaces =
-                @[ view.responseWorkspace, view.speakersWorkspace, view.detailsWorkspace ];
+            NSArray<NSView*>* workspaces = @[
+                view.responseWorkspace, view.speakersWorkspace, view.reverbWorkspace,
+                view.detailsWorkspace
+            ];
             const NSInteger chosen = view.workspaceBar.selectedSegment;
             require(chosen >= 0 && chosen < static_cast<NSInteger>(workspaces.count),
                     at + ": no workspace chosen");
@@ -2821,7 +2922,7 @@ void usable_everywhere() {
     require(![view loadFile:@(three.c_str())], "usable: the three-channel file was accepted");
     [view refresh];
     usable("a refusal");
-    for (NSInteger segment : {1, 2, 0}) {
+    for (NSInteger segment : {1, 2, 3, 0}) {
         [view showWorkspace:segment];
         [view refresh];
         usable("workspace " + std::to_string(segment));
@@ -2937,6 +3038,7 @@ int main() {
             delayed_gain_report(false);
             delayed_gain_report(true);
             gain_from_the_window();
+            reverb_from_the_window();
             outputs_from_the_window();
             details_scroll();
             meters_never_move_the_window();

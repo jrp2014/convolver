@@ -565,6 +565,9 @@ ResponseSource response_source(const ResponseAnalysis::Answer& answer, const Hos
                 s.gain_db = 0;
             }
         }
+    if (gain_display(gain_mode, report->reported_gain_mode) == GainDisplay::manual)
+        s.matched_db += report->reverb.adds_db.value_or(0);
+    s.width = report->reverb.width.value_or(1);
     s.mix = std::isfinite(mix_percent) ? std::clamp(mix_percent / 100, 0.0, 1.0) : 1;
     s.mix_applies = report->mix_note.empty();
     s.bypass = report->status.status == HostStatus::bypassed;
@@ -692,6 +695,13 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
                             level(20 * std::log10(source.mix)) + " plus the dry signal at " +
                             level(20 * std::log10(1 - source.mix)) + ".";
     }
+    // EDGE-26: what Width does depends on both inputs, and the plot has one.
+    const auto width_left_out = [](double width) {
+        return "The plot leaves out Width, now " + number(width * 100, 0) + "%.";
+    };
+    const bool wider = source.width != 1 && !source.bypass;
+    if (wider)
+        differs += (differs.empty() ? "" : " ") + width_left_out(source.width);
     // Routing is the routes as designed whichever Plot shows.
     if (prefs.filter_only && c.view != ResponseView::routing)
         c.heard = c.caption;
@@ -701,7 +711,8 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         // nothing.
         c.heard_room = c.heard + (c.heard.empty() ? "" : " ") +
                        "At Mix 100%, you hear this at \u221240.0 dB plus the dry signal at "
-                       "\u221240.0 dB.";
+                       "\u221240.0 dB." +
+                       (wider ? " " + width_left_out(2) : "");
         c.heard += (c.heard.empty() ? "" : " ") + differs;
     } else {
         c.heard_room = c.heard;
