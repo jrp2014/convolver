@@ -18,6 +18,9 @@
 # is missing the script has macOS ask for it and stops; allow it in System
 # Settings > Privacy & Security, then run the same command again.
 # CONVOLVER_TRIAL=script-only leaves the window parts out instead.
+# CONVOLVER_TRIAL_REAPER names REAPER's program when it is not in
+# /Applications, and CONVOLVER_TRIAL_VERSION the release to download when
+# it is not the installed plug-in's.
 #
 # Do not use the Mac while it runs (about ten minutes): the key presses go
 # to whichever window is in front. Quit REAPER first.
@@ -80,9 +83,9 @@ else
   fi
 fi
 
-REAPER=/Applications/REAPER.app/Contents/MacOS/REAPER
+REAPER=${CONVOLVER_TRIAL_REAPER:-/Applications/REAPER.app/Contents/MacOS/REAPER}
 if [ ! -x "$REAPER" ]; then
-  say "REAPER is not at /Applications/REAPER.app. Nothing was run."
+  say "REAPER is not at $REAPER (CONVOLVER_TRIAL_REAPER names it elsewhere). Nothing was run."
   exit 2
 fi
 if pgrep -x REAPER >/dev/null; then
@@ -91,7 +94,7 @@ if pgrep -x REAPER >/dev/null; then
 fi
 
 # The release whose plug-in is installed, for its examples and bin/convolver.
-VERSION=""
+VERSION=${CONVOLVER_TRIAL_VERSION:-}
 for bundle in "$HOME/Library/Audio/Plug-Ins/VST3/Convolver.vst3" /Library/Audio/Plug-Ins/VST3/Convolver.vst3; do
   if [ -z "$VERSION" ] && [ -f "$bundle/Contents/Info.plist" ]; then
     VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$bundle/Contents/Info.plist" 2>/dev/null)
@@ -109,13 +112,14 @@ if [ -z "$VERSION" ]; then
 fi
 MACHINE=$(uname -m)
 PACKAGE="Convolver-$VERSION-macos-$MACHINE"
+# The ZIP holds bin/ and examples/ at its top, so it gets a folder of its own.
 if ! run curl -fsSL -o "$DIR/$PACKAGE.zip" "https://github.com/$REPO/releases/download/v$VERSION/$PACKAGE.zip" ||
-  ! run unzip -q "$DIR/$PACKAGE.zip" -d "$DIR"; then
+  ! run unzip -q "$DIR/$PACKAGE.zip" -d "$DIR/$PACKAGE"; then
   say "Could not download and unpack $PACKAGE.zip from the releases page. Nothing was run."
   exit 2
 fi
-if [ ! -d "$DIR/$PACKAGE/examples" ]; then
-  say "$PACKAGE.zip did not unpack to a folder named $PACKAGE. Nothing was run."
+if [ ! -d "$DIR/$PACKAGE/examples" ] || [ ! -x "$DIR/$PACKAGE/bin/convolver" ]; then
+  say "$PACKAGE.zip does not hold examples/ and bin/convolver. Nothing was run."
   exit 2
 fi
 

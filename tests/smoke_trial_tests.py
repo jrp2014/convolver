@@ -19,6 +19,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import zipfile
 from unittest import mock
 
 sys.dont_write_bytecode = True
@@ -143,7 +144,8 @@ FAKE_CLI = textwrap.dedent(
 # A stand-in window tool: each "windows" call lists one window more than the
 # last, up to FAKE_WINDOWS (2: the host's own and the one it then shows), and
 # a dialog from Choose Filter until a path is typed (with FAKE_WINDOWS=99 it
-# stays open, with FAKE_NO_DIALOG none opens); the tree names the
+# stays open, with FAKE_NO_DIALOG none opens, and FAKE_ACCESSIBILITY=no is a
+# missing permission); the tree names the
 # list, and the Gain box takes what is typed: Return sets it, where the
 # stand-in REAPER reads it, and Escape drops it.
 FAKE_WINDOW_TOOL = textwrap.dedent(
@@ -152,7 +154,9 @@ FAKE_WINDOW_TOOL = textwrap.dedent(
     import os, sys
     command = sys.argv[1]
     if command == 'permissions':
-        print('screen=yes accessibility=yes')
+        allowed = os.environ.get('FAKE_ACCESSIBILITY', 'yes')
+        print('screen=yes accessibility=' + allowed)
+        sys.exit(0 if allowed == 'yes' else 1)
     elif command == 'windows':
         counter = os.environ['FAKE_COUNTER']
         count = int(open(counter).read()) + 1 if os.path.exists(counter) else 1
@@ -201,6 +205,35 @@ FAKE_AU_HOST = textwrap.dedent(
     """
 ).lstrip()
 
+# Stand-ins for what smoke_trial.sh runs: curl copies a fetched script from
+# this checkout (and refuses another commit) or the package ZIP of the test,
+# and xcrun "compiles" a Swift tool into the stand-in of that name.
+FAKE_CURL = textwrap.dedent(
+    """
+    #!/usr/bin/env python3
+    import os, shutil, sys
+    url = next(argument for argument in sys.argv[1:] if argument.startswith('https://'))
+    output = sys.argv[sys.argv.index('-o') + 1]
+    if url.startswith('https://raw.githubusercontent.com/jrp2014/convolver/abc123/scripts/'):
+        shutil.copyfile(os.path.join(os.environ['FAKE_SCRIPTS'], url.split('/scripts/', 1)[1]), output)
+    elif url.endswith('/releases/download/v0.0.0/Convolver-0.0.0-macos-' + os.uname().machine + '.zip'):
+        shutil.copyfile(os.environ['FAKE_PACKAGE'], output)
+    else:
+        print('curl: (22) The requested URL returned error: 404', url)
+        sys.exit(22)
+    """
+).lstrip()
+FAKE_XCRUN = textwrap.dedent(
+    """
+    #!/usr/bin/env python3
+    import os, shutil, sys
+    assert sys.argv[1:4] == ['swiftc', '-O', '-o'], sys.argv
+    name = os.path.basename(sys.argv[5]).replace('.swift', '')
+    shutil.copyfile(os.path.join(os.environ['FAKE_TOOLS'], name), sys.argv[4])
+    os.chmod(sys.argv[4], 0o755)
+    """
+).lstrip()
+
 FAKE_SCREENCAPTURE = "#!/usr/bin/env python3\nimport sys\nopen(sys.argv[-1], 'wb').write(b'picture')\n"
 FAKE_SIPS = "#!/usr/bin/env python3\nprint('pixelWidth: 10 pixelHeight: 10')\n"
 
@@ -210,6 +243,21 @@ def executable(path, text):
     path.write_text(text, encoding='utf-8')
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
     return path
+
+
+def make_package(package):
+    """What the trial reads of an unzipped package, with a stand-in convolver."""
+    for example in (trial.ECHO, trial.ECHO_44, trial.REPEAT):
+        for path in (trial.preset_of(example), example / 'filter.cfg'):
+            (package / path).parent.mkdir(parents=True, exist_ok=True)
+            (package / path).write_bytes(b'x')
+    for path in (trial.CROSSOVER / 'filter.cfg', trial.CROSSOVER / 'first-use-crossover.vstpreset'):
+        (package / path).parent.mkdir(parents=True, exist_ok=True)
+        (package / path).write_bytes(b'x')
+    (package / trial.CLIP).parent.mkdir(parents=True, exist_ok=True)
+    wav(package / trial.CLIP, 1, 16, (8000, 8000))
+    executable(package / trial.CLI, FAKE_CLI)
+    return package
 
 
 def wav(path, form, bits, samples, *, channels=2, extensible=False):
@@ -257,6 +305,81 @@ class Entry(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 2)
         self.assertIn('usage: bash smoke_trial.sh COMMIT [FOLDER]', result.stderr)
+
+
+class EntryRun(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        base = pathlib.Path(self.directory.name)
+        self.base = base
+        # The release's ZIP holds bin/ and examples/ at its top.
+        package = make_package(base / 'package')
+        with zipfile.ZipFile(base / 'package.zip', 'w') as archive:
+            for path in sorted(package.rglob('*')):
+                if path.is_file():
+                    archive.write(path, path.relative_to(package))
+        for name, text in (
+            ('curl', FAKE_CURL),
+            ('xcrun', FAKE_XCRUN),
+            ('sw_vers', '#!/bin/sh\necho ProductVersion: 26.0\n'),
+            ('pgrep', '#!/bin/sh\nexit 1\n'),
+            ('open', '#!/bin/sh\nexit 0\n'),
+            ('caffeinate', '#!/bin/sh\nshift\nexec "$@"\n'),
+        ):
+            executable(base / 'stubs' / name, text)
+        executable(base / 'tools' / 'window_tool', FAKE_WINDOW_TOOL)
+        executable(base / 'tools' / 'au_host', FAKE_AU_HOST)
+        self.environment = {
+            'PATH': f'{base / "stubs"}{os.pathsep}{os.environ["PATH"]}',
+            'HOME': str(base / 'home'),
+            'FAKE_SCRIPTS': str(ROOT / 'scripts'),
+            'FAKE_PACKAGE': str(base / 'package.zip'),
+            'FAKE_TOOLS': str(base / 'tools'),
+            'FAKE_COUNTER': str(base / 'counter'),
+            'CONVOLVER_LOG': str(base / 'Convolver.log'),
+            'CONVOLVER_TRIAL_REAPER': str(executable(base / 'REAPER', FAKE_REAPER)),
+            'CONVOLVER_TRIAL_VERSION': '0.0.0',
+        }
+
+    def run_script(self, commit='abc123', **extra):
+        return subprocess.run(
+            ['bash', str(ROOT / 'scripts' / 'smoke_trial.sh'), commit, str(self.base / 'out')],
+            env={**self.environment, **extra},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_a_run_leaves_a_zip_of_the_results_without_the_sound_or_the_package(self):
+        result = self.run_script(CONVOLVER_TRIAL='script-only')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('The trial ended with status 0.', result.stdout)
+        with zipfile.ZipFile(self.base / 'out.zip') as archive:
+            names = archive.namelist()
+            results = archive.read('results/trial-results.tsv').decode('utf-8')
+        self.assertIn('trial-log.txt', names)
+        self.assertIn('tools/smoke/trial.py', names)
+        self.assertEqual([name for name in names if name.endswith('.wav') or 'Convolver-0.0.0' in name], [])
+        self.assertIn('rates.48000\tpass', results)
+        self.assertIn('window\tskip', results)
+        self.assertTrue(any(self.base.glob('out/results/*.wav')))
+
+    def test_a_missing_permission_stops_it_before_reaper_starts(self):
+        result = self.run_script(FAKE_ACCESSIBILITY='no')
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertIn('screen=yes accessibility=no', result.stdout)
+        self.assertIn('Then run the same command again. Nothing was run.', result.stdout)
+        self.assertFalse((self.base / 'out' / 'results').exists())
+        self.assertFalse((self.base / 'out.zip').exists())
+
+    def test_a_commit_or_a_release_that_is_not_there_runs_nothing(self):
+        result = self.run_script(commit='other')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('Could not fetch scripts/reaper_check.py from other. Nothing was run.', result.stdout)
+        result = self.run_script(CONVOLVER_TRIAL='script-only', CONVOLVER_TRIAL_VERSION='9.9.9')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('from the releases page. Nothing was run.', result.stdout)
 
 
 class Wav(unittest.TestCase):
@@ -324,17 +447,7 @@ class Run(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         base = pathlib.Path(self.directory.name)
         self.base = base
-        self.package = base / 'Convolver-0.0.0-macos-arm64'
-        for example in (trial.ECHO, trial.ECHO_44, trial.REPEAT):
-            for path in (trial.preset_of(example), example / 'filter.cfg'):
-                (self.package / path).parent.mkdir(parents=True, exist_ok=True)
-                (self.package / path).write_bytes(b'x')
-        for path in (trial.CROSSOVER / 'filter.cfg', trial.CROSSOVER / 'first-use-crossover.vstpreset'):
-            (self.package / path).parent.mkdir(parents=True, exist_ok=True)
-            (self.package / path).write_bytes(b'x')
-        (self.package / trial.CLIP).parent.mkdir(parents=True, exist_ok=True)
-        wav(self.package / trial.CLIP, 1, 16, (8000, 8000))
-        executable(self.package / trial.CLI, FAKE_CLI)
+        self.package = make_package(base / 'Convolver-0.0.0-macos-arm64')
         self.reaper = executable(base / 'REAPER', FAKE_REAPER)
         self.log = base / 'Convolver.log'
         self.log.write_text('before the run\n', encoding='utf-8')

@@ -75,7 +75,7 @@ It shows whether each mechanism the design rests on works there:
 | Real keys in the Gain box | Key events posted to the front program: Return, Escape, a second Escape |
 | REAPER's Undo after a choice in the window | Read and taken through REAPER's scripting |
 | A configuration list at three rates | Chosen in the window, since only the window keeps a whole list; then rendered at 48, 96 and 44.1 kHz |
-| The Audio Unit as GarageBand hosts it | `au_host.swift`: the window, a file from the installed examples and one from Downloads |
+| The Audio Unit as GarageBand hosts it | `au_host.swift`: the window, a file from the installed examples and one from Downloads; on a macOS 26 CI machine its 37 checks pass, and the window refuses the file in Downloads in the words GarageBand's users see (28 December 2026, Audio Unit workflow run 52283536559) |
 
 Whether an unsigned nightly candidate installs and loads is left to the
 first rehearsal, so that the trial installs nothing.

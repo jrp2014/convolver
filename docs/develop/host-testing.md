@@ -527,8 +527,11 @@ Convolver log's new lines and the transcript. The parts:
   removes.
 
 `CONVOLVER_TRIAL=script-only` before the command leaves the window parts
-out. `tests/smoke_trial_tests.py` runs the whole trial against stand-ins
-for REAPER and the Mac tools.
+out, `CONVOLVER_TRIAL_REAPER` names REAPER's program when it is not in
+`/Applications`, and `CONVOLVER_TRIAL_VERSION` the release to download
+when it is not the installed plug-in's. `tests/smoke_trial_tests.py` runs
+the script and the whole trial against stand-ins for REAPER and the Mac
+tools.
 
 ### The same smoke test by hand
 
