@@ -9,7 +9,7 @@
 
 namespace convolver::au {
 // Read-only, global. A CFDataRef holding encode_report() (portable/
-// host_report.hpp; PLUG-39 step 5), which the caller releases (QA1684) and
+// host_report_codec.hpp; PLUG-39 step 5), which the caller releases (QA1684) and
 // reads with decode_report(). The unit signals a property change whenever
 // the status may have changed.
 inline constexpr AudioUnitPropertyID report_property = 64000;
@@ -35,7 +35,7 @@ inline constexpr AudioUnitPropertyID load_property = 64002;
 // reads a waiting list again and confirms a filter the host renders.
 inline constexpr AudioUnitPropertyID report_count_property = 64003;
 // PLUG-10: read-only, global. A CFDataRef the caller releases, holding
-// encode_meters() (portable/host_report.hpp): the playing processor's output
+// encode_meters() (portable/host_report_codec.hpp): the playing processor's output
 // meters, read with decode_meters(); empty while no processor plays (the
 // host has not started the unit). Reading it returns an error while a load
 // or a Latency change holds the unit, which the window waits out.

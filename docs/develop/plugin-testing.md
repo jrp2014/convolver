@@ -526,7 +526,7 @@ Windows it goes through the system's own file dialog; on macOS the panel's
 answer is given instead. `window_aligned_copy` in `vst3.adapter` and
 `au.adapter` checks what the host is told and the project then holds.
 
-EDGE-4: `comparison()`, in both windows' tests, compares two filters as a user
+EDGE-4: `comparison()`, in the macOS and Windows windows' tests, compares two filters as a user
 does: the second added, each side pressed with the pointer and the keyboard,
 Match levels, a name typed and cancelled, the reference mark, a file that is
 refused, a plug-in out of reach, the removal with the Gain it leaves, Put Back

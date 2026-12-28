@@ -214,7 +214,7 @@ otherwise it has the current layout. From the top, the window has:
     second filter to switch to. With two, the menu also names, marks and
     removes them, **Choose File…** reads **Replace This Filter…**, and after a
     removal **Put Back** undoes it. An item that does not apply is dimmed and
-    says why: in its tooltip on macOS, in the item itself on Windows
+    says why: in its tooltip on macOS, in the item itself on Windows and Linux
     ([compare two filters by ear](compare-two-filters.md)).
   - Under **Recent Filters**, the filter files last loaded in a Convolver window, in
     any host or format (up to ten, newest first, each with its folder's
@@ -770,8 +770,8 @@ as the VST3 window above, except:
 ## On Linux
 
 The VST3 plug-in's window on Linux is a smaller one: the top line, the
-filter's description, any problem, the four settings and what is set for
-each speaker, in words. It has no **Show** bar, so it lacks Response,
+filter's description, any problem, two filters to compare, the four settings
+and what is set for each speaker, in words. It has no **Show** bar, so it lacks Response,
 Details and the controls of Speakers, and also Recent Filters, Reload,
 Try an Example and Copy Diagnostics. The
 [Convolver log](plugin-status.md#the-convolver-log) has what Details
@@ -811,6 +811,14 @@ says what a filter does. The LV2 plug-in has no window.
   window or restores a project closes, and nothing is loaded. A desktop's
   own dialog that cannot be closed for it stays, and a file then chosen
   in it is not loaded.
+- **The arrow beside Choose Filter…** opens the **Choose Filter** menu, with
+  what the menu has on macOS and Windows for
+  [two filters to compare](compare-two-filters.md). Two rows then appear
+  under the top line, one for each filter: a **Play** button, or
+  **✓ Playing** for the one you hear, and what was done to its level and
+  timing. **Match levels** and **Match timing** are above them. **Rename**
+  asks for the name in the window, where the message is: Return enters it
+  and Escape leaves it.
 - **Gain, Gain mode, Mix and Latency** follow in that order, with the
   notes the other windows show ([settings](plugin-settings.md)). Drag a
   slider or use the arrow keys; Ctrl-click puts it back to its default
@@ -849,9 +857,10 @@ says what a filter does. The LV2 plug-in has no window.
   finishes, Orca says the result once: "Loaded room.cfg.", or the problem
   as the window shows it ("Problem:" and what was refused, then what still
   plays, why, the fix and the cause; of a very long problem, the lines
-  that fit whole). That needs Orca 44 or later, and in the GTK 4 program
+  that fit whole). It also says which filter plays after a switch, and why
+  something you did to two filters changed nothing. That needs Orca 44 or later, and in the GTK 4 program
   GTK 4.14 or later.
-- **Size.** The window opens 560 by 500 at a desktop scale of 100%, and
+- **Size.** The window opens 560 by 540 at a desktop scale of 100%, and
   then takes the size the host gives it. Nothing it shows makes it grow
   or shrink. Where a host gives it less room than its controls need, the
   Qt 6 program draws them closer together, and the GTK 4 program keeps

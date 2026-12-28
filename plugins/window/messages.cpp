@@ -30,6 +30,8 @@ bool known(std::uint32_t kind) {
     case Kind::missed:
     case Kind::edit:
     case Kind::press:
+    case Kind::act:
+    case Kind::load_beside:
         return true;
     }
     return false;
@@ -198,6 +200,80 @@ bool get_speakers(std::string_view& rest, Speakers& s) {
     return speaker_texts(
         s, [&](std::string& text, std::size_t most) { return get_text(rest, text, most); });
 }
+// EDGE-4: the comparison and the filter menu. A flag is a byte, a list its
+// length and then its entries.
+bool get_flag(std::string_view& rest, bool& value) {
+    const auto read = read_flag(rest.substr(0, 1));
+    if (!read)
+        return false;
+    value = *read;
+    rest.remove_prefix(1);
+    return true;
+}
+template <class S, class Flag, class Text> bool side(S& s, Flag&& flags, Text&& each) {
+    return flags(s.plays) && flags(s.enabled) && each(s.title, most_name) &&
+           each(s.detail, most_name) && each(s.help, most_name) && each(s.spoken, most_name) &&
+           each(s.act, most_act);
+}
+template <class S, class Flag, class Text> bool box(S& s, Flag&& flags, Text&& each) {
+    return flags(s.shown) && flags(s.enabled) && flags(s.ticked) && each(s.name, most_short) &&
+           each(s.help, most_name) && each(s.tick, most_act) && each(s.untick, most_act);
+}
+template <class S, class Flag, class Text> bool compared(S& s, Flag&& flags, Text&& each) {
+    return flags(s.shown) && each(s.question, most_short) && side(s.sides[0], flags, each) &&
+           side(s.sides[1], flags, each) && box(s.levels, flags, each) &&
+           box(s.timing, flags, each);
+}
+template <class S, class Flag, class Text> bool item(S& s, Flag&& flags, Text&& each) {
+    return flags(s.enabled) && flags(s.checked) && flags(s.separated) && each(s.title, most_name) &&
+           each(s.help, most_name) && each(s.act, most_act);
+}
+template <class S, class Text> bool menu_texts(S& s, Text&& each) {
+    return each(s.name, most_short) && each(s.help, most_name) &&
+           each(s.beside_title, most_short) && each(s.asks, most_name) && each(s.now, most_name) &&
+           each(s.asks_help, most_name) && each(s.yes, most_short) && each(s.no, most_short);
+}
+void put_filters(std::string& out, const Compared& c, const FilterMenu& m) {
+    const auto flags = [&](bool value) {
+        out += flag(value);
+        return true;
+    };
+    const auto each = [&](const std::string& text, std::size_t most) {
+        put_text(out, text, most);
+        return true;
+    };
+    compared(c, flags, each);
+    menu_texts(m, each);
+    const std::size_t count = std::min(m.items.size(), most_items);
+    put(out, static_cast<std::uint32_t>(count));
+    for (std::size_t i = 0; i < count; ++i) {
+        out.push_back(static_cast<char>(m.items[i].does));
+        item(m.items[i], flags, each);
+    }
+}
+bool get_filters(std::string_view& rest, Compared& c, FilterMenu& m) {
+    const auto flags = [&](bool& value) { return get_flag(rest, value); };
+    const auto each = [&](std::string& text, std::size_t most) {
+        return get_text(rest, text, most);
+    };
+    if (!compared(c, flags, each) || !menu_texts(m, each) || rest.size() < 4)
+        return false;
+    const std::size_t count = get(rest);
+    rest.remove_prefix(4);
+    if (count > most_items)
+        return false;
+    m.items.assign(count, {});
+    for (auto& one : m.items) {
+        if (rest.empty() || static_cast<unsigned char>(rest[0]) >
+                                static_cast<unsigned char>(FilterItem::Does::name))
+            return false;
+        one.does = static_cast<FilterItem::Does>(rest[0]);
+        rest.remove_prefix(1);
+        if (!item(one, flags, each))
+            return false;
+    }
+    return true;
+}
 // Whether a send or a read that does not wait had nothing to do. POSIX
 // lets the two numbers be one, as they are on Linux, or two.
 bool would_wait(int error) noexcept {
@@ -222,6 +298,7 @@ std::string summary(const Summary& s) {
     put_menu(out, s.gain_mode);
     put_menu(out, s.latency);
     put_speakers(out, s.speakers);
+    put_filters(out, s.compared, s.filter_menu);
     put_text(out, s.said, most_name);
     put(out, s.said_count);
     put(out, s.refused);
@@ -243,7 +320,8 @@ std::optional<Summary> read_summary(std::string_view payload) {
                [&](std::string& text, std::size_t most) { return get_text(rest, text, most); }) ||
         !get_slider(rest, s.gain) || !get_slider(rest, s.mix) || !get_menu(rest, s.gain_mode) ||
         !get_menu(rest, s.latency) || !get_speakers(rest, s.speakers) ||
-        !get_text(rest, s.said, most_name) || rest.size() != 16)
+        !get_filters(rest, s.compared, s.filter_menu) || !get_text(rest, s.said, most_name) ||
+        rest.size() != 16)
         return std::nullopt;
     s.said_count = get(rest);
     s.refused = get(rest.substr(4));
@@ -328,6 +406,21 @@ std::optional<Press> read_press(std::string_view what) {
         pressed > static_cast<unsigned char>(Press::What::no))
         return std::nullopt;
     return Press{static_cast<Press::What>(pressed), get(what.substr(1))};
+}
+
+std::string act(const Act& a) {
+    std::string out;
+    put_text(out, a.act, most_act);
+    put_text(out, a.name, most_name);
+    return out;
+}
+
+std::optional<Act> read_act(std::string_view what) {
+    Act a;
+    if (!get_text(what, a.act, most_act) || !get_text(what, a.name, most_name) || !what.empty() ||
+        a.act.empty())
+        return std::nullopt;
+    return a;
 }
 
 std::string packet(Kind kind, std::string_view payload) {

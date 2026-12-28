@@ -11,6 +11,8 @@
 #include "host_activation.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
+#include "host_report_codec.hpp"
+#include "host_report_text.hpp"
 #include "outputs_view.hpp"
 #include "require.hpp"
 #include "temp_path.hpp"

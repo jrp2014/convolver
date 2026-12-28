@@ -30,9 +30,102 @@ std::uint32_t entry_of(const SettingNow& now) {
     return static_cast<std::uint32_t>(
         std::min<double>(std::round(now.value), static_cast<double>(now.entries.size() - 1)));
 }
+// `text` with its middle left out past `most` characters: the names in a menu
+// must not make it wider than the screen.
+std::string middle_cut(const std::string& text, std::size_t most) {
+    std::vector<std::size_t> starts;
+    for (std::size_t i = 0; i < text.size(); ++i)
+        if ((static_cast<unsigned char>(text[i]) & 0xc0U) != 0x80U)
+            starts.push_back(i);
+    if (starts.size() <= most)
+        return text;
+    const std::size_t half = most / 2;
+    std::string cut = text.substr(0, starts[half]);
+    cut += "…";
+    cut += text.substr(starts[starts.size() - half]);
+    return cut;
+}
+// EDGE-4: the comparison's rows. A play's `filters` and letter are in its act.
+Compared compared(const view::ComparisonContent& c) {
+    using Kind = ComparisonEdit::Kind;
+    Compared to;
+    if (!c.shown)
+        return to;
+    const auto act = [&c](Kind kind, std::uint32_t letter, bool on) {
+        return encode_comparison_edit(
+            {.kind = kind, .letter = letter, .on = on, .name = {}, .filters = c.filters});
+    };
+    to.shown = true;
+    to.question = c.question;
+    for (std::size_t i = 0; i < c.sides.size(); ++i) {
+        const auto& side = c.sides[i];
+        to.sides[i] = {.plays = side.plays,
+                       .enabled = side.enabled,
+                       .title = side.title,
+                       .detail = side.detail,
+                       .help = side.help,
+                       .spoken = side.spoken,
+                       .act = act(Kind::play, side.letter, false)};
+    }
+    to.levels = {.name = "Match levels",
+                 .help = view::match_levels_help(),
+                 .shown = true,
+                 .enabled = true,
+                 .ticked = c.match_levels,
+                 .tick = act(Kind::match_levels, 0, true),
+                 .untick = act(Kind::match_levels, 0, false)};
+    to.timing = {.name = "Match timing",
+                 .help = c.timing_help,
+                 .shown = c.timing_shown,
+                 .enabled = c.timing_enabled,
+                 .ticked = c.match_timing,
+                 .tick = act(Kind::match_timing, 0, true),
+                 .untick = act(Kind::match_timing, 0, false)};
+    return to;
+}
+FilterMenu filter_menu(const HostWindowFacts& facts) {
+    using Does = view::ComparisonItem::Does;
+    constexpr std::size_t most_letters = 60;
+    FilterMenu menu;
+    menu.name = "Filter menu";
+    menu.help = "Compare with another filter, and more";
+    menu.beside_title = view::compare_title;
+    menu.asks_help = view::slot_name_help;
+    menu.yes = view::slot_name_button;
+    menu.no = view::words::cancel;
+    menu.items.push_back({.does = FilterItem::Does::choose,
+                          .title = view::choose_file_title(facts),
+                          .help = {},
+                          .act = {}});
+    for (const auto& item : view::comparison_items(facts)) {
+        FilterItem to;
+        to.title = middle_cut(item.title, most_letters);
+        if (!item.enabled) { // As a menu shows no tooltips everywhere.
+            to.title += " — ";
+            to.title += item.help;
+        }
+        to.help = item.help;
+        to.enabled = item.enabled;
+        to.checked = item.checked;
+        to.separated = item.separated || menu.items.size() == 1;
+        auto edit = item.edit;
+        edit.name.clear();
+        to.act = encode_comparison_edit(edit);
+        if (item.does == Does::choose_file) {
+            to.does = FilterItem::Does::beside;
+        } else if (item.does == Does::ask_name) {
+            to.does = FilterItem::Does::name;
+            menu.asks = view::name_question(item);
+            menu.now = item.edit.name;
+        }
+        menu.items.push_back(std::move(to));
+    }
+    return menu;
+}
 } // namespace
 
-Summary summary_of(const HostReport* report, const SettingsNow& settings, bool bypassed) {
+Summary summary_of(const HostReport* report, const SettingsNow& settings, bool bypassed,
+                   const std::optional<std::size_t>& waiting) {
     // This window can load a file; it lists no examples yet.
     const view::WindowContent content = view::window_content(report, true, view::Examples::none);
     Summary s;
@@ -135,67 +228,105 @@ Summary summary_of(const HostReport* report, const SettingsNow& settings, bool b
     s.speakers.box = words::never_unfiltered;
     s.speakers.box_help = view::never_unfiltered_help;
     s.speakers.ticked = content.speaker_settings.never_unfiltered.value_or(false);
+    s.compared = compared(view::comparison_content(content, waiting, content.sample_rate));
+    s.filter_menu = filter_menu(content);
     return s;
 }
 
-void Asking::ask(std::optional<view::OutputQuestion> question) {
-    if (question_ || question)
+void Asking::ask(std::optional<view::OutputQuestion> question, std::optional<Clear> clear) {
+    if (question_ || clear_ || question || clear)
         ++count_;
     question_ = std::move(question);
+    clear_ = std::move(clear);
+}
+
+std::optional<Asking::Clear> Asking::clear_now(const ComparisonEdit& edit,
+                                               const HostReport* report) {
+    if (!report || edit.kind != ComparisonEdit::Kind::clear_matching ||
+        report->comparison.filters != edit.filters || !report->comparison.own_offset_db ||
+        !report->comparison.clearing_is_louder)
+        return std::nullopt;
+    return Clear{edit, view::clear_question(*report)};
+}
+
+bool Asking::asks_first(const ComparisonEdit& edit, const HostReport* report) {
+    ask(std::nullopt, clear_now(edit, report));
+    return clear_.has_value();
 }
 
 void Asking::drop() {
     ask(std::nullopt);
 }
 
-std::optional<OutputEdit> Asking::pressed(const Press& press, const HostReport* report) {
+Asking::Answer Asking::pressed(const Press& press, const HostReport* report) {
     if (!report)
-        return std::nullopt;
+        return {};
     using What = Press::What;
     OutputEdit edit;
     switch (press.what) {
     case What::reset:
         ask(view::reset_question(*report, std::nullopt));
-        return std::nullopt;
+        return {};
     case What::tick:
         drop();
         edit.kind = OutputEdit::Kind::protect;
         edit.on = true;
-        return edit;
+        return {.outputs = edit};
     case What::untick:
         ask(report->speaker_settings.never_unfiltered.value_or(false)
                 ? std::optional(view::unprotect_question())
                 : std::nullopt);
-        return std::nullopt;
+        return {};
     case What::no:
         if (press.asks == count_)
             drop();
-        return std::nullopt;
+        return {};
     case What::yes:
         break;
     }
     if (press.asks != count_)
-        return std::nullopt;
+        return {};
+    if (clear_) {
+        // As below: only what the question said.
+        auto now = clear_now(clear_->edit, report);
+        if (now && now->question.text != clear_->question.text) {
+            ask(std::nullopt, std::move(now));
+            return {};
+        }
+        Answer answer;
+        if (now)
+            answer.filters = clear_->edit;
+        drop();
+        return answer;
+    }
     if (!question_) {
         if (note_.empty() || note_ != report->outputs_note)
-            return std::nullopt;
+            return {};
         edit.kind = OutputEdit::Kind::note_read;
-        return edit;
+        return {.outputs = edit};
     }
     // A load or the host may have changed the speakers since it was asked:
     // what is done is only what the question said, and another is asked.
     const auto now = view::question_now(*question_, *report);
     if (now != question_) {
         ask(now);
-        return std::nullopt;
+        return {};
     }
     edit = question_->edit;
     drop();
-    return edit;
+    return {.outputs = edit};
 }
 
 void Asking::show(const HostReport* report, Summary& s) {
-    if (question_) {
+    if (clear_ && !clear_now(clear_->edit, report))
+        drop(); // Another filter, or Gain can take it by now.
+    if (clear_) {
+        s.headline = clear_->question.title;
+        s.plays = clear_->question.text;
+        s.reason = s.fix = s.cause = s.note = {};
+        s.speakers.yes = clear_->question.button;
+        s.speakers.no = view::words::cancel;
+    } else if (question_) {
         s.headline = question_->title;
         s.plays = question_->text;
         s.reason = s.fix = s.cause = s.note = {};
@@ -235,7 +366,7 @@ std::string as_sentences(const std::string& text) {
 }
 } // namespace
 
-void Said::next(const HostReport* report, std::optional<bool> load) {
+void Said::next(const HostReport* report, std::optional<bool> load, bool beside) {
     const view::WindowContent content = view::window_content(report, true, view::Examples::none);
     const auto top = message_of(content);
     const bool opened = opened_;
@@ -249,8 +380,15 @@ void Said::next(const HostReport* report, std::optional<bool> load) {
     const bool noted = !opened && !note.empty() && note != noted_;
     noted_ = note;
     std::string words;
-    if (load && *load && (!top || notice || top->kind == view::TopKind::notice))
-        words = std::string(view::words::loaded) + " " + content.filter_name + ".";
+    if (load && *load && (!top || notice || top->kind == view::TopKind::notice)) {
+        words = view::words::loaded;
+        words += ' ';
+        if (beside && report && report->comparison.active)
+            words += report->comparison.sides[report->comparison.sides[0].plays ? 1 : 0].title;
+        else
+            words += content.filter_name;
+        words += '.';
+    }
     const auto add = [&words](view::TopKind kind, const std::string& text) {
         if (!words.empty())
             words += ' ';
@@ -297,10 +435,21 @@ void Said::next(const HostReport* report, std::optional<bool> load) {
             words += ' ';
         words += closing;
     }
+    if (!also_.empty()) {
+        if (!words.empty())
+            words += ' ';
+        words += std::exchange(also_, {});
+    }
     if (words.empty())
         return;
     words_ = std::move(words);
     ++count_;
+}
+
+void Said::also(const std::string& text) {
+    if (!also_.empty())
+        also_ += ' ';
+    also_ += as_sentences(text);
 }
 
 double value_at(Setting setting, std::uint32_t position, const SettingNow& now) {

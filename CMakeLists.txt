@@ -329,7 +329,8 @@ if(CONVOLVER_BUILD_NATIVE)
         set_source_files_properties(portable/kernels_avx2.cpp PROPERTIES COMPILE_OPTIONS "${avx2_options}")
     endif()
     add_library(convolver_host STATIC portable/host.cpp portable/figure_cache.cpp
-    portable/host_processor.cpp portable/host_log.cpp portable/host_report.cpp portable/host_instance.cpp
+        portable/host_processor.cpp portable/host_log.cpp portable/host_report.cpp
+        portable/host_report_codec.cpp portable/host_report_text.cpp portable/host_instance.cpp
         portable/comparison_edit.cpp portable/comparison_view.cpp
         portable/output_settings.cpp portable/alignment.cpp
         portable/recent_files.cpp portable/state.cpp portable/window_model.cpp portable/file_stamp.cpp
@@ -425,13 +426,21 @@ if(CONVOLVER_BUILD_NATIVE)
         list(APPEND native_targets convolver_io)
     endif()
     if(CONVOLVER_BUILD_CLI)
-        if(UNIX)
-            # EDGE-21: local socket transport, built from source only.
-            add_executable(convolver_stream portable/stream_main.cpp portable/stream_control.cpp)
-            set_target_properties(convolver_stream PROPERTIES OUTPUT_NAME convolver-stream)
-            target_link_libraries(convolver_stream PRIVATE Convolver::host Convolver::io Threads::Threads)
-            list(APPEND native_targets convolver_stream)
+        # EDGE-21: local socket transport, built from source only.
+        add_executable(convolver_stream portable/cli_entry.cpp portable/stream_main.cpp
+            portable/stream_control.cpp)
+        set_target_properties(convolver_stream PROPERTIES OUTPUT_NAME convolver-stream)
+        target_link_libraries(convolver_stream PRIVATE Convolver::host Convolver::io Threads::Threads)
+        if(WIN32)
+            target_sources(convolver_stream PRIVATE portable/stream_channel_windows.cpp)
+            target_link_libraries(convolver_stream PRIVATE ws2_32)
+        else()
+            target_sources(convolver_stream PRIVATE portable/stream_channel_posix.cpp)
         endif()
+        if(MINGW)
+            target_link_options(convolver_stream PRIVATE -municode)
+        endif()
+        list(APPEND native_targets convolver_stream)
         add_executable(convolver_cli portable/cli_entry.cpp portable/main.cpp portable/inspection_cli.cpp
             portable/cli_files.cpp portable/compare_cli.cpp portable/dither_advice.cpp)
         set_target_properties(convolver_cli PROPERTIES OUTPUT_NAME convolver)

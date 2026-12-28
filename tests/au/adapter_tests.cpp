@@ -12,6 +12,7 @@
 #include "au/au_host.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
+#include "host_report_codec.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>

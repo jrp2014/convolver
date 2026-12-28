@@ -58,9 +58,7 @@ and what only a person can check afterwards joins the
 
 | Group | Items | What is taken together | Starts |
 | --- | --- | --- | --- |
-| Diagnostics report split | **PLUG-104** | `host_report.cpp`'s assembly, Audio Unit codec and text apart, with every byte and word unchanged | Now, and before the window groups below, which add to the report |
 | Linux window's comparison | **EDGE-4** (Linux part) | Switch between two filters, match them and keep one, in both window programs | Now. Auto-Reload's Before and Now follow with the group below |
-| Streaming player | **EDGE-21** | Two filters and the switch between them on `convolver-stream`'s control channel, and its Windows transport | Now. Built from source only, so nothing published changes |
 | Linux window in pluginval | **TEST-32** | pluginval's editor tests on Linux CI | Now |
 
 **One after another:** these share the macOS and Windows windows, where only
@@ -69,7 +67,7 @@ one pull request is open at a time (jrp, 24 December 2026).
 | Order | Group | Items | What is taken together | Starts after |
 | --- | --- | --- | --- | --- |
 | 1 | Findings from 1.5.0 | **PLUG-132**, **VST3-53**, **PLUG-133** | Whole curve names, Narrator after Copy Data, REAPER's scroll bars; the last two need their cause shown first | Now |
-| 2 | Before and Now | **EDGE-4** with **EDGE-2**'s overlay | Auto-Reload keeps the version before to compare with, and Response draws the other filter's curve and the difference ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#auto-reload-keeps-the-version-before)) | Group 1 and PLUG-104 |
+| 2 | Before and Now | **EDGE-4** with **EDGE-2**'s overlay | Auto-Reload keeps the version before to compare with, and Response draws the other filter's curve and the difference ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#auto-reload-keeps-the-version-before)) | Group 1 |
 | 3 | Blind comparison | **EDGE-4** | Rounds that hide which filter plays, with a tally at the end (step 3 of the [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery)) | Group 2, whose curves it hides |
 | 4 | Response and Speakers together | **EDGE-2**, **EDGE-20** (input peak) | Speakers beside Response where both fit, annotations for several speakers, the input's peak and clip indicator, Audio Unit resize checks | Group 3 |
 
@@ -97,6 +95,7 @@ One sitting on each machine clears a row. The steps are in
 | Mac, with REAPER, GarageBand and Logic | **PLUG-99**, **AU-25**, **PLUG-119**, **TEST-8**, **HOST-1** | The two small diagnostic buttons, keys in the Audio Unit window, Logic's undo, new guide pictures, a 2x display, a pair of filters by ear, and the rest of HOST-1's Mac list |
 | Windows, with REAPER and Narrator | **PLUG-124**, **VST3-53**, **PLUG-133**, **HOST-1** | A second monitor at another scale, the fixes of group 1, and the rest of HOST-1's Windows list |
 | Linux desktop with a sound card | **LV2-4** | The LV2 plug-in's hosts, and the window's comparison |
+| Any computer with FFmpeg and headphones | **EDGE-21** | Music through `convolver-stream` while its page changes settings and switches between two filters ([command](docs/develop/build.md#live-pcm-and-local-control)) |
 | Someone new to Convolver | **REL-3**, then **REL-4** | The newest release with only its guides; then the steps that make it findable |
 
 ### Order after 1.0
@@ -256,11 +255,11 @@ and preserves its
   the window, host automation and program lists (VST3-2). A filter replaced
   during playback already waits until it can play without a gap, and the
   engine holds two filters, matched in level and time. Projects and presets
-  keep both, `convolver-preset --bank` makes such a preset, and the macOS and
-  Windows windows add, switch, match and remove one, or compare with **No
-  filter**.
+  keep both, `convolver-preset --bank` makes such a preset, and the window on
+  macOS, Windows and Linux adds, switches, matches and removes one, or compares
+  with **No filter**.
   **Remains:** Before/Now for Auto-Reload, the other filter's curve in
-  Response, the Linux window's rows, banks of three or more, host switching, automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.
+  Response, banks of three or more, host switching, automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.
 - [ ] **VST3-2 — Switch filters from the host without an editor.** Program
   list (`IUnitInfo`, `IProgramListData`) named Filter Bank over the Filter
   Slot parameter, paired with EDGE-4.
@@ -315,10 +314,9 @@ and preserves its
   writes. Also keep `convolver-preset` (whole-list embedding) and
   `convolver-equalizer-apo` routing consistent across CLI tools.
 - [ ] **EDGE-21 — Control a running engine from other applications.**
-  The experimental `convolver-stream` loads filters and sets gain, mix,
-  bypass and each output. **Remains:** a second filter beside the one that
-  plays and the switch between them (EDGE-4), a Windows transport, and a
-  listening check by a person.
+  The experimental `convolver-stream` loads filters, compares two of them and
+  sets gain, mix, bypass and each output, on every platform. **Remains:** a
+  listening check by a person, the switch between two filters included.
 
 ## Held platform and format work
 
@@ -348,9 +346,6 @@ Remaining genuine boundary and lifetime items from the
 (cosmetic deduplication is frozen after #857 to #866, jrp, 26 December 2026),
 plus active CI checks and passive flake watches.
 
-- [ ] **PLUG-104 — Report assembly, codec and text apart.** Separate
-  `host_report.cpp`'s report assembly, Audio Unit byte codec and text
-  formatting with audio, state and messages unchanged.
 - [ ] **TEST-7 — Watch: 32-bit Windows `vst3.editor` exit `0xc0000409`.**
   Seen once on `main` (22 December 2026); test now logs step, listener start
   time and `std::terminate`. Close if not seen again by the end of March 2027.
@@ -403,7 +398,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | Closing LV2 in a JUCE-based host can still let queued work reach the freed instance | Upstream (JUCE) | [Format notes](docs/develop/plugin-contract.md#format-notes) |
 | Bypass, and Mix below 100%, send unfiltered sound through a crossover that sums its inputs into every output, or a filter that feeds each driver from its own input: the filter alone does not show that it protects a driver. **Never play unfiltered sound** stops both, but LV2, which has no window, cannot tick it | LV2-6 | [The tick box](docs/use/crossovers-and-bypass.md#never-play-unfiltered-sound) |
 | On Linux, and in LV2, each speaker's mute, trim, delay and polarity play as a project or preset holds them, but nothing there can change one; the VST3 window on Linux lists them and can clear them all | EDGE-20 (Linux window), LV2-6 | [Line up speakers while listening](docs/use/line-up-speakers.md) |
-| On Linux, and in LV2, two filters to compare play as a project or preset holds them, but nothing there switches between them | EDGE-4 (Linux window), VST3-2 (host switching) | [Compare two filters by ear](docs/use/compare-two-filters.md) |
+| In LV2, which has no window, two filters to compare play as a project or preset holds them, but nothing there switches between them | LV2-6, VST3-2 (host switching) | [Compare two filters by ear](docs/use/compare-two-filters.md) |
 | A host rate that is not a whole number of hertz plays silence or is refused | None | [When a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit) |
 | A WAV with unfilled sizes is read to the end of the file, so one left by an interrupted write reads as complete; one of 4 GiB or more is refused | None | [Input files](docs/use/command-line.md#input-files) |
 | An input from a pipe must be WAV or AIFF and is not checked for a cut-short end; `--inspect` reads a filter from a pipe only when it is a WAV or AIFF IR file needing no default routing; a configuration from a pipe must name its files by full path | None | [Input files](docs/use/command-line.md#input-files) |

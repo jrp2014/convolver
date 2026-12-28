@@ -6,6 +6,7 @@
 // host runs the unit in another process (GarageBand does).
 #include "convolver_identities.hpp"
 #import "diagnostic_view.h"
+#include "host_report_codec.hpp"
 #include "response_codec.hpp"
 #include "view_properties.hpp"
 #import <AudioToolbox/AudioUnitUtilities.h>

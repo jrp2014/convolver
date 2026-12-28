@@ -8,6 +8,7 @@
 #include "convolver_identities.hpp"
 #include "effect.hpp"
 #include "host_report.hpp"
+#include "host_report_codec.hpp"
 #include "plugins/test_log.hpp"
 #include "presets.hpp"
 #include <AudioToolbox/AudioToolbox.h>

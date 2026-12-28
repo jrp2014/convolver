@@ -19,10 +19,10 @@ while music plays, equally loud and with no gap.
   The other plays on, as loud as it was.
 - The project keeps both filters until you remove one.
 
-**Status:** the window with these controls is on macOS (VST® 3 and Audio Unit)
-and Windows (VST3). On Linux, and in LV2, Convolver plays the filter that a
+**Status:** the window has these controls on macOS (VST® 3 and Audio Unit),
+Windows (VST3) and Linux (VST3). LV2 has no window: it plays the filter that a
 project or [preset of two filters](presets.md#two-filters-in-one-preset) says,
-but has no control to switch
+with no control to switch
 ([limitations and open work](../../TODO.md#documented-limitations)).
 
 ## Before you start
@@ -34,7 +34,8 @@ but has no control to switch
 
 ## 1. Add the second filter
 
-1. Open the **Choose Filter** menu (on Windows, the arrow on the button) and
+1. Open the **Choose Filter** menu (on Windows the arrow on the button, on
+   Linux the arrow beside it) and
    choose **Compare With Another Filter…**.
 2. Choose the file. The first filter plays on while the second gets ready.
    The line under the pair says what to do and how much quieter the first now
@@ -117,7 +118,7 @@ Gain mode, until you next load or change a filter.
   filter that plays. **Compare With Another Filter…** replaces the one that
   does not.
 - **Reload** and **Auto-Reload While Window Is Open** follow the file of the
-  filter that plays.
+  filter that plays. (The window on Linux has neither, nor Recent Filters.)
 - **Gain**, **Mix** and the speakers' settings apply to both filters, but
   Gain and Mix do nothing while **No filter** plays. If the host automates
   Gain, removing a filter cannot keep the level: automation sets it again. In
@@ -138,7 +139,7 @@ Gain mode, until you next load or change a filter.
 
 | What you see | What to do |
 | --- | --- |
-| **Compare With No Filter** is dimmed | Hold the pointer over it on macOS, or read the item on Windows, for the reason. Compare with an uncorrected filter instead |
+| **Compare With No Filter** is dimmed | Hold the pointer over it on macOS, or read the item on Windows and Linux, for the reason. Compare with an uncorrected filter instead |
 | A side is dimmed, with a reason under it | That filter does not suit the track's sample rate or channels. Choose one that does, or change the track |
 | After a switch there is a short wait before the new filter is heard | It has not yet heard enough of the music to play without a gap, which happens just after it was added. The window says when it plays |
 | `The filters Convolver compares have changed` | Other filters were loaded, by the host for example, while the menu or a box was open. Look at the window and choose again |

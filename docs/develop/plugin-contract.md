@@ -1497,8 +1497,11 @@ draws it.
 
 Tests: `native.comparison_edit` (each edit through `HostInstance`, by the
 sound it leaves), `native.comparison_view` (the words, the menu and when the
-note goes), `native.response_view` (the plot), and `comparison()` in both
-windows' tests.
+note goes), `native.response_view` (the plot), and `comparison()` in the macOS
+and Windows windows' tests. On Linux the `compared` cases of `vst3.editor`
+check what the plug-in tells its window programs of the two filters and does
+with their answers, and `window.face.*` works the rows and the menu in each
+program.
 
 ### Settings during a wait
 

@@ -194,6 +194,8 @@ PLATFORM_FILES = (
     'portable/doctor_main.cpp',  # Windows: Convolver Doctor's window (DIAG-51).
     'portable/doctor_windows.cpp',
     'portable/doctor_windows.hpp',
+    'portable/stream_channel_windows.cpp',  # Windows: convolver-stream's control socket (EDGE-21).
+    'portable/stream_channel_posix.cpp',  # macOS and Linux: the same.
     'plugins/vst3/editor.mm',  # macOS window.
     'plugins/vst3/editor_win.cpp',  # Windows window.
     'plugins/vst3/editor_win.hpp',
@@ -521,15 +523,14 @@ FUZZED = (
     'portable/figure_cache.cpp',
     'portable/figure_cache.hpp',
     'portable/file.hpp',
-    'portable/gain_rules.cpp',
-    'portable/gain_rules.hpp',
     'portable/host.cpp',
     'portable/host_common.hpp',
     'portable/host_log.cpp',
     'portable/host_log.hpp',
     'portable/host_processor.cpp',
-    'portable/host_report.cpp',
     'portable/host_report.hpp',
+    'portable/host_report_text.cpp',  # The identity's text (PLUG-31).
+    'portable/host_report_text.hpp',
     'portable/comparison_edit.cpp',  # The comparison's edits and names (EDGE-4).
     'portable/comparison_edit.hpp',
     'portable/output_settings.cpp',

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // PLUG-112 and VST3-13: the Qt 6 face of the Linux window program
 // (convolver-window-qt6): the window's top line, problems area and
-// playback settings and the speakers in Qt Widgets, shown inside the window
+// playback settings, the two filters compared and the speakers in Qt Widgets,
+// shown inside the window
 // the plug-in gives it: the holder that
 // the plug-in keeps in the host's X11 window and at its size (holder.hpp),
 // "the host's window" below. What it shows and the
@@ -26,6 +27,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPointer>
 #include <QPushButton>
@@ -36,9 +38,11 @@
 #include <QTextCursor>
 #include <QTextEdit>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QWindow>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -49,6 +53,7 @@
 #include <xcb/xcb.h>
 
 namespace {
+using convolver::window::FilterItem;
 using convolver::window::Press;
 using convolver::window::Session;
 using convolver::window::Setting;
@@ -66,11 +71,11 @@ unsigned long id_mask() {
 }
 
 // The window's least size before the desktop's scale: the other windows'
-// least width, and a height for the top line, a short message, the
-// playback settings and the speakers (the plug-in opens the host's window
-// at this size).
+// least width, and a height for the top line, two filters compared, a short
+// message, the playback settings and the speakers (the plug-in opens the
+// host's window at this size).
 constexpr int least_width = 560;
-constexpr int least_height = 500;
+constexpr int least_height = 540;
 
 // A tooltip that shows `text` as it is. Qt takes a tooltip that looks like
 // HTML for HTML, and a file may be named "<b>room.wav": the text is given
@@ -171,7 +176,11 @@ class Explanation final : public QTextEdit {
             any = true;
         }
         moveCursor(QTextCursor::Start);
+        says_ = any;
         setVisible(any);
+    }
+    bool says() const {
+        return says_;
     }
     // Room for a short explanation; a longer one scrolls.
     QSize minimumSizeHint() const override {
@@ -183,6 +192,7 @@ class Explanation final : public QTextEdit {
 
   private:
     QStringList parts_{QString(), QString(), QString()};
+    bool says_ = false;
 };
 
 // Has a screen reader say `words` now (a finished load's result), as the
@@ -259,6 +269,39 @@ class Note final : public QLabel {
     int width_ = -1;
 };
 
+// EDGE-4: the button that plays the other of two filters. Its words hold the
+// filter's name, so they are shortened in the middle and ask for no width, as
+// the filter's name at the top (Name).
+class PlayButton final : public QPushButton {
+  public:
+    PlayButton() {
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    }
+    void show_title(const QString& whole) {
+        whole_ = whole;
+        fit();
+    }
+    QSize minimumSizeHint() const override {
+        return {0, QPushButton::minimumSizeHint().height()};
+    }
+
+  protected:
+    void resizeEvent(QResizeEvent* event) override {
+        QPushButton::resizeEvent(event);
+        fit();
+    }
+
+  private:
+    void fit() {
+        const int around = 4 * fontMetrics().averageCharWidth();
+        QString fitted = fontMetrics().elidedText(whole_, Qt::ElideMiddle, width() - around);
+        fitted.replace(QLatin1Char('&'), QStringLiteral("&&")); // Not a letter to press.
+        if (fitted != text())
+            setText(fitted);
+    }
+    QString whole_;
+};
+
 // A slider that tells Ctrl-click apart: it puts the setting's default back
 // and does not move the handle to the pointer.
 class Slide final : public QSlider {
@@ -303,12 +346,27 @@ class Window final : public QWidget {
         status_ = new QLabel;
         status_->setTextFormat(Qt::PlainText);
         bypass_ = new QCheckBox(QStringLiteral("Bypass"));
+        // EDGE-4: the filter menu, on a button of its own: Choose Filter…
+        // stays one click.
+        more_ = new QToolButton;
+        more_->setArrowType(Qt::DownArrow);
+        // One arrow, not a second small one for its menu.
+        more_->setStyleSheet(QStringLiteral("QToolButton::menu-indicator { image: none; }"));
+        more_->setFocusPolicy(Qt::StrongFocus);
+        more_->setPopupMode(QToolButton::InstantPopup);
+        more_->installEventFilter(this);
+        menu_ = new QMenu(this);
+        menu_->setToolTipsVisible(true);
+        more_->setMenu(menu_);
+        connect(menu_, &QMenu::aboutToShow, this, [this] { fill_menu(); });
         top->addWidget(choose_);
+        top->addWidget(more_);
         top->addWidget(filter_, 1);
         top->addWidget(status_);
         top->addWidget(bypass_);
         explanation_ = new Explanation;
         column->addLayout(top);
+        column->addWidget(make_comparison());
         // Beside the message, the buttons that answer it (EDGE-20).
         auto* message = new QHBoxLayout;
         auto* answers = new QVBoxLayout;
@@ -320,6 +378,19 @@ class Window final : public QWidget {
         yes_->hide();
         no_->hide();
         message->addWidget(explanation_, 1);
+        // EDGE-4: in its place while the window asks for a filter's name.
+        naming_ = new QWidget;
+        auto* named = new QVBoxLayout(naming_);
+        named->setContentsMargins(0, 0, 0, 0);
+        asks_ = new Name;
+        name_ = new QLineEdit;
+        name_->setMaxLength(200);
+        name_->installEventFilter(this);
+        named->addWidget(asks_);
+        named->addWidget(name_);
+        named->addStretch(1);
+        naming_->hide();
+        message->addWidget(naming_, 1);
         message->addLayout(answers);
         column->addLayout(message, 1);
         column->addStretch(0); // Takes the room when there is nothing to explain.
@@ -416,6 +487,7 @@ class Window final : public QWidget {
         show_menu(latency_, shown.latency, room);
         showing_ = false;
         mix_note_->show_note(text(shown.mix.note), text(shown.mix.note_room), room);
+        show_comparison(shown);
         show_speakers(shown, room);
     }
     // Text entered in a setting's box was not a number.
@@ -435,12 +507,18 @@ class Window final : public QWidget {
         // so that a problem appearing does not change the window's size.
         // Nor does a question's pair of buttons beside it.
         const int text = explanation_->minimumSizeHint().height();
-        const int pair = yes_->sizeHint().height() + no_->sizeHint().height() + layout()->spacing();
-        const int has = explanation_->isHidden() ? -layout()->spacing()
+        const int pair =
+            std::max(yes_->sizeHint().height() + no_->sizeHint().height() + layout()->spacing(),
+                     naming_->sizeHint().height());
+        const int has = !naming_->isHidden()       ? std::max(text, pair)
+                        : explanation_->isHidden() ? -layout()->spacing()
                         : no_->isHidden()
                             ? std::max(text, yes_->isHidden() ? 0 : yes_->sizeHint().height())
                             : std::max(text, pair);
-        const int height = hint.height() + std::max(text, pair) - has;
+        // Nor does a second filter (EDGE-4).
+        const int rows =
+            comparison_->isHidden() ? comparison_->sizeHint().height() + layout()->spacing() : 0;
+        const int height = hint.height() + std::max(text, pair) - has + rows;
         const qreal scale = devicePixelRatioF();
         return {
             static_cast<std::uint32_t>(std::lround(std::max(least_width, hint.width()) * scale)),
@@ -479,16 +557,30 @@ class Window final : public QWidget {
     // On a button Return presses it, as Space does (Qt leaves that to a
     // dialog), and Escape answers a question with no.
     bool eventFilter(QObject* watched, QEvent* event) override {
-        auto* button = qobject_cast<QPushButton*>(watched);
+        if (watched == name_ && event->type() == QEvent::KeyPress) {
+            const int key = static_cast<QKeyEvent*>(event)->key();
+            if (key == Qt::Key_Return || key == Qt::Key_Enter)
+                answered(Press::What::yes);
+            else if (key == Qt::Key_Escape)
+                answered(Press::What::no);
+            else
+                return false;
+            return true;
+        }
+        auto* button = qobject_cast<QAbstractButton*>(watched);
         if (button && event->type() == QEvent::KeyPress) {
             const auto* key = static_cast<QKeyEvent*>(event);
             if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
-                if (!key->isAutoRepeat())
+                if (key->isAutoRepeat())
+                    return true;
+                if (button == more_)
+                    more_->showMenu();
+                else
                     button->click();
                 return true;
             }
             if (key->key() == Qt::Key_Escape && !no_->isHidden()) {
-                session_.pressed(Press::What::no);
+                answered(Press::What::no);
                 return true;
             }
         }
@@ -530,8 +622,157 @@ class Window final : public QWidget {
     QPushButton* add_button(Press::What what) {
         auto* made = new QPushButton;
         made->installEventFilter(this);
-        connect(made, &QPushButton::clicked, this, [this, what] { session_.pressed(what); });
+        connect(made, &QPushButton::clicked, this, [this, what] { answered(what); });
         return made;
+    }
+    // A button beside the message or beside a name asked for, or another of
+    // add_button()'s.
+    void answered(Press::What what) {
+        const bool names = session_.shown().naming && what != Press::What::reset;
+        if (!names)
+            return session_.pressed(what);
+        // A name left as it was offered is not sent: the box may hold less
+        // than the filter's own name (its length, bytes that are no text).
+        session_.named(what == Press::What::yes && name_->text() != offered_
+                           ? std::optional(name_->text().toStdString())
+                           : std::nullopt);
+        refresh();
+    }
+    // EDGE-4: under the top line, a row for each of the two filters compared:
+    // the button that plays it or, of the one that plays, its name, and
+    // beside it what was done to its level and its timing.
+    QWidget* make_comparison() {
+        comparison_ = new QWidget;
+        auto* rows = new QGridLayout(comparison_);
+        rows->setContentsMargins(0, 0, 0, 0);
+        rows->setColumnStretch(0, 1);
+        rows->setColumnStretch(1, 1);
+        question_ = new QLabel;
+        question_->setTextFormat(Qt::PlainText);
+        timing_ = new QCheckBox;
+        levels_ = new QCheckBox;
+        connect(levels_, &QCheckBox::toggled, this, [this](bool on) {
+            if (!showing_)
+                session_.match_levels(on);
+        });
+        connect(timing_, &QCheckBox::toggled, this, [this](bool on) {
+            if (!showing_)
+                session_.match_timing(on);
+        });
+        auto* boxes = new QHBoxLayout;
+        boxes->addWidget(levels_);
+        boxes->addWidget(timing_);
+        boxes->addStretch(1);
+        rows->addWidget(question_, 0, 0);
+        rows->addLayout(boxes, 0, 1);
+        for (int i = 0; i < 2; ++i) {
+            auto& side = sides_[static_cast<std::size_t>(i)];
+            side.play = new PlayButton;
+            side.play->installEventFilter(this);
+            side.plays = new Name;
+            QFont heading = side.plays->font();
+            heading.setBold(true);
+            side.plays->setFont(heading);
+            side.detail = new Note;
+            side.detail->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+            rows->addWidget(side.play, i + 1, 0);
+            rows->addWidget(side.plays, i + 1, 0);
+            rows->addWidget(side.detail, i + 1, 1);
+            // The same height for a button and a name.
+            rows->setRowMinimumHeight(i + 1, side.play->minimumSizeHint().height());
+            side.plays->hide();
+            connect(side.play, &QPushButton::clicked, this,
+                    [this, i] { session_.play(static_cast<std::size_t>(i)); });
+        }
+        comparison_->hide();
+        return comparison_;
+    }
+    void show_comparison(const Shown& all) {
+        const auto text = [](const std::string& utf8) { return QString::fromStdString(utf8); };
+        const auto& shown = all.compared;
+        more_->setAccessibleName(text(all.filter_menu.name));
+        tell(more_, text(all.filter_menu.help));
+        // Two lines beside each filter, at the window's least width.
+        const int half = (least_width - 2 * layout()->contentsMargins().left()) / 2;
+        for (auto& side : sides_)
+            side.detail->show_note(side.detail->text(), QStringLiteral("X\nX"), half);
+        if (!shown.shown) {
+            if (comparison_->isAncestorOf(focusWidget()))
+                more_->setFocus(Qt::OtherFocusReason);
+            comparison_->hide();
+            return;
+        }
+        question_->setText(text(shown.question));
+        showing_ = true;
+        for (const auto& [box, has] :
+             {std::pair{levels_, &shown.levels}, std::pair{timing_, &shown.timing}}) {
+            box->setText(text(has->name));
+            box->setChecked(has->ticked);
+            box->setEnabled(has->enabled);
+            box->setVisible(has->shown);
+            tell(box, text(has->help));
+        }
+        showing_ = false;
+        // The filter that plays has no button: the keyboard goes from it to
+        // the other's, so that the same key switches back.
+        for (std::size_t i = 0; i < sides_.size(); ++i) {
+            const bool held = shown.sides[i].plays && sides_[i].play->hasFocus();
+            if (!held)
+                continue;
+            sides_[1 - i].play->setEnabled(true);
+            sides_[1 - i].play->show();
+            sides_[1 - i].play->setFocus(Qt::OtherFocusReason);
+        }
+        for (std::size_t i = 0; i < sides_.size(); ++i) {
+            const auto& has = shown.sides[i];
+            auto& side = sides_[i];
+            side.play->show_title(text(has.title));
+            side.play->setEnabled(has.enabled);
+            side.plays->show_name(text(has.title));
+            side.play->setVisible(!has.plays);
+            side.plays->setVisible(has.plays);
+            side.detail->setText(text(has.detail));
+            for (QWidget* one :
+                 {static_cast<QWidget*>(side.play), static_cast<QWidget*>(side.plays)}) {
+                tell(one, text(has.help));
+                one->setAccessibleName(text(has.spoken));
+            }
+            tell(side.detail, text(has.help));
+        }
+        comparison_->show();
+    }
+    // What the filter menu offers now, as it opens.
+    void fill_menu() {
+        const auto text = [](const std::string& utf8) { return QString::fromStdString(utf8); };
+        menu_->clear();
+        for (const FilterItem& item : session_.shown().filter_menu.items) {
+            if (item.separated)
+                menu_->addSeparator();
+            QString title = text(item.title);
+            title.replace(QLatin1Char('&'), QStringLiteral("&&"));
+            QAction* action = menu_->addAction(title);
+            action->setEnabled(item.enabled);
+            action->setCheckable(item.checked);
+            action->setChecked(item.checked);
+            action->setToolTip(item.help.empty()
+                                   ? text(item.title)
+                                   : QStringLiteral("<qt>") + text(item.help).toHtmlEscaped() +
+                                         QStringLiteral("</qt>"));
+            connect(action, &QAction::triggered, this, [this, item] { chosen(item); });
+        }
+    }
+    void chosen(const FilterItem& item) {
+        switch (item.does) {
+        case FilterItem::Does::act:
+            return session_.act(item);
+        case FilterItem::Does::choose:
+            return choose();
+        case FilterItem::Does::beside:
+            return choose(true);
+        case FilterItem::Does::name:
+            session_.name(item);
+            return refresh();
+        }
     }
     // EDGE-20: the speakers' rows, and the buttons beside the message.
     void show_speakers(const Shown& all, int room) {
@@ -544,12 +785,26 @@ class Window final : public QWidget {
         never_->setChecked(shown.ticked);
         showing_ = false;
         tell(never_, text(shown.box_help));
+        // EDGE-4: a filter's name asked for takes the message's place.
+        // Rename chosen again leaves what was typed, and has the keyboard.
+        const bool opens = all.naming && naming_->isHidden();
+        const bool fresh = all.naming && shown.asks != asked_;
+        if (opens) {
+            asks_->show_name(text(all.filter_menu.asks));
+            name_->setAccessibleName(text(all.filter_menu.asks));
+            name_->setText(text(all.filter_menu.now));
+            offered_ = name_->text();
+            tell(name_, text(all.filter_menu.asks_help));
+            name_->setPlaceholderText(text(all.filter_menu.asks_help));
+        }
+        const bool typing = name_->hasFocus();
         // The keyboard goes to a new question's Cancel, and back to where
         // it was once the button that has it goes. A notice's OK takes it
         // from nothing, and keeps it for as long as the notice shows.
         const bool asks = !shown.no.empty(), answers = !shown.yes.empty();
-        const bool held = yes_->hasFocus() || no_->hasFocus();
-        const bool goes = (yes_->hasFocus() && !answers) || (no_->hasFocus() && !asks);
+        const bool held = yes_->hasFocus() || no_->hasFocus() || typing;
+        const bool goes =
+            (yes_->hasFocus() && !answers) || (no_->hasFocus() && !asks) || (typing && !all.naming);
         if (answers && !held && shown.asks != asked_)
             before_ = focusWidget();
         reset_->setText(text(shown.reset));
@@ -557,7 +812,8 @@ class Window final : public QWidget {
         // With what there is to reset, which a screen reader otherwise
         // finds only by going to look.
         reset_->setAccessibleDescription(text(shown.whole + " " + shown.reset_help));
-        const QString question = text(all.headline + "\n" + all.message);
+        const QString question =
+            text(all.naming ? all.filter_menu.asks : all.headline + "\n" + all.message);
         for (auto [button, words] : {std::pair{yes_, &shown.yes}, std::pair{no_, &shown.no}}) {
             button->setText(text(*words));
             button->setAccessibleDescription(question);
@@ -565,7 +821,13 @@ class Window final : public QWidget {
         no_->setVisible(asks);
         yes_->setVisible(answers);
         reset_->setEnabled(shown.resets);
-        if (asks && shown.asks != asked_) {
+        naming_->setVisible(all.naming);
+        explanation_->setVisible(!all.naming && explanation_->says());
+        if (fresh) {
+            name_->setFocus(Qt::OtherFocusReason);
+            if (opens)
+                name_->selectAll();
+        } else if (asks && shown.asks != asked_) {
             no_->setFocus(Qt::OtherFocusReason);
         } else if (goes) {
             QWidget* back = before_ && before_->isEnabled() ? before_.data() : never_;
@@ -674,7 +936,7 @@ class Window final : public QWidget {
         choice.note->show_note(text(shown.note), text(shown.note_room),
                                room - menu->sizeHint().width() - layout()->spacing());
     }
-    void choose() {
+    void choose(bool beside = false) {
         settling_.stop();
         if (dialog_) {
             dialog_->raise();
@@ -683,12 +945,14 @@ class Window final : public QWidget {
         }
         // The desktop's own dialog where Qt has one, any file (a list may
         // have any name), one at a time; in front of the host's window.
-        dialog_ = new QFileDialog(nullptr, QStringLiteral("Choose Filter"));
+        dialog_ = new QFileDialog(
+            nullptr, beside ? QString::fromStdString(session_.shown().filter_menu.beside_title)
+                            : QStringLiteral("Choose Filter"));
         dialog_->setAttribute(Qt::WA_DeleteOnClose);
         dialog_->setFileMode(QFileDialog::ExistingFile);
         dialog_->setAcceptMode(QFileDialog::AcceptOpen);
         dialog_->setModal(true);
-        session_.choosing();
+        session_.choosing(beside);
         dialog_->winId();
         if (auto* x = display(); x && dialog_->windowHandle()) {
             // Qt's object for the host's window (not the window itself)
@@ -781,6 +1045,24 @@ class Window final : public QWidget {
     QLabel* status_ = nullptr;
     QCheckBox* bypass_ = nullptr;
     Explanation* explanation_ = nullptr; // The description, a problem and its explanation.
+    // EDGE-4: the filter menu, the two filters compared and, in the
+    // message's place, the name of one.
+    QToolButton* more_ = nullptr;
+    QMenu* menu_ = nullptr;
+    QWidget* comparison_ = nullptr;
+    QLabel* question_ = nullptr;
+    QCheckBox* levels_ = nullptr;
+    QCheckBox* timing_ = nullptr;
+    struct Side {
+        PlayButton* play = nullptr;
+        Name* plays = nullptr;
+        Note* detail = nullptr;
+    };
+    std::array<Side, 2> sides_;
+    QWidget* naming_ = nullptr;
+    Name* asks_ = nullptr;
+    QLineEdit* name_ = nullptr;
+    QString offered_; // The name in the box as it opened.
     Row gain_, mix_;
     Choice gain_mode_, latency_;
     QLabel* mix_low_ = nullptr;

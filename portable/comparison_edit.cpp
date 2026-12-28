@@ -50,23 +50,6 @@ ComparisonEdited holding(HostBank bank, std::string preset) {
     r.state = std::move(state);
     return r;
 }
-// Puts the level of a filter that stays alone, `offset_db` below what Gain or
-// its Gain mode plays, into Gain, or leaves it as its own offset where Gain
-// cannot go. The settings to use, if they change.
-std::optional<HostSettings> into_gain(HostSlot& slot, const HostSideLevel& level, double offset_db,
-                                      HostSettings now) {
-    slot.offset_db = 0;
-    if (offset_db == 0)
-        return std::nullopt;
-    const auto total = level.gain_db ? std::optional(*level.gain_db + offset_db) : std::nullopt;
-    if (!total || *total < min_gain_db || *total > max_gain_db) {
-        slot.offset_db = offset_db;
-        return std::nullopt;
-    }
-    now.gain_db = *total;
-    now.gain_mode = GainMode::set;
-    return now;
-}
 
 ComparisonEdited without(const HostFilter& filter, std::uint32_t letter, const HostSettings& now,
                          std::size_t inputs) {
@@ -89,7 +72,7 @@ ComparisonEdited without(const HostFilter& filter, std::uint32_t letter, const H
         r.state->settings->mix = 1;
         return r;
     }
-    auto settings = into_gain(kept, level, level.offset_db + level.match_db, now);
+    auto settings = into_gain(kept.offset_db, level, level.offset_db + level.match_db, now);
     auto r = holding(std::move(bank), {});
     r.state->settings = settings;
     return r;
@@ -151,6 +134,31 @@ ComparisonEdited reference(HostBank bank, std::size_t at, bool on, std::string p
     return holding(std::move(bank), std::move(preset));
 }
 } // namespace
+
+void match_sides(std::array<HostSideLevel, 2>& sides) noexcept {
+    const auto heard = [](const HostSideLevel& s) {
+        return s.level_db && s.gain_db ? std::optional(*s.level_db + *s.gain_db + s.offset_db)
+                                       : std::nullopt;
+    };
+    const auto a = heard(sides[0]), b = heard(sides[1]);
+    if (a && b)
+        sides[*a > *b ? 0 : 1].match_db = -std::abs(*a - *b);
+}
+
+std::optional<HostSettings> into_gain(double& own_offset_db, const HostSideLevel& level,
+                                      double offset_db, HostSettings now) noexcept {
+    own_offset_db = 0;
+    if (offset_db == 0)
+        return std::nullopt;
+    const auto total = level.gain_db ? std::optional(*level.gain_db + offset_db) : std::nullopt;
+    if (!total || *total < min_gain_db || *total > max_gain_db) {
+        own_offset_db = offset_db;
+        return std::nullopt;
+    }
+    now.gain_db = *total;
+    now.gain_mode = GainMode::set;
+    return now;
+}
 
 std::string encode_comparison_edit(const ComparisonEdit& edit) {
     std::string bytes{edit_encoding, static_cast<char>(edit.kind),
@@ -218,7 +226,7 @@ ComparisonEdited edited(const HostFilter& filter, const ComparisonEdit& edit,
         auto bank = *filter.bank();
         auto& alone = bank.slots.front();
         const auto level = filter.levels(now, inputs)[0];
-        auto settings = into_gain(alone, level, level.offset_db, now);
+        auto settings = into_gain(alone.offset_db, level, level.offset_db, now);
         alone.offset_db = 0; // Out of Gain's range: the window said how much louder.
         auto r = holding(std::move(bank), preset);
         r.state->settings = settings;

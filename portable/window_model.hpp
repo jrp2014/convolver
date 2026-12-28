@@ -3,7 +3,7 @@
 // PLUG-34: what Convolver's window does, apart from how a system draws it
 // (docs/project/plans/2026-11-10-windows-linux-plugin-windows.md#what-comes-first).
 // Each system's window (AppKit on macOS, Win32 on Windows) reads the
-// report (HostReport, decode_report() in host_report.hpp), asks this file what
+// report (HostReport, decode_report() in host_report_codec.hpp), asks this file what
 // to show and what a user's action means, and keeps only its controls and
 // layout, so every window behaves the same. Control thread only (a window's
 // main thread): never from audio processing.

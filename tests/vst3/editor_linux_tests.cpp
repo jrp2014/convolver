@@ -34,12 +34,14 @@
 #endif
 #include "host_log.hpp"
 #include "host_report.hpp"
+#include "host_report_codec.hpp"
 #include "kernel_faults.hpp"
 #include "linux_host.hpp"
 #include "messages.hpp"
 #include "pluginterfaces/gui/iplugview.h"
 #include "presets.hpp"
 #include "program.hpp"
+#include "public.sdk/source/vst/hosting/parameterchanges.h"
 #include "recent_files.hpp"
 #include "scripted.hpp"
 #include "summary.hpp"
@@ -90,7 +92,7 @@ namespace fs = std::filesystem;
 // plug-in (the area) in it, on a connection of the test's own. The cases
 // that run at once share a screen, so each has a place of its own on it
 // (main() says which), and no case's window covers another's.
-constexpr int place_width = 720, place_height = 500, places_across = 4, places_down = 2;
+constexpr int place_width = 720, place_height = 540, places_across = 4, places_down = 2;
 class HostWindow {
   public:
     // `shown`: false for a host that has not shown its window yet.
@@ -103,7 +105,7 @@ class HostWindow {
         top_ =
             XCreateSimpleWindow(x_, RootWindow(x_, screen), (place % places_across) * place_width,
                                 (place / places_across) * place_height, 560, 460, 0, 0, grey);
-        area_ = XCreateSimpleWindow(x_, top_, 0, 40, 560, 500, 0, 0, grey);
+        area_ = XCreateSimpleWindow(x_, top_, 0, 40, 560, 540, 0, 0, grey);
         XMapWindow(x_, area_);
         if (shown)
             XMapWindow(x_, top_);
@@ -444,7 +446,7 @@ void use() {
         IPlugView* view = open(plug, host);
         ViewRect size;
         require(view->getSize(&size) == kResultOk && size.getWidth() == 560 &&
-                    size.getHeight() == 500,
+                    size.getHeight() == 540,
                 "the opening size");
         require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
         require(host.events.size() == 2 && host.timers.size() == 1,
@@ -455,7 +457,7 @@ void use() {
         // size from the window.
         HostWindow& window = host_window();
         const auto holders = window.inside();
-        require(holders.size() == 1 && window.size_of(holders[0]) == std::pair{560U, 500U} &&
+        require(holders.size() == 1 && window.size_of(holders[0]) == std::pair{560U, 540U} &&
                     !window.says(),
                 "the view's holder in the host's window");
         require(script.last("start ") == start_line(holders[0]), script.last("start "));
@@ -495,24 +497,24 @@ void use() {
         // The host resizes the window: the view keeps the host's size for
         // the host, corrects one under the least, and sends the program
         // nothing (it follows the host's window itself).
-        ViewRect wanted(0, 0, 700, 500);
+        ViewRect wanted(0, 0, 700, 540);
         require(view->canResize() == kResultTrue &&
                     view->checkSizeConstraint(&wanted) == kResultOk && wanted.getWidth() == 700 &&
-                    wanted.getHeight() == 500,
+                    wanted.getHeight() == 540,
                 "a larger size was changed");
         require(view->onSize(&wanted) == kResultOk && view->getSize(&size) == kResultOk &&
-                    size.getWidth() == 700 && size.getHeight() == 500,
+                    size.getWidth() == 700 && size.getHeight() == 540,
                 "the view does not keep the host's size");
         ViewRect small(0, 0, 100, 50);
         require(view->checkSizeConstraint(&small) == kResultOk && small.getWidth() == 560 &&
-                    small.getHeight() == 500,
+                    small.getHeight() == 540,
                 "a size under the least was kept");
         // The holder follows the host's X11 window, whatever the host
         // tells the view.
-        window.resize(700, 500);
-        script.wait([&] { return window.size_of(holders[0]) == std::pair{700U, 500U}; },
+        window.resize(700, 540);
+        script.wait([&] { return window.size_of(holders[0]) == std::pair{700U, 540U}; },
                     "the holder to take the size of the host's window", turn);
-        window.resize(560, 500);
+        window.resize(560, 540);
         // Nothing changed: the timer sends nothing more.
         const auto summaries = script.count("summary ");
         const auto until = Clock::now() + std::chrono::milliseconds(1200);
@@ -593,20 +595,20 @@ void scaled() {
         host.tells = kind != 1;
         host.refuses = kind == 2;
         const auto turn = [&] { host.turn(); };
-        Scripted script("hello\nshown 1120 520\ngate later\nshown 1200 500\n");
+        Scripted script("hello\nshown 1120 560\ngate later\nshown 1200 540\n");
         IPlugView* view = open(plug, host);
         require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
         script.wait([&] { return host.asked.size() == 1; }, "the view's request for a size", turn);
-        require(host.asked[0].getWidth() == 1120 && host.asked[0].getHeight() == 520,
+        require(host.asked[0].getWidth() == 1120 && host.asked[0].getHeight() == 560,
                 "the size the view asked the host for");
         ViewRect size;
         require(view->getSize(&size) == kResultOk, "getSize");
         // Told by the host or not, the view's size is the host's answer.
         if (host.refuses)
-            require(size.getWidth() == 560 && size.getHeight() == 500,
+            require(size.getWidth() == 560 && size.getHeight() == 540,
                     "the view took a size the host refused");
         else
-            require(size.getWidth() == 1120 && size.getHeight() == 520, "the view's size");
+            require(size.getWidth() == 1120 && size.getHeight() == 560, "the view's size");
         // What the window needs later is its least size, and never
         // resizes the host's window.
         script.open("later");
@@ -614,7 +616,7 @@ void scaled() {
             [&] {
                 ViewRect small(0, 0, 100, 50);
                 return view->checkSizeConstraint(&small) == kResultOk && small.getWidth() == 1200 &&
-                       small.getHeight() == 500;
+                       small.getHeight() == 540;
             },
             "the least size to follow the program", turn);
         require(host.asked.size() == 1, "the view asked the host for a size a second time");
@@ -662,7 +664,7 @@ void reopens_scaled() {
         script.wait([&] { return plug.c.getParamNormalized(bypass_id) == 0.0; }, "Bypass", turn);
         ViewRect small(0, 0, 100, 50);
         require(host.asked.size() == 1 && view->checkSizeConstraint(&small) == kResultOk &&
-                    small.getWidth() == 560 && small.getHeight() == 500 &&
+                    small.getWidth() == 560 && small.getHeight() == 540 &&
                     view->getSize(&size) == kResultOk && size.getWidth() == 1120,
                 "the least size is still the larger scale's, or the host's size was changed");
     }
@@ -1941,14 +1943,20 @@ void late_choice(bool refreshed) {
 // The host closes its window without removing the view. The choice is
 // already in the socket and the host services it before the X11 handler.
 // Even a quick hide and show must retire the old dialog's request.
-void hidden_choice(bool reopen) {
+// `beside`: the choice is of a filter to compare with (EDGE-4).
+void hidden_choice(bool reopen, bool beside = false) {
     Files files;
     PlugIn plug;
+    const fs::path first = files.folder / "first.wav";
+    fs::copy_file(files.good, first);
+    if (beside)
+        require(plug.c.load_file(first.string()), "the filter that plays");
+    const std::string load = beside ? "beside " : "load ";
     Host host;
     HostWindow window;
     const auto turn = [&] { host.turn(); };
-    Scripted script("hello\nshown\nexpect summary\nload " + files.good.string() +
-                    "\nnote queued\nexpect summary\ngate again\nload " + files.good.string() +
+    Scripted script("hello\nshown\nexpect summary\n" + load + files.good.string() +
+                    "\nnote queued\nexpect summary\ngate again\n" + load + files.good.string() +
                     "\nnote fresh\n");
     IPlugView* view = open(plug, host);
     const auto before = saved(plug);
@@ -1974,7 +1982,12 @@ void hidden_choice(bool reopen) {
     HostWindow docked;
     window.dock(docked);
     host.events.back().first->onFDIsSet(host.events.back().second);
-    require(filter_of(plug) == "room one.wav", "docking discarded a fresh choice after reopening");
+    if (beside)
+        require(plug.c.report()->comparison.sides[1].title == "room one.wav",
+                "docking discarded a fresh choice to compare with");
+    else
+        require(filter_of(plug) == "room one.wav",
+                "docking discarded a fresh choice after reopening");
     shut(view, host);
     convolver::forget_recent_files();
 }
@@ -3157,6 +3170,216 @@ void press_removes_view() {
     script.wait([&] { return children().empty(); }, "the program to be collected", [] {});
 }
 
+// EDGE-4: two filters compared from the window. The plug-in tells the
+// program what the rows and the menu show, and does what is sent back: a
+// switch, the boxes, a name, a removal and Put Back. What was chosen for
+// filters that have gone is refused, in words and with the bell.
+void compared() {
+    const Files files;
+    const fs::path quiet = files.folder / "quiet.wav", third = files.folder / "third.wav";
+    write_impulse_wav(third, 48000, 2, 32);
+    fs::copy_file(files.good, quiet);
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    const auto step = [](const std::string& commands, const char* name) {
+        return std::string("gate ") + name + "\n" + commands + "\nnote " + name + "\n";
+    };
+    require(plug.c.load_file(files.good.string()), "the first filter");
+    Scripted script("hello\nshown\nexpect summary\nnote alone\n" +
+                    step("beside " + quiet.string() + "\ncompared Play B", "pair") +
+                    step("act play 1\ncompared Playing B", "switched") +
+                    step("act levels off\ncompared levels=0", "levels") +
+                    // Rename asks in the window: the act goes with what was typed. The
+                    // name it has changes nothing.
+                    step("act item 3   Night \ncompared B · Night", "named") +
+                    step("act item 3 Night\nexpect summary", "same") +
+                    step("act play 0\ncompared Playing A\nkeep", "back") +
+                    step("compared third.wav\nact-kept play 1\nexpect summary\nact-kept item 5\n"
+                         "expect summary",
+                         "stale") +
+                    step("act item 6\ncompared none", "removed") +
+                    step("act item 3\ncompared Playing", "put-back"));
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    const auto reach = [&](const char* name) {
+        script.open(name);
+        script.wait_for(std::string("noted ") + name, 1, turn);
+    };
+    const auto line = [&](const char* kind, const std::string& words, const std::string& at) {
+        require(script.last(kind) == kind + words, at + ": " + script.last(kind));
+    };
+    script.wait_for("noted alone", 1, turn);
+    line("compared ", "none", "one filter");
+    line("menu ", "Choose File…|Compare With Another Filter…|Compare With No Filter", "alone");
+
+    reach("pair");
+    line("compared ",
+         "✓ Playing A · room one.wav (matched 0.0 dB)|Play B · quiet.wav (matched 0.0 dB) "
+         "levels=1 timing=-",
+         "a pair");
+    line("description ", "Click A or B to hear it.", "a second filter's note");
+    require(script.last("settings ").ends_with(" says=Loaded quiet.wav. Click A or B to hear it."),
+            "what is said of a second filter: " + script.last("settings "));
+    line("menu ",
+         "Replace This Filter…|Compare With Another Filter…|Compare With No Filter|Rename A…|"
+         "Mark A as Uncorrected Reference|Remove A · room one.wav|Remove B · quiet.wav",
+         "the menu of a pair");
+    const int dirty = static_cast<int>(plug.handler.dirty);
+
+    reach("switched");
+    require(plug.c.report()->comparison.sides[1].plays, "Play did not reach the plug-in");
+    require(static_cast<int>(plug.handler.dirty) > dirty, "a switch did not reach the project");
+    require(script.last("settings ").ends_with(" says=Playing B · quiet.wav, matched 0.0 dB."),
+            "what is said of a switch: " + script.last("settings "));
+    require(script.last("description ").find("Click") == std::string::npos,
+            "the note stayed: " + script.last("description "));
+    reach("levels");
+    require(!plug.c.report()->comparison.match_levels, "Match levels");
+    reach("named");
+    require(plug.c.report()->comparison.sides[1].title == "Night",
+            "a name: " + plug.c.report()->comparison.sides[1].title);
+    const auto request = plug.c.report()->filter_request;
+    reach("same");
+    require(plug.c.report()->filter_request == request, "the name it had loaded something");
+    reach("back");
+
+    // The host's side brings another filter: what the window kept is about
+    // filters that have gone.
+    require(plug.c.load_file(third.string()), "the third filter");
+    const auto now = plug.c.report()->comparison;
+    reach("stale");
+    require(plug.c.report()->comparison == now, "an act on filters that had gone was taken");
+    line("description ", "The filters Convolver compares have changed. Look at the window again.",
+         "a refusal");
+    require(script.last("settings ").find(" refused=2 ") != std::string::npos &&
+                script.last("settings ").ends_with("Look at the window again."),
+            "a refusal without the bell or its words: " + script.last("settings "));
+
+    reach("removed");
+    require(plug.c.report()->filter_name == "third.wav", plug.c.report()->filter_name);
+    line("menu ", "Choose File…|Compare With Another Filter…|Compare With No Filter|Put Back Night",
+         "after a removal");
+    reach("put-back");
+    require(plug.c.report()->comparison.active, "Put Back");
+    shut(view, host);
+}
+
+// A filter removed leaves the other as loud as it was compared, which sets
+// Gain: the note beside Gain mode says so, and what it was.
+void compared_ends() {
+    const Files files;
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    const fs::path half = files.folder / "half.cfg";
+    std::ofstream(half) << "48000 2 2 0\n0 0\n0 0\n"
+                        << files.good.string() << "\n0\n0.5\n0.0\n"
+                        << files.good.string() << "\n1\n1.5\n1.0\n";
+    require(plug.c.load_file(files.good.string()), "the first filter");
+    require(plug.c.load_file(half.string(), false, true), "one to compare with");
+    Scripted script("hello\nshown\nexpect summary\ncompared Play\nact item 6\ncompared none\n"
+                    "until the level you compared at\nnote removed\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("noted removed", 1, turn);
+    require(script.last("settings ")
+                    .find("Gain is −6.0 dB, the level you compared at. It was "
+                          "0.0 dB.") != std::string::npos,
+            "the note of a comparison that ended: " + script.last("settings "));
+    shut(view, host);
+}
+
+// Clear Matching where Gain cannot take the offset asks in the window first,
+// and does nothing for an answer to a question that has gone. An act sent
+// before the project was restored is not applied to it.
+void compared_asks() {
+    const Files files;
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    const fs::path quiet = files.folder / "quiet.cfg";
+    std::ofstream(quiet) << "48000 2 2 0\n0 0\n0 0\n"
+                         << files.good.string() << "\n0\n0.1\n0.0\n"
+                         << files.good.string() << "\n1\n1.1\n1.0\n";
+    require(plug.c.load_file(files.good.string()), "the first filter");
+    require(plug.c.load_file(quiet.string(), false, true), "one to compare with");
+    // Gain at its lowest, as a host's own control sets it.
+    require(plug.c.setParamNormalized(gain_id, 0) == kResultOk, "Gain, to the controller");
+    ParameterChanges changes;
+    int32 index = 0;
+    changes.addParameterData(gain_id, index)->addPoint(0, 0, index);
+    ProcessData data{};
+    data.inputParameterChanges = &changes;
+    require(plug.p.process(data) == kResultOk, "Gain, to the processor");
+    Scripted script("hello\nshown\nexpect summary\ncompared Play\nact item 6\ncompared none\n"
+                    "note alone\ngate ask\nact item 3\nexpect summary\nnote asked\n"
+                    "gate no\npress no\nexpect summary\npress yes 1\nexpect summary\nnote no\n"
+                    "gate yes\nact item 3\nexpect summary\npress yes\nexpect summary\nnote yes\n"
+                    "gate late\nact item 2\nnote late\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("noted alone", 1, turn);
+    require(plug.c.report()->comparison.clearing_is_louder &&
+                script.last("menu ").ends_with("|Clear Matching|Put Back quiet.cfg"),
+            "a filter alone below the lowest Gain: " + script.last("menu "));
+    const auto at = [&](const char* name) {
+        script.open(name);
+        script.wait_for(std::string("noted ") + name, 1, turn);
+    };
+    at("ask");
+    require(script.last("summary ").find("|Clear matching?|The filter will play ") !=
+                    std::string::npos &&
+                script.last("speakers ").ends_with(" yes=Clear Matching no=Cancel asks=1") &&
+                plug.c.report()->comparison.own_offset_db,
+            "the question: " + script.last("summary ") + script.last("speakers "));
+    at("no");
+    require(script.last("speakers ").ends_with(" yes= no= asks=2") &&
+                plug.c.report()->comparison.own_offset_db,
+            "Cancel, and a late answer: " + script.last("speakers "));
+    // What is done is only what the question said: it is asked again once its
+    // figure is another, and goes once its filter has.
+    auto report = plug.c.report();
+    convolver::ComparisonEdit clear;
+    clear.kind = convolver::ComparisonEdit::Kind::clear_matching;
+    clear.filters = report->comparison.filters;
+    convolver::window::Asking asking;
+    const auto shows = [&] {
+        convolver::window::Summary summary;
+        asking.show(&*report, summary);
+        return summary;
+    };
+    using Press = convolver::window::Press;
+    require(asking.asks_first(clear, &*report), "a question of its own");
+    const auto first = shows();
+    *report->comparison.own_offset_db -= 1;
+    require(!asking.pressed({Press::What::yes, first.speakers.asks}, &*report).filters,
+            "an answer to another figure was taken");
+    const auto second = shows();
+    require(second.speakers.no == "Cancel" && second.speakers.asks != first.speakers.asks &&
+                second.plays != first.plays,
+            "the new figure was not asked about: " + second.plays);
+    ++report->comparison.filters;
+    require(shows().speakers.no.empty(), "a question outlived its filter");
+    --report->comparison.filters;
+    require(shows().speakers.no.empty(), "a question that had gone came back");
+    at("yes");
+    require(!plug.c.report()->comparison.own_offset_db, "Clear Matching did not clear it");
+
+    const Project project = project_of(plug);
+    restore(plug, project);
+    script.open("late");
+    script.wait_for("noted late", 1, [] {});
+    script.wait(
+        [&] {
+            return logged(plug, "A change to the filters compared, made in Convolver's window "
+                                "before the project was restored, was not applied.");
+        },
+        "the late act refused", turn);
+    require(!plug.c.report()->comparison.active, "a late act changed the restored project");
+    shut(view, host);
+}
+
 // What the window has a screen reader say (window::Said): the result of a
 // load asked for in the window, each time; a problem that arrives while
 // the window is open, once; and nothing for what the window opens with.
@@ -3361,12 +3584,17 @@ const std::map<std::string, void (*)()> cases{
     {"late-choice-refreshed", [] { late_choice(true); }},
     {"hidden-choice", [] { hidden_choice(false); }},
     {"reopened-choice", [] { hidden_choice(true); }},
+    {"hidden-choice-beside", [] { hidden_choice(false, true); }},
+    {"reopened-choice-beside", [] { hidden_choice(true, true); }},
     {"late-bypass", late_bypass},
     {"settings", settings},
     {"says", says},
     {"speakers", speakers},
     {"speakers-and-loads", speakers_and_loads},
     {"press-removes-view", press_removes_view},
+    {"compared", compared},
+    {"compared-asks", compared_asks},
+    {"compared-ends", compared_ends},
     {"edit-ends-with-program", [] { edit_ends(0); }},
     {"edit-ends-with-view", [] { edit_ends(1); }},
     {"edit-ends-when-hidden", [] { edit_ends(2); }},
@@ -3384,6 +3612,12 @@ const std::map<std::string, void (*)()> cases{
          // An edit packet whose setting and action are neither's.
          broken("hello\nshown\nexpect summary\nraw 1600000001000000000000000909\n",
                 "sent a change to a setting that cannot be read", true);
+     }},
+    {"bad-act",
+     [] {
+         // An act of three bytes, which no summary gave.
+         broken("hello\nshown\nraw 1800000000000000000000000300000061626300000000\n",
+                "sent a change to the filters compared that cannot be read and was stopped", true);
      }},
     {"bad-press",
      [] {
