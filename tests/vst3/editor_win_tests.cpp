@@ -4941,19 +4941,35 @@ struct Dialogs {
                          0);
         else {
             if (!typed.empty())
-                EnumChildWindows(
-                    dialog,
-                    [](HWND window, LPARAM) -> BOOL {
-                        wchar_t kind[8] = {};
-                        GetClassNameW(window, kind, 8);
-                        if (std::wstring(kind) == L"Edit" && IsWindowVisible(window))
-                            SendMessageW(window, WM_SETTEXT, 0,
-                                         reinterpret_cast<LPARAM>(typed.c_str()));
-                        return TRUE;
-                    },
-                    0);
+                type(dialog);
             PostMessageW(dialog, WM_COMMAND, IDOK, 0);
         }
+    }
+    // Puts `typed` in the dialog's box. Windows' folder dialog goes into a
+    // folder typed there, and takes it at the next press unless the box still
+    // holds the whole path.
+    static void type(HWND dialog) {
+        struct Parts {
+            HWND box = nullptr;
+            bool inside = false; // The address bar has the folder.
+        } parts;
+        EnumChildWindows(
+            dialog,
+            [](HWND window, LPARAM found) -> BOOL {
+                auto& p = *reinterpret_cast<Parts*>(found);
+                wchar_t kind[8] = {};
+                GetClassNameW(window, kind, 8);
+                if (std::wstring(kind) != L"Edit")
+                    p.inside = p.inside || text(window).ends_with(typed);
+                else if (IsWindowVisible(window))
+                    p.box = window;
+                return TRUE;
+            },
+            reinterpret_cast<LPARAM>(&parts));
+        if (parts.inside && text(parts.box) != typed)
+            return;
+        SendMessageW(parts.box, WM_SETTEXT, 0,
+                     reinterpret_cast<LPARAM>(parts.inside ? L"" : typed.c_str()));
     }
     static constexpr int press_return = 0;
     [[noreturn]] static void stuck() {
