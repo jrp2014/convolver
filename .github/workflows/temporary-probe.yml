@@ -1,0 +1,48 @@
+---
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Temporary (EDGE-19): what a click on a momentary segmented control does.
+name: Temporary probe
+on:  # yamllint disable-line rule:truthy
+  push:
+    branches: [claude/project-thread-6b7916]
+    paths: [.github/workflows/temporary-probe.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - shell: bash
+        run: |
+          base64 -d <<'P' | gunzip > p.mm
+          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
+          P
+          clang++ -std=c++20 -fobjc-arc -Wno-deprecated-declarations p.mm -framework Cocoa -o p
+          ./p & pid=$!; (sleep 90; kill $pid) & wait $pid || echo "PROBE ended $?"
