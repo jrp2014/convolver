@@ -77,19 +77,23 @@ stop it, and it was in the way of the tries after.
 
 ## jrp's own tests of 1.5.0
 
-The same day jrp ran a separate UI Automation listener beside Narrator, with
-the installed 1.5.0 in REAPER and with a small separate program:
+The same day jrp ran a separate UI Automation listener beside Narrator
+(10.0.26100.10075, Windows 11 on Arm build 26300, 200% scaling), with the
+installed 1.5.0 in REAPER 7.86 and with small programs outside it:
 
 | Test | The listener received it | Narrator said it |
 | --- | --- | --- |
-| Copy Data in REAPER | 2 of 2 | 0 of 2 |
-| Copy Diagnostics in REAPER | 2 of 2 | 2 of 2 |
-| "Data copied" from a button, in the small program | Yes | Yes |
+| Copy Data in REAPER, once by a click and once by Space | 2 of 2 | 0 of 2 |
+| Copy Diagnostics in REAPER, the same way | 2 of 2 | 2 of 2 |
+| "Data copied" from a focused button | Yes | Yes |
 | "Data copied" after a plain Windows menu, without Convolver's code | 2 of 2 | 0 of 2 |
 
-Another priority, a focus event and a delay of up to 1 s did not make Narrator
-say it. A delay of 3 s worked once in the small program; in Convolver the trial was
-inconclusive, as input to the virtual machine became unreliable.
+Another priority, other words, a focus event, and delays of 0.1, 0.4 and 1 s
+did not make Narrator say it; a focus event could make it read the window's
+and the button's names. A delay of 3 s worked once in the program without
+Convolver's code, too few tries to call any delay safe. With Convolver's
+element the 3 s trial was inconclusive, as input to the virtual machine became
+unreliable. What Narrator does inside was not traced.
 
 Both sets agree: Convolver sends the notification, and Narrator drops it after
 a menu. jrp chose to record that as Narrator's limitation (PLUG-111) and not
