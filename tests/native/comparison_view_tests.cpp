@@ -331,6 +331,85 @@ void names_and_notes() {
     read(4, GainMode::set, -3);
     same(gain.text(), "");
 }
+
+// EDGE-4: a blind comparison, as the report describes one that is going on.
+HostWindowFacts blind(std::uint64_t rounds = 0, bool answered = false) {
+    HostWindowFacts f;
+    auto& c = f.comparison;
+    c.active = c.can_compare = c.blind = true;
+    c.filters = 7;
+    c.rounds = rounds;
+    c.answered = answered;
+    c.sides[0].title.assign(1, '1'); // GCC 12 warns wrongly of = "1".
+    c.sides[0].plays = true;
+    c.sides[1].title.assign(1, '2');
+    c.sides[1].letter = 1;
+    return f;
+}
+void blind_rounds() {
+    // Before it: the button, or why it cannot start.
+    auto f = two();
+    auto c = comparison_content(f, {}, 48000);
+    require(!c.blind && c.start.enabled && c.start.kind == Kind::blind_start, "Start");
+    same(c.start.title, "Start Blind Test");
+    require(!blind_question(f), "asked with the levels matched");
+    f.comparison.match_levels = false;
+    same(blind_question(f).value().title, "Match levels for the blind comparison?");
+    f.comparison.blind_refused = "Too far apart.";
+    c = comparison_content(f, {}, 48000);
+    require(!c.start.enabled, "a test that cannot start");
+    same(c.start.help, "Too far apart.");
+
+    // During it: 1 and 2, no menu, and an answer before the next round.
+    c = comparison_content(blind(), {}, 48000);
+    require(c.shown && c.blind && c.filters == 7 && !c.versions && !c.timing_shown &&
+                std::string(c.start.title).empty(),
+            "what is shown");
+    same(c.sides[0].title, "✓ Playing 1");
+    same(c.sides[1].title, "Play 2");
+    require(!c.sides[0].enabled && c.sides[1].enabled && c.sides[0].detail.empty() &&
+                c.sides[1].detail.empty(),
+            "the sides");
+    require(comparison_items(blind()).empty(), "the menu");
+    const auto can = [](const HostWindowFacts& facts) {
+        std::string words;
+        for (const auto& b : comparison_content(facts, {}, 48000).rounds)
+            if (b.enabled)
+                words.append(b.title).append(". ");
+        return words;
+    };
+    same(can(blind()), "I Prefer This One. No Preference. Reveal. ");
+    same(can(blind(1, true)), "Again. Reveal. ");
+
+    // The line under them, and what a screen reader is told after a click.
+    ComparisonNote n;
+    const std::string how = "Click 1 or 2 to hear it, then say which you prefer.";
+    n.read(two());
+    n.read(blind());
+    same(n.text(), how);
+    same(said_after({Kind::blind_start}, {}, false, n.whole()),
+         std::string("Playing 1. ").append(how));
+    n.acted({.problem = "a file could not be loaded", .fix = "Click Reveal to see why."});
+    n.read(blind());
+    same(n.text(), "A file could not be loaded. Click Reveal to see why.");
+    n.acted({});
+    n.read(blind(1, true));
+    same(n.text(), "1 round done. Click Again for another, or Reveal.");
+    n.read(blind(2));
+    same(n.text(), "2 rounds done. " + how);
+    f = two();
+    f.comparison.revealed = "You preferred one.wav.";
+    f.comparison.revealed_whole = "1 was two.wav and 2 was one.wav. You preferred one.wav.";
+    f.comparison.sides[0].was = 2;
+    f.comparison.sides[1].was = 1;
+    n.read(f);
+    same(n.text(), "You preferred one.wav.");
+    same(n.whole(), "1 was two.wav and 2 was one.wav. You preferred one.wav.");
+    c = comparison_content(f, {}, 48000);
+    same(c.sides[0].detail, "matched −1.1 dB · was 2");
+    n.read(two());
+    same(n.text(), "");
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -339,7 +418,8 @@ int main(int argc, char** argv) {
                                                        {"note", note},
                                                        {"menu", menu},
                                                        {"versions", versions},
-                                                       {"names_and_notes", names_and_notes}},
+                                                       {"names_and_notes", names_and_notes},
+                                                       {"blind_rounds", blind_rounds}},
                                                       argc, argv);
     if (failed)
         return 1;

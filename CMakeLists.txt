@@ -331,7 +331,7 @@ if(CONVOLVER_BUILD_NATIVE)
     add_library(convolver_host STATIC portable/host.cpp portable/figure_cache.cpp
         portable/host_processor.cpp portable/host_log.cpp portable/host_report.cpp
         portable/host_report_codec.cpp portable/host_report_text.cpp portable/host_instance.cpp
-        portable/comparison_edit.cpp portable/comparison_view.cpp
+        portable/comparison_edit.cpp portable/blind_comparison.cpp portable/comparison_view.cpp
         portable/output_settings.cpp portable/alignment.cpp
         portable/recent_files.cpp portable/state.cpp portable/window_model.cpp portable/file_stamp.cpp
         portable/outputs_view.cpp portable/response_view.cpp
@@ -703,6 +703,8 @@ if(CONVOLVER_BUILD_NATIVE)
             SOURCES tests/native/saved_pair_tests.cpp LIBRARIES Convolver::host)
         convolver_native_test(native.comparison_edit convolver_comparison_edit_tests
             SOURCES tests/native/comparison_edit_tests.cpp LIBRARIES Convolver::host)
+        convolver_native_test(native.blind_comparison convolver_blind_comparison_tests
+            SOURCES tests/native/blind_comparison_tests.cpp LIBRARIES Convolver::host)
         convolver_native_test(native.file_versions convolver_file_versions_tests
             SOURCES tests/native/file_versions_tests.cpp LIBRARIES Convolver::host)
         convolver_native_test(native.comparison_view convolver_comparison_view_tests

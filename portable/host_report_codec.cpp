@@ -14,7 +14,7 @@ namespace {
 // same order by the two classes below, so the encoding cannot drift from
 // the decoding. Numbers are 8 bytes, least significant first; a text is its
 // length then its bytes; a list is its count then its items.
-constexpr std::uint64_t report_encoding = 12; // The first number; bump on any change.
+constexpr std::uint64_t report_encoding = 13; // The first number; bump on any change.
 
 class ReportWriter {
   public:
@@ -269,13 +269,15 @@ template <class Io, class Comparison> bool comparison_io(Io& io, Comparison& c) 
                                           io.flag(s.reference) && io.flag(s.silent) &&
                                           io.decibels(s.reduction_db) && io.decibels(s.total_db) &&
                                           io.decibels(s.later_ms) && io.decibels(s.delay_ms) &&
-                                          io.text(s.unavailable);
+                                          io.text(s.unavailable) && io.number(s.was) && s.was <= 2;
                                }) &&
            io.flag(c.match_levels) && io.flag(c.match_timing) && io.flag(c.versions) &&
            io.text(c.changed_at) && io.flag(c.newer) && io.text(c.kept_title) &&
            io.text(c.newer_at) && io.flag(c.can_compare) && io.text(c.no_filter_refused) &&
            io.text(c.reference_refused) && io.text(c.put_back) && io.decibels(c.own_offset_db) &&
-           io.flag(c.clearing_is_louder);
+           io.flag(c.clearing_is_louder) && io.text(c.blind_refused) && io.text(c.revealed) &&
+           io.text(c.revealed_whole) && io.flag(c.blind) && io.flag(c.answered) &&
+           io.number(c.rounds);
 }
 // Every field, in one order, for either class. Report is HostReport or
 // const HostReport.

@@ -1454,7 +1454,8 @@ EDGE-4. What a window shows and what an action there means are shared
 draws it.
 
 - **A window sends what the user did** (`ComparisonEdit`: play, match, rename,
-  mark, remove, compare with No filter, put back), as it does for
+  mark, remove, compare with No filter, put back, and the steps of a blind
+  comparison), as it does for
   [the outputs](#output-settings), and `HostInstance::edit_comparison()` works
   the new state out from the filters held when it arrives (`edited()`). It goes
   through `Controller::edit_comparison()` in VST3 and
@@ -1522,6 +1523,24 @@ draws it.
   [for one filter](#gain-from-the-window).
 - **Put Back** restores the filters, Gain and Gain mode from before the last
   removal, until any other filter is accepted. It is never saved.
+- **A blind comparison** (`portable/blind_comparison.cpp`) is kept with the
+  filters held (`HostFilter::blind()`) and is in no saved state. The two slots
+  are called 1 and 2 by a draw for each round, independent of the last.
+  - **The report hides, not the window.** `host_report()` puts neutral words in
+    every field that a window shows, so the two reports differ in nothing that
+    names a filter. `filter_identity` and `filter_saved_name` stay true, because
+    the saved state needs them, and no window shows them. The report also names
+    no file to watch, so a file saved again is read after Reveal.
+  - **Response is always hidden** until Reveal (`ResponseSource::hidden`).
+  - `HostProcessor::pause()` fades to half a second of silence at the start of
+    each round, whether or not the side changes behind it.
+  - Every other edit is refused with "Click Reveal first." Loading another filter
+    ends the test. The Convolver log keeps the truth.
+  - Match timing is on during it, and Match levels if the user chose so. Reveal,
+    or a filter in place of one of the two, puts both back.
+  - Reveal keeps its words (`HostRevealed`) until the next edit or load that is
+    not a file read again. The line fits the least window's width; the whole
+    answer is its tooltip and what a screen reader is told.
 - **Response** draws both filters, each with what matches it, in level and
   time (`ResponseSource::playing`, `other`), and says how they differ
   (`portable/response_comparison.*`).
@@ -1538,10 +1557,11 @@ draws it.
 
 Tests: `native.comparison_edit` (each edit through `HostInstance`, by the
 sound it leaves), `native.file_versions` (a file saved again: keeping, undo,
-saving and the refusals), `native.comparison_view` (the words, the menu and when
+saving and the refusals), `native.blind_comparison` (that nothing reported
+tells the two apart, the draws, the silence and what ends a test), `native.comparison_view` (the words, the menu and when
 the note goes), `native.response_view` (the plot) and `native.response_worker`
 (the order of the analyses and what the Audio Unit's window reads), and
-`comparison()` and `file_versions()` in the macOS and Windows windows' tests and
+`comparison()`, `file_versions()` and `blind_comparison()` in the macOS and Windows windows' tests and
 the Audio Unit's and VST3's own. On Linux the `compared` cases of `vst3.editor`
 check what the plug-in tells its window programs of the two filters and does
 with their answers, and `window.face.*` works the rows and the menu in each

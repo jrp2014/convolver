@@ -2448,6 +2448,20 @@ void window_comparison() {
                 {.kind = Kind::remove, .letter = 0, .filters = before.filters - 1})) &&
                 compared() == before,
             "an edit about other filters");
+    // A blind comparison: the report names neither filter until Reveal.
+    require(edit({.kind = Kind::blind_start, .on = true}) && compared().blind &&
+                compared().sides[0].plays && compared().sides[0].title == "1" &&
+                compared().sides[1].title == "2",
+            "a blind comparison");
+    require(!edit({.kind = Kind::match_levels, .on = false}) && compared().blind,
+            "another edit during a blind comparison");
+    require(edit({.kind = Kind::play, .letter = 1}) && compared().sides[1].plays, "2");
+    require(edit({.kind = Kind::blind_prefer}) && compared().rounds == 1 && compared().answered,
+            "an answer");
+    require(edit({.kind = Kind::blind_reveal}) && !compared().blind &&
+                compared().revealed.starts_with("You preferred ") &&
+                compared().sides[0].was + compared().sides[1].was == 3,
+            "Reveal: " + compared().revealed);
     unit.uninitialize();
     std::filesystem::remove_all(folder);
 }

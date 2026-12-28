@@ -532,6 +532,7 @@ FUZZED = (
     'portable/host_report_text.cpp',  # The identity's text (PLUG-31).
     'portable/host_report_text.hpp',
     'portable/comparison_edit.cpp',  # The comparison's edits and names (EDGE-4).
+    'portable/blind_comparison.cpp',  # Its blind rounds (EDGE-4).
     'portable/comparison_edit.hpp',
     'portable/output_settings.cpp',
     'portable/output_settings.hpp',

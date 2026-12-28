@@ -35,7 +35,47 @@ std::string newer_version(const HostComparison& c) {
 const HostCompared& playing(const HostComparison& c) {
     return c.sides[c.sides[0].plays ? 0 : 1];
 }
+// While the two are hidden: 1 and 2, and what the listener says of them.
+void blind_content(ComparisonContent& to, const HostComparison& c) {
+    to.blind = true;
+    for (std::size_t i = 0; i < 2; ++i) {
+        auto& s = to.sides[i];
+        const auto& name = c.sides[i].title;
+        s.letter = static_cast<std::uint32_t>(c.sides[i].letter);
+        s.plays = c.sides[i].plays;
+        s.enabled = !s.plays;
+        s.title = (s.plays ? "✓ Playing " : "Play ") + name;
+        s.spoken = (s.plays ? "Playing " : "Play ") + name;
+        s.help = "One of the two filters. Reveal says which.";
+    }
+    const std::string unanswered = "Say first which you prefer, or No Preference.";
+    const std::string answered = "This round is over: click Again or Reveal.";
+    to.rounds = {
+        {{Kind::blind_prefer, "I Prefer This One",
+          c.answered ? answered : "Counts this round for the filter that plays.", !c.answered},
+         {Kind::blind_no_preference, "No Preference",
+          c.answered ? answered : "Counts this round for neither.", !c.answered},
+         {Kind::blind_again, "Again",
+          c.answered ? "Half a second of silence, then another round. 1 and 2 are drawn again, "
+                       "whichever they were."
+                     : unanswered,
+          c.answered},
+         {Kind::blind_reveal, "Reveal",
+          "Ends the test: says which filter was which and what you preferred, and puts Match "
+          "levels and Match timing back.",
+          true}}};
+}
+std::string rounds_done(std::uint64_t n) {
+    return n == 1 ? "1 round done." : std::to_string(n) + " rounds done.";
+}
 } // namespace
+
+std::optional<BlindQuestion> blind_question(const HostWindowFacts& facts) {
+    if (facts.comparison.match_levels)
+        return std::nullopt;
+    return BlindQuestion{"Match levels for the blind comparison?",
+                         "A level difference is the easiest tell."};
+}
 
 ComparisonContent comparison_content(const HostWindowFacts& facts,
                                      const std::optional<std::size_t>& waiting, int sample_rate) {
@@ -47,6 +87,17 @@ ComparisonContent comparison_content(const HostWindowFacts& facts,
     to.filters = c.filters;
     to.question = c.sides[0].reference || c.sides[1].reference ? "Which correction do you prefer?"
                                                                : "Which do you prefer?";
+    to.short_question = "Which do you prefer?";
+    if (c.blind) {
+        blind_content(to, c);
+        return to;
+    }
+    to.start = {Kind::blind_start, "Start Blind Test",
+                c.blind_refused.empty()
+                    ? "Calls the two 1 and 2 at random and hides which is which, so that you "
+                      "choose by ear alone."
+                    : c.blind_refused,
+                c.blind_refused.empty()};
     to.match_levels = c.match_levels;
     to.match_timing = c.match_timing;
     for (std::size_t i = 0; i < 2; ++i) {
@@ -84,6 +135,8 @@ ComparisonContent comparison_content(const HostWindowFacts& facts,
             if (apart(side) && !c.match_timing)
                 words.push_back("arrives " + milliseconds(*side.later_ms) + " later");
         }
+        if (side.was)
+            words.push_back("was " + std::to_string(side.was));
         s.detail = detail::joined(words, " · ");
         s.spoken =
             (side.plays && side.unavailable.empty() && when.empty() ? "Playing " + name : s.title) +
@@ -128,6 +181,25 @@ std::string match_levels_help() {
            "less.";
 }
 
+std::string said_after(const ComparisonEdit& edit, const Advice& refused, bool versions,
+                       const std::string& line) {
+    if (!refused.empty())
+        return line;
+    switch (edit.kind) {
+    case Kind::remove:
+        return versions ? line : std::string();
+    case Kind::blind_start:
+    case Kind::blind_again:
+        return "Playing 1. " + line;
+    case Kind::blind_prefer:
+    case Kind::blind_no_preference:
+    case Kind::blind_reveal:
+        return line;
+    default:
+        return {};
+    }
+}
+
 void ComparisonNote::read(const HostWindowFacts& facts, bool watching) {
     const auto& c = facts.comparison;
     const bool came = active_ && !*active_ && c.active;
@@ -135,11 +207,20 @@ void ComparisonNote::read(const HostWindowFacts& facts, bool watching) {
     active_ = c.active;
     if (std::exchange(filter_, facts.filter_request) != facts.filter_request || ended)
         note_.clear();
-    versions_.clear();
+    standing_.clear();
+    whole_ = c.revealed_whole;
     const bool compared = std::exchange(compares_versions_, c.versions);
+    if (c.blind || !c.revealed.empty()) {
+        const auto how = "Click 1 or 2 to hear it, then say which you prefer.";
+        standing_ = !c.blind     ? c.revealed
+                    : c.answered ? rounds_done(c.rounds) + " Click Again for another, or Reveal."
+                    : c.rounds   ? rounds_done(c.rounds) + " " + how
+                                 : how;
+        return;
+    }
     if (c.versions) {
         // Short enough for a window of the least width.
-        versions_ = (c.changed_at.empty() ? "The file changed" : "Changed at " + c.changed_at) +
+        standing_ = (c.changed_at.empty() ? "The file changed" : "Changed at " + c.changed_at) +
                     "; the version before is kept to compare. " +
                     (watching ? "Each save" : "Each reload") + " replaces Now.";
         return;
@@ -194,6 +275,8 @@ const char* choose_file_title(const HostWindowFacts& facts) {
 std::vector<ComparisonItem> comparison_items(const HostWindowFacts& facts) {
     std::vector<ComparisonItem> items;
     const auto& c = facts.comparison;
+    if (c.blind)
+        return items;
     const auto add = [&](std::string title, std::string help, ComparisonEdit edit = {}) -> auto& {
         ComparisonItem item;
         item.title = std::move(title);

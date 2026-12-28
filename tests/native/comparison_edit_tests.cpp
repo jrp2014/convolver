@@ -843,12 +843,12 @@ void manual_takes_over() {
 
 void bytes() {
     for (const auto& e : {ComparisonEdit{Do::rename, 7, true, "Näme", 0xf1e2d3c4b5a69788},
-                          ComparisonEdit{Do::put_back}})
+                          ComparisonEdit{Do::put_back}, ComparisonEdit{Do::blind_reveal}})
         require(decode_comparison_edit(encode_comparison_edit(e)) == e, "an edit as bytes");
     const auto good = encode_comparison_edit({Do::play, 1});
     require(!decode_comparison_edit(good.substr(1)) && !decode_comparison_edit(""), "short");
     for (const auto& [at, value] :
-         std::array<std::array<char, 2>, 4>{{{0, 9}, {1, 9}, {2, 8}, {3, 2}}}) {
+         std::array<std::array<char, 2>, 4>{{{0, 9}, {1, 14}, {2, 8}, {3, 2}}}) {
         auto bad = good;
         bad[static_cast<std::size_t>(at)] = value;
         require(!decode_comparison_edit(bad), "byte " + std::to_string(at));

@@ -283,6 +283,9 @@ otherwise it has the current layout. From the top, the window has:
   **✓ Playing** on the one you hear, with a line under each that says how it is
   matched ([compare two filters by ear](compare-two-filters.md)). The line
   below it then also says what to do first, or why something could not be done.
+  On macOS and Windows, **Start Blind Test** hides which is which
+  ([choose without knowing](compare-two-filters.md#3-choose-without-knowing-which-is-which)):
+  the names, the levels and Response stay hidden until **Reveal**.
 - **The filter in one line**, under the top line (blank with no filter):
   `2 in → 2 out · 48000 Hz · 1.37 s long`, then the speakers its outputs
   are labelled for, when the filter names them. Hold the pointer over it

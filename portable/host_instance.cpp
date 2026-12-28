@@ -341,8 +341,22 @@ HostInstance::Compared HostInstance::edit_comparison(const ComparisonEdit& edit,
     auto next = edited(filter, edit, chosen, channels);
     Compared done;
     done.refused = std::move(next.refused);
-    if (!next.state)
+    // Before anything is published, which then waits for the silence.
+    if (next.pause)
+        if (auto* p = host())
+            p->pause(static_cast<std::size_t>(p->sample_rate()) / 2);
+    // Nothing below names a filter while the user is not to know it.
+    const bool hides = filter.blind() && !next.revealed;
+    const auto blind = [&] {
+        if (next.blind)
+            filter.set_blind(*next.blind);
+        else if (next.revealed)
+            filter.reveal(std::move(*next.revealed));
+    };
+    if (!next.state) {
+        blind();
         return done;
+    }
     HostRequest request;
     request.kind = HostRequestKind::edited;
     request.before = chosen;
@@ -350,9 +364,12 @@ HostInstance::Compared HostInstance::edit_comparison(const ComparisonEdit& edit,
         done.installed = install(std::move(*next.state), request, now);
     } catch (const std::exception& e) {
         refuse(bypassed);
-        done.refused = detail::advice_of(e);
+        done.refused = hides ? blind_trouble(filter) : detail::advice_of(e);
+        if (!hides && filter.blind())
+            blind(); // Reveal always ends it.
         return done;
     }
+    blind();
     auto settings = done.installed->change.settings.value_or(chosen);
     log_accepted(*done.installed, now, HostRequestKind::edited, settings, bypassed);
     return done;

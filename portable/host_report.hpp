@@ -104,6 +104,9 @@ struct HostCompared {
     // and what Match timing delays it by.
     std::optional<double> later_ms, delay_ms;
     std::string unavailable; // Why it cannot be played, or empty.
+    // What the last blind comparison called it at its end, 1 or 2, while
+    // HostComparison::revealed is there; else 0.
+    std::uint64_t was = 0;
     bool operator==(const HostCompared&) const = default;
 };
 // EDGE-4: the comparison, as the window shows it (comparison_view.hpp).
@@ -130,6 +133,16 @@ struct HostComparison {
     // The offset cannot go into Gain, so that clearing it makes the filter that
     // much louder.
     bool clearing_is_louder = false;
+    // Why no blind comparison of the two can start, or empty; and what the
+    // last one hid, until the user does something else.
+    std::string blind_refused;
+    std::string revealed, revealed_whole; // HostRevealed
+    // During a blind comparison `sides` are the ones called 1 and 2, with the
+    // letters 0 and 1, and nothing else here or in the report says which
+    // filter either is.
+    bool blind = false;
+    bool answered = false;    // This round has ended.
+    std::uint64_t rounds = 0; // How many have.
     bool operator==(const HostComparison&) const = default;
 };
 

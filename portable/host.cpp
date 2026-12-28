@@ -777,6 +777,20 @@ std::shared_ptr<const HostBank> HostFilter::bank() const {
     return bank;
 }
 
+void HostFilter::set_blind(const HostBlind& blind) noexcept {
+    if (!blind_ || (blind_->answered && !blind.answered))
+        ++filters_number_;
+    blind_ = blind;
+    revealed_.reset();
+    touch();
+}
+void HostFilter::reveal(HostRevealed revealed) noexcept {
+    ++filters_number_;
+    blind_.reset();
+    revealed_ = std::move(revealed);
+    touch();
+}
+
 bool HostFilter::keeps_versions(const HostState& next, const HostRequest& request) const {
     // One that brings settings, or is an aligned copy, changes more than the
     // filter, and the version before would not play as it did.
@@ -913,6 +927,10 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
     file.preset = storable_preset_name(state.preset_name) ? state.preset_name : std::string();
     s.source = slot_source_name(filter_file_name(file));
     auto head = comparison_;
+    if (blind_) { // Which ends here.
+        head.match_levels = blind_->match_levels;
+        head.match_timing = blind_->match_timing;
+    }
     if (ends) {
         head = {};
         head.playing = s.letter;
@@ -1885,6 +1903,10 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     unmatched_ = versions() && (unmatched || !comparison_.match_levels);
     lag_ = std::move(lag);
     put_back_ = std::move(put_back);
+    if (!edited)
+        blind_.reset();
+    if (!request.reloaded)
+        revealed_.reset();
     // Two versions of a file are a comparison the window has not shown.
     if (!ours && (!request.reloaded || (comparison_.before && !compared_versions)))
         ++filters_number_;
@@ -2472,11 +2494,40 @@ HostStatus host_status_value(const HostFilter& filter, bool host_known, bool byp
     return accepted_status(filter, host_known && !filter.waiting(), bypassed);
 }
 
+namespace {
+// During a blind comparison: no mismatch or silence of one side alone.
+HostStatus blind_status(const HostFilter& filter, bool host_known, bool bypassed) noexcept {
+    if (filter.shown_failure() || !filter.partner_unsuited().empty())
+        return filter.rejection() || !filter.waits_for_settings() ? HostStatus::load_failed
+                                                                  : HostStatus::mismatch;
+    const auto status = host_status_value(filter, host_known, bypassed);
+    return status == HostStatus::mismatch ? HostStatus::active : status;
+}
+std::string blind_status_text(const HostFilter& filter, HostStatus status) {
+    switch (status) {
+    case HostStatus::load_failed:
+    case HostStatus::mismatch:
+        return "Blind comparison: " + blind_trouble(filter).problem + ". Click Reveal to see why.";
+    case HostStatus::fault:
+        return "Blind comparison: audio fault: " + short_fault(filter.faults());
+    case HostStatus::bypassed:
+        return "Blind comparison: Bypass is on.";
+    case HostStatus::unchecked:
+        return "Blind comparison: waiting for audio settings from the host.";
+    default:
+        return filter.slot().letter == filter.blind()->letters[0] ? "Blind comparison: 1 plays."
+                                                                  : "Blind comparison: 2 plays.";
+    }
+}
+} // namespace
+
 HostStatus host_status_value(const HostFilter& filter, const std::optional<HostLayout>& known,
                              const HostSettings& settings, bool bypassed) noexcept {
     // PLUG-27: a chosen filter awaiting validation is not judged against a
     // start that may have been at a placeholder rate.
     const auto host = filter.waiting() ? std::optional<HostLayout>() : known;
+    if (filter.blind()) // EDGE-4: the same whichever plays.
+        return blind_status(filter, host.has_value(), bypassed);
     return silent_or(host_status_value(filter, host.has_value(), bypassed), filter, host, settings);
 }
 
@@ -2489,6 +2540,13 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
     const char* details =
         log_written ? " Details in the Convolver log." : " The log could not be written.";
     HostStatusLine line;
+    if (filter.blind()) { // EDGE-4
+        line.status = host_status_value(filter, known, settings, bypassed);
+        line.text = blind_status_text(filter, line.status);
+        if (line.status == HostStatus::fault)
+            line.text += details;
+        return line;
+    }
     // DIAG-34: the Gain mode's figure, which a long line gives up before a
     // notice that the filter plays as silence (below).
     std::string gain_part;

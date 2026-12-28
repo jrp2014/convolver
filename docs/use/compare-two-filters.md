@@ -16,6 +16,8 @@ no gap.
   hear.
 - **Match levels** turns the louder filter down to the quieter one, because
   the louder of two sounds usually seems better.
+- **Start Blind Test** hides which is which while you decide
+  ([below](#3-choose-without-knowing-which-is-which)).
 - To finish, choose **Remove** in the same menu for the filter you don't want.
   The other plays on, as loud as it was.
 - The project keeps both filters until you remove one.
@@ -24,7 +26,7 @@ no gap.
   ([Before and Now](#compare-a-file-before-and-after-an-edit)).
 
 **Status:** the window has these controls on macOS (VST® 3 and Audio Unit),
-Windows (VST3) and Linux (VST3). LV2 has no window: it plays the filter that a
+Windows (VST3) and Linux (VST3), but on Linux no blind test. LV2 has no window: it plays the filter that a
 project or [preset of two filters](presets.md#two-filters-in-one-preset) says,
 with no control to switch
 ([limitations and open work](../../TODO.md#documented-limitations)).
@@ -96,7 +98,40 @@ The line in bold says how they differ at the selected speaker, for example
 and the strip stay the same as you switch: only the solid line changes hands.
 [What Response shows](plugin-window.md#two-filters-in-response) has the details.
 
-## 3. Keep the one you prefer
+## 3. Choose without knowing which is which
+
+Knowing which filter plays changes what you hear. On macOS and Windows,
+**Start Blind Test**, at the end of the line that asks which you prefer, calls
+the two filters **1** and **2** at random and hides everything that would tell
+you which is which: names, levels and the Response plot.
+
+1. Click **Start Blind Test**. If Match levels is off, choose **Match** in the
+   question that comes first, because a level difference is the easiest tell.
+   The sound stops for half a second, then 1 plays.
+2. Click **Play 2** and **Play 1** as often as you like.
+3. While the one you like better plays, click **I Prefer This One**. If you hear
+   no difference that matters, click **No Preference**.
+4. Click **Again** for another round. After another half second of silence, 1 and
+   2 are drawn again, and may be the other way round or the same.
+5. Click **Reveal** when you have had enough.
+
+The line under the pair then says what you preferred, for example `You preferred
+revised.cfg in 4 of 5 rounds and room.cfg in 1.`, and beside each filter which
+number it had in the last round (`was 2`). Hold the pointer over the line for the
+whole answer.
+
+One round says little: with no difference to hear, you would still choose the
+same filter half the time. Five or more that agree say much more.
+
+- Match timing is on during the test, because a jump in time would tell the two
+  apart. Reveal puts Match timing and Match levels back as they were.
+- The answers are not saved or logged. Choosing another filter, or opening a
+  project, ends the test without them.
+- A file you save again meanwhile is read after Reveal, not during the test.
+- It helps you listen fairly and cannot stop you finding out: the host may show
+  a different tail length for each filter, and the Convolver log names them.
+
+## 4. Keep the one you prefer
 
 Open the **Choose Filter** menu and choose **Remove** for the other, for
 example `Remove A · old.cfg`. The filter you keep plays on, exactly as loud as
@@ -201,6 +236,8 @@ save.
 | After a switch there is a short wait before the new filter is heard | It has not yet heard enough of the music to play without a gap, which happens just after it was added. The window says when it plays |
 | `The filters Convolver compares have changed` | Other filters were loaded, by the host for example, while the menu or a box was open. Look at the window and choose again |
 | **Remove** is dimmed for a filter | The other could not play alone: the item says why. Remove that one instead, or choose another |
+| **Start Blind Test** is dimmed | Hold the pointer over it for the reason: one of the filters cannot play here, for example, or they are more than 2 seconds apart |
+| `Click Reveal first` during a blind test | Nothing else can change the two filters until the test ends. Click **Reveal** |
 | `Keep one of the versions first` when you choose a file to compare with | Convolver holds two filters at most, and Before and Now are two. Keep one, then choose the file |
 | The filter plays quieter than its Gain after you removed the other | The difference takes Gain below its lowest value. **Clear Matching** in the menu ends it, and asks first if the filter would then play louder |
 
