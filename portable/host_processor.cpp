@@ -1519,8 +1519,7 @@ struct HostProcessor::Impl {
         // outputs have changed, and with the filter of a newer one on its way
         // it does not start.
         if (!apart || (previous ? !fade : !rest))
-            stage->adopt(!started, alone, (waiting() ? previous : current)->number,
-                         current->number);
+            stage->adopt(!started, alone, (waiting() ? previous : current)->number);
         if (apart && previous && !fade && stage->awaited() > taken)
             current->left = std::max(current->left, frames + 1);
         const auto allowed_after = unfiltered_after.load(std::memory_order_relaxed);

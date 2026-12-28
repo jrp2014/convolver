@@ -56,6 +56,7 @@ class OutputStage {
              std::uint64_t heard) noexcept {
         auto& to = sets_[back_];
         to.after = after;
+        to.follows = given_after_;
         // For adopt(), when the audio thread missed a set whose filter it
         // plays: worked out here, from every set given.
         const bool given_heard = heard >= given_after_;
@@ -88,11 +89,9 @@ class OutputStage {
 
     // At the start of a call: the newest set, if there is one. `playing`: the
     // newest publication that plays alone, or the one it replaces. `begun`: the
-    // newest one heard at all, and `next` the one that waits to be, or the
-    // same. `at_once`, before any audio since construction or reset(): with
-    // nothing to ramp from, its values play from the first frame.
-    void adopt(bool at_once, std::uint64_t playing, std::uint64_t begun,
-               std::uint64_t next) noexcept {
+    // newest one heard at all. `at_once`, before any audio since construction
+    // or reset(): with nothing to ramp from, its values play from the first frame.
+    void adopt(bool at_once, std::uint64_t playing, std::uint64_t begun) noexcept {
         if (at_once)
             alone_ = most_delay_; // The line holds silence.
         if (offered_.load(std::memory_order_relaxed) & fresh) {
@@ -102,14 +101,14 @@ class OutputStage {
             const bool known = before >= begun;
             front_ = offered_.exchange(front_, std::memory_order_acq_rel) & index;
             const auto& set = sets_[front_];
-            const bool missed = before < next && set.after > next;
+            const bool missed = before < set.follows;
             holding_ = false;
             for (std::size_t c = 0; c < channels_.size(); ++c) {
                 auto& channel = channels_[c];
                 auto held = set.held[c];
                 if (known) {
                     held = quieter({channel.target, channel.wanted}, set.plays[c]);
-                    // One missed for the filter that waits may mute it.
+                    // One missed, for a filter that is still to play, may mute it.
                     if (missed)
                         held = quieter(held, set.held[c]);
                 }
@@ -335,7 +334,7 @@ class OutputStage {
     static_assert(std::atomic<std::uint8_t>::is_always_lock_free);
     struct Set {
         std::vector<HostOutputPlay> plays, held; // `held` first, where adopt() must.
-        std::uint64_t after = 0;
+        std::uint64_t after = 0, follows = 0;    // The latter: `after` of the set given before.
     };
     std::array<Set, 3> sets_;
     std::uint8_t back_ = 0, front_ = 1; // Control side's, audio thread's.

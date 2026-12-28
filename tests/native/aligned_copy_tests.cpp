@@ -636,7 +636,7 @@ void kept_of_two(const Folder& f) {
 // A preset that mutes its filter comes and goes while the host plays no audio,
 // so that the audio thread never sees what it set. While the next one is
 // prepared that filter may be heard, and is silent.
-void a_mute_not_seen(const Folder& f) {
+void a_mute_not_seen(const Folder& f, std::size_t stopped) {
     static std::function<void()> preparing;
     const auto input = noise(24000, 6);
     Instance i;
@@ -644,21 +644,25 @@ void a_mute_not_seen(const Folder& f) {
     require(i.choose(f.at("left.wav")).empty(), "refused");
     i.align();
     play(i, input, 512);
-    const auto preset = [&](bool muted) {
+    const auto preset = [&](const char* name, bool muted) {
         HostState state;
-        state.configuration = load_configuration(f.path / (muted ? "main.cfg" : "long.wav"));
+        state.configuration = load_configuration(f.path / name);
         state.outputs = {{"", 0, 0, false, muted}, {"", 0, 0, false, muted}};
         i.core.install(std::move(state), HostRequest{HostFilterSource::state, "", 9}, stereo);
     };
-    preset(true);
+    if (stopped) {
+        preset("right.wav", false);
+        play(i, noise(stopped, 7), 16);
+    }
+    preset("main.cfg", true);
     Sound heard;
     preparing = [&] { heard = play(i, input, 512); };
     preparing_filter_for_tests = [] { preparing(); };
-    preset(false);
+    preset("long.wav", false);
     preparing_filter_for_tests = nullptr;
     for (const auto& channel : heard)
         require(std::all_of(channel.begin() + 2000, channel.end(), [](float v) { return v == 0; }),
-                "a muted filter is heard");
+                "a muted filter is heard after a stop at " + std::to_string(stopped));
 }
 
 // The original itself, a list or preset that holds the copy, and a preset of
@@ -775,7 +779,9 @@ int main() {
              interrupted(f);
              compared(f);
              kept_of_two(f);
-             a_mute_not_seen(f);
+             // At rest, and in the change to another filter.
+             for (std::size_t stopped = 0; stopped <= 512; stopped += 64)
+                 a_mute_not_seen(f, stopped);
              other_ways(f);
              refuses(f);
          }},
