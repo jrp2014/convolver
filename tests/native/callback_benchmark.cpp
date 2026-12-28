@@ -262,15 +262,15 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (o.scenario == "state") {
-            convolver::HostState state;
-            state.configuration = configuration(o, .02f);
-            state.settings = convolver::HostSettings{};
+            convolver::HostState saved;
+            saved.configuration = configuration(o, .02f);
+            saved.settings = convolver::HostSettings{};
             // Encoded where it fits, so the size is that of real bytes; the
             // command line alone plays a filter whose state is too large.
-            const auto size = convolver::encoded_host_state_size(state);
+            const auto size = convolver::encoded_host_state_size(saved);
             const bool fits = size <= convolver::max_host_state_bytes;
             std::cout << "state_bytes,fits\n"
-                      << (fits ? convolver::encode_host_state(state).size() : size) << ',' << fits
+                      << (fits ? convolver::encode_host_state(saved).size() : size) << ',' << fits
                       << '\n';
             return 0;
         }
