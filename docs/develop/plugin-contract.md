@@ -479,7 +479,25 @@ the state format has nothing new. LV2 and the command line take one file.
   one side was chosen and the other matches it on a stereo track, which of two
   files is the left one when their names do not say, and before one mono
   side plays on every channel, only when its name says that it is a side.
-- Tests: `native.filter_set`.
+- **In the windows.** Previous and Next are `FileLoad::previous` and
+  `FileLoad::next`, sent the way a chosen file is: in VST3 through the
+  controller's `load_file()`, in the Audio Unit through properties 64017 and
+  64016. Both adapters read the step with `read_step()` and refuse it by
+  `step_refusal()`, the same words that dim the buttons
+  (`HostReport::step_refused`), so a window and its adapter never disagree.
+  A step with nowhere to go changes nothing; the note under the name
+  (`HostReport::step`) says what was passed over. A run of steps keeps one
+  Recent Filters entry. What a folder of several filters offers,
+  `WindowAction::step_through`, is a step into that folder's path.
+- **The table of rates** (`HostReport::list`) is the kept list's entries, for a
+  hand-written list too.
+- **Questions** are the window's own sheet or dialog. "Which file is the left
+  side?" has no likely answer (`FilterChoice::preset`), so Return takes
+  neither: on macOS no button is the default; Windows' task dialogs always
+  have one, so there it is Cancel.
+- Tests: `native.filter_set`; `bringing_filters_in` in `vst3.editor` goes
+  through both windows as a user does, and `window_steps` in `au.adapter`
+  through the Audio Unit's properties.
 
 ### States and transitions
 

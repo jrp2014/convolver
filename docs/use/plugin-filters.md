@@ -23,6 +23,9 @@ playing.
   the window that does not fit is refused while another filter plays; and
   a kept filter that does not fit plays silence until the host's settings
   suit it.
+- In the window on macOS and Windows, a left and a right IR file load
+  together as one filter, a folder with a file for each sample rate loads as
+  one list, and **Previous** and **Next** go through the filters in a folder.
 - A project holds at most 64 MiB of filter, about 2.9 minutes of a stereo
   filter at 48 kHz; a larger filter is refused when it is loaded.
 - A filter loaded during playback takes over without a gap, after at most
@@ -31,6 +34,9 @@ playing.
 Contents: [loading a filter](#loading-a-filter) ·
 [a preset in the window](#a-preset-in-the-window) ·
 [configuration lists](#configuration-lists) ·
+[a folder of sample rates](#a-folder-of-sample-rates) ·
+[a left and a right file](#a-left-and-a-right-file) ·
+[stepping through a folder](#stepping-through-a-folder) ·
 [when a filter does not fit](#when-a-filter-does-not-fit) ·
 [replacing a filter](#replacing-a-filter)
 
@@ -55,7 +61,7 @@ the one list of what each way reads:
 
 | Way in | Plug-ins | Reads |
 | --- | --- | --- |
-| **Choose Filter**, or dropping the file, in [Convolver's window](plugin-window.md) | The Audio Unit and the VST3 plug-in (in the [window on Linux](plugin-window.md#on-linux), **Choose Filter…** only) | An IR file, a `.cfg` or a configuration list, or a Convolver `.vstpreset` ([a preset in the window](#a-preset-in-the-window)), with at least its inputs ([channels](plugins.md#channels)); not an `.aupreset` or LV2 preset |
+| **Choose Filter**, or dropping the file, in [Convolver's window](plugin-window.md) | The Audio Unit and the VST3 plug-in (in the [window on Linux](plugin-window.md#on-linux), **Choose Filter…** only) | An IR file, a `.cfg` or a configuration list, or a Convolver `.vstpreset` ([a preset in the window](#a-preset-in-the-window)); on macOS and Windows also [a left and a right file](#a-left-and-a-right-file) together, or [a folder of sample rates](#a-folder-of-sample-rates); with at least its inputs ([channels](plugins.md#channels)); not an `.aupreset` or LV2 preset |
 | The host's file chooser for the **Filter** parameter | LV2, in hosts that show it ([LV2 filter files](plugin-lv2.md#lv2-filter-files)) | An IR file, a `.cfg` or a configuration list, with at least its inputs ([channels](plugins.md#channels)) |
 | The host's preset menu ("Load Preset…" or its preset browser) | Every format | Convolver's preset in that format: `.vstpreset` (VST3), `.aupreset` (Audio Unit) or a `NAME.preset.lv2` folder (LV2), with at least its inputs ([channels](plugins.md#channels)) |
 | A saved project | Every format | The filter and settings saved in it |
@@ -186,6 +192,95 @@ entries. If Convolver reports that the list changed while it was read, wait
 for edits to the list and its files to finish, then choose it again. A list
 that keeps a single entry is saved as that filter. Convolver 1.0 and earlier
 refuse a project or preset holding a whole list, as saved by a newer version.
+
+### A folder of sample rates
+
+**In short:** a folder that holds one filter at several sample rates loads as
+one configuration list, with no list to write.
+
+In the window on macOS or Windows, drop the folder on the window, or choose
+**Choose Filter** > **Choose Folder of Rates…**. From then on it is a
+[configuration list](#configuration-lists) of the files in it: the entry for
+the host's sample rate plays, and the project keeps them all. The line under
+the name says which plays (`48000 Hz, 1 of 4 rates`), and **Rates in this
+list**, in Details, has a line for each file with its rate, channels and
+length. Convolver writes nothing in the folder.
+
+Convolver takes the folder's configuration list if it has one, otherwise its
+`.cfg` files, otherwise its IR files, a left and a right file as one. It does
+not look in the folders inside it. The files' names may differ only in the
+sample rate, written in any usual way (`Hall 44k.wav`, `Hall 48000 Hz.wav`):
+
+- A folder with **several filters** is refused, and what plays plays on. The
+  message names them and offers **Step Through Them**, which loads the first
+  that suits the track ([stepping through a folder](#stepping-through-a-folder)).
+- A folder with **two files for the same rate and channels**, a file that
+  cannot be read, or one side of a pair without the other is refused, naming
+  the files.
+
+**Reload** reads the folder again, so it finds a file you have added.
+Auto-Reload watches the files already loaded.
+
+### A left and a right file
+
+**In short:** a reverb that comes as two files, one for each side, loads as
+one filter without a `.cfg`.
+
+In the window on macOS or Windows, drop both files together, or select both in
+**Choose File…**. The name then shows both sides: `Hall (L + R).wav`.
+
+- **Two mono files** play as a stereo IR file: the left one on the left
+  channel, the right one on the right.
+- **Two stereo files** play as true stereo: the left one holds what the left
+  input sends to both outputs, the right one what the right input sends
+  ([mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files)).
+
+The two must have the same sample rate and channel count; the shorter one is
+followed by silence. The names say which side is which: a name that ends in `L`
+or `R`, or `left` or `right` (`Hall L.wav`, `hall_right.wav`), with or without
+a sample rate after it. Convolver asks when something is left open:
+
+| Question | When | Answers |
+| --- | --- | --- |
+| **Which file is the left side?** | The two names do not say | Either file. Neither is suggested |
+| **Use both files of this pair?** | You chose one side, the other is beside it and the track is stereo | **Use Both**, or **Only This File** |
+| **Play one side on both channels?** | You chose a mono file whose name says it is one side, and no matching other side is beside it | **Play on Both Channels** (**Every Channel** on a track with more than two) |
+
+**Cancel** loads nothing, and what plays plays on. A mono file whose name says
+no side plays on every channel without a question. More than two files, or a
+folder with a file, are refused together: choose one filter at a time. Four
+separate mono files of a true-stereo reverb still need a
+[`.cfg`](configuration.md#mono-and-true-stereo-ir-files).
+
+### Stepping through a folder
+
+**In short:** **Previous** and **Next**, the two arrows beside **Choose
+Filter**, load the other filters in the folder of the one that plays, one by
+one.
+
+They are in the window on macOS and Windows, and in its **Choose Filter** menu
+as **Previous Filter File** and **Next Filter File**. They go through the
+files of the same kind (IR files, `.cfg` files, configuration lists or
+presets) in the order of their names, and round again at the end. A left and a
+right file count as one. After a step, the end of the line under the name says
+where you are: `5 of 24 in Reverbs · 2 skipped`.
+
+- **Skipped** files do not suit the track: another sample rate, or too many
+  channels, or one mono side without the other. Hold the pointer over the
+  note to see which and why.
+- **A damaged file is not skipped.** The window says what is wrong with it, the
+  filter before it plays on, and the next press goes past it.
+- **Recent Filters** keeps one entry for a run of steps: the last one.
+- **The arrows are dimmed**, and say why, with no filter loaded, with a folder of
+  sample rates (its files are one filter), and after reopening a project,
+  which keeps the filter but not the folder it came from: choose a file again.
+  A program that keeps plug-ins in a sandbox may not let Convolver read the
+  other files in a folder; the window then says so.
+
+Each step loads a file as **Choose File…** does, so it takes over
+[without a gap](#replacing-a-filter), and a reverb that is
+[far too loud](plugin-settings.md#a-file-that-would-play-far-too-loud) sets
+Gain mode to Auto in the same way.
 
 ## When a filter does not fit
 

@@ -3,19 +3,33 @@
 
 ## Added
 
-- Plug-ins (EDGE-19): on macOS and Windows, a folder dropped on the window
-  loads as one filter when it holds that filter at several sample rates, as
-  a configuration list of its files would. Before, a folder was refused.
+- Plug-ins (EDGE-19): on macOS and Windows, two arrows beside **Choose
+  Filter** load the previous and the next filter in the folder of the one
+  that plays, skipping those that do not suit the track. See
+  [stepping through a folder](../docs/use/plugin-filters.md#stepping-through-a-folder).
+- Plug-ins (EDGE-19): on macOS and Windows, a left and a right IR file dropped
+  or chosen together load as one filter, two stereo files as true stereo, with
+  no `.cfg` to write. Convolver asks when the names do not say which is which,
+  and when only one side was chosen. See
+  [a left and a right file](../docs/use/plugin-filters.md#a-left-and-a-right-file).
+- Plug-ins (EDGE-19): on macOS and Windows, a folder that holds one filter at
+  several sample rates loads as one configuration list, dropped on the window
+  or with **Choose Folder of Rates…**. Before, a folder was refused. **Details**
+  has a table of a list's files, with a tick at the one that plays. See
+  [a folder of sample rates](../docs/use/plugin-filters.md#a-folder-of-sample-rates).
 
-## For contributors
+## Changed
 
-- Plug-ins (EDGE-19): the shared part of three ways to bring filters in
-  without a `.cfg` or a list: a left and a right file as one filter, a
-  folder of sample rates as one list, and the previous and next filter of a
-  folder. The macOS and Windows windows gain their controls for it in the
-  pull request that follows. The saved state is the one the same channels in
-  one file, or a list of the same files, gives. See
-  [pairs and folders](../docs/develop/plugin-contract.md#pairs-and-folders).
+- Plug-ins (EDGE-19): two or more files dropped together on the window are one
+  pair or are refused with the reason. Before, the first was loaded and the
+  others ignored.
+
+## Done
+
+- [x] **EDGE-19 — Effortless IR browsing and collection import.** 28 December
+  2026, PR #937, in the macOS and Windows windows: a folder's filters one by
+  one, a left and a right file as one filter, and a folder of sample rates as
+  one list ([loading a filter](../docs/use/plugin-filters.md#a-folder-of-sample-rates)).
 
 ## Decisions: Plug-in behaviour
 

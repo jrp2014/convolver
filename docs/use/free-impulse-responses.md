@@ -21,6 +21,11 @@ how to play each one.
 - A mono or stereo file plays directly, and a four-channel true-stereo file
   plays directly on stereo audio
   ([mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files)).
+  In the plug-ins' window on macOS and Windows, a reverb that comes as
+  [a left and a right file](plugin-filters.md#a-left-and-a-right-file) plays
+  directly too, and **Previous** and **Next**
+  [step through a folder](plugin-filters.md#stepping-through-a-folder) of
+  them while you listen.
 - **Do not play OpenAIR's B-format files directly.** They and other
   Ambisonics B-format files are four-channel, but not true stereo: on a
   stereo track Convolver plays an unmarked one as true stereo, and it

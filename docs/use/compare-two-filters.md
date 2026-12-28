@@ -169,8 +169,8 @@ save.
 
 - **Rename** in the menu gives the filter that plays a name of your own, such
   as `Night`. An empty name goes back to the file's name.
-- **Replace This Filter…**, **Recent Filters** and a dropped file replace the
-  filter that plays. **Compare With Another Filter…** replaces the one that
+- **Replace This Filter…**, **Previous** and **Next**, **Recent Filters** and a
+  dropped file replace the filter that plays. **Compare With Another Filter…** replaces the one that
   does not.
 - **Reload** and **Auto-Reload While Window Is Open** follow the file of the
   filter that plays. Without another filter beside it, the version before is

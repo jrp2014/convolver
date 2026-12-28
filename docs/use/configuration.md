@@ -191,8 +191,10 @@ documentation:
   refused on stereo audio, with the reason. An unmarked one, such as an
   AmbiX file, cannot be told apart, so do not use it directly; a `.cfg`
   can [play its W channel as a mono reverb](free-impulse-responses.md#play-a-b-format-file-as-a-mono-reverb).
-- **True stereo in another order**, or as two stereo files, needs a `.cfg`
-  (below).
+- **True stereo in another order** needs a `.cfg` (below). True stereo as two
+  stereo files loads as it is in the plug-ins' window on macOS and Windows
+  ([a left and a right file](plugin-filters.md#a-left-and-a-right-file));
+  elsewhere it needs a `.cfg` too.
 
 A four-channel true-stereo file on stereo audio plays these four paths,
 which add up on each output:
@@ -252,7 +254,8 @@ If the reverb's order is left to left, right to left, left to right, right
 to right, swap the IR channel numbers `1` and `2`: the line under
 `hall.wav` in the left-to-right path becomes `2`, and in the right-to-left
 path `1`; the input and output lines stay as they are. A reverb that comes
-as two stereo files, one for each input side, needs the same four paths:
+as two stereo files, one for each input side, needs the same four paths in a
+`.cfg`:
 name the left input's file on the first two and the right input's file on
 the last two, each with IR channels `0` and `1`.
 
@@ -487,7 +490,9 @@ the one for the host's rate, and the command line the one for the input's.
   rate and IR names, and keep its delays: they are in milliseconds, so they
   hold at the new rate, rounded down to whole samples.
 
-Then list the copies together:
+In the plug-ins' window on macOS and Windows, put the copies in a folder of
+their own and [load the folder](plugin-filters.md#a-folder-of-sample-rates).
+For the command line, LV2 and Linux, list them together:
 
 ```text
 hall-44100.wav
