@@ -760,6 +760,16 @@ Contents: [direction](#direction) · [releases](#releases) ·
   Ubuntu desktop trial as a release check, including REAPER if
   available." See the
   [Linux window plan](plans/2026-12-22-linux-plugin-window.md#steps).
+- **28 December 2026.** jrp asked to "rationalise the todos into sensible
+  groups of changes that can be taken together", and then to "tackle the ones
+  that can be progressed unattended". His ranking of 26 December 2026 still
+  decides between groups that are ready together. See
+  [execution priorities](../../TODO.md#execution-priorities).
+- **28 December 2026.** jrp keeps the reduced scope of ready pull requests with
+  portable code only (CI-84) as it is, neither wider nor dropped, on CI-85's
+  figures: 5.8 macOS runner-minutes each instead of 41.6, and no macOS or
+  Windows fault brought to `main` by the 47 merged. See
+  [portable code on a ready pull request](../develop/ci.md#portable-code-on-a-ready-pull-request).
 
 ## Releases
 
@@ -2514,6 +2524,11 @@ were recorded in the repository; this log is their first written record.
   window needs more than 12 dB of reduction, Convolver switches to Auto
   (Estimated) and says so. See
   [a filter too loud for the defaults](plans/2026-12-26-simpler-first-use.md#a-filter-too-loud-for-the-defaults).
+- **28 December 2026.** jrp keeps the engine as it is for routes that nearly
+  cancel, whose rounding error is one 32-bit step of the signal added up, and
+  has the tests judge the error against that signal instead. Adding repeated
+  routes to one output together first would not cover two paths that cancel.
+  See [native production tests](../develop/testing.md#native-production-tests).
 
 ## Diagnostics
 
@@ -3025,3 +3040,29 @@ were recorded in the repository; this log is their first written record.
   options) are not decided. See
   [measurements](../develop/fft-measurements.md),
   [documentation guide](../develop/documentation.md#current-claims-and-dated-evidence).
+- **27 December 2026.** Of the proposals the audit of v1.4.116 left
+  undecided, clang-tidy on the VST3 sources goes ahead (CI-143), after the
+  v1.5.0 tag (jrp: "C is routine once the files are free"). The run of
+  the checks he posted that day recommended it after the release, with
+  each report dealt with where it is and no check turned off elsewhere.
+  Writing only the newest state version,
+  dropping Ooura as an engine backend and measuring the FFTW planning
+  options stay undecided. See
+  [formatting and analysis](../../CONTRIBUTING.md#formatting-and-analysis).
+- **28 December 2026.** jrp asked for a way through the open items by the
+  end of the week, given how long CI and a release take, and chose the second
+  of three options. Pull requests stop editing `TODO.md`, which almost every
+  one did, so that a merge no longer puts the others into conflict and through
+  full CI again; a fold a day brings the page up to date. He merges in two or
+  three rounds a day, and only the last run on `main` of a round is kept. The
+  macOS and Windows windows keep one open pull request at a time, but their
+  groups are built one on top of the other and reach him as one pull request
+  a day. He answers the open decision groups in one sitting; a group whose
+  design is not agreed by the evening of Thursday 31 December 2026, or whose
+  build is not in review by the evening of Friday 1 January 2027, moves to the
+  following week. One release follows at the weekend. The figures: 13 to 18
+  minutes for a full run on a pull request with the runners free, a median of
+  22 minutes over 64 such runs and of 33 minutes over 31 runs on `main` after
+  a merge, on 27 and 28 December 2026. See
+  [recording progress](../develop/workflow.md#recording-progress-in-todo),
+  [merging](../develop/workflow.md#merging-and-afterwards).
