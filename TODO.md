@@ -60,7 +60,6 @@ and what only a person can check afterwards joins the
 | --- | --- | --- | --- |
 | Diagnostics report split | **PLUG-104** | `host_report.cpp`'s assembly, Audio Unit codec and text apart, with every byte and word unchanged | Now, and before the window groups below, which add to the report |
 | Linux window's comparison | **EDGE-4** (Linux part) | Switch between two filters, match them and keep one, in both window programs | Now. Auto-Reload's Before and Now follow with the group below |
-| Streaming player | **EDGE-21** | Two filters and the switch between them on `convolver-stream`'s control channel, and its Windows transport | Now. Built from source only, so nothing published changes |
 | Linux window in pluginval | **TEST-32** | pluginval's editor tests on Linux CI | Now |
 
 **One after another:** these share the macOS and Windows windows, where only
@@ -98,6 +97,7 @@ One sitting on each machine clears a row. The steps are in
 | Mac, with REAPER, GarageBand and Logic | **PLUG-99**, **AU-25**, **PLUG-119**, **TEST-8**, **HOST-1** | The two small diagnostic buttons, keys in the Audio Unit window, Logic's undo, new guide pictures, a 2x display, a pair of filters by ear, and the rest of HOST-1's Mac list |
 | Windows, with REAPER and Narrator | **PLUG-124**, **VST3-53**, **PLUG-133**, **HOST-1** | A second monitor at another scale, the fixes of group 2, and the rest of HOST-1's Windows list |
 | Linux desktop with a sound card | **LV2-4** | The LV2 plug-in's hosts, and the window's comparison |
+| Any computer with FFmpeg and headphones | **EDGE-21** | Music through `convolver-stream` while its page changes settings and switches between two filters ([command](docs/develop/build.md#live-pcm-and-local-control)) |
 | Someone new to Convolver | **REL-3**, then **REL-4** | The newest release with only its guides; then the steps that make it findable |
 
 ### Order after 1.0
@@ -315,10 +315,9 @@ and preserves its
   writes. Also keep `convolver-preset` (whole-list embedding) and
   `convolver-equalizer-apo` routing consistent across CLI tools.
 - [ ] **EDGE-21 — Control a running engine from other applications.**
-  The experimental `convolver-stream` loads filters and sets gain, mix,
-  bypass and each output. **Remains:** a second filter beside the one that
-  plays and the switch between them (EDGE-4), a Windows transport, and a
-  listening check by a person.
+  The experimental `convolver-stream` loads filters, compares two of them and
+  sets gain, mix, bypass and each output, on every platform. **Remains:** a
+  listening check by a person, the switch between two filters included.
 
 ## Held platform and format work
 
