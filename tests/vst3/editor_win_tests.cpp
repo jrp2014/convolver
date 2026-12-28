@@ -3692,13 +3692,21 @@ void plot_options(const fs::path& picture) {
         require(heard->listening(),
                 "options: could not listen for notifications: " + heard->problem());
     }
+    std::size_t before = 0; // Where the focus was heard until the menu was open.
     {
-        OpenMenu menu(reads(L"Plot shows: Effective response, submenu, unavailable\n"
-                            L"Smoothing: 1/3 octave, submenu, unavailable\n"
-                            L"Show Cursor, checked, unavailable\n"
-                            L"Show Difference, checked, unavailable\nShow Paths, unavailable\n-\n"
-                            L"Copy Data\n"),
-                      {VK_UP, VK_RETURN});
+        const auto items =
+            reads(L"Plot shows: Effective response, submenu, unavailable\n"
+                  L"Smoothing: 1/3 octave, submenu, unavailable\n"
+                  L"Show Cursor, checked, unavailable\n"
+                  L"Show Difference, checked, unavailable\nShow Paths, unavailable\n-\n"
+                  L"Copy Data\n");
+        OpenMenu menu(
+            [&](HWND shows) {
+                items(shows);
+                if (heard)
+                    before = heard->focused().size();
+            },
+            {VK_UP, VK_RETURN});
         click(options);
         menu.check("a click");
     }
@@ -3722,18 +3730,20 @@ void plot_options(const fs::path& picture) {
         require(said.size() == 1 && said.front() == answer,
                 "options: Copy Data's answer was said " + std::to_string(said.size()) +
                     " times: " + (said.empty() ? "" : utf8(said.front())));
-        // VST3-53: the focus is heard back on the button too. The desktop's
-        // other windows are heard as well.
+        // VST3-53: the focus is heard back on the button too, after the menu
+        // opened. The desktop's other windows are heard as well, and an item's
+        // name may be gone with its menu by the time it is asked for.
         const auto back = [&] {
             const auto focused = heard->focused();
-            const auto chosen = std::ranges::find(focused, L"Copy Data");
-            return std::find(chosen, focused.end(), L"Plot options") != focused.end();
+            return std::find(focused.begin() + static_cast<std::ptrdiff_t>(before), focused.end(),
+                             L"Plot options") != focused.end();
         };
         if (!Heard::wait(back, std::chrono::seconds(30))) {
-            const auto focused = heard->focused();
-            throw std::runtime_error(
-                "options: the focus was not heard back on the button, last at " +
-                (focused.empty() ? "nothing" : utf8(focused.back())));
+            std::string all;
+            for (const auto& name : heard->focused())
+                all += " '" + utf8(name) + "'";
+            throw std::runtime_error("options: the focus was not heard back on the button; " +
+                                     std::to_string(before) + " before the menu, of:" + all);
         }
         heard.reset();
     }

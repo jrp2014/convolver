@@ -2714,13 +2714,14 @@ void file_versions(const std::filesystem::path& picture) {
     };
     // Saved, and read once it has stayed the same for one check.
     const auto save = [&](int held, int minutes) {
+        const auto before = session.c.report()->filter_watched;
         session.save_again(held, minutes);
-        bool read = false;
-        for (int i = 0; i < 2000 && !read; ++i) {
+        // The window's own timer can be the one that finds it.
+        for (int i = 0; i < 2000 && session.c.report()->filter_watched == before; ++i) {
             CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.002, false);
-            read = [shown checkForChanges];
+            [shown checkForChanges];
         }
-        require(read, says("not read again"));
+        require(session.c.report()->filter_watched != before, says("not read again"));
         settle();
     };
     // An earlier step can have left another workspace chosen.
