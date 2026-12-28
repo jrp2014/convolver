@@ -2177,6 +2177,11 @@ Contents: [direction](#direction) · [releases](#releases) ·
 - **28 December 2026.** LV2's status port gains Mismatch as a sixth value
   (LV2-12), leaving the five existing values where they are. See
   [LV2 ports](../use/plugin-lv2.md#lv2-ports).
+- **28 December 2026.** Narrator's silence after **Copy Data** is recorded as
+  "a Narrator compatibility limitation under PLUG-111", and Convolver does not
+  "introduce an arbitrary delay" to work round it (jrp's recommendation after
+  testing 1.5.0). See the
+  [record](../archive/reviews/2026-12-28-reaper-size-and-narrator-after-menus.md).
 
 ## Identities and file formats
 
