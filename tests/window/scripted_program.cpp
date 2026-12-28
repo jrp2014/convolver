@@ -99,6 +99,10 @@ const char* name(Kind kind) {
         return "edit";
     case Kind::press:
         return "press";
+    case Kind::act:
+        return "act";
+    case Kind::load_beside:
+        return "load_beside";
     }
     return "unknown";
 }

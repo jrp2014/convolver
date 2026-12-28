@@ -33,6 +33,7 @@ G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 
 namespace {
 using convolver::window::ClickKeyboard;
+using convolver::window::FilterItem;
 using convolver::window::KeyboardWait;
 using convolver::window::Press;
 using convolver::window::Session;
@@ -40,10 +41,11 @@ using convolver::window::Setting;
 using convolver::window::Shown;
 
 // The window's least size before the desktop's scale: the other windows'
-// least width, and a height for the top line, a short message, the
-// playback settings and the speakers (the plug-in opens the host's window at this size).
+// least width, and a height for the top line, two filters compared, a short
+// message, the playback settings and the speakers (the plug-in opens the
+// host's window at this size).
 constexpr int least_width = 560;
-constexpr int least_height = 500;
+constexpr int least_height = 540;
 constexpr int margin = 12;
 constexpr int spacing = 8; // Between a row's controls.
 // How often running the window is put back where it belongs (x_event()).
@@ -74,6 +76,15 @@ struct Choice {
     Note note;
 };
 
+// EDGE-4: one of the two filters compared: the button that plays it or, of
+// the one that plays, its name, and beside it its level and timing.
+struct Side {
+    GtkWidget* play = nullptr;
+    GtkWidget* play_label = nullptr; // Its words, shortened in the middle.
+    GtkWidget* plays = nullptr;
+    Note detail;
+};
+
 struct Face {
     Session* session = nullptr;
     unsigned long parent = 0; // The host's window that this one fills.
@@ -88,6 +99,17 @@ struct Face {
     GtkWidget* details_scroll = nullptr; // Around details.
     GtkWidget* controls = nullptr;       // Everything in the window, with its margins.
     std::string parts[3];                // What details shows.
+    // EDGE-4: the filter menu's button, the two filters compared and, in the
+    // message's place, the name of one.
+    GtkWidget* more = nullptr;
+    GtkWidget* comparison = nullptr;
+    GtkWidget* question = nullptr;
+    GtkWidget* levels = nullptr;
+    GtkWidget* timing = nullptr;
+    Side sides[2];
+    GtkWidget* naming = nullptr;
+    GtkWidget* asks = nullptr;
+    GtkWidget* name = nullptr;
     Row gain, mix;
     Choice gain_mode, latency;
     GtkWidget* mix_low = nullptr;
@@ -305,8 +327,21 @@ void show_speakers(Face& face, const Shown& all, int room) {
     // nothing, and keeps it for as long as the notice shows.
     const bool asks = !shown.no.empty(), answers = !shown.yes.empty();
     GtkWidget* now = gtk_window_get_focus(GTK_WINDOW(face.window));
-    const bool held = now && (now == face.yes || now == face.no);
-    const bool goes = held && !(now == face.yes ? answers : asks);
+    const bool typing = now && gtk_widget_is_ancestor(now, face.name);
+    const bool held = now && (now == face.yes || now == face.no || typing);
+    const bool goes = held && !(typing ? all.naming : now == face.yes ? answers : asks);
+    // EDGE-4: a filter's name asked for takes the message's place.
+    const bool fresh = all.naming && !gtk_widget_get_visible(face.naming);
+    if (fresh) {
+        const std::string name = valid(all.filter_menu.asks);
+        gtk_label_set_text(GTK_LABEL(face.asks), name.c_str());
+        gtk_editable_set_text(GTK_EDITABLE(face.name), valid(all.filter_menu.now).c_str());
+        gtk_accessible_update_property(GTK_ACCESSIBLE(face.name), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                       name.c_str(), -1);
+        const std::string leave = valid(all.filter_menu.asks_help);
+        tell(face.name, leave);
+        gtk_entry_set_placeholder_text(GTK_ENTRY(face.name), leave.c_str());
+    }
     if (answers && !held && shown.asks != face.asked)
         g_set_weak_pointer(&face.before, now);
     gtk_button_set_label(GTK_BUTTON(face.reset), valid(shown.reset).c_str());
@@ -316,7 +351,8 @@ void show_speakers(Face& face, const Shown& all, int room) {
     // only by going to look.
     gtk_accessible_update_property(GTK_ACCESSIBLE(face.reset), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
                                    (whole + " " + help).c_str(), -1);
-    const std::string question = valid(all.headline + "\n" + all.message);
+    const std::string question =
+        valid(all.naming ? all.filter_menu.asks : all.headline + "\n" + all.message);
     for (const auto& [button, words] :
          {std::pair{face.yes, &shown.yes}, std::pair{face.no, &shown.no}}) {
         gtk_button_set_label(GTK_BUTTON(button), valid(*words).c_str());
@@ -326,7 +362,10 @@ void show_speakers(Face& face, const Shown& all, int room) {
     gtk_widget_set_sensitive(face.reset, shown.resets);
     if (asks) {
         gtk_widget_set_visible(face.no, TRUE);
-        if (shown.asks != face.asked)
+        gtk_widget_set_visible(face.naming, all.naming);
+        if (fresh)
+            gtk_widget_grab_focus(face.name); // Which selects all of it.
+        else if (shown.asks != face.asked)
             gtk_widget_grab_focus(face.no);
     } else if (goes) {
         // Before they go: GTK would choose a place for it itself.
@@ -334,9 +373,76 @@ void show_speakers(Face& face, const Shown& all, int room) {
                                                                                   : face.never);
         g_clear_weak_pointer(&face.before);
     }
+    gtk_widget_set_visible(face.naming, all.naming);
+    const bool says = std::any_of(std::begin(face.parts), std::end(face.parts),
+                                  [](const std::string& part) { return !part.empty(); });
+    gtk_widget_set_visible(face.details_scroll, says && !all.naming);
     gtk_widget_set_visible(face.no, asks);
     gtk_widget_set_visible(face.yes, answers);
     face.asked = answers ? shown.asks : 0;
+}
+
+// EDGE-4: the two filters compared.
+void show_comparison(Face& face, const Shown& all) {
+    const auto& shown = all.compared;
+    const std::string menu = valid(all.filter_menu.name);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(face.more), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                   menu.c_str(), -1);
+    tell(face.more, valid(all.filter_menu.help));
+    // Two lines beside each filter, at the window's least width.
+    const int half =
+        (static_cast<int>(std::lround(least_width * text_scale())) - 2 * margin - spacing) / 2;
+    for (std::size_t i = 0; i < 2; ++i)
+        show_note(face.sides[i].detail, shown.shown ? valid(shown.sides[i].detail) : std::string(),
+                  "X\nX", half);
+    GtkWidget* const now = gtk_window_get_focus(GTK_WINDOW(face.window));
+    if (!shown.shown) {
+        if (now && gtk_widget_is_ancestor(now, face.comparison))
+            gtk_widget_grab_focus(face.more);
+        gtk_widget_set_visible(face.comparison, FALSE);
+        return;
+    }
+    gtk_label_set_text(GTK_LABEL(face.question), valid(shown.question).c_str());
+    face.showing = true;
+    for (const auto& [box, has] :
+         {std::pair{face.levels, &shown.levels}, std::pair{face.timing, &shown.timing}}) {
+        gtk_check_button_set_label(GTK_CHECK_BUTTON(box), valid(has->name).c_str());
+        gtk_check_button_set_active(GTK_CHECK_BUTTON(box), has->ticked);
+        gtk_widget_set_sensitive(box, has->enabled);
+        gtk_widget_set_visible(box, has->shown);
+        tell(box, valid(has->help));
+    }
+    face.showing = false;
+    for (std::size_t i = 0; i < 2; ++i) {
+        const auto& has = shown.sides[i];
+        Side& side = face.sides[i];
+        const std::string title = valid(has.title), spoken = valid(has.spoken),
+                          help = valid(has.help);
+        gtk_label_set_text(GTK_LABEL(side.play_label), title.c_str());
+        gtk_label_set_text(GTK_LABEL(side.plays), title.c_str());
+        gtk_widget_set_sensitive(side.play, has.enabled || now == side.play);
+        for (GtkWidget* one : {side.play, side.plays}) {
+            tell(one, help);
+            gtk_accessible_update_property(GTK_ACCESSIBLE(one), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                           spoken.c_str(), -1);
+        }
+        tell(side.detail.label, help);
+    }
+    gtk_widget_set_visible(face.comparison, TRUE);
+    // The filter that plays has no button: the keyboard goes from it to the
+    // other's, so that the same key switches back. Before the button goes, as
+    // GTK would choose a place itself.
+    for (std::size_t i = 0; i < 2; ++i)
+        if (!shown.sides[i].plays)
+            gtk_widget_set_visible(face.sides[i].play, TRUE);
+    for (std::size_t i = 0; i < 2; ++i)
+        if (shown.sides[i].plays && now == face.sides[i].play)
+            gtk_widget_grab_focus(face.sides[1 - i].play);
+    for (std::size_t i = 0; i < 2; ++i) {
+        gtk_widget_set_visible(face.sides[i].play, !shown.sides[i].plays);
+        gtk_widget_set_visible(face.sides[i].plays, shown.sides[i].plays);
+        gtk_widget_set_sensitive(face.sides[i].play, shown.sides[i].enabled);
+    }
 }
 
 void refresh(Face& face) {
@@ -372,16 +478,18 @@ void refresh(Face& face) {
     show_menu(face, face.gain_mode, shown.gain_mode, room);
     show_menu(face, face.latency, shown.latency, room);
     show_note(face.mix_note, valid(shown.mix.note), valid(shown.mix.note_room), room);
+    show_comparison(face, shown);
     show_speakers(face, shown, room);
 }
 
 // The size the window needs, in the screen's pixels: what its controls
 // need at the desktop's scale and text size, whatever the texts say.
 convolver::window::Size needs(const Face& face) {
-    // The room of the message and of a question's two buttons is kept
-    // while there is none, so that one appearing does not change the
-    // window's size: they are measured as if they were shown.
-    GtkWidget* const parts[] = {face.details_scroll, face.yes, face.no};
+    // The room of two filters compared, of the message and of a question's
+    // two buttons is kept while there is none, so that one appearing does
+    // not change the window's size: they are measured as if they were shown.
+    GtkWidget* const parts[] = {face.comparison,     face.sides[0].play, face.sides[1].play,
+                                face.details_scroll, face.yes,           face.no};
     bool shown[std::size(parts)] = {};
     for (std::size_t i = 0; i < std::size(parts); ++i) {
         shown[i] = gtk_widget_get_visible(parts[i]);
@@ -475,8 +583,7 @@ void chosen(GtkDialog* dialog, int response, gpointer data) {
         });
 }
 
-void choose(GtkButton*, gpointer data) {
-    auto& face = *static_cast<Face*>(data);
+void open_dialog(Face& face, bool beside) {
     g_clear_handle_id(&face.settling, g_source_remove);
     if (face.dialog) {
         gtk_window_present(GTK_WINDOW(face.dialog));
@@ -484,11 +591,13 @@ void choose(GtkButton*, gpointer data) {
     }
     // GTK's own dialog, any file (a list may have any name), one at a
     // time; in front of the host's window, to which it belongs.
-    face.dialog = gtk_file_chooser_dialog_new(
-        "Choose Filter", nullptr, GTK_FILE_CHOOSER_ACTION_OPEN, "_Cancel", GTK_RESPONSE_CANCEL,
-        "_Open", GTK_RESPONSE_ACCEPT, nullptr);
+    const std::string title =
+        beside ? valid(face.session->shown().filter_menu.beside_title) : "Choose Filter";
+    face.dialog =
+        gtk_file_chooser_dialog_new(title.c_str(), nullptr, GTK_FILE_CHOOSER_ACTION_OPEN, "_Cancel",
+                                    GTK_RESPONSE_CANCEL, "_Open", GTK_RESPONSE_ACCEPT, nullptr);
     gtk_window_set_modal(GTK_WINDOW(face.dialog), TRUE);
-    face.session->choosing();
+    face.session->choosing(beside);
     face.closed_for_user = false;
     g_signal_connect(face.dialog, "response", G_CALLBACK(chosen), &face);
     gtk_widget_realize(face.dialog);
@@ -496,6 +605,10 @@ void choose(GtkButton*, gpointer data) {
         convolver::window::make_transient(face.x, own,
                                           convolver::window::host_window(face.x, face.parent));
     gtk_window_present(GTK_WINDOW(face.dialog));
+}
+
+void choose(GtkButton*, gpointer data) {
+    open_dialog(*static_cast<Face*>(data), false);
 }
 
 // The host closed the editor or replaced the project. The old dialog's
@@ -516,19 +629,109 @@ void bypass_toggled(GtkCheckButton* button, gpointer data) {
         face.session->set_bypass(gtk_check_button_get_active(button));
 }
 
+// A button beside the message or beside a name asked for (EDGE-4), or Reset
+// All Alignment.
+void answered(Face& face, Press::What what) {
+    if (!face.session->shown().naming || what == Press::What::reset)
+        return face.session->pressed(what);
+    face.session->named(what == Press::What::yes ? std::optional<std::string>(gtk_editable_get_text(
+                                                       GTK_EDITABLE(face.name)))
+                                                 : std::nullopt);
+    refresh(face);
+}
 void button_pressed(GtkButton* button, gpointer data) {
     auto& face = *static_cast<Face*>(data);
     GtkWidget* const pressed = GTK_WIDGET(button);
-    face.session->pressed(pressed == face.yes  ? Press::What::yes
-                          : pressed == face.no ? Press::What::no
-                                               : Press::What::reset);
+    answered(face, pressed == face.yes  ? Press::What::yes
+                   : pressed == face.no ? Press::What::no
+                                        : Press::What::reset);
+}
+void name_entered(GtkEntry*, gpointer data) {
+    answered(*static_cast<Face*>(data), Press::What::yes);
+}
+
+// EDGE-4: the comparison's controls and the filter menu.
+void side_pressed(GtkButton* button, gpointer data) {
+    auto& face = *static_cast<Face*>(data);
+    face.session->play(GTK_WIDGET(button) == face.sides[0].play ? 0 : 1);
+}
+void match_toggled(GtkCheckButton* button, gpointer data) {
+    auto& face = *static_cast<Face*>(data);
+    if (face.showing)
+        return;
+    const bool on = gtk_check_button_get_active(button);
+    if (GTK_WIDGET(button) == face.levels)
+        face.session->match_levels(on);
+    else
+        face.session->match_timing(on);
+}
+struct Chosen {
+    Face* face;
+    FilterItem item;
+};
+void item_chosen(GSimpleAction*, GVariant*, gpointer data) {
+    // A copy: what it leads to may make the menu again.
+    const Chosen chosen = *static_cast<Chosen*>(data);
+    Face& face = *chosen.face;
+    switch (chosen.item.does) {
+    case FilterItem::Does::act:
+        return face.session->act(chosen.item);
+    case FilterItem::Does::choose:
+        return open_dialog(face, false);
+    case FilterItem::Does::beside:
+        return open_dialog(face, true);
+    case FilterItem::Does::name:
+        face.session->name(chosen.item);
+        return refresh(face);
+    }
+}
+// What the filter menu offers now, as it opens.
+void fill_menu(GtkMenuButton* button, gpointer data) {
+    auto& face = *static_cast<Face*>(data);
+    GSimpleActionGroup* actions = g_simple_action_group_new();
+    GMenu* menu = g_menu_new();
+    GMenu* section = nullptr;
+    int count = 0;
+    for (const FilterItem& item : face.session->shown().filter_menu.items) {
+        if (!section || item.separated) {
+            g_clear_object(&section);
+            section = g_menu_new();
+            g_menu_append_section(menu, nullptr, G_MENU_MODEL(section));
+        }
+        const std::string name = "item" + std::to_string(count++);
+        GSimpleAction* action =
+            item.checked
+                ? g_simple_action_new_stateful(name.c_str(), nullptr, g_variant_new_boolean(TRUE))
+                : g_simple_action_new(name.c_str(), nullptr);
+        g_simple_action_set_enabled(action, item.enabled);
+        g_signal_connect_data(
+            action, "activate", G_CALLBACK(item_chosen), new Chosen{&face, item},
+            [](gpointer chosen, GClosure*) { delete static_cast<Chosen*>(chosen); },
+            static_cast<GConnectFlags>(0));
+        g_action_map_add_action(G_ACTION_MAP(actions), G_ACTION(action));
+        g_object_unref(action);
+        std::string title;
+        for (const char letter : valid(item.title)) // Not a letter to press.
+            title += letter == '_' ? std::string("__") : std::string(1, letter);
+        g_menu_append(section, title.c_str(), ("filter." + name).c_str());
+    }
+    g_clear_object(&section);
+    gtk_widget_insert_action_group(GTK_WIDGET(button), "filter", G_ACTION_GROUP(actions));
+    g_object_unref(actions);
+    gtk_menu_button_set_menu_model(button, G_MENU_MODEL(menu));
+    // Under the button and to its right, as the menus of the other windows.
+    if (GtkPopover* shows = gtk_menu_button_get_popover(button)) {
+        gtk_popover_set_has_arrow(shows, FALSE);
+        gtk_widget_set_halign(GTK_WIDGET(shows), GTK_ALIGN_START);
+    }
+    g_object_unref(menu);
 }
 // Escape on one of a question's buttons answers it with no.
 gboolean button_key(GtkEventControllerKey*, guint key, guint, GdkModifierType, gpointer data) {
     auto& face = *static_cast<Face*>(data);
     if (key != GDK_KEY_Escape || !gtk_widget_get_visible(face.no))
         return FALSE;
-    face.session->pressed(Press::What::no);
+    answered(face, Press::What::no);
     return TRUE;
 }
 void never_toggled(GtkCheckButton* button, gpointer data) {
@@ -859,6 +1062,50 @@ GtkWidget* add_button(Face& face) {
     return made;
 }
 
+// EDGE-4: under the top line, a row for each of the two filters compared.
+GtkWidget* make_comparison(Face& face) {
+    GtkWidget* rows = gtk_grid_new();
+    gtk_grid_set_column_spacing(GTK_GRID(rows), spacing);
+    gtk_grid_set_row_spacing(GTK_GRID(rows), 4);
+    gtk_grid_set_column_homogeneous(GTK_GRID(rows), TRUE);
+    face.question = line(false);
+    gtk_label_set_ellipsize(GTK_LABEL(face.question), PANGO_ELLIPSIZE_END);
+    GtkWidget* boxes = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, spacing);
+    face.levels = gtk_check_button_new_with_label("");
+    face.timing = gtk_check_button_new_with_label("");
+    for (GtkWidget* box : {face.levels, face.timing}) {
+        g_signal_connect(box, "toggled", G_CALLBACK(match_toggled), &face);
+        gtk_box_append(GTK_BOX(boxes), box);
+    }
+    gtk_grid_attach(GTK_GRID(rows), face.question, 0, 0, 1, 1);
+    gtk_grid_attach(GTK_GRID(rows), boxes, 1, 0, 1, 1);
+    for (int i = 0; i < 2; ++i) {
+        Side& side = face.sides[i];
+        side.play = gtk_button_new();
+        side.play_label = gtk_label_new(nullptr);
+        side.plays = line(true);
+        // A name asks for no more room than a few letters, as at the top.
+        for (GtkWidget* label : {side.play_label, side.plays}) {
+            gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_MIDDLE);
+            gtk_label_set_width_chars(GTK_LABEL(label), 8);
+        }
+        gtk_button_set_child(GTK_BUTTON(side.play), side.play_label);
+        gtk_widget_add_css_class(side.play, "convolver-side");
+        g_signal_connect(side.play, "clicked", G_CALLBACK(side_pressed), &face);
+        GtkWidget* cell = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        gtk_widget_set_hexpand(side.play, TRUE);
+        gtk_widget_set_hexpand(side.plays, TRUE);
+        gtk_box_append(GTK_BOX(cell), side.play);
+        gtk_box_append(GTK_BOX(cell), side.plays);
+        gtk_grid_attach(GTK_GRID(rows), cell, 0, i + 1, 1, 1);
+        gtk_grid_attach(GTK_GRID(rows), add_note(side.detail), 1, i + 1, 1, 1);
+        gtk_label_set_yalign(GTK_LABEL(side.detail.label), 0.5);
+        gtk_widget_set_visible(side.plays, FALSE);
+    }
+    gtk_widget_set_visible(rows, FALSE);
+    return rows;
+}
+
 void build(Face& face) {
     face.window = gtk_window_new();
     gtk_window_set_title(GTK_WINDOW(face.window), "Convolver");
@@ -884,7 +1131,12 @@ void build(Face& face) {
     gtk_widget_set_hexpand(face.filter, TRUE);
     face.status = line(false);
     face.bypass = gtk_check_button_new_with_label("Bypass");
+    // EDGE-4: the filter menu, on a button of its own: Choose Filter… stays
+    // one click.
+    face.more = gtk_menu_button_new();
+    gtk_menu_button_set_create_popup_func(GTK_MENU_BUTTON(face.more), fill_menu, &face, nullptr);
     gtk_box_append(GTK_BOX(top), face.choose);
+    gtk_box_append(GTK_BOX(top), face.more);
     gtk_box_append(GTK_BOX(top), face.filter);
     gtk_box_append(GTK_BOX(top), face.status);
     gtk_box_append(GTK_BOX(top), face.bypass);
@@ -915,6 +1167,8 @@ void build(Face& face) {
                                                3 * text_height(face.details, "X", 0));
     gtk_widget_set_visible(face.details_scroll, FALSE); // Until there is something to say.
     gtk_box_append(GTK_BOX(column), top);
+    face.comparison = make_comparison(face);
+    gtk_box_append(GTK_BOX(column), face.comparison);
     // Beside the message, the buttons that answer it (EDGE-20).
     gtk_widget_set_hexpand(face.details_scroll, TRUE);
     GtkWidget* message = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, spacing);
@@ -924,6 +1178,21 @@ void build(Face& face) {
     gtk_box_append(GTK_BOX(answers), face.yes);
     gtk_box_append(GTK_BOX(answers), face.no);
     gtk_box_append(GTK_BOX(message), face.details_scroll);
+    // EDGE-4: in its place while the window asks for a filter's name.
+    face.naming = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_widget_set_hexpand(face.naming, TRUE);
+    face.asks = line(false);
+    face.name = gtk_entry_new();
+    gtk_entry_set_max_length(GTK_ENTRY(face.name), 200);
+    g_signal_connect(face.name, "activate", G_CALLBACK(name_entered), &face);
+    GtkEventController* keys = gtk_event_controller_key_new();
+    gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE);
+    g_signal_connect(keys, "key-pressed", G_CALLBACK(button_key), &face);
+    gtk_widget_add_controller(face.name, keys);
+    gtk_box_append(GTK_BOX(face.naming), face.asks);
+    gtk_box_append(GTK_BOX(face.naming), face.name);
+    gtk_widget_set_visible(face.naming, FALSE);
+    gtk_box_append(GTK_BOX(message), face.naming);
     gtk_box_append(GTK_BOX(message), answers);
     gtk_box_append(GTK_BOX(column), message);
     // The playback settings, in the other windows' order: Gain, Gain mode,
@@ -977,7 +1246,10 @@ void build(Face& face) {
     // The text has the window's own background, not a text box's.
     GtkCssProvider* look = gtk_css_provider_new();
     gtk_css_provider_load_from_data(
-        look, "textview.convolver-details, textview.convolver-details text { background: none; }",
+        look,
+        "textview.convolver-details, textview.convolver-details text { background: none; }"
+        // Three rows of two filters in a small window.
+        "button.convolver-side { padding-top: 1px; padding-bottom: 1px; min-height: 22px; }",
         -1);
     gtk_style_context_add_provider_for_display(gtk_widget_get_display(face.window),
                                                GTK_STYLE_PROVIDER(look),

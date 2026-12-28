@@ -337,7 +337,7 @@ Each summary carries a request number. The plug-in changes the number when the o
 
 The plug-in sends what the window shows, not the report behind it: the filter's name and description, the status word and its explanation, the problem's headline, what still plays, the reason, the fix, the cause and a note, and Bypass. The shared window model works these out inside the plug-in, as it does for the macOS and Windows windows, so the window program needs no Convolver code beyond the messages.
 
-Each text has a limit and is cut with an ellipsis beyond it, and the limits add up to less than one packet (72 KiB). What plays, what was refused, why and how to recover therefore always arrive, however long the filter list. The first prototype sent the whole report, and a valid list of 205 files followed by one refused file left the window with "Status unavailable".
+Each text has a limit and is cut with an ellipsis beyond it, and the limits add up to less than one packet (112 KiB). What plays, what was refused, why and how to recover therefore always arrive, however long the filter list. The first prototype sent the whole report, and a valid list of 205 files followed by one refused file left the window with "Status unavailable".
 
 A summary is the whole of what the window shows, so one that is lost or late is replaced by the next. Neither side acknowledges a message for that reason: the design review of 22 December 2026 proposed an acknowledgement, and with whole summaries and numbered requests there is nothing left for one to settle. If the program is not reading, the plug-in keeps only the newest and sends it when there is room; it never waits and never ends a program for being slow. Larger content for later steps (the file list, the response plot, the diagnostics text) is fetched on request, not pushed in the summary, and step 3 decides how.
 
@@ -352,8 +352,8 @@ in front of it, which is also what a screen reader calls it. The window
 has no workspace, so its height is fixed by these rows: every note has a
 slot as tall as its tallest text at the window's least width, and a change
 of mode, of the dry signal or of Latency moves no control. The window
-opens 560 by 500 at a desktop scale of 100% (560 by 420 before
-the speakers' rows below), which keeps room under the
+opens 560 by 540 at a desktop scale of 100% (560 by 420 before
+the speakers' rows and 560 by 500 before the two filters' rows, below), which keeps room under the
 top line for three lines of a problem's explanation whether or not there
 is one; a longer explanation scrolls. The status word is drawn as plain
 text, which a tester took for a button in the prototype.
@@ -472,6 +472,32 @@ the macOS and Windows panel are step 5's.
   a press made before a restore is not applied to the restored project.
 - **The speakers' words are at most two lines** in the narrowest window. The
   outputs that do not fit are counted, and the tooltip has them all.
+
+### The two filters in the small window
+
+Between the top line and the message are the two filters that EDGE-4
+compares ([on Linux](2026-12-12-filter-banks-outputs-and-display.md#where-the-bank-lives-and-how-the-window-reaches-it)):
+the question with **Match levels** and **Match timing**, then a row for each
+filter. Their words are the other windows' (`portable/comparison_view.*`),
+and so are the rules for the keyboard and for what is announced.
+
+- **A row, not two columns.** A filter's name and what was done to its level
+  both need width. Beside each other in one row they fit at 560; the name is
+  shortened in its middle.
+- **Their room is always kept,** so that a second filter moves nothing outside
+  the window: the opening size is 560 by 540 for them.
+- **The menu has a button of its own** beside **Choose Filter…**, which stays
+  one click. The plug-in gives the menu's items. An item, a side and a box
+  each carry their act: bytes that only the plug-in reads (an encoded
+  `ComparisonEdit`) and that the program sends back as they came. They name
+  the filters they were made for, so an act from an older summary is refused
+  by the rule that every window follows, and the program needs no
+  knowledge of what it asks for.
+- **Rename and Clear Matching's question are asked in the window,** in the
+  message's place, as the speakers' questions are. The name is typed in the
+  program, which keeps the text; it is asked for no longer once the filters
+  change, the project is restored, the host hides the window or the plug-in has
+  a question of its own.
 
 ## Trial of 22 December 2026
 

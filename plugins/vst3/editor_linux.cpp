@@ -23,6 +23,7 @@
 // loop (Linux::IRunLoop): the program's socket and the X11 connection when
 // they are readable, and a timer that sends the summary when it has
 // changed. Nothing waits for the program.
+#include "comparison_view.hpp"
 #include "editor.hpp"
 #include "gain_rules.hpp"
 #include "holder.hpp"
@@ -54,12 +55,12 @@ using namespace Steinberg;
 using namespace Steinberg::Vst;
 using Clock = std::chrono::steady_clock;
 
-// The small window is the top line, the message under it, the playback
-// settings and the speakers: the window programs' least size at a desktop
+// The small window is the top line, two filters compared, the message under
+// them, the playback settings and the speakers: the window programs' least size at a desktop
 // scale of 100% (a program that needs more says so, and the host is asked
 // once).
 constexpr int32 opening_width = static_cast<int32>(view::layout::width);
-constexpr int32 opening_height = 500;
+constexpr int32 opening_height = 540;
 // A program that has not shown its window by then is stopped.
 constexpr auto most_start = std::chrono::seconds(10);
 // A program that has not read for this long is said so in the log, once.
@@ -231,6 +232,10 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
         // PLUG-119: the note beside Gain mode after Manual was chosen in
         // this window, until Gain, Gain mode or the filter changes.
         ManualGainNote manual_note;
+        // EDGE-4: the note in the description's place, and which side played
+        // in the last summary, of two that it showed.
+        view::ComparisonNote comparison_note;
+        std::optional<std::size_t> played;
     };
 
     // Ends the opening: stops the program, leaves the host's run loop.
@@ -293,6 +298,10 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
     // EDGE-20: what the user pressed in the speakers' rows or beside the
     // message.
     void press(std::uint64_t number, const window::Press& press);
+    // EDGE-4: what the user did to the filters compared or chose in the
+    // filter menu, and an edit of theirs passed on.
+    void compare(std::uint64_t number, const std::string& name, ComparisonEdit edit);
+    void send_comparison(const ComparisonEdit& edit);
     // PLUG-119: Manual chosen in the window's Gain mode menu
     // (gain_rules.hpp). False when there is no gain to take over, and
     // Manual is a choice like any other.
@@ -785,7 +794,10 @@ void Editor::press(std::uint64_t number, const window::Press& press) {
     const auto report = controller_.report();
     if (!opening_)
         return;
-    const auto edit = opening_->asking.pressed(press, report ? &*report : nullptr);
+    const auto answer = opening_->asking.pressed(press, report ? &*report : nullptr);
+    if (answer.filters)
+        return send_comparison(*answer.filters);
+    const auto& edit = answer.outputs;
     if (!edit)
         return;
     // Tells the host that the project changed, and the host may close the
@@ -796,6 +808,48 @@ void Editor::press(std::uint64_t number, const window::Press& press) {
     controller_.log("Convolver's window: " + why.problem + ". " + why.fix);
     if (opening_)
         ++opening_->refused;
+}
+
+void Editor::compare(std::uint64_t number, const std::string& name, ComparisonEdit edit) {
+    note_restore();
+    if (!opening_)
+        return;
+    if (number < opening_->since_restore) {
+        controller_.log("A change to the filters compared, made in Convolver's window before the "
+                        "project was restored, was not applied.");
+        return;
+    }
+    if (edit.kind == ComparisonEdit::Kind::rename)
+        edit.name = view::typed_slot_name(name);
+    const auto report = controller_.report();
+    if (!opening_)
+        return;
+    if (report && edit.kind == ComparisonEdit::Kind::rename) {
+        // The name it has: left as it was.
+        for (const auto& side : report->comparison.sides)
+            if (report->comparison.filters == edit.filters && side.letter == edit.letter &&
+                side.title == edit.name)
+                return;
+    }
+    if (!opening_->asking.asks_first(edit, report ? &*report : nullptr))
+        send_comparison(edit);
+}
+
+void Editor::send_comparison(const ComparisonEdit& edit) {
+    using Kind = ComparisonEdit::Kind;
+    edits_.close(); // Tells the host, which may close the window.
+    if (!opening_)
+        return;
+    if (edit.kind == Kind::remove || edit.kind == Kind::clear_matching)
+        opening_->manual_note.ending();
+    const Advice refused = controller_.edit_comparison(edit);
+    if (!opening_)
+        return;
+    opening_->comparison_note.acted(refused);
+    if (refused.empty())
+        return;
+    ++opening_->refused;
+    opening_->reader.also(opening_->comparison_note.text());
 }
 
 void Editor::read_manual(const HostReport* report, const window::SettingsNow& now) {
@@ -842,8 +896,22 @@ void Editor::send_summary() {
         return;
     Opening& o = *opening_;
     const window::SettingsNow now = settings_now();
+    // EDGE-4: when a filter asked for is heard, which only a comparison shows.
+    const auto meters =
+        report && report->comparison.active ? controller_.meters() : std::optional<HostMeters>();
     window::Summary summary = window::summary_of(report ? &*report : nullptr, now,
-                                                 controller_.getParamNormalized(bypass_id) >= 0.5);
+                                                 controller_.getParamNormalized(bypass_id) >= 0.5,
+                                                 meters ? meters->waiting : std::nullopt);
+    if (report)
+        o.comparison_note.read(*report);
+    if (!o.comparison_note.text().empty())
+        summary.description = o.comparison_note.text();
+    std::optional<std::size_t> plays;
+    if (summary.compared.shown)
+        plays = summary.compared.sides[0].plays ? 0 : 1;
+    if (plays && o.played && plays != o.played)
+        o.reader.also(summary.compared.sides[*plays].spoken);
+    o.played = plays;
     o.asking.show(report ? &*report : nullptr, summary);
     // PLUG-119: the note of a Manual chosen here, in the mode's note's
     // place, as the other windows show it.
@@ -953,7 +1021,8 @@ void Editor::handle(const window::Message& message) {
     case Kind::closed:
         o.host_closed = true;
         return;
-    case Kind::load: {
+    case Kind::load:
+    case Kind::load_beside: {
         const auto asked = window::read_request(message.payload);
         if (!asked || asked->what.empty())
             return stop("sent a file choice that cannot be read");
@@ -973,7 +1042,8 @@ void Editor::handle(const window::Message& message) {
         // refusal and what still plays.
         // Loading tells the host of each setting a chosen preset changes,
         // and the host may remove the view while it is told.
-        const auto loaded = controller_.load_file(asked->what);
+        const auto loaded =
+            controller_.load_file(asked->what, false, message.kind == Kind::load_beside);
         if (!opening_)
             return;
         o.loaded = loaded;
@@ -1030,6 +1100,18 @@ void Editor::handle(const window::Message& message) {
         opening_->sent.reset(); // The program shows what the plug-in then has.
         return send_summary();
     }
+    case Kind::act: {
+        const auto asked = window::read_request(message.payload);
+        const auto act = asked ? window::read_act(asked->what) : std::nullopt;
+        const auto edit = act ? decode_comparison_edit(act->act) : std::nullopt;
+        if (!edit)
+            return stop("sent a change to the filters compared that cannot be read");
+        compare(asked->number, act->name, *edit);
+        if (!opening_ || !opening_->program)
+            return;
+        opening_->sent.reset(); // The program shows what the plug-in then has.
+        return send_summary();
+    }
     case Kind::failed:
         o.said = message.payload;
         o.cannot_run = true;
@@ -1062,7 +1144,7 @@ void Editor::read() {
         case window::Received::message:
             // The host may service the socket before the display, with
             // both a choice and the unmap already waiting.
-            if (message.kind == window::Kind::load)
+            if (message.kind == window::Kind::load || message.kind == window::Kind::load_beside)
                 look();
             if (opening_ && opening_->program)
                 handle(message);

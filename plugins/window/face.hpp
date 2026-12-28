@@ -52,6 +52,13 @@ struct Shown {
     // plug-in gives them; the box has the user's tick until the plug-in
     // says what it has.
     Speakers speakers;
+    // EDGE-4: the two filters compared and the filter menu, as the plug-in
+    // gives them; its boxes have the user's tick until it answers.
+    Compared compared;
+    FilterMenu filter_menu;
+    // The window asks for a filter's name (Session::name()): the text box is
+    // in the message's place, and the buttons beside it are filter_menu's.
+    bool naming = false;
     // What a screen reader is to say when Update::say is set.
     std::string said;
     bool operator==(const Shown&) const = default;
@@ -92,7 +99,8 @@ class Session {
     // The host closed its window with this program's in it.
     void closed_by_host();
     // A file dialog opens: its answer is for what the window shows now.
-    void choosing();
+    // `beside`: for a filter to compare with the one that plays.
+    void choosing(bool beside = false);
     // The dialog's answer: the chosen path, or empty for none (cancelled).
     void choose(const std::string& path);
     // The user changed Bypass in the window: shown() has the new value
@@ -110,8 +118,19 @@ class Session {
     void entered(Setting setting, const std::string& text); // In its box.
     void chosen(Setting setting, std::uint32_t entry);      // In its menu.
     // The user pressed a button of the speakers' rows or beside the
-    // message, or changed the box.
+    // message, or changed the box. (Not beside a name asked for: named().)
     void pressed(Press::What what);
+    // EDGE-4: the user pressed a side's button, changed a box of the
+    // comparison or chose an item of the filter menu that sends its act.
+    void play(std::size_t side);
+    void match_levels(bool on);
+    void match_timing(bool on);
+    void act(const FilterItem& item);
+    // The user chose the item that asks for a name: shown() asks for it
+    // until named() has the text, or nothing where the user left it, or
+    // until the plug-in has other filters or something of its own to ask.
+    void name(const FilterItem& item);
+    void named(const std::optional<std::string>& text);
     // Why no window can be shown in this session of the host at all (no
     // display is named, or the toolkit gave no connection to it).
     void fail(const std::string& why);
@@ -126,6 +145,15 @@ class Session {
     Shown shown_;
     std::uint64_t request_ = 0;          // The newest summary's.
     std::optional<std::uint64_t> asked_; // The open dialog's.
+    bool beside_ = false;
+    std::string naming_;               // The act that waits for a name.
+    std::uint64_t naming_request_ = 0; // And the summary's number then.
+    // The buttons beside the message as the plug-in has them, and how often
+    // a name was asked for.
+    std::string yes_, no_;
+    std::uint32_t asks_ = 0, named_ = 0;
+    void buttons();
+    void send_act(const Act& act);
     // The slider the user holds, with where the user has it.
     std::optional<Setting> held_;
     std::uint32_t held_at_ = 0;
