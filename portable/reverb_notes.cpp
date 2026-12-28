@@ -144,8 +144,10 @@ HostReverb reverb_notes(const HostSettings& s, const HostFilter& filter,
     if (s.report_filter_delay) {
         const auto delay = filter.delay();
         r.delay_note = delay_note(delay);
-        if (r.delay_note.empty() && delay.frames && c->sample_rate > 0)
-            r.delay_ms = 1000.0 * static_cast<double>(delay.frames) / c->sample_rate;
+        // At the host's rate, which a filter that does not suit it may not have.
+        if (const int rate = host ? host->sample_rate : c->sample_rate;
+            r.delay_note.empty() && delay.frames && rate > 0)
+            r.delay_ms = 1000.0 * static_cast<double>(delay.frames) / rate;
     }
     return r;
 }

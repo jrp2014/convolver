@@ -903,7 +903,8 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
     }
     // EDGE-13: when the loudest sample comes, which for many filters is their
     // delay, and whether the filter has one at every frequency.
-    if (c && !unchosen && !no_filter(filter.slot()) && filter.filter_peak() > 0 && rate > 0)
+    if (c && !unchosen && !no_filter(filter.slot()) && !filter.kept_unsuited() &&
+        filter.filter_peak() > 0 && rate > 0)
         if (const auto delay = filter.delay(); delay.loudest || delay.frames)
             audio.push_back(
                 {"Loudest sample", "after " + duration(delay.loudest, c->sample_rate),

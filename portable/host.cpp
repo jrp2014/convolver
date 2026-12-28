@@ -1328,8 +1328,8 @@ HostPlayback HostFilter::side(const HeldFilter& held, const HostBankHead& head,
     return p;
 }
 
-FilterDelay HostFilter::delay_of(std::span<const HeldFilter* const> all,
-                                 const HostBankHead& head) noexcept {
+FilterDelay HostFilter::delay_of(std::span<const HeldFilter* const> all, const HostBankHead& head,
+                                 bool one_suits) noexcept {
     // No filter, as a side, is as early as its input.
     const auto side_delay = [&](const HeldFilter& held) {
         auto d = held.none() ? FilterDelay{FilterDelay::Kind::shared, 0, 0} : held.chosen.delay;
@@ -1341,28 +1341,30 @@ FilterDelay HostFilter::delay_of(std::span<const HeldFilter* const> all,
         }
         return d;
     };
-    const auto& one = *all.front();
-    auto d = side_delay(one);
     // Switching among them changes no latency, so they must agree; whichever
     // has none says why. One that does not suit the host, and a silent one,
     // play nothing.
-    for (const auto* held : all.subspan(1)) {
-        if (d.kind != FilterDelay::Kind::shared && d.kind != FilterDelay::Kind::silent)
-            break;
-        if (!held->unsuited.empty())
+    FilterDelay d;
+    int rate = 0;
+    for (const auto* held : all) {
+        if (held == all.front() ? !one_suits : !held->unsuited.empty())
             continue;
+        if (held->chosen.filter)
+            rate = held->chosen.filter->sample_rate;
         const auto beside = side_delay(*held);
-        if (beside.kind == FilterDelay::Kind::silent)
-            continue;
-        if (d.kind == FilterDelay::Kind::silent)
+        if (d.kind == FilterDelay::Kind::no_filter || d.kind == FilterDelay::Kind::silent)
             d = beside;
+        else if (beside.kind == FilterDelay::Kind::silent)
+            continue;
+        else if (d.kind != FilterDelay::Kind::shared)
+            break;
         else if (beside.kind != d.kind)
             d.kind = beside.kind;
         else if (beside.frames != d.frames)
             d.kind = FilterDelay::Kind::filters_differ;
     }
-    if (d.kind == FilterDelay::Kind::shared && one.chosen.filter &&
-        d.frames > matched_frames(max_slot_delay_ms, one.chosen.filter->sample_rate))
+    if (d.kind == FilterDelay::Kind::shared && rate &&
+        d.frames > matched_frames(max_slot_delay_ms, rate))
         d.kind = FilterDelay::Kind::too_long;
     if (d.kind != FilterDelay::Kind::shared)
         d.frames = 0;
@@ -1370,7 +1372,7 @@ FilterDelay HostFilter::delay_of(std::span<const HeldFilter* const> all,
 }
 
 FilterDelay HostFilter::delay() const {
-    return kept_unsuited() ? FilterDelay{} : delay_of(all_of(*this), comparison_);
+    return delay_of(all_of(*this), comparison_, !kept_unsuited());
 }
 
 HostPlayback HostFilter::playback(std::span<const HeldFilter* const> all, bool one_suits,
@@ -1397,7 +1399,7 @@ HostPlayback HostFilter::playback(std::span<const HeldFilter* const> all, bool o
             p.idle.push_back(of(i));
         p.match_levels = head.match_levels;
     }
-    p.own_delay_frames = one_suits ? delay_of(all, head).reported() : 0;
+    p.own_delay_frames = delay_of(all, head, one_suits).reported();
     return p;
 }
 

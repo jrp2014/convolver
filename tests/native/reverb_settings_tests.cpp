@@ -690,7 +690,7 @@ void silence_beside_reports_a_delay() {
 // EDGE-4: the host switches a bank without a new latency, so every filter of
 // it must have the delay reported.
 void bank_reports_a_shared_delay() {
-    const auto bank = [](std::size_t third) {
+    const auto bank = [](std::size_t third, int first_rate = 48000) {
         HostBank b;
         b.playing = 0;
         b.partner = 1;
@@ -698,7 +698,8 @@ void bank_reports_a_shared_delay() {
             HostSlot s;
             s.letter = letter;
             const auto taps = linear_phase(letter < 2 ? 500 : third, .1 + .1 * letter);
-            s.filter = std::make_shared<const Configuration>(straight({taps, taps}));
+            s.filter = std::make_shared<const Configuration>(
+                straight({taps, taps}, letter ? 48000 : first_rate));
             b.slots.push_back(std::move(s));
         }
         HostState state;
@@ -716,6 +717,19 @@ void bank_reports_a_shared_delay() {
     require(i.load(bank(400)).restarted && i.delay() == 0 &&
                 i.core.filter.delay().kind == Kind::filters_differ,
             "one filter of three with another delay");
+    // The one that plays does not suit the track; the host may switch to the
+    // others, without a new latency.
+    require(i.load(bank(500, 44100)).restarted && i.delay() == 500 && i.core.filter.kept_unsuited(),
+            "beside one that does not suit the track");
+    before = i.core.host();
+    require(i.core.host()->host_select(1), "the host's switch from it");
+    Sound click(2, std::vector<float>(48000));
+    (void)play(*i.core.host(), click, 2);
+    click[0][5] = 1;
+    const auto wet = play(*i.core.host(), click, 2);
+    require(i.core.host() == before && std::ranges::max_element(wet[0]) - wet[0].begin() ==
+                                           static_cast<std::ptrdiff_t>(5 + 64 + 500),
+            "after it the filter is not where the host is told");
     i.core.stop(true);
 }
 

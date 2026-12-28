@@ -1334,7 +1334,7 @@ void match_from_window() {
                         .append(" ");
                 require(pair.host.gestures == (hand_back ? edits : "( " + edits + ") "),
                         what + "the host saw " + pair.host.gestures);
-                const auto [low, high] = std::minmax(before, 1.f);
+                const auto [low, high] = std::minmax({before, 1.f}); // By value.
                 std::vector<float> played;
                 for (int i = 0; i < 6; ++i)
                     for (const float v : played = level(i >= 3))

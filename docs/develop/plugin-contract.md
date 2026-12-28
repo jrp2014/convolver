@@ -1101,7 +1101,9 @@ filter does not by far. Half a sample is left out, and a delay beyond 2 seconds
 is not reported. Where several filters are held, to compare or for the host to
 choose among, all that suit the host must have the same delay once **Match
 timing** has delayed them (`HostFilter::delay()`), as switching among them gives
-the host no new latency.
+the host no new latency. A silent one plays nothing that could be late, so it is
+left out. While the one chosen does not suit the host, the others still decide,
+as the host may switch to one of them.
 `no_filter_delay_reason()` says why there is none.
 
 While it is on, `HostProcessor` delays the dry signal by that much beside the

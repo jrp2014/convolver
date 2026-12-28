@@ -1691,9 +1691,10 @@ class HostFilter {
                              const HostLayout&, bool one_suits);
     // The loudness of a held filter on `inputs` channels, or none.
     static std::optional<double> level_db(const HeldFilter&, std::size_t inputs) noexcept;
-    // EDGE-13: what those held (all_of()) have to report together.
-    static FilterDelay delay_of(std::span<const HeldFilter* const> all,
-                                const HostBankHead&) noexcept;
+    // EDGE-13: what those held (all_of()) that suit the host have to report
+    // together, also while the first does not: the host may switch to another.
+    static FilterDelay delay_of(std::span<const HeldFilter* const> all, const HostBankHead&,
+                                bool one_suits) noexcept;
     // host_switching() for these.
     static HostSwitching switching(std::span<const HeldFilter* const> all, const HostLayout&);
     // Every filter held: the one that plays, its partner, then the others.

@@ -2020,11 +2020,16 @@ def check(args, env, scratch, notes, host_libraries):
 
         # Where Width does nothing to the filter, its controls take no
         # changes and the reason stands in place of the words under it.
-        def words_show(text):
+        # GTK 4.6 lists a hidden one and does not say that it is (says_showing()).
+        def words_show(text, *, unsaid):
             node = screen.find(face, LABELS, text)  # Qt lists a hidden one too, as not showing.
-            return node is not None and node.get_state_set().contains(screen.atspi.StateType.SHOWING)
+            if node is None:
+                return False
+            return (
+                node.get_state_set().contains(screen.atspi.StateType.SHOWING) if screen.says_showing(face) else unsaid
+            )
 
-        require(words_show('As recorded'), "the words under Width's slider")
+        require(words_show('As recorded', unsaid=True), "the words under Width's slider")
         crossed = scratch / 'crossed.cfg'
         crossed.write_text('48000 2 2 0\n0 0\n0 0\nroom.wav\n0\n0\n1\nroom.wav\n1\n1\n0\n', encoding='utf-8')
         choose(crossed)
@@ -2033,7 +2038,7 @@ def check(args, env, scratch, notes, host_libraries):
                 screen.find(face, LABELS, starts='Width is off for this filter')
                 and not screen.enabled(width_slider)
                 and not screen.editable(width_box)
-                and not words_show('As recorded')
+                and not words_show('As recorded', unsaid=False)
             ),
             lambda: f'why Width does nothing to a filter that crosses the channels\n{screen.listing(face)}',
         )
