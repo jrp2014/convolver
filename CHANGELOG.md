@@ -27,6 +27,27 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Added
 
+- A null test anyone can run (EDGE-5): every package now holds, in
+  `examples/null-test/`, a recording, a three-second true-stereo reverb and
+  the exact output the one should give through the other. The new guide
+  [test that the output is correct](docs/use/null-test.md) renders the
+  recording and compares it with `convolver --compare`: the difference is
+  about −130 dB. It then shows the comparison find a render 0.01 dB too
+  quiet, and has the steps for the plug-ins in a host. The exact output does
+  not come from Convolver: a short Python script beside it does the sums in
+  whole numbers, and anyone can run it again.
+- What one plug-in can handle (EDGE-5): a new guide,
+  [what one plug-in can handle](docs/use/supported-workloads.md), gives
+  twelve common filters at 48 and 96 kHz, from stereo room correction to a
+  60-second true-stereo reverb, with the processor time each takes, its
+  slowest buffers, its memory and what it adds to a saved project, on four
+  named machines. Only a full 8 × 8 matrix at 96 kHz is over the project's
+  limit for a supported filter, on three of them. The guide keeps the slowest
+  1 in 100 buffers apart from the single longest one, and says that the
+  figures are budgets, not a promise of uninterrupted playback. The
+  figures replace those of November in [limits](docs/use/limits.md) and
+  [features](docs/use/features.md): on the same Apple M5 Max a
+  30-second stereo reverb now takes 0.54% of a core, against 0.89% then.
 - Plug-ins on macOS and Windows (EDGE-20): **Save Aligned Copy…** in the
   Choose Filter menu writes the trims, delays and polarities set in Speakers
   into a new `.cfg` beside the original, for a player or another project. It
@@ -74,6 +95,13 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Changed
 
+- LV2 (LV2-12): the `status` output has a sixth value, 5 Mismatch, for a
+  filter that Convolver keeps, silent, because it does not fit the session's
+  sample rate or channels. It showed Load failed before, although nothing
+  had failed to load. The values 0 to 4 keep their meaning, and the sound and
+  saved sessions are unchanged; a host reads the new label from the plug-in's
+  description. If you automate or script on `status`, look for 5 as
+  well as 2. See [LV2 ports](docs/use/plugin-lv2.md#lv2-ports).
 - Plug-ins (EDGE-12): a filter too large to save with the project before is
   accepted where its impulse responses hold 16-bit or 24-bit samples and fit
   in 64 MiB at that size. Such a project needs this version or later. See
@@ -103,6 +131,40 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- `native.null_test` checks the null test's reference script and its files
+  (EDGE-5). A documented command marked as run by the release checks may now
+  set `--block-size` or `--gain-db`, and a comparison may be marked as one
+  that must find a difference.
+- Workload measurements (EDGE-5): `convolver_callback_benchmark --scenario
+  state` gives the size of the plug-in state that saves a filter, and
+  `workloads.py` records it for each workload instead of working it out from
+  the number of samples. The figures of 28 December 2026 are in
+  [their record](docs/archive/reviews/2026-12-28-edge-5-workloads.md).
+- Records (EDGE-12): the item closes on the compact packing already built.
+  A filter above 64 MiB is still refused with the reason, and no storage
+  above the limit is planned
+  ([when a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit)).
+- Records (DOC-114): jrp's eleven answers of 28 December 2026 on the items
+  that waited for a decision, and what the weekend's release leaves out,
+  are in the decisions log. The Linux window's
+  Response, Speakers and Details are parked as EDGE-28
+  ([deferred items](docs/project/deferred.md#parked-platform-and-format-work)).
+- VST3 plug-in (VST3-54): the guide now says that a host built on JUCE can go
+  on showing an earlier **Gain**, and rarely play it, when Status changes just
+  as automation ends ([hosts built on
+  JUCE](docs/use/plugin-hosts.md#hosts-built-on-juce)). JUCE reads the
+  plug-in's values again without first delivering those it still holds; one
+  added line in JUCE cures it. Convolver is unchanged
+  ([what was measured](docs/develop/plugin-testing.md#pluginval-in-a-random-order)).
+- Tests (TEST-32): pluginval, an independent plug-in host, now opens the
+  Linux plug-in window in CI, once with the Qt 6 and once with the GTK 4
+  window program, and changes parameters while it is open
+  (`vst3.pluginval.qt6`, `vst3.pluginval.gtk4`). The tests also check that
+  the window was on the screen, which pluginval does not look at
+  ([pluginval](docs/develop/plugin-testing.md#pluginval)).
+- To do (VST3-54): a new item for a Gain change that pluginval, in a random
+  test order, shows being lost when Convolver's Status changes; it does not
+  need the window ([TODO](TODO.md)).
 - Workflow (DOC-113): a pull request no longer edits `TODO.md`. Its fragment's
   **Done** line finishes an item that is still open there, and
   `scripts/fold_changes.py` takes the open item out when it folds, then lists

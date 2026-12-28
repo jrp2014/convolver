@@ -770,9 +770,31 @@ Contents: [direction](#direction) · [releases](#releases) ·
   figures: 5.8 macOS runner-minutes each instead of 41.6, and no macOS or
   Windows fault brought to `main` by the 47 merged. See
   [portable code on a ready pull request](../develop/ci.md#portable-code-on-a-ready-pull-request).
+- **28 December 2026.** Banks of three to eight filters and switching from
+  the host (EDGE-4, VST3-2) are built now, as designed, before anyone has
+  heard the pair in a real host. The two figures the plan leaves to
+  measurement, which banks are small enough for the host to switch and the
+  most a switch by the host may reset, come back to jrp. See
+  [filter banks](plans/2026-12-12-filter-banks-outputs-and-display.md#filter-banks).
+- **28 December 2026.** A reverb's pre-delay, start, length, fades and Mix
+  Lock (EDGE-6) wait until the week of 4 January 2027, with pictures of the
+  window agreed first. See
+  [pre-delay, start, length and fades](plans/2026-11-06-edges-over-other-convolvers.md#11-pre-delay-start-length-and-fades).
+- **28 December 2026.** The Linux window stays the smaller one. Response,
+  Speakers with the full Outputs panel, and Details are parked ("OK, Park
+  this") until people who use Linux desktops ask (EDGE-28). See
+  [deferred items](deferred.md#parked-platform-and-format-work).
 
 ## Releases
 
+- **28 December 2026.** The filter banks and the loudness settings are
+  released separately from the release of the weekend of 2 and 3 January
+  2027, as a review jrp sent that day advised. Their pull requests (banks
+  of up to eight filters switched by the host, EDGE-4 and VST3-2; and Match
+  loudness with Width and Report filter delay, EDGE-14, EDGE-26 and
+  EDGE-13, which share one pull request) stay unmerged until that release
+  is published, and then make the next feature release. See
+  [releasing](../develop/releasing.md).
 - **27 December 2026.** The Linux package of the release after 1.4.99 is
   checked in two places, as the package is for x86-64 and jrp's Ubuntu
   desktop is Arm. jrp: "Cloud x86-64: Test the actual release package in both
@@ -2130,6 +2152,31 @@ Contents: [direction](#direction) · [releases](#releases) ·
   the small Latency menu with its full click target, and leaving a pending
   gain to the Gain row. See
   [when Convolver runs late](../use/plugin-window.md#when-convolver-runs-late).
+- **28 December 2026.** Match loudness is offered (EDGE-14), as agreed on
+  7 November 2026: off by default, one fixed gain worked out when the filter
+  loads, and a `.cfg` always plays as designed. Its design, agreed before it
+  is built, says whether it is a tick box or a fourth Gain mode and whether
+  the warning for a filter over 12 dB too loud is still wanted. See
+  [automatic gain](plans/2026-11-06-edges-over-other-convolvers.md#automatic-gain).
+- **28 December 2026.** Stereo width for a reverb's wet signal is offered
+  (EDGE-26): one control that leaves the dry signal alone and whose neutral
+  setting, the default, renders bit for bit as before. Its design, agreed
+  before it is built, gives the range and the saved form. See
+  [stereo width for reverb](plans/2026-11-06-edges-over-other-convolvers.md#21-stereo-width-for-reverb).
+- **28 December 2026.** Three ways of bringing filters in are built
+  (EDGE-19): stepping through the filter files of a folder; a left and a
+  right file as one true-stereo filter; and a folder of rates as one list.
+  The result is held in the saved state and nothing is written beside the
+  user's files. No conversion to another rate and no export. See
+  [import IR collections](plans/2026-11-06-edges-over-other-convolvers.md#14-import-ir-collections).
+- **28 December 2026.** Reporting a filter's own delay to the host is
+  offered (EDGE-13) as one tick box, off by default, for filters whose paths
+  share one linear-phase delay. A delay typed by the user is left out of
+  the first version. See
+  [report a filter's own delay](plans/2026-11-06-edges-over-other-convolvers.md#5-report-a-filters-own-delay).
+- **28 December 2026.** LV2's status port gains Mismatch as a sixth value
+  (LV2-12), leaving the five existing values where they are. See
+  [LV2 ports](../use/plugin-lv2.md#lv2-ports).
 
 ## Identities and file formats
 
@@ -2338,6 +2385,12 @@ Contents: [direction](#direction) · [releases](#releases) ·
   `filter_slot` port starts at **As saved**, then A to H. Its compatibility
   tests pass before anything that writes it ships. See
   [version 7, byte by byte](plans/2026-12-12-filter-banks-outputs-and-display.md#version-7-byte-by-byte).
+- **28 December 2026.** The 64 MiB limit on a saved filter and its refusal
+  stay, and EDGE-12 closes on the compact packing already built. A
+  reference to the file would break the rule that a project reopens
+  sounding as it was saved, and a larger state has not been tried against
+  any host. See
+  [when a filter does not fit](../use/plugin-filters.md#when-a-filter-does-not-fit).
 
 ## Configuration and sound
 
@@ -2529,6 +2582,11 @@ were recorded in the repository; this log is their first written record.
   has the tests judge the error against that signal instead. Adding repeated
   routes to one output together first would not cover two paths that cancel.
   See [native production tests](../develop/testing.md#native-production-tests).
+- **28 December 2026.** Filters are combined offline by a new `--combine`
+  mode of the existing tool `convolver` (EDGE-22), which takes compatible
+  filters in series and writes a new `.cfg` with one WAV beside it, never
+  over an input. A series never enters `.cfg` syntax. See
+  [combine filters offline](plans/2026-11-06-edges-over-other-convolvers.md#17-combine-filters-offline).
 
 ## Diagnostics
 
@@ -3066,3 +3124,11 @@ were recorded in the repository; this log is their first written record.
   a merge, on 27 and 28 December 2026. See
   [recording progress](../develop/workflow.md#recording-progress-in-todo),
   [merging](../develop/workflow.md#merging-and-afterwards).
+- **28 December 2026.** The user guides make two measured claims (EDGE-5):
+  that the output is correct, with a null test anyone can run with
+  `--compare` against a reference render shipped in the package; and what a
+  plug-in is known to handle, as the supported workloads with processor
+  time, memory and saved-state size on named machines. The timings beside
+  other open-source convolvers wait until every program is measured on the
+  same machines. See
+  [publish the evidence](plans/2026-11-06-edges-over-other-convolvers.md#10-publish-the-evidence).

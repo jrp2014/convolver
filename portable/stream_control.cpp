@@ -269,13 +269,21 @@ std::string StreamControl::status() {
 
 std::string StreamControl::request(std::string_view line) {
     try {
-        const auto fields = parse(line);
+        auto fields = parse(line);
         if (fields.size() == 1 && fields.begin()->first == "status" &&
             fields.begin()->second == "true")
             return status();
         if (pending_.load())
             return R"({"ok":false,"error":"Update pending"})";
         active_ = queued_;
+        // The sender's choice was made on what it saw at that revision, which
+        // another client may have changed since.
+        if (const auto seen = fields.extract("revision")) {
+            if (fields.empty())
+                throw std::invalid_argument("A revision goes with a change");
+            if (number(seen.mapped(), 0, 0x1p53) != static_cast<double>(active_.revision))
+                throw std::invalid_argument("Settings changed since that revision");
+        }
         State proposed = active_;
         std::optional<std::size_t> load, into, play, removed;
         for (auto [key, value] : fields) {

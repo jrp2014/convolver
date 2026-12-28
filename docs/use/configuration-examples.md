@@ -239,8 +239,9 @@ cross.wav
 
 A matrix costs one path's work for each of its paths, so an 8 × 8 matrix
 costs 64 ([what costs processor time](processing.md#what-costs-processor-time)).
-For filters in series, see
-[making a setup lighter](processing.md#making-a-setup-lighter).
+A `.cfg` cannot name a filter that follows another. For filters in series,
+make one of them with `convolver --combine`
+([combining filters](command-line.md#combining-filters)).
 
 ## Check a recipe
 
