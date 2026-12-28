@@ -2368,6 +2368,56 @@ void window_aligned_copy() {
     std::filesystem::remove_all(folder);
 }
 
+// EDGE-19: the window's Previous and Next (previous_property, next_property):
+// the other filters of the folder in turn, past what does not suit the unit,
+// and from its first for a folder given; a pair and a folder of rates by
+// their paths.
+void window_steps() {
+    const auto folder = ::convolver::test::create_temp_folder("convolver-au-steps");
+    const auto make = [&](const std::string& name, int rate, int channels) {
+        const auto path = folder / name;
+        std::filesystem::create_directories(path.parent_path());
+        write_impulse_wav(path, rate, channels, 400);
+        return path.string();
+    };
+    const auto one = make("Halls/a.wav", 48000, 2);
+    make("Halls/b.wav", 44100, 2);
+    make("Halls/c.wav", 48000, 2);
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "steps formats");
+    check(unit.initialize(), "steps initialization");
+    require(!choose(unit, "", au::next_property), "stepped with nothing loaded");
+    require(choose(unit, one), "a.wav");
+    static_cast<void>(steady_output(unit, 1)); // Settled.
+    const auto shows = [&](const std::string& name, std::uint64_t position, std::size_t skipped) {
+        const auto now = report(unit);
+        require(now.filter_name == name && now.step.position == position &&
+                    now.step.skipped.size() == skipped && now.step_refused.empty(),
+                "a step to " + name + " shows " + now.filter_name + ", " +
+                    std::to_string(now.step.position) + " of " + std::to_string(now.step.count) +
+                    ", " + std::to_string(now.step.skipped.size()) + " skipped, " +
+                    now.step_refused);
+    };
+    require(choose(unit, "", au::next_property), "Next");
+    shows("c.wav", 3, 1);
+    require(choose(unit, "", au::next_property), "Next, round to the first");
+    shows("a.wav", 1, 0);
+    require(choose(unit, "", au::previous_property), "Previous");
+    shows("c.wav", 3, 0);
+    require(choose(unit, (folder / "Halls").string(), au::next_property), "the folder's first");
+    shows("a.wav", 1, 0);
+    make("Room/Room 44k.wav", 44100, 2);
+    make("Room/Room 48k.wav", 48000, 2);
+    require(choose(unit, (folder / "Room").string()), "a folder of rates");
+    const auto now = report(unit);
+    require(now.filter_name == "Room" && now.list.size() == 2 && now.list[1].plays &&
+                !now.step_refused.empty() && !choose(unit, "", au::next_property) &&
+                report(unit).filter_name == "Room",
+            "a folder of rates shows " + now.filter_name + ", " + now.step_refused);
+    unit.uninitialize();
+    std::filesystem::remove_all(folder);
+}
+
 // EDGE-4: a file the window gives to compare with the filter that plays
 // (compare_property), and what it does to the two (edit_comparison_property):
 // the first plays on until the other is chosen, removing one leaves the other
@@ -3553,6 +3603,7 @@ int main(int argc, char** argv) {
             {"window_output_edits", window_output_edits},
             {"window_aligned_copy", window_aligned_copy},
             {"window_comparison", window_comparison},
+            {"window_steps", window_steps},
             {"file_versions", file_versions},
             {"report_count", report_count},
             {"meters_property", meters_property},

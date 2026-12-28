@@ -387,6 +387,11 @@ void aligned_copies() {
                 "The file already exists. Cause: Convolver never replaces one. Fix: choose another "
                 "name.",
         message.text);
+    message = files_refused({"only one filter can be loaded at a time",
+                             "Several files were chosen together.", "Choose one file."});
+    require(message.title == "Only one filter can be loaded at a time" && message.button.empty() &&
+                message.text == "Several files were chosen together. Choose one file.",
+            "files refused: " + message.title + ": " + message.text);
     facts.filter_path = "/filters/main L.wav + main R.wav";
     require(!aligned_copy_item(facts).enabled, "a left and a right file");
     facts.filter_path = "/filters/main.cfg";

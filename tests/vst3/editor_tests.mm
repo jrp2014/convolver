@@ -2963,6 +2963,227 @@ void aligned_copy() {
     [host close];
     session.close();
 }
+
+// EDGE-19: the ways of bringing filters in: stepping through a folder, a left
+// and a right file, and a folder of rates.
+void bringing_filters_in(const std::filesystem::path& picture) {
+    const auto folder = std::filesystem::absolute("vst3-window-imports");
+    std::filesystem::remove_all(folder);
+    const auto reverbs = folder / "Reverbs";
+    TwoFilters session(reverbs);
+    Controller& c = session.c;
+    write_impulse_wav(reverbs / "other rate.wav", 44100, 2, 4800);
+    std::ofstream(reverbs / "three.wav") << "not a sound file";
+    require(convolver::forget_recent_files(), "imports: recent files");
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "imports: view");
+    NSWindow* host =
+        [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, size.getWidth(), size.getHeight())
+                                    styleMask:NSWindowStyleMaskTitled
+                                      backing:NSBackingStoreBuffered
+                                        defer:NO];
+    host.releasedWhenClosed = NO;
+    require(view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "imports: attach");
+    CONVOLVER_DIAGNOSTIC_VIEW* shown = find_view(host.contentView);
+    require(shown != nil, "imports: no view");
+    [host orderFrontRegardless];
+    play(session.p, .25f, 4, 2); // The host has settled.
+    [shown refresh];
+    NSSegmentedControl* steps = shown.stepButtons;
+    const auto name = [&] { return text(shown.filterNameField.stringValue); };
+    const auto note = [&] { return text(shown.watchNoteField.stringValue); };
+    const auto says = [&](const std::string& what) {
+        return "imports: " + what + ": " + name() + " | " + note() + " | " +
+               (shown.problemsArea.hidden ? "" : text(shown.problemHeadlineField.stringValue)) +
+               " | " + text([steps toolTipForSegment:1]) + " | " +
+               (shown.filesQuestion ? text(shown.filesQuestion.messageText) : "nothing asked");
+    };
+    const auto keep = [&](const char* part) {
+        play(session.p, .25f, 40, 2);
+        [shown refresh];
+        if (picture.empty())
+            return;
+        auto file = picture;
+        file.replace_filename(picture.stem().string() + part + picture.extension().string());
+        keep_picture(shown, file);
+    };
+    const auto press = [&](bool next) {
+        NSMenuItem* item = next ? shown.nextItem : shown.previousItem;
+        require(item.enabled && item.action && item.target, says("a menu item that cannot be"));
+        [NSApp sendAction:item.action to:item.target from:item];
+    };
+    const auto places = [&] {
+        [shown layoutSubtreeIfNeeded];
+        return std::array{[steps convertRect:steps.bounds toView:shown],
+                          [shown.filterNameField convertRect:shown.filterNameField.bounds
+                                                      toView:shown]};
+    };
+
+    // Through the folder: what does not suit the track is passed over, a
+    // damaged file is not, and nothing on the top line moves.
+    const auto at = places();
+    const NSRect choose = [shown.chooseButton convertRect:shown.chooseButton.bounds toView:shown];
+    require(!steps.hidden && [steps isEnabledForSegment:0] && [steps isEnabledForSegment:1] &&
+                steps.segmentCount == 2 && NSMinX(at[0]) > NSMaxX(choose) &&
+                NSMaxX(at[0]) < NSMinX(at[1]) && NSWidth(at[0]) < 80 &&
+                note() == "Reloads when one.wav changes.",
+            says("the buttons, " + std::to_string(NSWidth(at[0])) + " wide"));
+    press(true);
+    require(!shown.problemsArea.hidden &&
+                text(shown.problemHeadlineField.stringValue) == "Could not load “three.wav”." &&
+                name() == "one.wav",
+            says("a damaged file"));
+    press(true);
+    const auto after = places();
+    require(name() == "two.wav" && note() == "4 of 4 in Reverbs" && shown.problemsArea.hidden &&
+                NSEqualRects(at[0], after[0]) && NSMinX(at[1]) == NSMinX(after[1]),
+            says("past it"));
+    press(false);
+    press(false);
+    require(name() == "one.wav" && note() == "1 of 4 in Reverbs · 1 skipped" &&
+                text(shown.watchNoteField.toolTip).find("other rate.wav: ") != std::string::npos,
+            says("back, past the one of another rate"));
+    keep("-step");
+    require(convolver::recent_files().size() == 1, says("Recent Filters"));
+    NSMenu* menu = shown.chooseButton.menu;
+    require([menu indexOfItem:shown.folderItem] == 2 &&
+                [menu indexOfItem:shown.previousItem] == 3 &&
+                [menu indexOfItem:shown.nextItem] == 4 && [menu indexOfItem:shown.tryItem] == 5,
+            says("the menu"));
+
+    // A left and a right file: both together, or one, with what to do asked
+    // where they leave it open. Neither answer is the default for which is
+    // the left side.
+    const auto sides = folder / "Sides";
+    std::filesystem::create_directories(sides);
+    for (const char* file : {"Hall L.wav", "Hall R.wav", "Alone L.wav", "a.wav", "b.wav"})
+        write_impulse_wav(sides / file, 48000, 1, 4800);
+    const auto choose_files = [&](const std::vector<std::string>& files) {
+        NSMutableArray<NSURL*>* urls = [NSMutableArray array];
+        for (const auto& file : files)
+            [urls addObject:[NSURL fileURLWithPath:@((sides / file).c_str())]];
+        return [shown finishChoosing:[shown startChoosing] URLs:urls];
+    };
+    // Presses the button titled so, or closes the window under the question.
+    const auto answer = [&](const std::string& title, NSString* button) {
+        NSAlert* asked = shown.filesQuestion;
+        require(asked && text(asked.messageText) == title, says("not asked " + title));
+        for (int i = 0; i < 100 && host.attachedSheet != asked.window; ++i)
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        require(host.attachedSheet == asked.window, says("the question did not show"));
+        if (!button) {
+            require(view->removed() == kResultOk, "imports: remove under the question");
+            view->release();
+        } else {
+            NSButton* found = nil;
+            for (NSButton* each in asked.buttons)
+                if ([each.title isEqualToString:button])
+                    found = each;
+            require(found != nil, says("no button " + text(button)));
+            [found performClick:nil];
+        }
+        for (int i = 0; i < 100 && (shown.filesQuestion || host.attachedSheet); ++i)
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        require(!shown.filesQuestion && !host.attachedSheet, says("the question stayed open"));
+    };
+    require(choose_files({"Hall R.wav", "Hall L.wav"}) && name() == "Hall (L + R).wav" &&
+                note() == "Reloads when its files change.",
+            says("a pair"));
+    require(!choose_files({"Hall R.wav"}), says("one side"));
+    answer("Use both files of this pair?", @"Only This File");
+    require(name() == "Hall R.wav", says("Only This File"));
+    require(!choose_files({"Hall R.wav"}) &&
+                [shown.filesQuestion.buttons[0].keyEquivalent isEqualToString:@"\r"],
+            says("Use Both is Return's"));
+    answer("Use both files of this pair?", @"Use Both");
+    require(name() == "Hall (L + R).wav", says("Use Both"));
+    require(!choose_files({"Alone L.wav"}), says("one side alone"));
+    answer("Play one side on both channels?", @"Cancel");
+    require(name() == "Hall (L + R).wav", says("Cancel"));
+    require(!choose_files({"a.wav", "b.wav"}) &&
+                shown.filesQuestion.buttons[0].keyEquivalent.length == 0,
+            says("which is the left side has a default"));
+    answer("Which file is the left side?", @"b.wav");
+    const auto pair = c.report()->filter_path;
+    require(pair.ends_with("a.wav") && pair.find("b.wav") != std::string::npos,
+            says("b on the left: " + pair));
+    require(!choose_files({"a.wav", "b.wav", "Hall L.wav"}), says("three files"));
+    answer("Only one filter can be loaded at a time", @"OK");
+    require(c.report()->filter_path == pair, says("three files changed the filter"));
+
+    // A folder of rates: one filter, with nothing to step through.
+    const auto room = folder / "Living room";
+    std::filesystem::create_directories(room);
+    for (const int rate : {44100, 48000, 88200, 96000})
+        write_impulse_wav(room / ("Room " + std::to_string(rate / 1000) + "k.wav"), rate, 2,
+                          rate / 10);
+    require([shown finishChoosing:[shown startChoosing]
+                              URL:[NSURL fileURLWithPath:@(room.c_str()) isDirectory:YES]],
+            says("a folder of rates refused"));
+    [shown updateFilterMenu];
+    require(name() == "Living room" && note() == "Reloads when its files change." &&
+                text(shown.descriptionField.stringValue).find(", 1 of 4 rates") !=
+                    std::string::npos &&
+                ![steps isEnabledForSegment:0] && ![steps isEnabledForSegment:1] && !steps.hidden &&
+                !shown.nextItem.enabled &&
+                text([steps toolTipForSegment:1]).starts_with("This folder plays as one filter") &&
+                [menu itemWithTitle:@"Living room — vst3-window-imports"] != nil,
+            says("a folder of rates"));
+    [shown showWorkspace:2];
+    keep("-rates");
+    NSTableView* list = shown.listTable;
+    const auto cell = [&](NSInteger row, NSInteger column) {
+        return text([[list viewAtColumn:column row:row makeIfNecessary:YES] textField].stringValue);
+    };
+    [shown layoutSubtreeIfNeeded];
+    const NSRect last = [list rectOfRow:3], seen = list.enclosingScrollView.documentVisibleRect;
+    require(
+        !list.hiddenOrHasHiddenAncestor && list.numberOfRows == 4 && cell(1, 1) == "Room 48k.wav" &&
+            cell(1, 2) == "48000 Hz" && cell(1, 3) == "2 in, 2 out" && cell(1, 4) == "100.0 ms" &&
+            cell(1, 0) == "✓" && cell(0, 0).empty() && NSMaxY(last) <= NSMaxY(seen) + 1 &&
+            NSMaxX([list rectOfColumn:4]) <= NSMaxX(seen) + 1 &&
+            text(shown.listNoteField.stringValue).starts_with("✓ plays now. If the host"),
+        says("the table: " + std::to_string(list.numberOfRows) + " rows, " + cell(1, 1) + ", " +
+             cell(1, 2) + ", " + cell(1, 3) + ", " + cell(1, 4) + ", to " +
+             std::to_string(NSMaxX([list rectOfColumn:4])) + ", " + std::to_string(NSMaxY(last)) +
+             " of " + std::to_string(NSMaxX(seen)) + ", " + std::to_string(NSMaxY(seen))));
+
+    // A folder of several filters is refused, and can be stepped through.
+    const auto filters = folder / "Filters";
+    std::filesystem::create_directories(filters);
+    for (const char* file : {"Church.wav", "Hall.wav", "Plate.wav"})
+        write_impulse_wav(filters / file, 48000, 2, 4800);
+    require(![shown takeFiles:@[ @(filters.c_str()) ]] && !shown.filesQuestion,
+            says("several filters accepted"));
+    [shown layoutSubtreeIfNeeded];
+    NSButton* fix = shown.problemFixButton;
+    NSButton* other = shown.problemChooseButton;
+    const NSRect first = [fix convertRect:fix.bounds toView:shown],
+                 second = [other convertRect:other.bounds toView:shown];
+    require(text(shown.problemHeadlineField.stringValue) ==
+                    "Could not load the folder “Filters” as one filter." &&
+                name() == "Living room" && text(fix.title) == "Step Through Them" &&
+                !fix.hiddenOrHasHiddenAncestor && !other.hiddenOrHasHiddenAncestor &&
+                shown.exampleButton.hidden && NSMaxX(first) < NSMinX(second) &&
+                std::abs(NSMidY(first) - NSMidY(second)) < 1,
+            says("several filters"));
+    keep("-several");
+    [fix performClick:nil];
+    require(name() == "Church.wav" && note() == "1 of 3 in Filters" && shown.problemsArea.hidden &&
+                list.hiddenOrHasHiddenAncestor && [steps isEnabledForSegment:1],
+            says("Step Through Them"));
+    // The window closed under a question: nothing is loaded.
+    require(!choose_files({"Hall R.wav"}), says("one side, to close under"));
+    answer("Use both files of this pair?", nil);
+    require(c.report()->filter_name == "Church.wav", "imports: loaded by a window that closed");
+    [host close];
+    session.close();
+    std::filesystem::remove_all(folder);
+}
 } // namespace
 
 // `argv[1]`, when given, is where to keep the window's picture.
@@ -3015,6 +3236,8 @@ int main(int argc, char** argv) {
             file_versions(picture);
             step("aligned_copy");
             aligned_copy();
+            step("bringing_filters_in");
+            bringing_filters_in(picture);
             step("host_keys");
             host_keys();
             step("window_freed_with_the_view_in_it");

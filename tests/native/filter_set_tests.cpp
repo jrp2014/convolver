@@ -640,6 +640,8 @@ void choices(const fs::path& root) {
         same(c.title, title, "the question");
         require(has(c.text, part), "\"" + std::string(part) + "\" is not in: " + c.text);
         require(c.path.empty() && c.answers.size() == answers.size(), "answers to " + c.title);
+        // Neither file is the likely left side, so Return takes neither.
+        require(c.preset == (c.title != "Which file is the left side?"), "Return's answer");
         for (std::size_t i = 0; i < answers.size(); ++i) {
             same(c.answers[i].label, answers[i].first, "an answer");
             same(c.answers[i].path, answers[i].second, "what it loads");
@@ -739,6 +741,9 @@ void window(const fs::path& root) {
     Instance i;
     require(!view::step_controls(i.window()).enabled && !i.step(), "stepped from nothing");
     require(has(view::step_controls(i.window()).next_help, "Choose a filter first"), "why not");
+    same(view::step_controls(i.window()).reason, "choose a filter first", "why not, in a menu");
+    require(!view::host_layout({}) && view::host_layout(i.window()) == stereo,
+            "the host's settings, for a file chosen in the window");
     require(i.load(dir / "A.wav"), "the first file");
     shows(i, "A.wav", "");
     require(view::step_controls(i.window()).enabled && view::last_step(i.window()).empty(),
@@ -800,6 +805,11 @@ void window(const fs::path& root) {
         "the table of rates");
     require(!i.step() && has(c.step_refused, "This folder plays as one filter"),
             "stepped from a folder of rates: " + c.step_refused);
+    same(view::step_controls(c).reason,
+         "this folder plays as one filter, with a file for each sample rate", "why not, in a menu");
+    same(view::list_note(c),
+         "✓ plays now. If the host changes to another of these rates, its file plays instead.",
+         "under the table");
     same(view::watch_note(c.filter_path, c.filter_files, true), "Reloads when its files change.",
          "the note while watched");
     // Before the host's settings are known, none of them plays yet.
@@ -808,7 +818,7 @@ void window(const fs::path& root) {
     require(waiting.load(room), "the folder before the host starts");
     c = waiting.window();
     require(c.list.size() == 3 && std::ranges::none_of(c.list, &HostListRow::plays) &&
-                !has(view::filter_description(c), "1 of"),
+                !has(view::filter_description(c), "1 of") && view::list_note(c).empty(),
             "an entry plays before the host starts: " + view::filter_description(c));
 
     // A folder of several filters offers to step through them, and what plays
