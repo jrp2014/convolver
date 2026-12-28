@@ -101,6 +101,11 @@ class Element final : public IRawElementProviderSimple,
         if (!out)
             return E_INVALIDARG;
         VariantInit(out);
+        if (given_property && property == given_property) {
+            out->vt = VT_BSTR;
+            out->bstrVal = SysAllocString(given.c_str());
+            return S_OK;
+        }
         switch (property) {
         case UIA_ControlTypePropertyId:
             out->vt = VT_I4;
@@ -224,6 +229,8 @@ class Element final : public IRawElementProviderSimple,
         UiaDisconnectProvider(this);
         window_ = nullptr;
     }
+    int given_property = 0;
+    std::wstring given;
     bool connected() const noexcept {
         return window_ != nullptr;
     }
@@ -403,6 +410,13 @@ void ScreenReaders::menu_open(HWND control, bool open) {
 void ScreenReaders::focus_again(HWND control) {
     if (auto* own = element(control); own && GetFocus() == control)
         UiaRaiseAutomationEvent(own, UIA_AutomationFocusChangedEventId);
+}
+
+void ScreenReaders::give(HWND control, int property, const std::wstring& words) {
+    if (auto* own = static_cast<Element*>(element(control))) {
+        own->given_property = property;
+        own->given = words;
+    }
 }
 
 void ScreenReaders::raise(HWND control, const std::wstring& words, int kind, int processing) {

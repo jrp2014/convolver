@@ -257,12 +257,16 @@ int main(int argc, char** argv) {
         say("no menu, '" + utf8(w) + "': last phrase '" + utf8(last_phrase()) + "'");
     }
     // With the focus told again, how the words are raised: from the
-    // announcer or the button, how they are processed, and how long after.
+    // announcer or the button, how they are processed, and how long after;
+    // or given as a property of the button that Narrator reads as it takes
+    // the focus. `group`: which machine tries it.
     struct Try {
+        int group;
         const char* name;
         bool menu;
         bool from_button;
         int kind, processing, delay;
+        int property = 0;
     };
     const int other = NotificationKind_Other, done = NotificationKind_ActionCompleted;
     const int all = NotificationProcessing_ImportantAll,
@@ -270,19 +274,30 @@ int main(int argc, char** argv) {
               every = NotificationProcessing_All,
               wait = NotificationProcessing_CurrentThenMostRecent;
     const Try tries[] = {
-        {"no menu, latest, 300 ms after a focus", false, false, other, latest, 300},
-        {"no menu, all, 300 ms after a focus", false, false, other, all, 300},
-        {"latest, 1 s", true, false, other, latest, 1000},
-        {"latest, 2.5 s", true, false, other, latest, 2500},
-        {"important all, 0", true, false, other, all, 0},
-        {"important all, 500 ms", true, false, other, all, 500},
-        {"all, 500 ms", true, false, other, every, 500},
-        {"current then latest, 500 ms", true, false, other, wait, 500},
-        {"button, latest, 500 ms", true, true, other, latest, 500},
-        {"button, done, important all, 500 ms", true, true, done, all, 500},
-        {"done, all, 500 ms", true, false, done, every, 500},
+        {1, "latest, 1.5 s", true, false, other, latest, 1500},
+        {1, "latest, 2 s", true, false, other, latest, 2000},
+        {1, "important all, 1 s", true, false, other, all, 1000},
+        {1, "important all, 1.5 s", true, false, other, all, 1500},
+        {1, "important all, 2 s", true, false, other, all, 2000},
+        {1, "important all, 2.5 s", true, false, other, all, 2500},
+        {2, "current then latest, 500 ms", true, false, other, wait, 500},
+        {2, "current then latest, 1 s", true, false, other, wait, 1000},
+        {2, "all, 1 s", true, false, other, every, 1000},
+        {2, "button, latest, 500 ms", true, true, other, latest, 500},
+        {2, "button, done, important all, 500 ms", true, true, done, all, 500},
+        {2, "button, done, important all, 1 s", true, true, done, all, 1000},
+        {3, "help text", true, false, 0, 0, 0, UIA_HelpTextPropertyId},
+        {3, "full description", true, false, 0, 0, 0, UIA_FullDescriptionPropertyId},
+        {3, "item status", true, false, 0, 0, 0, UIA_ItemStatusPropertyId},
+        {3, "no menu, latest, 0 after a focus", false, false, other, latest, 0},
+        {3, "no menu, important all, 0 after a focus", false, false, other, all, 0},
+        {3, "help text again", true, false, 0, 0, 0, UIA_HelpTextPropertyId},
     };
+    const int group = argc > 2 ? std::atoi(argv[2]) : 1;
     for (const auto& t : tries) {
+        if (t.group != group)
+            continue;
+        const auto w = words(L"Data copied");
         SetForegroundWindow(window);
         SetFocus(diagnostics);
         pump_for(2000);
@@ -303,19 +318,27 @@ int main(int argc, char** argv) {
             RECT r;
             GetWindowRect(options, &r);
             readers.menu_open(options, true);
+            // Never left open, should the keys go to another window.
+            const UINT_PTR limit =
+                SetTimer(nullptr, 0, 6000, [](HWND, UINT, UINT_PTR, DWORD) { EndMenu(); });
             const int chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, r.left, r.bottom,
                                               0, window, nullptr);
             readers.menu_open(options, false);
+            KillTimer(nullptr, limit);
             DestroyMenu(menu);
+            if (t.property)
+                readers.give(options, t.property, w);
             say(std::string("menu closed, chosen ") + std::to_string(chosen));
             readers.focus_again(options);
             keys.join();
         }
         if (t.delay)
             pump_for(t.delay);
-        const auto w = words(L"Data copied");
-        readers.raise(t.from_button ? options : nullptr, w, t.kind, t.processing);
+        say("raising: " + std::string(t.name));
+        if (!t.property)
+            readers.raise(t.from_button ? options : nullptr, w, t.kind, t.processing);
         pump_for(4000);
+        readers.give(options, 0, {});
         say("RESULT " + std::string(t.name) + ", '" + utf8(w) + "': last phrase '" +
             utf8(last_phrase()) + "'");
     }

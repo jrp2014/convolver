@@ -55,6 +55,7 @@ class ScreenReaders {
     void menu_button(HWND control, const std::wstring& words);
     void menu_open(HWND control, bool open);
     void focus_again(HWND control);
+    void give(HWND control, int property, const std::wstring& words);
     void raise(HWND control, const std::wstring& words, int kind, int processing);
     // PLUG-102: `words` read at once, as VoiceOver does an announcement.
     // VST3-48: a UI Automation notification, which Narrator says whatever

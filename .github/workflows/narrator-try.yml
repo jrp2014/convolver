@@ -13,6 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-11-arm]
+        group: [1, 2, 3]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -34,7 +35,8 @@ jobs:
           Start-Sleep 12
           Get-Process | Where-Object ProcessName -match 'narrator' | Format-Table Id, SessionId, ProcessName
           query session
-          $p = Start-Process b\Release\narrator_try.exe -NoNewWindow -PassThru -RedirectStandardOutput out.txt
+          $try = @{ FilePath = 'b\Release\narrator_try.exe'; NoNewWindow = $true; PassThru = $true }
+          $p = Start-Process @try -ArgumentList capslock, ${{ matrix.group }} -RedirectStandardOutput out.txt
           if (-not $p.WaitForExit(240000)) { $p.Kill() }
           Get-Content -Encoding utf8 out.txt
           exit 0
