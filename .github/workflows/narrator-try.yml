@@ -1,0 +1,39 @@
+---
+# SPDX-License-Identifier: GPL-2.0-or-later
+# VST3-53, temporary: what Narrator says after a menu closes.
+name: Narrator try
+'on':
+  push:
+    branches: [claude/project-thread-g5mmkr]
+permissions:
+  contents: read
+jobs:
+  narrator:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: cmake -S tests/vst3/narrator_try -B b
+      - run: cmake --build b --config Release
+      - name: Narrator
+        shell: pwsh
+        run: |
+          [Environment]::OSVersion.VersionString
+          Get-ItemPropertyValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' UBR
+          $k = 'HKCU:\Software\Microsoft\Narrator'
+          New-Item -Force $k, "$k\NoRoam", "$k\QuickStart" | Out-Null
+          Set-ItemProperty "$k\QuickStart" SkipQuickStart 1 -Type DWord
+          Start-Process narrator.exe
+          Start-Sleep 12
+          Get-Process | Where-Object ProcessName -match 'narrator' | Format-Table Id, SessionId, ProcessName
+          query session
+          $p = Start-Process b\Release\narrator_try.exe -NoNewWindow -PassThru -RedirectStandardOutput out.txt
+          if (-not $p.WaitForExit(240000)) { $p.Kill() }
+          Get-Content -Encoding utf8 out.txt
+          exit 0
