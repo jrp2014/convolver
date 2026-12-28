@@ -775,9 +775,9 @@ def told(program, env, screen, scale):
         for number, (mark, tone, word, hue) in enumerate(
             (
                 (1, 1, 'Active', 'green'),
+                (3, 3, 'Mismatch', 'orange'),
                 (2, 2, 'Load failed', 'red'),
                 (4, 3, 'Silent', 'orange'),
-                (3, 3, 'Mismatch', 'orange'),
                 (3, 0, 'Status', ''),
                 (5, 0, 'Status', ''),
                 (6, 0, 'Status', ''),
