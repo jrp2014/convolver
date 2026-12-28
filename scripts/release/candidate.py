@@ -193,6 +193,7 @@ def configured(archive, identifier, work, cmake, jobs=None):
         backend=candidate['backend'],
         formats=formats,
         jobs=jobs,
+        target=macos_target(source),
     )
     build_dir = work / 'build'
     configure = configure_command(cmake, source, build_dir, sdk, prefix, deps, policy, candidate)

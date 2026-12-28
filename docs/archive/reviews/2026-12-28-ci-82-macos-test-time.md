@@ -31,9 +31,11 @@ lines, and a failure prints its sequence, which can be run again.
 
 ## Starting a sanitized program
 
-The rest is mostly the command-line tests of the two sanitizer builds, FFTW
-and Accelerate, which start a program for each case: `native.cli` starts
-392. On the same runner:
+The largest remaining cost is the command-line tests of the native job's two
+sanitizer builds, FFTW and Accelerate, which start a program for each case:
+`native.cli` starts 392. In one run on `main`, `native.cli` took 48 seconds
+with FFTW and sanitizers and `compatibility.corpus` 43, against about 5 and 3
+in the Release builds. On the same runner as above:
 
 | Program | Median start |
 | --- | ---: |

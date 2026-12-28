@@ -67,7 +67,10 @@ it then (CI-27, from jrp's review of `f2dc691`). Each VST3 and Audio Unit
 test, `release.stage` and `native.host.exit` have a folder of their own for it,
 `test-logs/<test>/convolver-tests.log` in the folder of the build that adds
 the test (`plugins/vst3/`, for example), set by `convolver_test_logs()` in
-the top-level `CMakeLists.txt`, because the
+the top-level `CMakeLists.txt`, except that `vst3.lifecycle` and
+`au.lifecycle` write no log file outside Windows
+([lifecycle sequences](plugin-testing.md#lifecycle-sequences-plug-7), CI-82).
+The folders are separate because the
 plug-ins keep the recent filters beside the log `CONVOLVER_LOG` names: tests that shared a folder
 shared that list, and `vst3.editor`, which counts it, failed when another
 test added a filter meanwhile (`vst3.adapter` and `vst3.preset` load
