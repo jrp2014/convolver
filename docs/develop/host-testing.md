@@ -489,6 +489,8 @@ you nothing, asks macOS for no permission, installs nothing, and takes
 under ten minutes. REAPER opens and closes by itself, then a window of the
 trial's own, which floats above the others for about a minute and takes
 no keys: leave it where it is, and carry on with other work if you like.
+Run it from an ordinary Terminal window, not a full-screen one, over
+which that window may not show.
 It plays three seconds of quiet clicks through the Mac's sound output.
 Quit REAPER first, and any other program that has Convolver open, then,
 with COMMIT the commit the tools come from:
@@ -556,7 +558,8 @@ What it leaves alone:
   had found, and runs no further part in it; the parts in the other still
   run. Interrupted (Control-C once, or the Terminal window closed), it
   stops the hosts it started and puts back what it keeps, the lists and
-  the sample rates, before it reports anything.
+  the sample rates, before it reports anything, and no second interrupt
+  cuts that short.
 - **The ZIP.** `trial-results.zip` in that folder holds only files the
   script names: the transcript, `trial-results.tsv`, REAPER's projects and
   output, the hosts' output, the Convolver log's new lines, and the

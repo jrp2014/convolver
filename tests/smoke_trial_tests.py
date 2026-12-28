@@ -207,7 +207,7 @@ FAKE_WINDOW_TOOL = textwrap.dedent(
         rate = os.environ['FAKE_COUNTER'] + '.rate'
         was = open(rate).read() if os.path.exists(rate) else '44100'
         if command == 'sound':
-            print(f'output\\t73\\t{was}\\tSpeakers\\t44100,48000,96000')
+            print(f'output\\t73\\t{was}\\tSpeakers\\t' + os.environ.get('FAKE_RATES', '44100,48000,96000'))
         else:
             open(rate, 'w').write(sys.argv[3])
             print(f'device {sys.argv[2]}: was {was} Hz, now {sys.argv[3]} Hz (status 0)')
@@ -878,6 +878,13 @@ class Run(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(results['sound.restored'], ('info', 'no rate had changed'))
         self.assertFalse(pathlib.Path(os.environ['FAKE_COUNTER'] + '.rate').exists())
+        self.assertNotIn('sound.no-48000', results)
+
+    def test_an_output_that_does_not_offer_48_khz_is_said(self):
+        with mock.patch.dict(os.environ, {'FAKE_RATES': '44100,88200'}):
+            _, results = self.run_trial('--skip-reaper', *self.mac_tools()[:2])
+        self.assertEqual(results['sound.no-48000'][0], 'info')
+        self.assertIn('"Speakers" offers 44100, 88200 Hz, not 48000', results['sound.no-48000'][1])
 
     def test_the_host_part_alone(self):
         folder = self.base / 'host-only'

@@ -177,39 +177,40 @@ static void describe(id element, int depth, NSMutableArray<NSString*>* lines) {
 
 // -- keys, through the application's own queue --------------------------
 
-// The key as the application takes it from its queue and sends it on, or
-// (gKeysToResponder) handed straight to the control that has the keys.
+// The key as the application takes it from its queue, which makes it the
+// application's current event (Convolver's Escape looks at that), and then
+// sends it on: to the window, whose control with the keys takes it, or
+// (gKeysToResponder) straight to that control, as a plug-in's host hands a
+// key on. Either way it stays in this program.
 static BOOL send_key(NSEventType type, NSString* characters, unsigned short code) {
-    NSEvent* made = [NSEvent keyEventWithType:type
-                                     location:NSZeroPoint
-                                modifierFlags:0
-                                    timestamp:NSProcessInfo.processInfo.systemUptime
-                                 windowNumber:gWindow.windowNumber
-                                      context:nil
-                                   characters:characters
-                  charactersIgnoringModifiers:characters
-                                    isARepeat:NO
-                                      keyCode:code];
-    if (gKeysToResponder) {
-        NSResponder* holder = gWindow.firstResponder;
-        if (!holder || !made)
-            return NO;
-        if (type == NSEventTypeKeyDown)
-            [holder keyDown:made];
-        else
-            [holder keyUp:made];
-        return YES;
-    }
-    [NSApp postEvent:made atStart:YES];
+    [NSApp postEvent:[NSEvent keyEventWithType:type
+                                      location:NSZeroPoint
+                                 modifierFlags:0
+                                     timestamp:NSProcessInfo.processInfo.systemUptime
+                                  windowNumber:gWindow.windowNumber
+                                       context:nil
+                                    characters:characters
+                   charactersIgnoringModifiers:characters
+                                     isARepeat:NO
+                                       keyCode:code]
+             atStart:YES];
     NSEvent* event = [NSApp nextEventMatchingMask:NSEventMaskKeyDown | NSEventMaskKeyUp
                                         untilDate:NSDate.distantPast
                                            inMode:NSDefaultRunLoopMode
                                           dequeue:YES];
     if (!event)
         return NO;
-    // To the window, whose control with the keys takes it, also while
-    // another program is the one in front.
-    [gWindow sendEvent:event];
+    if (!gKeysToResponder) {
+        [gWindow sendEvent:event];
+        return YES;
+    }
+    NSResponder* holder = gWindow.firstResponder;
+    if (!holder)
+        return NO;
+    if (type == NSEventTypeKeyDown)
+        [holder keyDown:event];
+    else
+        [holder keyUp:event];
     return YES;
 }
 
@@ -628,8 +629,10 @@ int main(int argc, const char** argv) {
                                            });
                                          }];
                                        }];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), dispatch_get_main_queue(),
-                       ^{
+        // Its time, and the end of its commands below, end it from another
+        // thread than the window's, so that it goes also when that one is stuck.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)),
+                       dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
                          say([NSString stringWithFormat:@"trial_host: its %.0f seconds are up", seconds]);
                          leave(0);
                        });
@@ -639,12 +642,8 @@ int main(int argc, const char** argv) {
         NSFileHandle.fileHandleWithStandardInput.readabilityHandler = ^(NSFileHandle* input) {
           NSData* data = input.availableData;
           if (data.length == 0) {
-              input.readabilityHandler = nil;
-              dispatch_async(dispatch_get_main_queue(), ^{
-                say(@"trial_host: its commands ended");
-                leave(0);
-              });
-              return;
+              say(@"trial_host: its commands ended");
+              leave(0);
           }
           [pending appendData:data];
           for (;;) {

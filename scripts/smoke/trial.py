@@ -129,6 +129,22 @@ def convolver_log():
     return Path(given) if given else reaper_check.LOG
 
 
+@contextlib.contextmanager
+def undisturbed():
+    """Control-C, a closing terminal and a request to end are ignored
+    meanwhile, by this program and by the ones it starts."""
+    names = [getattr(signal, name) for name in ('SIGINT', 'SIGTERM', 'SIGHUP') if hasattr(signal, name)]
+    before = {}
+    with contextlib.suppress(ValueError):  # Not the main thread: nothing to set.
+        for number in names:
+            before[number] = signal.signal(number, signal.SIG_IGN)
+    try:
+        yield
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
+
+
 def say(text):
     """A line for the person. Control-C or a closed Terminal window ends
     whatever reads this program's output before the run has put things back,
@@ -236,6 +252,7 @@ class KeptSound:
 
     def __init__(self, tool):
         self.tool = tool
+        self.offered = {}
         self.before = self.read()
 
     def read(self):
@@ -247,10 +264,19 @@ class KeptSound:
                 fields = line.split('\t')
                 if len(fields) >= 4:
                     devices[fields[1]] = (fields[0], fields[2], fields[3])
+                    self.offered[fields[1]] = fields[4].split(',') if len(fields) > 4 and fields[4] else []
         return devices
 
     def said(self):
         return '; '.join(f'{role} "{name}" at {rate} Hz' for role, rate, name in self.before.values()) or 'not read'
+
+    def without(self, rate):
+        """The output devices that say which rates they offer and do not offer `rate`."""
+        return [
+            f'"{name}" offers {", ".join(self.offered[device])} Hz'
+            for device, (role, _, name) in self.before.items()
+            if role == 'output' and self.offered.get(device) and str(rate) not in self.offered[device]
+        ]
 
     def restore(self):
         """Puts back each rate that changed: (what was put back, what could not be)."""
@@ -637,7 +663,7 @@ class OwnHost:
             lines, refusal = self.once(command, *arguments)
             if refusal is None:
                 return lines
-            if 'not in sight' not in refusal:
+            if not refusal.startswith(f'{command}: not in sight'):
                 raise RefusedError(refusal)
             if time.monotonic() >= end:
                 raise OutOfSightError(refusal)
@@ -1351,6 +1377,14 @@ class Trial:
         sound = KeptSound(self.window_tool)
         if self.window_tool:
             self.results.add('sound.before', 'info', sound.said())
+            for device in sound.without(48000):
+                # REAPER then runs at another rate, and the 48 kHz filters wait for theirs.
+                self.results.add(
+                    'sound.no-48000',
+                    'info',
+                    f'{device}, not 48000: what REAPER plays (not what it renders) may then run at '
+                    'another rate, and the checks of Status in REAPER read "waiting"',
+                )
         try:
             if self.reaper:
                 self.part('reaper', self.in_reaper)
@@ -1364,11 +1398,13 @@ class Trial:
         finally:
             # The hosts this started are stopped by now: Convolver's own files and the sound
             # devices' rates as they were, also when interrupted.
-            # Both are put back before either is reported: nothing may come between.
-            try:
-                changed, failed = kept.restore()
-            finally:
-                rates, rates_failed = sound.restore()
+            # Both are put back before either is reported, and a Control-C that comes only
+            # now does not cut the putting back short: nothing may come between.
+            with undisturbed():
+                try:
+                    changed, failed = kept.restore()
+                finally:
+                    rates, rates_failed = sound.restore()
             if failed:
                 self.results.add('settings.restored', 'fail', f"could not put back Convolver's own lists: {failed}")
             else:

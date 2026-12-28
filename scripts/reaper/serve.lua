@@ -94,12 +94,15 @@ function commands.new(rate)
   reaper.GetSetProjectInfo(project, "PROJECT_SRATE", tonumber(rate), true)
   reaper.GetSetProjectInfo(project, "PROJECT_SRATE_USE", 1, true)
   -- REAPER runs effects at the sound device's rate until it next opens the
-  -- device, and a rate set by a script does not always make it do so (seen
-  -- on a Mac whose device was at 96 kHz): closed and opened here, as
-  -- Project Settings does, so that the project's rate is in use from now on.
+  -- device, and a rate set by a script does not always make it do so:
+  -- closed and opened here, as Project Settings does, so that the project's
+  -- rate is in use from now on. Not on a Mac, where the trial's settings
+  -- have REAPER ask the device for that rate from the start, and where
+  -- opening a person's sound output again could end in a question.
   local before = device_info("SRATE")
   local opened_again = "no"
-  if tonumber(before) and tonumber(before) ~= tonumber(rate) and reaper.Audio_Quit and reaper.Audio_Init then
+  local mac = reaper.GetOS():match("^OSX") or reaper.GetOS():match("^macOS")
+  if not mac and tonumber(before) and tonumber(before) ~= tonumber(rate) and reaper.Audio_Quit and reaper.Audio_Init then
     reaper.Audio_Quit()
     reaper.Audio_Init()
     opened_again = "yes"

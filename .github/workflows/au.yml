@@ -162,6 +162,19 @@ jobs:
             bash "$D/smoke_trial.sh" "$GITHUB_SHA" "$RUNNER_TEMP/trial" ||
             echo "the command ended with status $?"
           "$RUNNER_TEMP/trusted"
+          echo "== the Gain box with keys handed straight to it (the trial's second way)"
+          {
+            sleep 8
+            printf '1\tkeys\tresponder\n2\tfocus\tGain (dB)\n3\ttype\t-7\n4\tkey\treturn\n'
+            sleep 1
+            printf '5\tvalue\tGain (dB)\n6\tfocus\tGain (dB)\n7\ttype\t-2\n'
+            sleep 1
+            printf '8\tvalue\tGain (dB)\n9\tkey\tescape\n'
+            sleep 1
+            printf '10\tvalue\tGain (dB)\n11\tparameters\n'
+            sleep 1
+          } | "$RUNNER_TEMP/trial/tools/trial_host" aufx,Conv,CONV --seconds 60 ||
+            echo "the host ended with status $?"
           if [ ! -f "$RUNNER_TEMP/trial/results/trial-results.tsv" ]; then
             echo "== the tools did not compile: the REAPER part alone"
             CONVOLVER_TRIAL=script-only bash "$D/smoke_trial.sh" "$GITHUB_SHA" "$RUNNER_TEMP/script-only" ||
