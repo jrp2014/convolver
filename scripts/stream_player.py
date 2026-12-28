@@ -56,7 +56,8 @@ table{width:100%;text-align:center}th{font-weight:normal;font-size:.85em}td inpu
 <p id="message" role="status"></p><output id="state" aria-live="off"></output>
 <script>
 const el=id=>document.getElementById(id), key=location.hash.slice(1);
-let shown=-1, mine=-1, removal=-1, playing='A', busy=false, names=[];
+// known: the newest revision whose settings, all of them, are in the controls.
+let known=-1, removal=-1, playing='A', busy=false, names=[];
 async function command(data){
  const r=await fetch('/control',{method:'POST',
  headers:{'Content-Type':'application/json','X-Control':key},body:JSON.stringify(data)});
@@ -99,18 +100,19 @@ async function refresh(){
  busy=true;
  try{
   const s=await command({status:true});
-  if(shown<0){names=s.files;names.forEach((name,i)=>el('load').add(new Option(name,i)))}
+  // Read before this page's own change was queued: the next one says more.
+  if(!s.pending && s.revision<known)return;
+  if(known<0){names=s.files;names.forEach((name,i)=>el('load').add(new Option(name,i)))}
   // Apply sends every control, so a page left open must not bring back what
   // another one has changed since.
-  if(!s.pending && s.revision!==shown && s.revision!==mine){
-   if(shown>=0)el('message').textContent='Changed from another page: these are the settings in force';
+  if(!s.pending && s.revision>known){
+   if(known>=0)el('message').textContent='Changed from another page: these are the settings in force';
    el('outputs').replaceChildren();
    s.outputs.forEach((o,i)=>addOutput(o,i,s.soloed.includes(i)));el('never').checked=s.never_unfiltered;
-   el('gain').value=s.gain_db;el('mix').value=s.mix*100;el('bypass').checked=s.bypass;el('mode').value=s.gain_mode;
+   el('gain').value=s.gain_db;el('mix').value=s.mix*100;el('bypass').checked=s.bypass;el('mode').value=s.gain_mode;known=s.revision;
   }
   // The filter kept takes over the level it was compared at, in Gain.
-  if(!s.pending && s.revision!==shown && s.revision===removal){el('gain').value=s.gain_db;el('mode').value=s.gain_mode}
-  if(!s.pending)shown=s.revision;
+  if(!s.pending && s.revision===removal){el('gain').value=s.gain_db;el('mode').value=s.gain_mode;removal=-1}
   el('apply').disabled=s.pending;showPair(s);
   if(!s.pending && el('message').textContent==='Queued revision '+s.revision)
    el('message').textContent='Applied revision '+s.revision;
@@ -123,9 +125,13 @@ async function refresh(){
  }catch(e){el('message').textContent=e.message;el('apply').disabled=true}
  finally{busy=false}
 }
+// With the revision this page knows, so that the player refuses it when another
+// page or client has changed something that is not shown here yet. Accepted, it
+// is the one change since. Apply waits for a status that includes it.
 async function now(data){
- try{const s=await command(data);mine=s.queued;if(data.remove)removal=mine;if('load' in data)el('load').value='';
-  el('message').textContent='Queued revision '+mine}
+ try{const s=await command({...data,revision:known});known=s.queued;el('apply').disabled=true;
+  if(data.remove)removal=known;if('load' in data)el('load').value='';
+  el('message').textContent='Queued revision '+known}
  catch(e){el('message').textContent=e.message}
  await refresh();
 }
