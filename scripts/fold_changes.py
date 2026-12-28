@@ -7,6 +7,10 @@ the form) instead of editing the top of CHANGELOG.md, TODO.md's done list or
 docs/project/decisions.md, so that two pull requests never edit the same
 lines. Folding moves every fragment's entries into those three pages and
 deletes the fragments (DOC-20, docs/develop/workflow.md#change-fragments).
+A pull request leaves TODO.md's open items alone as well (DOC-113): folding
+a finished item's line takes its open item out of TODO.md, and says which
+mentions of it, and which items a fragment only advanced, are left to bring
+up to date by hand.
 
     python3 scripts/fold_changes.py --check   # validate only (pre-commit)
     python3 scripts/fold_changes.py           # fold, then delete the fragments
@@ -38,12 +42,13 @@ NEWEST_FIRST_DECISIONS = {'Releases'}
 # to docs/archive/todo/; new lines go at the top of the list after it.
 DONE_LIST_LEAD = 'Items finished since then are listed here'
 
-DONE_LINE = re.compile(r'^- \[[xX]\] \*\*[A-Z][A-Z0-9]*-\d+ — ')
+DONE_LINE = re.compile(r'^- \[[xX]\] \*\*([A-Z][A-Z0-9]*-\d+) — ')
+OPEN_LINE = re.compile(r'^- \[ \] \*\*([A-Z][A-Z0-9]*-\d+) — ')
 # Any TODO item line, ticked or not: allowed only under Done.
 TODO_LINE = re.compile(r'^- \[[ xX]\] \*\*[A-Z][A-Z0-9]*-\d+ — ')
 INLINE_LINK = re.compile(r'(\]\()(\s*<?)([^\s()<>]+)')
 CODE_SPAN = re.compile(r'(`+).*?\1')
-FRAGMENT_NAME = re.compile(r'^[A-Z][A-Z0-9]*-\d+(?:-[a-z0-9]+)*\.md$')
+FRAGMENT_NAME = re.compile(r'^([A-Z][A-Z0-9]*-\d+)(?:-[a-z0-9]+)*\.md$')
 
 
 class FragmentError(ValueError):
@@ -224,6 +229,57 @@ def fold_done(lines, entries):
     insert_top(lines, start, done[1], entries)
 
 
+def open_part(lines):
+    """Where TODO's open items end: the line of its "## Done" heading."""
+    done = section_bounds(lines, 'Done', 2)
+    return done[0] - 1 if done else len(lines)
+
+
+def remove_open_item(lines, identifier):
+    """Take a finished item's open entry, with its continuation lines, out of
+    TODO.md. Pull requests no longer do this themselves (DOC-113), so that
+    they never edit the same lines of TODO.md. True when one was removed."""
+    end = open_part(lines)
+    for index in range(end):
+        match = OPEN_LINE.match(lines[index])
+        if not match or match.group(1) != identifier:
+            continue
+        stop = index + 1
+        while stop < end and lines[stop].startswith('  ') and lines[stop].strip():
+            stop += 1
+        del lines[index:stop]
+        # The last item of a list leaves two blank lines behind: keep one.
+        if 0 < index < len(lines) and not lines[index].strip() and not lines[index - 1].strip():
+            del lines[index]
+        return True
+    return False
+
+
+def mentions(lines, identifier):
+    """Line numbers of TODO's open part that still name the item."""
+    named = re.compile(rf'(?<![A-Za-z0-9_-]){re.escape(identifier)}(?![0-9])')
+    return [index + 1 for index in range(open_part(lines)) if named.search(lines[index])]
+
+
+def by_hand(todo, finished, advanced):
+    """What folding leaves for a person: mentions of the items it took out
+    (rows of the execution priorities, other items' text), and the open items
+    that a fragment advanced without finishing."""
+    notes = [
+        f'{TODO}:{number} still names {identifier}, which is finished: rewrite or remove the mention'
+        for identifier in finished
+        for number in mentions(todo, identifier)
+    ]
+    still_open = {match.group(1) for line in todo[: open_part(todo)] if (match := OPEN_LINE.match(line))}
+    notes += [
+        f'{FRAGMENTS}/{name} advanced {identifier}, which stays open: '
+        f'check that its Remains in {TODO} says what is left'
+        for name, identifier in advanced
+        if identifier in still_open and identifier not in finished
+    ]
+    return notes
+
+
 def fold_decision(lines, section, entries):
     bounds = section_bounds(lines, section, 2)
     if bounds is None:
@@ -293,9 +349,11 @@ def shallow(root):
 
 
 def fold(root):
+    """Fold every fragment. Returns the fragments folded and the notes on
+    what is left to edit by hand."""
     parsed = check(root)
     if not parsed:
-        return []
+        return [], []
     if shallow(root):
         raise FragmentError(
             'this is a shallow clone, which cannot tell when older fragments reached main, so entries '
@@ -306,11 +364,17 @@ def fold(root):
     pages = {name: read_page(root, name) for name in (CHANGELOG, TODO, DECISIONS)}
     # Oldest first: newest-first lists insert at the top, so the newest ends up
     # there; oldest-first decision sections append.
-    for _, sections in parsed:
+    finished, advanced = [], []
+    for path, sections in parsed:
+        advanced.append((path.name, FRAGMENT_NAME.match(path.name).group(1)))
         for section, entries in sections:
             if section in GROUPS:
                 fold_changelog(pages[CHANGELOG], section, rewrite_links(entries, CHANGELOG))
             elif section == DONE:
+                for entry in entries:
+                    done = DONE_LINE.match(entry)
+                    if done and remove_open_item(pages[TODO], done.group(1)):
+                        finished.append(done.group(1))
                 fold_done(pages[TODO], rewrite_links(entries, TODO))
             else:
                 target = section[len(DECISION_PREFIX) :]
@@ -319,7 +383,7 @@ def fold(root):
         (root / name).write_text('\n'.join(lines) + '\n', encoding='utf-8')
     for path, _ in parsed:
         path.unlink()
-    return [path for path, _ in parsed]
+    return [path for path, _ in parsed], by_hand(pages[TODO], finished, advanced)
 
 
 def main():
@@ -333,7 +397,7 @@ def main():
             count = len(check(root))
             print(f'{count} change fragment(s) are well formed')
             return 0
-        folded = fold(root)
+        folded, notes = fold(root)
     except FragmentError as error:
         print(f'Change fragments: {error}. See {FRAGMENTS}/README.md', file=sys.stderr)
         return 1
@@ -343,6 +407,10 @@ def main():
     for path in folded:
         print(f'Folded and deleted {FRAGMENTS}/{path.name}')
     print(f'Folded {len(folded)} fragment(s) into {CHANGELOG}, {TODO} and {DECISIONS}; review and commit the result')
+    if notes:
+        print('Left to edit by hand before committing:')
+        for note in notes:
+            print(f'  {note}')
     return 0
 
 
