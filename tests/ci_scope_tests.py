@@ -1049,7 +1049,6 @@ class Workflows(unittest.TestCase):
 # the weekly run and manual runs still do.
 FORMAT_REFERENCES = {
     'vst3': {
-        '.github/workflows/scratch-windows-focus.yml': 'temporary, removed again before review',
         'CMakeLists.txt': 'adds plugins/vst3 only with CONVOLVER_BUILD_VST3',
         'CMakePresets.json': 'local presets; CI uses only core-only (checked below)',
         'cmake/ConvolverDebugSymbols.cmake': 'a comment',

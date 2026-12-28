@@ -4920,20 +4920,6 @@ int main(int argc, char** argv) {
     };
     try {
         convolver::test::isolate_editor_preferences("vst3.editor");
-        char rounds[16] = {};
-        if (GetEnvironmentVariableA("SCRATCH_PLOT_OPTIONS", rounds, sizeof rounds)) {
-            for (int i = 0; i < std::atoi(rounds); ++i) {
-                try {
-                    plot_options(picture);
-                    std::cout << "round " << i << ": passed\n";
-                } catch (const std::exception& e) {
-                    std::string said = e.what();
-                    std::replace(said.begin(), said.end(), '\n', ' ');
-                    std::cout << "round " << i << ": failed " << said << '\n';
-                }
-            }
-            return 0;
-        }
         step("slow_listener", slow_listener);
         step("window", [&] { window(picture); });
         step("first_view", [&] { first_view(picture); });

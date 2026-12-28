@@ -132,6 +132,12 @@ These still apply to new work:
 - A check that joins several conditions in one message cannot say which
   failed when it fails once on a busy runner: check each apart, and name
   the record that broke it (TEST-12, `native.load_timing_harness`).
+- A Windows desktop has one keyboard focus, so a test that checks it must
+  not run beside a program that opens a window: pluginval's took it from
+  `vst3.editor` as a menu closed (TEST-34). Give both the CTest
+  `RESOURCE_LOCK` named `keyboard_focus`, as `plugins/vst3/CMakeLists.txt`
+  does. The Plot options step of `vst3.editor` names the active window's
+  program when it finds the focus gone.
 - A Python script that must end on a signal cannot rely on it to wake a wait
   without a limit: Python acts on a signal only when its main thread runs
   again, and the signal can go to another thread or come just before the
