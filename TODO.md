@@ -46,7 +46,23 @@ The items are grouped into changes that can be taken together, by the code
 and tests they share, and by what they wait for (jrp, 28 December 2026,
 DOC-112, checked against `main` at `4bca515`, 1.5.6). A group is one pull
 request unless its row says otherwise. Before starting one, search the open
-pull requests for its IDs: that is where work in progress shows.
+pull requests and `changes/` for its IDs: that is where work in progress
+and work just finished show, since pull requests no longer edit this page
+and a daily [fold](docs/develop/workflow.md#change-fragments) brings it up to
+date (DOC-113).
+
+**To Sunday 3 January 2027** (jrp, 28 December 2026, DOC-113): everything
+below that needs no outside person is attempted this week. The groups that
+share the macOS and Windows windows no longer wait for each other's merge:
+they are built in their order on one branch and reach jrp as
+[one pull request a day](docs/develop/workflow.md#full-ci-runs), and window
+work from the decisions joins the same queue. jrp answers the
+[decision groups](#decisions-that-start-the-next-groups) in one sitting and
+merges in rounds. A group whose design he has not agreed by the evening of
+Thursday 31 December, or whose build is not in review by the evening of
+Friday 1 January, moves to the following week. One release follows at the
+weekend, and its smoke test shares jrp's sittings with the
+[checks by a person](#checks-by-a-person).
 
 ### Groups that can be built unattended
 
