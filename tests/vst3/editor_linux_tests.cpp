@@ -3269,6 +3269,37 @@ void says() {
     said.next(&*report, false);
     require(said.words().ends_with(" Cause: It is not sound. or not a file."),
             "a problem's lines as sentences: " + said.words());
+    // What a load did to the speakers keeps its room at the end: a cause
+    // is said when it fits before it, to the byte, and left out when it is
+    // one byte longer.
+    const auto ends_with_muted = [&](const std::string& cause, const std::string& out) {
+        report->cause = cause;
+        report->outputs_note = "Out " + out + " is no longer muted.";
+        said.next(&*report, false);
+        return said.words().ends_with(" Warning: " + report->outputs_note);
+    };
+    require(ends_with_muted({}, "4"), "a load's problem and what it did, with no cause");
+    const std::size_t fits =
+        convolver::window::most_name - said.words().size() - std::string(" Cause: .").size();
+    require(ends_with_muted(std::string(fits, 'x'), "5") &&
+                said.words().size() == convolver::window::most_name &&
+                said.words().find(" Cause: xxx") != std::string::npos,
+            "a cause that fits before what the load did: " + said.words().substr(0, 600));
+    require(ends_with_muted(std::string(fits + 1, 'x'), "6") &&
+                said.words().find(" Cause: ") == std::string::npos,
+            "a cause one byte too long before what the load did: " + said.words().substr(0, 600));
+    // A problem with a note of its own, to which the window adds what the
+    // load did to the speakers: that is said once, in closing.
+    report->refusal_advice.clear();
+    report->problem = "the filter's speaker labels differ from the host's output bus";
+    report->cause.clear();
+    report->note = "The filter plays as loaded either way.";
+    report->outputs_note = "Out 7 is no longer muted.";
+    said.next(&*report, false);
+    require(said.words().ends_with("The filter plays as loaded either way. Warning: Out 7 is no "
+                                   "longer muted.") &&
+                said.words().find("Out 7") == said.words().rfind("Out 7"),
+            "a problem's own note and what a load did: " + said.words());
 }
 
 // Run one at a time, after the others.

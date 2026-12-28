@@ -26,9 +26,13 @@
   Ubuntu 26.04 desktop on 27 December 2026 (GNOME on Wayland, Orca 50,
   GTK 4.22, GCC 16.2, Ardour 9.0 and REAPER 7.86). `window::Said` adds the
   lines under a problem's headline, each as a sentence, as far as they fit
-  the 1024 bytes the summary gives what is said; `says` in `vst3.editor`
-  has the whole refusal, a text of several lines and a cause too long to
-  say, and the Orca journeys require the whole refusal in one go.
+  the 1024 bytes the summary gives what is said. What a load did to the
+  speakers closes the text as before, keeps its room there and is said
+  once, also where the window shows it under the problem's own note.
+  `says` in `vst3.editor` has the whole refusal, a text of several lines,
+  a cause that fits to the byte and one a byte too long, and a problem
+  with a note of its own; the Orca journeys require the whole refusal in
+  one go.
 - VST3-13: the GTK warning came here, with GTK 4.22, whenever the window
   was given less width than its controls need (560 by 420 pixels at a scale
   of 2, 300 by 420 at a scale of 1), and with the change at none of the
@@ -38,7 +42,8 @@
   in REAPER. The window journey gives the GTK 4 program a third of its
   least width and reads what GTK wrote of sizes from the errors of the host
   and its window programs (`Host.complaints()`). GTK 4.14 writes nothing in
-  that case, so the step tells with GTK 4.22 (the `ubuntu-26.04` job). The check
+  that case, so the step tells with GTK 4.22 (the `Linux window prototype` job,
+  whose machine has it today). The check
   it replaces, for a box given a negative size, read the host's lines,
   where the programs' errors have not gone since they were given a file of
   their own: it could not fail.

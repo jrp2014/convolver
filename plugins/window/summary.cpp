@@ -258,6 +258,10 @@ void Said::next(const HostReport* report, std::optional<bool> load) {
         words += ": ";
         words += text;
     };
+    // What a load did to the speakers closes the text when it is new, and
+    // its room is kept: the lines under a headline take what is left.
+    const std::string closing =
+        noted ? std::string(view::kind_word(view::TopKind::warning)) + ": " + note : std::string();
     if (top && !notice && top->kind != view::TopKind::notice &&
         (load || view::message_announced(before, *top, opened))) {
         add(top->kind, top->headline);
@@ -266,25 +270,32 @@ void Said::next(const HostReport* report, std::optional<bool> load) {
         // refused has to go and find out what plays now, why, and what to
         // do. A line too long for what is left of the text's room
         // (`most_name`) is left out with all that follow it: a text cut
-        // off in the middle of a path says less than none. What a load
-        // did to the speakers is said by itself, below.
+        // off in the middle of a path says less than none. The note is the
+        // problem's own: the window adds what a load did to the speakers
+        // to it (outputs_message()), which is said by itself, in closing.
+        const auto own = view::top_message(content);
+        const std::string none;
         const std::pair<const char*, const std::string*> lines[] = {{"", &top->plays},
                                                                     {"", &top->reason},
                                                                     {fix_label, &top->fix},
                                                                     {cause_label, &top->cause},
-                                                                    {"", &top->note}};
+                                                                    {"", own ? &own->note : &none}};
+        const std::size_t room = most_name - std::min(most_name, closing.size() + 1);
         for (const auto& [label, line] : lines) {
-            if (line->empty() || *line == note)
+            if (line->empty())
                 continue;
             const std::string sentence = as_sentences(label + *line);
-            if (words.size() + 1 + sentence.size() > most_name)
+            if (words.size() + 1 + sentence.size() > room)
                 break;
             words += ' ';
             words += sentence;
         }
     }
-    if (noted)
-        add(view::TopKind::warning, note);
+    if (!closing.empty()) {
+        if (!words.empty())
+            words += ' ';
+        words += closing;
+    }
     if (words.empty())
         return;
     words_ = std::move(words);

@@ -965,9 +965,9 @@ void build(Face& face) {
     // single pixel during a resize, half the width at 200% as REAPER 7.86
     // opens the window (seen in its first second), or a host that does not
     // grant the size asked for. The controls then keep their least size
-    // and the window shows what fits of them; laid out in less, they
-    // overlap and GTK writes a warning for every pass ("Trying to measure
-    // GtkGrid … for width of 258, but it needs at least 286", GTK 4.22).
+    // and the window shows what fits of them; for controls laid out in
+    // less, GTK writes a warning at every pass ("Trying to measure GtkGrid
+    // … for width of 258, but it needs at least 286", GTK 4.22).
     face.controls = column;
     GtkWidget* shows = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(shows), GTK_POLICY_EXTERNAL,

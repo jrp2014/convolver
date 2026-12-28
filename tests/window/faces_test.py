@@ -2467,11 +2467,12 @@ def check(args, env, scratch, notes, host_libraries):
         # A host that resizes its window and tells the view nothing: the
         # program takes its size from the host's window all the same.
         if args.face == 'gtk4':
-            # Less room than the controls need, as REAPER 7.86 gave in the
-            # first second of opening the window on a desktop at 200%: the
-            # controls keep their least size and the window shows what
-            # fits of them. Laid out in less they overlap, and GTK 4.22
-            # writes a warning at every pass (complaints(), below).
+            # Less room than the controls need (the width for 100% on a
+            # desktop at 200%, say): the controls keep their least size and
+            # the window shows what fits of them. For controls laid out in
+            # less, GTK 4.22 writes a warning at every pass, which is what
+            # tells here (complaints(), below); the places hold with GTK
+            # before 4.22 too.
             def places():
                 found = [screen.find(face, BUTTONS, CHOOSE), screen.find(face, CHECKS, 'Bypass')]
                 return tuple(screen.box(node, in_window=True) for node in found) if all(found) else None

@@ -840,8 +840,9 @@ says what a filter does. The LV2 plug-in has no window.
   name for a screen reader. When a load you asked for in the window
   finishes, Orca says the result once: "Loaded room.cfg.", or the problem
   as the window shows it ("Problem:" and what was refused, then what still
-  plays, why, the fix and the cause). That needs Orca 44 or later, and in
-  the GTK 4 program GTK 4.14 or later.
+  plays, why, the fix and the cause; of a very long problem, the lines
+  that fit whole). That needs Orca 44 or later, and in the GTK 4 program
+  GTK 4.14 or later.
 - **Size.** The window opens 560 by 500 at a desktop scale of 100%, and
   then takes the size the host gives it. Nothing it shows makes it grow
   or shrink. Where a host gives it less room than its controls need, the
