@@ -2790,6 +2790,8 @@ void first_view(const fs::path& picture) {
     require(view->attached(host, kPlatformTypeHWND) == kResultOk, "first view: attach");
     HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
     require(shown != nullptr, "first view: no window");
+    // Not the workspace an earlier window showed last: Details may scroll.
+    show_workspace(shown, convolver::view::Workspace::response);
     // Everything that is wrong at once: a run on CI's machines is slow.
     std::string wrong;
     const auto expect = [&](bool right, const std::string& what) {
