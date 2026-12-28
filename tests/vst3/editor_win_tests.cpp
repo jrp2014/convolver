@@ -3773,24 +3773,33 @@ void curve_names() {
     HWND host = host_window(1300, 300);
     // The columns `draw` leaves dark in a picture of `size`.
     const auto inked = [&](SIZE size, auto draw) {
-        const HDC screen = GetDC(host);
-        const HDC memory = CreateCompatibleDC(screen);
-        const HBITMAP bitmap = CreateCompatibleBitmap(screen, size.cx, size.cy);
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof info.bmiHeader;
+        info.bmiHeader.biWidth = size.cx;
+        info.bmiHeader.biHeight = -size.cy; // Top down.
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        void* bits = nullptr; // Read here: GetPixel() is slow.
+        const HDC memory = CreateCompatibleDC(nullptr);
+        const HBITMAP bitmap = CreateDIBSection(memory, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+        require(bitmap != nullptr, "curve names: no picture");
         const auto old = SelectObject(memory, bitmap);
         const RECT all{0, 0, size.cx, size.cy};
         FillRect(memory, &all, GetSysColorBrush(COLOR_WINDOW));
         draw(memory);
+        GdiFlush();
+        const auto* pixels = static_cast<const RGBQUAD*>(bits);
         std::vector<bool> columns(static_cast<std::size_t>(size.cx));
-        for (int x = 0; x < size.cx; ++x)
-            for (int y = 2; y < size.cy - 2 && !columns[static_cast<std::size_t>(x)]; ++y) {
-                const COLORREF c = GetPixel(memory, x, y);
-                columns[static_cast<std::size_t>(x)] =
-                    GetRValue(c) + GetGValue(c) + GetBValue(c) < 3 * 160;
+        for (int y = 2; y < size.cy - 2; ++y)
+            for (int x = 0; x < size.cx; ++x) {
+                const RGBQUAD& c = pixels[y * size.cx + x];
+                if (c.rgbRed + c.rgbGreen + c.rgbBlue < 3 * 160)
+                    columns[static_cast<std::size_t>(x)] = true;
             }
         SelectObject(memory, old);
         DeleteObject(bitmap);
         DeleteDC(memory);
-        ReleaseDC(host, screen);
         return columns;
     };
     for (const std::wstring name : {L"Right", L"Front left, all frequencies"}) {
