@@ -104,6 +104,10 @@ inline constexpr std::size_t most_name = 1024;
 inline constexpr std::size_t most_text = 4096;
 inline constexpr std::size_t most_short = 128;
 inline constexpr std::size_t most_entries = 32;
+// What stands before a problem's fix and its cause, as the window shows
+// them and as a screen reader is given them.
+inline constexpr const char* fix_label = "Fix: ";
+inline constexpr const char* cause_label = "Cause: ";
 
 // The playback settings, in the order the window lists them.
 enum class Setting : std::uint8_t { gain = 0, gain_mode = 1, mix = 2, latency = 3 };
@@ -186,8 +190,9 @@ struct Summary {
     Slider gain, mix;
     Menu gain_mode, latency;
     Speakers speakers;
-    // What a screen reader is to say once, a finished load's outcome, and
-    // how many there have been: the program says it when the count goes up.
+    // What a screen reader is to say once (a finished load's outcome, or
+    // a problem with all that the window shows under it), and how many
+    // there have been: the program says it when the count goes up.
     std::string said;
     std::uint32_t said_count = 0;
     // How many of the user's changes were refused (a text typed in a
