@@ -224,6 +224,27 @@ jobs:
           "$RUNNER_TEMP/remote_view" aufx,Conv,CONV --in-process || status=1
           "$RUNNER_TEMP/remote_view" aufx,Conv,CONV || status=1
           exit "$status"
+      # HOST-31, temporary: the smoke trial's Mac tools on a real Mac, on the
+      # installed unit's window hosted out of process. Removed before the
+      # pull request that adds the trial is ready.
+      - name: Smoke trial's Mac tools (temporary, HOST-31)
+        if: env.FULL == 'true'
+        run: |
+          xcrun swiftc -O -o "$RUNNER_TEMP/window_tool" scripts/smoke/window_tool.swift
+          xcrun swiftc -O -o "$RUNNER_TEMP/au_host" scripts/smoke/au_host.swift
+          "$RUNNER_TEMP/window_tool" permissions || true
+          python scripts/smoke/trial.py --skip-reaper --folder "$RUNNER_TEMP/smoke-trial" \
+            --au-filter "$PWD/examples/first-use/stereo/filter.cfg" \
+            --window-tool "$RUNNER_TEMP/window_tool" --au-tool "$RUNNER_TEMP/au_host"
+          cat "$RUNNER_TEMP/smoke-trial/trial-results.tsv"
+      - name: Keep the smoke trial's results (temporary, HOST-31)
+        if: always() && env.FULL == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-trial-${{ strategy.job-index }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/smoke-trial
+          retention-days: 3
+          if-no-files-found: ignore
       # COMPAT-1: the ClassInfo each published preview's Audio Unit saved
       # (tests/upgrade/*/au.json), restored in this build's installed unit
       # through AVAudioEngine; the same latency, and the expected audio
