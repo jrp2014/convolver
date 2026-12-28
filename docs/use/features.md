@@ -74,6 +74,8 @@ one choice plays them at every rate, and how to check the package first.
   plug-in format gives the command-line tool's samples for the bundled
   examples, and `convolver --compare` checks a host's render against the
   expected file ([check a stereo filter in a host](check-a-stereo-filter.md)).
+  You can [run a null test yourself](null-test.md): every package holds a
+  recording, a reverb and their exact convolution.
 - **Processor load.** By default Convolver adds no processing delay:
   it sums a filter's first taps directly and spreads the work of its larger
   blocks over the audio buffers in between, so no buffer has to carry a

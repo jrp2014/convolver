@@ -347,6 +347,13 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   and silent output, a -6 dB level and reversed polarity; finds swapped
   channels different with no simpler cause; refuses another rate or channel
   count; exit codes 0/1/2.
+- `native.null_test` (EDGE-5): the [null test](../use/null-test.md)'s
+  reference script, `examples/null-test/reference.py`. Its whole-number
+  convolution matches direct sums on small cases and at spot frames of the
+  real files, its check of the files catches one changed bit, the reverb is
+  split as the page says (four paths, the largest block), renders at three
+  latencies match the reference within 1e-5 of the output's peak, and one
+  0.01 dB too quiet does not.
 - `native.torture` (ROBUST-10): filters that real IRs rarely reach, generated
   by the test rather than kept as files. A 60 s noise tail (2,880,000 taps)
   under three impulses reproduces every frame of the shifted filter, its last

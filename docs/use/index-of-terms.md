@@ -78,6 +78,7 @@ of their own.
 | No filter, comparing with | [Hear what a correction does](compare-two-filters.md#hear-what-a-correction-does) |
 | `no-clip` gain | [Gain and attenuation](command-line.md#gain-and-attenuation) |
 | `noise-shaping` | [Dither and noise shaping](command-line-formats.md#integer-formats-dither-and-noise-shaping) |
+| Null test | [Test that the output is correct](null-test.md) |
 | Old Windows Convolver | [Other programs](other-programs.md#configurations-from-the-old-windows-convolver) |
 | `output`, output safety | [Output safety](command-line.md#output-safety) |
 | `output-channels` | [Paths and configuration lists](configuration.md#paths-and-configuration-lists) |
@@ -87,7 +88,7 @@ of their own.
 | Performance, processor load | [What costs processor time](processing.md#what-costs-processor-time), [measured load](limits.md#filter-length-channels-and-processor-load), [the window's Processing time](plugin-window.md#what-the-window-shows) |
 | PipeWire, `pipewire-config` | [System-wide filtering with PipeWire](pipewire.md), [PipeWire configuration](command-line.md#pipewire-configuration) |
 | Polarity | [Route numbers](configuration.md#route-numbers-combine-a-channel-and-a-gain), [invert one channel's polarity](configuration-examples.md#invert-one-channels-polarity), [in the window](line-up-speakers.md#2-set-level-time-and-polarity) |
-| Precision | [Precision](processing.md#precision) |
+| Precision | [Precision](processing.md#precision), [test that the output is correct](null-test.md) |
 | Preset | [Plug-in presets](presets.md), [preset folders](presets.md#preset-folders) |
 | `profile`, `portable-paths` | [Check that a configuration will travel](other-programs.md#check-that-a-configuration-will-travel) |
 | Projects from earlier versions | [Projects from earlier versions](plugins.md#projects-from-earlier-versions) |

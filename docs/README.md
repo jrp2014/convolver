@@ -57,6 +57,7 @@ These pages are in `docs/use/` and are shipped in the release packages.
 | [Check a stereo filter in a host](use/check-a-stereo-filter.md) | Tutorial | Download to checked host render: checksum, install, render, `--compare`, save and reopen, a preset that does not fit |
 | [Check a crossover in a host](use/check-a-crossover-in-a-host.md) | Tutorial | The same journey for the 2→6 crossover on a six-channel track |
 | [Check file rendering with the command line](use/check-files-with-the-command-line.md) | Tutorial | Download to checked CLI renders of the three examples, and filters refused for another rate or channel count |
+| [Test that the output is correct](use/null-test.md) | Tutorial | A null test against an exact reference render, a fault it finds, working out the reference again, and the same test in a host |
 | [Install](use/install.md) | How-to | Installers, ZIP packages and source builds for each plug-in format and system |
 | [Add Convolver to a track](use/add-to-a-track.md) | How-to | Getting a host to list the plug-in and adding it as an effect: REAPER, Audacity, GarageBand, Logic Pro, Ableton Live, Cubase, FL Studio, Ardour |
 | [Use Convolver in Audacity](use/audacity.md) | How-to | Audacity's Default sample rate, Convolver's window or Audacity's preset menu, and checking the export |

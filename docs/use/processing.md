@@ -100,6 +100,9 @@ a double-precision convolution written independently of Convolver:
 - Long stress and soak runs stayed within 4e-6, about −108 dB
   ([testing](../develop/testing.md#native-production-tests)).
 
+To measure it on your computer, [run the null test](null-test.md) with the
+files in the package.
+
 The FFT library and the CPU's instructions change the last bits of a
 sample: two Mac builds with different FFT libraries agreed within 9.5e-7
 of the peak, with a typical (RMS) difference of 8.5e-8, about −141 dB
