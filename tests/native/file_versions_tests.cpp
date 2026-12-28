@@ -322,6 +322,149 @@ void the_host_switches_a_bank() {
             "now has the slot of both");
 }
 
+// Which version was chosen outlasts the host's choice of another filter: for
+// the slot, for a project and for a restore of what plays already.
+void the_version_chosen_last() {
+    for (const bool before : {false, true}) {
+        const std::string what = before ? "before" : "now";
+        const auto w = among();
+        play(*w, before);
+        w->settled();
+        const auto chosen = level(before ? .25f : .0625f);
+        const auto asks = [&](std::uint32_t slot) {
+            w->core.host_slot(w->playing(), slot);
+            const double heard = w->settled();
+            const HostInstance::Locked lock(w->core);
+            is(heard, .0625, what + ", the host's choice");
+        };
+        const auto a_beside = [&](const std::string& when) {
+            const auto c = w->compared();
+            const auto& other = c.sides[w->filter().plays_second() ? 0 : 1];
+            require(w->filter().slot().letter == A && !c.versions && c.holds_versions &&
+                        other.title.starts_with(before ? "Before" : "Now") && other.slot == B,
+                    what + ", A beside it: " + when);
+        };
+        asks(A);
+        a_beside("the host chose it");
+        const auto kept = saved_bank(*w, .0625, what + ", with A");
+        require(kept.playing == A && kept.partner == B &&
+                    same_configuration(*in(kept, B).filter, chosen),
+                what + ": what a project holds");
+        auto s = w->filter().snapshot(w->settings, w->host.inputs);
+        s.settings = w->settings;
+        w->load(decode_host_state(encode_host_state(s.view())), Kind::restore);
+        is(w->settled(), .0625, what + ", restored");
+        a_beside("restored");
+        asks(B);
+        const auto c = w->compared();
+        require(c.sides[w->filter().plays_second() ? 1 : 0].title.starts_with(before ? "Before"
+                                                                                     : "Now") &&
+                    w->filter().shown_number() == B,
+                what + ", the slot again");
+        require(same_configuration(*w->filter().filter(), chosen), what + ": what the slot plays");
+        // Removed beside A, the other version has its place there.
+        asks(A);
+        w->does(Do::remove, *w->filter().comparison().partner);
+        w->settled();
+        require(w->bank().playing == A && w->bank().partner == B && !w->bank().before &&
+                    !same_configuration(*in(w->bank(), B).filter, chosen),
+                what + ": the other version stays");
+    }
+}
+
+// The version kept stays on its side, whichever side the filter had.
+void each_keeps_its_side() {
+    for (const bool right : {false, true})
+        for (const bool before : {false, true})
+            for (const bool plays : {false, true}) {
+                auto w = std::make_unique<Window>();
+                choose(*w, state(level(.5f)), noon, right ? "/music/a.cfg" : revised);
+                auto r = reads(noon, right ? revised : "/music/a.cfg");
+                r.beside = true;
+                w->load(state(level(.25f)), r);
+                w->settled();
+                if (right)
+                    w->does(Do::play, B);
+                w->settled();
+                require(w->filter().plays_second() == right, "the side before the save");
+                follow(*w, state(level(.125f)), noon + 60, revised);
+                w->settled();
+                require(w->filter().versions() && w->filter().plays_second(), "now is second");
+                if (plays)
+                    play(*w, true);
+                w->settled();
+                require(w->filter().plays_second() != plays, "before is first");
+                keep(*w, before);
+                w->settled();
+                const auto c = w->compared();
+                require(c.active && !c.versions && c.sides[before ? 0 : 1].plays,
+                        std::string(before ? "Before" : "Now") + " changed sides");
+            }
+}
+
+// The two are one slot: its mark, and its name.
+void one_mark_and_one_name() {
+    const auto w = among();
+    w->does(Do::play, letter_of(*w, true));
+    w->core.host_slot(w->playing(), A);
+    w->settled();
+    {
+        const HostInstance::Locked lock(w->core);
+    }
+    w->core.host_slot(w->playing(), B);
+    w->settled();
+    {
+        const HostInstance::Locked lock(w->core);
+    }
+    const auto marked = [&](bool on, const std::string& what) {
+        const auto c = w->compared();
+        std::size_t versions = 0;
+        for (const auto& side : c.sides)
+            if (side.slot == B) {
+                ++versions;
+                require(side.reference == on && side.name == "b.cfg", what);
+            }
+        for (const auto& other : c.others)
+            if (other.slot == B) {
+                ++versions;
+                require(other.reference == on, what);
+            }
+        require(versions == 2, what + ": both");
+    };
+    marked(false, "no mark");
+    w->does(Do::reference, w->filter().slot().letter, true);
+    marked(true, "marked");
+    w->does(Do::play, A);
+    w->does(Do::compare, w->filter().comparison().now);
+    w->does(Do::play, w->filter().comparison().now);
+    marked(true, "marked, now plays");
+    w->does(Do::reference, w->filter().comparison().now, false);
+    marked(false, "the mark taken away by the other");
+}
+
+// Nor is one kept that would leave the host unable to switch them.
+void not_past_the_hosts_limit() {
+    const auto w = std::make_unique<Window>();
+    choose(*w, state(level(.5f)), noon, "/music/a.cfg");
+    w->beside(state(level(.5f)), "/music/b.cfg");
+    w->beside(state(level(.5f)), "/music/c.cfg");
+    w->does(Do::compare, B);
+    w->does(Do::play, B);
+    const auto heavy = [](float gain) { // About 170 MiB prepared, for two channels.
+        auto c = level(gain, 48000, 0, 1);
+        c.paths[0].impulse.resize(5U * 1024U * 1024U);
+        return c;
+    };
+    choose(*w, state(heavy(.25f)), noon, "/music/long.cfg");
+    w->settled();
+    require(w->filter().host_switching(w->host).on, "one long filter");
+    follow(*w, state(heavy(.125f)), noon + 60, "/music/long.cfg");
+    require(same_configuration(*w->filter().filter(), heavy(.125f)), "the save plays");
+    require(!w->filter().comparison().before && w->filter().host_switching(w->host).on &&
+                letters(w->bank()) == std::vector<std::uint32_t>{A, B, C} && w->bank().playing == B,
+            "the version before was kept");
+}
+
 void a_bank_is_restored() {
     for (const bool before : {false, true}) {
         const std::string what = before ? "before" : "now";
@@ -661,7 +804,7 @@ void one_filter_slot() {
         require_text(slot_refusal(w->filter()), "Filter Slot chose B, which is empty; A plays");
         host_asks(A);
         require(!w->filter().refused_slot(), what + ": still refused");
-        versions(*w, false, noon, noon + 60, what + ", the slot again");
+        versions(*w, before, noon, noon + 60, what + ", the slot again");
         shows(what + ", again");
     }
     play(*w, true);
@@ -679,6 +822,10 @@ int main(int argc, char** argv) {
             {"among_other_filters", among_other_filters},
             {"one_of_a_bank_is_kept", one_of_a_bank_is_kept},
             {"the_host_switches_a_bank", the_host_switches_a_bank},
+            {"the_version_chosen_last", the_version_chosen_last},
+            {"each_keeps_its_side", each_keeps_its_side},
+            {"one_mark_and_one_name", one_mark_and_one_name},
+            {"not_past_the_hosts_limit", not_past_the_hosts_limit},
             {"a_bank_is_restored", a_bank_is_restored},
             {"another_file_in_a_bank", another_file_in_a_bank},
             {"one_that_cannot_be_read", one_that_cannot_be_read},

@@ -742,7 +742,7 @@ std::uint32_t slot_number(const HostBankHead& head, std::uint32_t letter) noexce
     if (head.blind) {
         if ((*head.blind)[0] > (*head.blind)[1])
             places = *head.blind;
-    } else if (head.before) {
+    } else if (head.before && !head.before_chosen) {
         places = {*head.before, head.now};
     }
     return letter == places[0] ? places[1] : letter == places[1] ? places[0] : letter;
@@ -755,7 +755,7 @@ std::optional<std::uint32_t> first_free_slot(const std::vector<HostSlot>& slots)
 }
 bool host_may_choose(const HostBankHead& head, std::uint32_t letter) noexcept {
     return head.blind ? !head.before && std::ranges::find(*head.blind, letter) != head.blind->end()
-                      : letter != head.before;
+                      : letter != head.hidden_version();
 }
 const HostSlotHead* HostFilter::numbered_slot(std::uint32_t number) const noexcept {
     const auto* const found = slot(slot_number(comparison_, number));
@@ -804,6 +804,20 @@ bool HostFilter::second_side(std::uint32_t was, std::uint32_t beside, std::uint3
     if (now == was || other == beside)
         return plays_second_;
     return now == beside || other == was ? !plays_second_ : now > other;
+}
+
+// The same once a load leaves `now` beside `other`, by the letters they had: of
+// two versions, the one now is second.
+bool HostFilter::second_after(std::uint32_t now, std::uint32_t other, const HostBankHead& head,
+                              bool goes_on) const noexcept {
+    if (head.is_version(now) && head.is_version(other))
+        return now == head.now;
+    if (!partner_)
+        return now > other;
+    const auto was = held_.slot.letter, beside = partner_->slot.letter;
+    return goes_on || std::minmax(was, beside) == std::minmax(now, other)
+               ? second_side(was, beside, now, other)
+               : now > other;
 }
 
 bool HostFilter::follow_slots(std::size_t playing, std::optional<std::size_t> compared,
@@ -914,6 +928,8 @@ HostBank without_version(HostBank bank, std::uint32_t gone) {
     std::erase_if(bank.slots, [&](const HostSlot& s) { return s.letter == gone; });
     if (bank.playing == gone)
         bank.playing = kept;
+    if (bank.partner == gone && kept != bank.playing)
+        bank.partner = kept;
     if (bank.partner == gone || bank.partner == bank.playing) {
         bank.partner.reset();
         for (const auto& s : bank.slots) // The uncorrected reference, or the first.
@@ -959,10 +975,9 @@ HostSnapshot HostFilter::snapshot(const HostSettings& now, std::size_t inputs) c
     // PERF-84: what HostFilter holds was validated when it was accepted.
     if (held_.chosen.filter && comparison_.before && !others_.empty()) {
         // EDGE-4 (jrp, 26 December 2026): the version selected, among the other
-        // filters: the one now, unless the one before plays.
-        saved.validated = saved.bank = std::make_shared<HostBank>(
-            saved_with(held_.slot.letter == *comparison_.before, now,
-                       inputs ? inputs : held_.chosen.filter->input_channels));
+        // filters: the one that plays, or did last.
+        saved.validated = saved.bank = std::make_shared<HostBank>(saved_with(
+            comparison_.before_chosen, now, inputs ? inputs : held_.chosen.filter->input_channels));
     } else if (held_.chosen.filter && versions()) {
         // The version that plays alone, as it is heard.
         auto alone = std::make_shared<HostBank>();
@@ -1068,7 +1083,7 @@ bool HostFilter::keeps_versions(const HostState& next, const HostRequest& reques
     if (list ? held_.list && same_list(*held_.list, *list)
              : !one || (!held_.list && same_configuration(*held_.chosen.filter, *one)))
         return false; // Nothing to compare: the file was only written again.
-    if (partner_)     // load() says whether a project can hold the bank with either.
+    if (partner_)     // A project holds this one with the bank, and load() checks the next.
         return true;
     // Either may be the one saved, with an offset only a bank holds. One too
     // large for that is reloaded as it always was.
@@ -1091,8 +1106,7 @@ HostFilter::restored_version(const HostState& state, const std::optional<HostLay
         if (!state.bank)
             return {};
         const auto inputs = host ? host->inputs : held_.chosen.filter->input_channels;
-        for (const bool before :
-             {held_.slot.letter == *comparison_.before, held_.slot.letter != *comparison_.before}) {
+        for (const bool before : {comparison_.before_chosen, !comparison_.before_chosen}) {
             if (!same_filters(saved_with(before, state.settings.value_or(HostSettings{}), inputs),
                               *state.bank))
                 continue;
@@ -1101,6 +1115,7 @@ HostFilter::restored_version(const HostState& state, const std::optional<HostLay
                 blind_->put_back(*next);
             const auto slot = *comparison_.before, kept = before ? slot : comparison_.now;
             const auto held = [&](std::uint32_t letter) { return letter == slot ? kept : letter; };
+            next->before_chosen = before;
             next->playing = held(state.bank->playing);
             next->partner = held(*state.bank->partner);
             if (versions() && next->playing == kept) // Which are still compared.
@@ -1244,6 +1259,7 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
         blind_->put_back(head);
     if (ends) {
         head.before.reset();
+        head.before_chosen = false;
         head.playing = s.letter;
         if (others_.empty()) {
             head = {};
@@ -1800,6 +1816,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     std::optional<HeldFilter> partner;         // EDGE-4: and the one it is compared with,
     std::vector<HeldFilter> others;            // and the rest of its bank.
     HostBankHead comparison;
+    bool second = false; // plays_second() then.
     std::optional<HostPutBack> put_back;
     // EDGE-4: what accepted_ becomes, and whether the filter that plays is the
     // one that did, where it was: only what it is compared with changed.
@@ -1949,14 +1966,6 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         // settings that would be saved with it.
         state.outputs = speakers.settings;
         state.never_unfiltered = speakers.never_unfiltered;
-        // Whether this load keeps the version before in a bank, where a project
-        // must hold the rest with either, and the host go on switching them.
-        const bool kept_in_bank = in_place && partner_ && state.bank->before && !comparison_.before;
-        if (kept_in_bank && !size_error(state).empty()) {
-            auto alone = without_version(*state.bank, *state.bank->before);
-            alone.partner = partner_->slot.letter;
-            state.bank = std::make_shared<const HostBank>(std::move(alone));
-        }
         if (state.configuration || state.list || state.bank)
             if (auto why = size_error(state); !why.empty())
                 refuse(HostFailureKind::too_large, std::move(why), request, carried, std::nullopt);
@@ -1971,6 +1980,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             list = slot->list;
             accepted.slot = *slot;
             comparison = *state.bank;
+            if (comparison.is_version(comparison.playing))
+                comparison.before_chosen = comparison.playing == *comparison.before;
             for (const auto& other : state.bank->slots)
                 if (other.letter == comparison.partner)
                     compared = &other;
@@ -2172,7 +2183,10 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         const bool same = filter && filter == held_.chosen.filter;
         if (compared && !none)
             hold_others();
-        if (kept_in_bank && comparison.before && host && host_switching(*host).on) {
+        // The version before is not kept in a bank that the host could then no
+        // longer switch.
+        if (in_place && partner_ && comparison.before && !comparison_.before && host &&
+            host_switching(*host).on) {
             const auto all = everyone();
             if (!switching(std::vector<const HeldFilter*>(all.begin(), all.end()), *host).on) {
                 const auto beside =
@@ -2261,6 +2275,9 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 put_back->sources[before->slot.letter % max_bank_slots] =
                     source_of(before->slot.letter);
         }
+        if (partner)
+            second = second_after(accepted.slot.letter, partner->slot.letter, comparison,
+                                  edited || request.beside);
         if (edited && !again && comparison_.before && !comparison.before && filter)
             for (auto* const kept : everyone()) {
                 // The version kept takes the slot both stood for. The file
@@ -2401,14 +2418,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     check == HostLoadCheck::keep_until_suited;
     const bool had_versions = comparison_.before.has_value(),
                unmatched = had_versions && unmatched_;
-    if (partner) {
-        const auto was = held_.slot.letter, now = accepted.slot.letter;
-        const auto beside = partner_ ? partner_->slot.letter : was;
-        const auto other = partner->slot.letter;
-        const bool goes_on = partner_ && (edited || request.beside ||
-                                          std::minmax(was, beside) == std::minmax(now, other));
-        plays_second_ = goes_on ? second_side(was, beside, now, other) : now > other;
-    }
+    plays_second_ = second;
     held_ = std::move(accepted);
     partner_ = std::move(partner);
     others_ = std::move(others);

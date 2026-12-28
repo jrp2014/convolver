@@ -238,7 +238,7 @@ std::string said_after(const ComparisonEdit& edit, const Advice& refused, bool v
     }
 }
 
-void ComparisonNote::read(const HostWindowFacts& facts, bool watching) {
+void ComparisonNote::read(const HostWindowFacts& facts, bool watching, bool choices) {
     const auto& c = facts.comparison;
     const bool came = active_ && !*active_ && c.active;
     const bool ended = active_.value_or(false) && !c.active;
@@ -276,8 +276,10 @@ void ComparisonNote::read(const HostWindowFacts& facts, bool watching) {
         return;
     }
     if (grew && !came) {
-        note_ = std::to_string(c.others.size() + 2) + " filters are held. Press " +
-                std::string(compare_with_title) + " to choose which to hear next.";
+        note_ = std::to_string(c.others.size() + 2) + " filters are held. ";
+        note_ +=
+            choices ? "The menu beside Choose Filter…" : "Press " + std::string(compare_with_title);
+        note_ += choices ? " chooses which to hear next." : " to choose which to hear next.";
         return;
     }
     if (!came)
@@ -379,7 +381,7 @@ std::vector<ComparisonItem> comparison_items(const HostWindowFacts& facts, bool 
         if (!plays.none) {
             auto& name = add("Rename " + shown_letter(plays) + "…",
                              "Gives the filter that plays a name of your own.",
-                             {.kind = Kind::rename, .letter = letter, .name = plays.title});
+                             {.kind = Kind::rename, .letter = letter, .name = plays.name});
             name.does = ComparisonItem::Does::ask_name;
             name.question = "Name for " + shown_letter(plays) + ":";
             name.separated = std::exchange(first, false);

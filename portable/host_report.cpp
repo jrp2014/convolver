@@ -1024,6 +1024,15 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
         return filter.comparison().is_version(letter) ? *filter.comparison().before : letter;
     };
     const auto before = filter.comparison().before.value_or(0);
+    // Two versions of a file are one slot, so the mark of either is both's.
+    const auto marked = [&](const HostSlotHead& slot) {
+        const auto& head = filter.comparison();
+        const auto of = [&](std::uint32_t letter) {
+            const auto* found = filter.slot(letter);
+            return found && found->reference;
+        };
+        return head.is_version(slot.letter) ? of(*head.before) || of(head.now) : slot.reference;
+    };
     if (to.versions)
         to.changed_at =
             version_names(filter.version_before().changed, filter.version_now().changed).now_time;
@@ -1042,10 +1051,11 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
         side.slot = shown(slot.letter);
         side.none = no_filter(slot);
         side.title = std::move(titles[i]);
+        side.name = slot_title(slot);
         if (const auto& r = filter.revealed())
             side.was = slot.letter == r->letters[0] ? 1 : slot.letter == r->letters[1] ? 2 : 0;
         side.plays = i == 0;
-        side.reference = slot.reference;
+        side.reference = marked(slot);
         side.silent = !levels[i].level_db;
         side.reduction_db = levels[i].offset_db + levels[i].match_db;
         side.total_db = levels[i].total_db();
@@ -1062,7 +1072,7 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
                              .slot = shown(slot.letter),
                              .title = compared_title(filter, slot),
                              .none = no_filter(slot),
-                             .reference = slot.reference,
+                             .reference = marked(slot),
                              .silent = !levels[i + 2].level_db,
                              .unavailable = unavailable(slot, filter.unsuited(slot.letter))});
     }

@@ -2871,8 +2871,8 @@ void file_versions(const std::filesystem::path& picture) {
     settle();
     require(session.held().active && !session.held().holds_versions &&
                 row.keepButtons[1].hiddenOrHasHiddenAncestor &&
-                status(0) == "✓ Playing A · one.wav" && button(1) == "Play B · two.wav" &&
-                host.firstResponder == row.playButtons[1] &&
+                status(1) == "✓ Playing A · one.wav" && button(0) == "Play B · two.wav" &&
+                host.firstResponder == row.playButtons[0] &&
                 line().starts_with("The version now plays on."),
             says("Keep Now in a bank"));
     require(view->removed() == kResultOk, "versions: remove");

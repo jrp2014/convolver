@@ -334,11 +334,12 @@ template <class Io, class Comparison> bool comparison_io(Io& io, Comparison& c) 
                                [&](auto& s) {
                                    return io.number(s.letter) && s.letter < max_bank_slots &&
                                           io.number(s.slot) && s.slot < max_bank_slots &&
-                                          io.text(s.title) && io.flag(s.none) && io.flag(s.plays) &&
-                                          io.flag(s.reference) && io.flag(s.silent) &&
-                                          io.decibels(s.reduction_db) && io.decibels(s.total_db) &&
-                                          io.decibels(s.later_ms) && io.decibels(s.delay_ms) &&
-                                          io.text(s.unavailable) && io.number(s.was) && s.was <= 2;
+                                          io.text(s.title) && io.text(s.name) && io.flag(s.none) &&
+                                          io.flag(s.plays) && io.flag(s.reference) &&
+                                          io.flag(s.silent) && io.decibels(s.reduction_db) &&
+                                          io.decibels(s.total_db) && io.decibels(s.later_ms) &&
+                                          io.decibels(s.delay_ms) && io.text(s.unavailable) &&
+                                          io.number(s.was) && s.was <= 2;
                                }) &&
            io.others(c.others) && io.flag(c.host_switches) && io.flag(c.match_levels) &&
            io.flag(c.match_timing) && io.flag(c.versions) && io.flag(c.holds_versions) &&

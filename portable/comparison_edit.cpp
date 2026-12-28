@@ -62,13 +62,16 @@ Advice cannot_play(const HostFilter& filter, const HostSlotHead& slot) {
 
 // The slot of `bank` to compare with `playing`, or to play where that is none:
 // the uncorrected reference, or the first, of those that can play, if any can.
+// Of two versions of a file, the one that played last.
 std::uint32_t next_slot(const HostFilter& filter, const HostBank& bank,
                         std::optional<std::uint32_t> playing) {
+    const auto hidden = bank.hidden_version();
     const auto worth = [&](const HostSlot& slot) {
         return slot.letter == playing               ? 0
                : !cannot_play(filter, slot).empty() ? 1
-               : slot.reference                     ? 3
-                                                    : 2;
+               : slot.letter == hidden              ? 2
+               : slot.reference                     ? 4
+                                                    : 3;
     };
     return std::ranges::max_element(bank.slots, {}, worth)->letter; // The first of the best.
 }
@@ -90,7 +93,9 @@ ComparisonEdited still_compared(const HostFilter& filter, HostBank bank, std::ui
         if (auto why = cannot_play(filter, *filter.slot(bank.playing)); !why.empty())
             return {.refused = std::move(why)};
     }
-    if (bank.partner == removed || bank.partner == bank.playing)
+    if (bank.partner == removed && bank.is_version(removed) && !bank.is_version(bank.playing))
+        bank.partner = removed == *bank.before ? bank.now : *bank.before; // In its place.
+    else if (bank.partner == removed || bank.partner == bank.playing)
         bank.partner = next_slot(filter, bank, bank.playing);
     if (bank.match_levels)
         keep_levels(filter, bank, removed, levels);
@@ -102,6 +107,7 @@ ComparisonEdited still_compared(const HostFilter& filter, HostBank bank, std::ui
             slot != bank.slots.end())
             slot->reference = slot->reference || went.reference;
         bank.before.reset();
+        bank.before_chosen = false;
     }
     bank.delays_known = false;
     return holding(std::move(bank), std::move(preset));
@@ -187,16 +193,23 @@ Advice reference_refusal(const HostBank& bank, const HostSlot& slot) {
     return {};
 }
 
+// Of two versions of a file, which are one slot, the mark of either is both's.
+bool marked(const HostBank& bank, const HostSlotHead& slot) {
+    return std::ranges::any_of(bank.slots, [&](const HostSlot& s) {
+        return s.reference && (s.letter == slot.letter ||
+                               (bank.is_version(s.letter) && bank.is_version(slot.letter)));
+    });
+}
+
 ComparisonEdited reference(HostBank bank, std::size_t at, bool on, std::string preset) {
     auto& slot = bank.slots[at];
-    if (slot.reference == on)
+    if (marked(bank, slot) == on)
         return {};
-    if (on) {
+    if (on)
         if (auto why = reference_refusal(bank, slot); !why.empty())
             return {.refused = std::move(why)};
-        for (auto& other : bank.slots)
-            other.reference = false;
-    }
+    for (auto& other : bank.slots) // One at most, so none of them for a mark that goes.
+        other.reference = false;
     slot.reference = on;
     return holding(std::move(bank), std::move(preset));
 }
@@ -237,6 +250,7 @@ std::uint32_t one_version(HostBankHead& head, std::uint32_t kept) noexcept {
     if (head.partner == kept)
         head.partner = slot;
     head.before.reset();
+    head.before_chosen = false;
     return slot;
 }
 

@@ -633,9 +633,9 @@ except in these details:
   versions are being compared or one was set aside.
 - **Inside a bank** (28 December 2026) the two stand in the slot of the file
   that was saved. Only one file at a time has its version before, and only while
-  a slot is free: with eight held, or where a project could not hold the bank
-  with either version, or where the bank would become too large for the host to
-  switch, the new version takes the place of the old one. **Compare with…**, No
+  a slot is free: with eight held, or where the bank would become too large for
+  the host to switch, the new version takes the place of the old one. While
+  another filter plays, the slot stands for the version that played last. **Compare with…**, No
   filter and adding a filter wait until one version is kept.
 
 ### What switching sounds like

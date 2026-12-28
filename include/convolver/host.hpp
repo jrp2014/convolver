@@ -198,8 +198,15 @@ struct HostBankHead {
     // `now`. Never saved: a state holds one of them, in that slot.
     std::optional<std::uint32_t> before = std::nullopt;
     std::uint32_t now = 0; // Only with `before`.
+    // Of the two, the one that played last is the one before: what the slot
+    // stands for to the host and in a project while another filter plays.
+    bool before_chosen = false;
     bool is_version(std::uint32_t letter) const noexcept {
         return before && (letter == *before || letter == now);
+    }
+    // The letter of the other, which the host cannot reach.
+    std::optional<std::uint32_t> hidden_version() const noexcept {
+        return before ? std::optional(before_chosen ? now : *before) : std::nullopt;
     }
     // During a blind comparison, the letters called 1 and 2. Never saved.
     std::optional<std::array<std::uint32_t, 2>> blind = std::nullopt;
@@ -207,12 +214,12 @@ struct HostBankHead {
 };
 // EDGE-4: the slot, from 0, by which the processor and the host's Filter Slot
 // know the filter with `letter`, and the letter of one they know: another only
-// where two change places. Of two versions of a file, the one now has the slot
-// both stand for. In a blind comparison the one called 1 has the first of the
+// where two change places. Of two versions of a file, the one that played last
+// has the slot both stand for. In a blind comparison the one called 1 has the first of the
 // two slots, so that Filter Slot says no more than the window.
 std::uint32_t slot_number(const HostBankHead&, std::uint32_t letter) noexcept;
-// Whether the host may choose the filter with `letter`: never the version
-// before, and in a blind comparison only one of the two.
+// Whether the host may choose the filter with `letter`: never the hidden one of
+// two versions, and in a blind comparison only one of the two.
 bool host_may_choose(const HostBankHead&, std::uint32_t letter) noexcept;
 struct HostBank : HostBankHead {
     std::vector<HostSlot> slots{}; // 1 to max_bank_slots, in letter order.
@@ -1732,6 +1739,8 @@ class HostFilter {
     HostBankHead comparison_;
     bool second_side(std::uint32_t was, std::uint32_t beside, std::uint32_t now,
                      std::uint32_t other) const noexcept;
+    bool second_after(std::uint32_t now, std::uint32_t other, const HostBankHead& head,
+                      bool goes_on) const noexcept;
     bool plays_second_ = false; // Only with a partner.
     // While two versions are held: Match levels was off at some moment.
     bool unmatched_ = false;

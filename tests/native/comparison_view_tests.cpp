@@ -28,12 +28,12 @@ HostWindowFacts two() {
     HostWindowFacts f;
     auto& c = f.comparison;
     c.active = c.match_levels = c.can_compare = true;
-    c.sides[0].title = "one.wav";
+    c.sides[0].title = c.sides[0].name = "one.wav";
     c.sides[0].plays = true;
     c.sides[0].reduction_db = -1.1;
     c.sides[0].total_db = -4.1;
     c.sides[1].letter = c.sides[1].slot = 1;
-    c.sides[1].title = "two.wav";
+    c.sides[1].title = c.sides[1].name = "two.wav";
     c.sides[1].reduction_db = 0;
     c.sides[1].total_db = -3;
     return f;
@@ -309,6 +309,11 @@ void notes_of_a_bank() {
     same(n.whole(), n.text());
     n.read(bank_of(3));
     require(!n.text().empty(), "gone before it was read");
+    ComparisonNote linux_window; // Which has no such button.
+    linux_window.read(two(), false, true);
+    linux_window.read(bank_of(3), false, true);
+    same(linux_window.text(),
+         "3 filters are held. The menu beside Choose Filter… chooses which to hear next.");
     n.read(two()); // One removed: nothing more to choose from.
     same(n.text(), "");
     ComparisonNote restored;
@@ -366,6 +371,10 @@ void versions_in_a_bank() {
     same(item(items, "Add Filter to Compare…").help,
          "Two versions of a filter are held. Remove one first.");
     require(item(items, "Rename A…").edit.letter == 0, "Rename");
+    std::swap(c.sides[0].plays, c.sides[1].plays); // One of the two plays.
+    c.sides[0].name = "room.cfg";
+    items = comparison_items(f);
+    same(item(items, "Rename C…").edit.name, "room.cfg"); // Not its version.
 }
 void versions() {
     auto f = file_versions();

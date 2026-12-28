@@ -203,14 +203,15 @@ save.
 - **While you compare several filters,** the two versions share the letter of the
   filter you saved, as `C · Before (19:42)` and `C · Now (19:47)`, and the others
   wait until you keep one. The version before is kept for one file at a time. It
-  is not kept with eight filters held, nor where the project could not hold it
-  beside the others or the host could no longer
+  is not kept with eight filters held, nor where the host could then no longer
   [switch between them](#switch-from-the-host): the new version then takes the
   place of the old one, as **Reload** does.
 - A save that cannot be loaded leaves both versions, and the window says why.
   The reason stays as you switch between them.
 - The project saves the version that plays, as loud as you hear it, and not the
-  comparison of the two. Other filters you compare are saved as always. While that is the version **Match levels** turns down, Convolver
+  comparison of the two. If the host has switched to another filter meanwhile, it
+  saves the version that played last. Other filters you compare are saved as
+  always. While that is the version **Match levels** turns down, Convolver
   1.5.0 and earlier cannot open the project's filter, as
   [below](#names-other-filters-and-projects).
 - Keeping a version changes no level, so with Gain on **Auto** or **Clip-safe**
@@ -253,7 +254,7 @@ automation.
   whichever two the window shows. Add them in the window
   ([compare more than two](#compare-more-than-two)) or make a preset with
   [`convolver-preset --bank`](presets.md#two-or-more-filters-in-one-preset).
-- **Before and Now** share one letter: Filter Slot sees the version you chose
+- **Before and Now** share one letter: Filter Slot plays the one that played
   last.
 - **Two filters run at a time:** the one you hear and the one you heard before
   it, so going back and forth is immediate. Any other first catches up with

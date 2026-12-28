@@ -1575,7 +1575,7 @@ state from a project, preset or `convolver-preset` brings both, and
   partner.
 
 - **Two versions of one file are never saved** (jrp, 26 December 2026).
-  `snapshot()` writes the version chosen last, in the slot both stand
+  `snapshot()` writes the version that played last, in the slot both stand
   for, alone or with the bank's other filters, each as loud as it is heard
   (`saved_with()`), with what Match levels takes off it as its own offset, so an adapter
   gives it the settings and the host's inputs. A host that restores either of
@@ -1641,11 +1641,14 @@ draws it.
     (`HostBankHead::now`, `is_version()`), and the version before takes a free
     slot nobody is shown. `HostFilter::shown_number()`, `slot_number()` and
     `numbered_slot()` turn between the letters held and those shown, for the
-    host's Filter Slot and the window alike, so the host sees one filter there.
+    host's Filter Slot and the window alike, so the host sees one filter there:
+    the version that played last (`HostBankHead::before_chosen`), which is also
+    the one a project holds. The reference mark of either is both's.
     One file at a time has a version before. None is kept with eight held, or
-    where a project could not hold the bank with either version, or where the
-    bank would grow past what the
+    where the bank would grow past what the
     [host may switch](#a-bank-of-up-to-eight).
+  - **Before is on the first side and Now on the second,** while they are
+    compared. The one kept stays on that side, beside another filter.
   - The window follows the version now, whichever plays
     (`HostReport::filter_watched`), so listening to Before does not hide a
     save. A switch, Match levels or a Keep reads nothing again

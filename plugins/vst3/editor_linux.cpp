@@ -904,7 +904,7 @@ void Editor::send_summary() {
                                                  controller_.getParamNormalized(bypass_id) >= 0.5,
                                                  meters ? meters->waiting : std::nullopt);
     if (report)
-        o.comparison_note.read(*report);
+        o.comparison_note.read(*report, false, true);
     if (!o.comparison_note.text().empty())
         summary.description = o.comparison_note.text();
     std::optional<std::size_t> plays;

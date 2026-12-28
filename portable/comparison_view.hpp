@@ -116,8 +116,9 @@ class ComparisonNote {
   public:
     // What the window has just read. The first reading never brings a note: a
     // project opened with two filters needs none.
-    // `watching`: Auto-Reload is on.
-    void read(const HostWindowFacts&, bool watching = false);
+    // `watching`: Auto-Reload is on. `choices`: the menu has them, as for
+    // comparison_items().
+    void read(const HostWindowFacts&, bool watching = false, bool choices = false);
     // The user did something in the comparison or its menu: `refused` as the
     // plug-in answered.
     void acted(const Advice& refused);

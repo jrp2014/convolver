@@ -4910,8 +4910,9 @@ void file_versions(const fs::path& picture) {
     SendMessageW(kept[1], WM_KEYUP, VK_SPACE, 1);
     settle();
     require(session.held().active && !session.held().holds_versions && !IsWindowVisible(kept[1]) &&
-                text(playing[0]) == L"\u2713 Playing A \u00B7 one.wav" &&
-                text(play_side[1]) == L"Play B \u00B7 two.wav" && GetFocus() == play_side[1] &&
+                IsWindowVisible(playing[1]) && // Where it was.
+                text(playing[1]) == L"\u2713 Playing A \u00B7 one.wav" &&
+                text(play_side[0]) == L"Play B \u00B7 two.wav" && GetFocus() == play_side[0] &&
                 line().starts_with(L"The version now plays on."),
             says("Keep Now in a bank"));
     require(view->removed() == kResultOk && view->release() == 0, "versions: remove");

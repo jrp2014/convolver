@@ -104,6 +104,7 @@ struct HostCompared {
     std::uint64_t letter = 0; // HostSlotHead::letter, for ComparisonEdit.
     std::uint64_t slot = 0;   // As it is shown: one for both versions of a file.
     std::string title{};      // compared_title()
+    std::string name{};       // slot_title(), which Rename offers.
     bool none = false;        // No filter.
     bool plays = false, reference = false;
     bool silent = false; // It has no level to match.
