@@ -88,8 +88,9 @@ settings. The trial now keeps the rules in
 [what it leaves alone](../../develop/host-testing.md#trial-of-an-unattended-run),
 each with a test, and the unattended run inherits them: a folder of its
 own making, settings of REAPER's own with only the installed plug-in in
-view, keys only to the program in front, a stop when a host stops
-answering, and a ZIP of named files. Found on the way: REAPER adds its
+view, keys only to the program in front, a stop without a further command
+or key when a host stops answering or a dialog stays open, and a ZIP of
+named files. Found on the way: REAPER adds its
 usual plug-in folders to a path it has not yet added them to, unless its
 `vstfullstate` setting says it has (bit 8192, seen with REAPER 7.86).
 

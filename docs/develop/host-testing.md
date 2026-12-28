@@ -498,9 +498,11 @@ What it leaves alone:
 
 - **Your files.** Everything is written into a folder the script makes
   itself, dated, in the home folder; it stops if that folder or a ZIP of
-  its name exists. The one thing written elsewhere is a copy of an example
-  in a new folder in Downloads, of which the trial removes only the files
-  it copied and then the folder, when empty.
+  its name exists. The one thing written elsewhere is a copy of one filter
+  (its configuration file and the files that names, nothing else from its
+  folder) in a new folder in Downloads, of which the trial removes only the
+  files it copied and then the folder, when empty, also when it is
+  interrupted.
 - **REAPER's settings.** REAPER runs with settings of its own inside that
   folder (`-cfgfile`), where the installed `Convolver.vst3` is the one VST
   plug-in it is shown, through a link. Your REAPER settings, recent
@@ -508,9 +510,12 @@ What it leaves alone:
   fails its `reaper.profile` check if REAPER lists another VST3 plug-in.
 - **Other programs.** A key is pressed only while the host under test is
   the program in front; otherwise `window_tool` presses none and that part
-  ends. When REAPER gives no answer in time, the trial stops the REAPER it
-  started, keeps what it had found, and runs no further part in REAPER;
-  the Audio Unit part, which needs no REAPER, still runs.
+  ends. When REAPER gives no answer in time, or a file dialog stays open
+  after its path was typed, the trial sends no further command or key,
+  stops the REAPER it started without asking it to save, keeps what it had
+  found, and runs no further part in REAPER; the Audio Unit part, which
+  needs no REAPER, still runs. Interrupted (Control-C, or the Terminal
+  window closed), it stops the hosts it started.
 - **The ZIP.** It holds only files the script names: the transcript,
   `trial-results.tsv`, REAPER's projects and output, the Convolver log's
   new lines, and the pictures and accessibility trees of Convolver's

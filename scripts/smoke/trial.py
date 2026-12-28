@@ -30,9 +30,11 @@ FOLDER/reaper-profile, where the installed Convolver.vst3 is the one VST
 plug-in it is shown: REAPER's ordinary settings, its recent projects and its
 other plug-ins are neither read nor changed. A key is pressed only while
 the host under test is the program in front. When REAPER stops answering,
-the trial stops it and runs no further part in it. The one thing written
-outside FOLDER is a copy of an example in a new folder in Downloads, which
-the Audio Unit part removes again, file by file.
+or a file dialog stays open after its path was typed, the trial sends it
+nothing more, stops it without asking it to save, and runs no further part
+in it. The one thing written outside FOLDER is a copy of a filter and the
+files it names in a new folder in Downloads, which the Audio Unit part
+removes again, file by file, also when the trial is interrupted.
 
     python3 trial.py --package UNZIPPED_PACKAGE --folder NEW_FOLDER [--reaper PROGRAM]
 """
@@ -41,6 +43,7 @@ import argparse
 import math
 import os
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -78,7 +81,7 @@ BUNDLES = (
 VST_SETTINGS = 837 | 8192
 # window_tool's exit status when another program is in front: it sent no key.
 NOT_IN_FRONT = 4
-# What the copy in Downloads may hold: an example folder is a few small files.
+# What the copy in Downloads may hold: an example is a few small files.
 COPY_FILES, COPY_BYTES = 32, 64 << 20
 
 
@@ -313,6 +316,19 @@ def run(command, timeout=120):
     return finished.returncode, (finished.stdout + finished.stderr).strip()
 
 
+def filter_files(source):
+    """A configuration file and the files beside it that it names on a line
+    of their own (its impulse responses): what a copy of the filter needs,
+    and nothing else that happens to be in its folder."""
+    named = {line.strip() for line in source.read_text(encoding='utf-8', errors='replace').splitlines()}
+    beside = [
+        item
+        for item in sorted(source.parent.iterdir())
+        if item != source and item.name in named and item.is_file() and not item.is_symlink()
+    ]
+    return [source, *beside]
+
+
 def remove_if_empty(folder):
     """Removes a folder that holds nothing; says why when it could not."""
     try:
@@ -447,12 +463,11 @@ class Window:
         ]
         self.results.check(f'{self.prefix}.{key}.dialog-closed', not left, f'{len(left)} window(s) still open: {left}')
         if left:
-            # A dialog left open would take every later key: Escape closes it.
+            # What is on screen is not what the path was typed for: no more keys, and no more of this host.
             if self.all_pictures:
                 self.new_pictures(before, f'{key}-left-open')
-            self.tool('key', self.pid, 'escape')
-            time.sleep(1.0)
-        return typed and not left
+            raise StoppedError(f'a window stayed open after the path was typed: {left}')
+        return typed
 
     def gain_keys(self, gain, after_second_escape=None):
         """The Gain box: Return sets what was typed, Escape puts the old value
@@ -841,18 +856,19 @@ class Trial:
 
     def in_downloads(self, window, source):
         """The filter chosen from a copy in Downloads, which a unit hosted out
-        of process may not read. The copy is in a folder this makes new, under
-        another name so that the window shows which file it holds, and only
-        what was copied is removed again."""
+        of process may not read. The copy is the filter and the files it
+        names, in a folder this makes new, the filter under another name so
+        that the window shows which file it holds. Only what was copied is
+        removed again, however this ends."""
         results = self.results
         try:
-            files = [item for item in sorted(source.parent.iterdir()) if item.is_file() and not item.is_symlink()]
+            files = filter_files(source)
             size = sum(item.stat().st_size for item in files)
             if len(files) > COPY_FILES or size > COPY_BYTES:
                 results.add(
                     'au.downloads',
                     'skip',
-                    f'{source.parent} holds {len(files)} files of {size} bytes: more than an example, so not copied',
+                    f'{source} needs {len(files)} files of {size} bytes: more than an example, so not copied',
                 )
                 return
             made = Path(tempfile.mkdtemp(prefix='convolver-trial-', dir=Path.home() / 'Downloads'))
@@ -949,8 +965,8 @@ class Trial:
     # -- the run ----------------------------------------------------------
 
     def part(self, name, action):
-        """One part. A refusal or a fault ends that part; REAPER not
-        answering (StoppedError) is for in_reaper, which ends them all."""
+        """One part. A refusal or a fault ends that part; a host that
+        stopped answering (StoppedError) is for the caller, which stops it."""
         try:
             return action()
         except RefusedError as error:
@@ -1018,10 +1034,14 @@ class Trial:
             results.add(
                 'reaper.stopped',
                 'fail',
-                f'REAPER stopped answering in the part "{running}"; it was stopped and no later part was run in it: '
-                f'{error}',
+                f'REAPER was stopped in the part "{running}" without being asked to save, and no later part was '
+                f'run in it: {error}',
             )
             self.whole_screen('reaper-stopped')
+        except BaseException:
+            # Interrupted (Control-C, the terminal closed): stop REAPER, ask it nothing.
+            answering = False
+            raise
         finally:
             quit_by_itself = self.session.close(ask=answering)
         if answering:
@@ -1051,7 +1071,10 @@ class Trial:
         else:
             self.results.add('reaper', 'skip', 'left out with --skip-reaper')
         if self.au_tool and self.window_tool:
-            self.part('au', self.audio_unit)
+            try:
+                self.part('au', self.audio_unit)
+            except StoppedError as error:
+                self.results.add('au.stopped', 'fail', f'the rest of this part was not run: {error}')
         else:
             self.results.add('au', 'skip', 'needs --au-tool and --window-tool')
         try:
@@ -1127,7 +1150,19 @@ def main(argv=None):
     except OSError as error:
         print(f'trial: could not make {folder}: {error}')
         return 2
-    return Trial(args).main()
+
+    def interrupted(number, _frame):
+        # As Control-C: the parts' own clean-up runs (the hosts stopped, the copy in Downloads removed).
+        raise KeyboardInterrupt(f'signal {number}')
+
+    for name in ('SIGTERM', 'SIGHUP'):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), interrupted)
+    try:
+        return Trial(args).main()
+    except KeyboardInterrupt as error:
+        print(f'trial: interrupted ({error or "Control-C"}); what it had found is in {folder}')
+        return 130
 
 
 if __name__ == '__main__':

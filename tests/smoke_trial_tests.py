@@ -13,12 +13,14 @@ import os
 import pathlib
 import re
 import shutil
+import signal
 import stat
 import struct
 import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 import zipfile
 from unittest import mock
@@ -164,7 +166,8 @@ FAKE_CLI = textwrap.dedent(
 # list, and the Gain box takes what is typed: Return sets it, where the
 # stand-in REAPER reads it, and Escape drops it. With FAKE_NOT_IN_FRONT
 # the commands that press keys press none and exit 4, as the tool does when
-# another program is in front.
+# another program is in front. A path that holds FAKE_PAUSE_AT is noted in
+# FAKE_COUNTER.paused and then takes a minute to type.
 FAKE_WINDOW_TOOL = textwrap.dedent(
     """
     #!/usr/bin/env python3
@@ -193,6 +196,10 @@ FAKE_WINDOW_TOOL = textwrap.dedent(
     elif command == 'tree':
         print('\\n'.join(['AXWindow title="Convolver"'] + ['  AXStaticText value="echo-48k-repeat-96k.txt"'] * 6))
     elif command == 'path':
+        if os.environ.get('FAKE_PAUSE_AT', 'no pause') in sys.argv[3]:
+            import time
+            open(os.environ['FAKE_COUNTER'] + '.paused', 'w').write(sys.argv[3])
+            time.sleep(60)
         open(os.environ['FAKE_COUNTER'] + '.list', 'w').write(sys.argv[3])
         if os.environ.get('FAKE_WINDOWS', '2') == '2':
             os.remove(os.environ['FAKE_COUNTER'] + '.dialog')
@@ -221,7 +228,7 @@ FAKE_AU_HOST = textwrap.dedent(
     #!/usr/bin/env python3
     import os, time
     print('READY pid=' + str(os.getpid()), flush=True)
-    time.sleep(60)
+    time.sleep(60)  # fake-au-host
     """
 ).lstrip()
 
@@ -639,7 +646,7 @@ class Run(unittest.TestCase):
         # File dialogs can show other folders: no picture of one without --all-pictures.
         self.assertEqual([path.name for path in (self.base / 'out' / 'pictures').glob('*dialog*')], [])
 
-    def test_a_dialog_that_stays_open_is_closed_and_the_list_not_counted(self):
+    def test_a_dialog_that_stays_open_ends_reaper_without_another_key(self):
         with mock.patch.dict(os.environ, {'FAKE_WINDOWS': '99'}):
             status, results = self.run_trial(
                 '--reaper',
@@ -649,10 +656,14 @@ class Run(unittest.TestCase):
                 '--all-pictures',
             )
         self.assertEqual(status, 0)
-        self.assertEqual([key for key in results if key.endswith('.stopped')], [])
         self.assertEqual(results['window.list.choose.dialog-closed'][0], 'fail')
-        self.assertEqual(results['list.loaded'][0], 'fail')
-        self.assertNotIn('list.48000', results)
+        self.assertEqual(results['reaper.stopped'][0], 'fail')
+        self.assertIn('a window stayed open after the path was typed', results['reaper.stopped'][1])
+        self.assertIn('without being asked to save', results['reaper.stopped'][1])
+        self.assertNotIn('list.loaded', results)
+        self.assertNotIn('reaper.quit', results)
+        self.assertFalse((self.base / 'out' / 'serve-at-quit.rpp').exists())
+        self.assertFalse(self.trial_reaper_runs())
         self.assertTrue((self.base / 'out' / 'pictures' / 'window-list.choose-left-open-1.png').exists())
 
     def test_no_path_is_typed_into_reaper_without_a_dialog(self):
@@ -700,6 +711,12 @@ class Run(unittest.TestCase):
 
     def test_the_copy_in_downloads_is_in_a_new_folder_and_nothing_else_is_removed(self):
         downloads = self.base / 'Downloads'
+        # The example names its impulse response; something else is beside it.
+        example = self.package / trial.ECHO_44
+        (example / 'filter.cfg').write_text('44100 2 2 0\n0 0\n0 0\nimpulse.wav\n0\n0\n0\n', encoding='utf-8')
+        (example / 'impulse.wav').write_bytes(b'x')
+        (example / 'unrelated.txt').write_text('not the filter', encoding='utf-8')
+        (example / 'folder').mkdir()
         # A folder under the name an earlier version would have used, and one like the new names.
         for name in (f'convolver-trial-{os.getpid()}', 'convolver-trial-abc12345'):
             (downloads / name / trial.ECHO_44.name).mkdir(parents=True)
@@ -719,8 +736,8 @@ class Run(unittest.TestCase):
             status, results = self.run_trial('--skip-reaper', *self.mac_tools())
         self.assertEqual(status, 0)
         self.assertEqual(results['au.downloads.path'][0], 'pass')
-        # The copy held the example's files, the filter under another name, in a folder of its own.
-        self.assertEqual(seen[0], ['echo-44100-stereo.vstpreset', 'in-downloads.cfg'])
+        # The copy held the filter under another name and the file it names, in a folder of its own.
+        self.assertEqual(seen[0], ['impulse.wav', 'in-downloads.cfg'])
         self.assertEqual(seen[1].parent.parent.parent, downloads)
         self.assertNotIn(seen[1].parent.parent.name, (f'convolver-trial-{os.getpid()}', 'convolver-trial-abc12345'))
         self.assertEqual(sorted(str(path.relative_to(downloads)) for path in downloads.rglob('*')), before)
@@ -743,9 +760,9 @@ class Run(unittest.TestCase):
         self.assertEqual(left, ['added-by-someone.txt'])
         self.assertEqual(results['au.downloads-left'][0], 'info')
 
-    def test_a_folder_that_is_more_than_an_example_is_not_copied(self):
+    def test_a_filter_that_is_more_than_an_example_is_not_copied(self):
         (self.base / 'Downloads').mkdir()
-        with mock.patch.object(trial, 'COPY_FILES', 1):
+        with mock.patch.object(trial, 'COPY_FILES', 0):
             status, results = self.run_trial('--skip-reaper', *self.mac_tools())
         self.assertEqual(status, 0)
         self.assertEqual(results['au.downloads'][0], 'skip')
@@ -771,7 +788,12 @@ class Run(unittest.TestCase):
                 status, results = self.stopped_run(**environment)
                 self.assertEqual(status, 0)
                 self.assertEqual(results['reaper.stopped'][0], 'fail')
-                self.assertIn('stopped answering in the part "rates"', results['reaper.stopped'][1])
+                self.assertIn(
+                    'was stopped in the part "rates" without being asked to save', results['reaper.stopped'][1]
+                )
+                # No command was written after the one that got no answer, not even to save or quit.
+                self.assertFalse((self.base / 'out' / 'serve-command.txt').exists())
+                self.assertFalse((self.base / 'out' / 'serve-at-quit.rpp').exists())
                 self.assertIn(said, results['reaper.stopped'][1])
                 # What it had found is kept; nothing after the part that stopped was tried in REAPER.
                 self.assertEqual(results['rates.48000'][0], 'pass')
@@ -790,6 +812,45 @@ class Run(unittest.TestCase):
     def trial_reaper_runs(self):
         listing = subprocess.run(['ps', '-eo', 'args'], capture_output=True, text=True, check=False).stdout
         return any(str(self.reaper) in line for line in listing.splitlines())
+
+    def test_an_interrupted_run_stops_its_host_and_removes_its_copy(self):
+        downloads = self.base / 'Downloads'
+        downloads.mkdir()
+        (downloads / 'mine.txt').write_text('mine', encoding='utf-8')
+        environment = {
+            **os.environ,
+            'HOME': str(self.base),
+            'FAKE_PAUSE_AT': 'in-downloads',
+        }
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                str(ROOT / 'scripts' / 'smoke' / 'trial.py'),
+                '--skip-reaper',
+                '--package',
+                str(self.package),
+                '--folder',
+                str(self.base / 'out'),
+                *self.mac_tools(),
+            ],
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        paused = pathlib.Path(os.environ['FAKE_COUNTER'] + '.paused')
+        end = time.monotonic() + 60
+        while not paused.exists() and process.poll() is None and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertTrue(paused.exists(), 'the trial did not reach the copy in Downloads')
+        self.assertEqual(len(list(downloads.iterdir())), 2)
+        process.send_signal(signal.SIGTERM)
+        output, _ = process.communicate(timeout=60)
+        self.assertEqual(process.returncode, 130, output)
+        self.assertIn('trial: interrupted (signal 15)', output)
+        self.assertEqual([path.name for path in downloads.iterdir()], ['mine.txt'])
+        listing = subprocess.run(['ps', '-eo', 'args'], capture_output=True, text=True, check=False).stdout
+        self.assertFalse([line for line in listing.splitlines() if str(self.base / 'au_host') in line], listing)
 
     def test_a_reaper_that_does_not_start_the_script_leaves_the_audio_unit_part(self):
         status, results = self.stopped_run(FAKE_REAPER='exit')
