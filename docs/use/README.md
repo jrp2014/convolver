@@ -63,6 +63,7 @@ you need that proof.
 | [Check a stereo filter in a host](check-a-stereo-filter.md) | Tutorial | From download to a host render checked against the expected output |
 | [Check a crossover in a host](check-a-crossover-in-a-host.md) | Tutorial | The same for a filter with 2 inputs and 6 outputs |
 | [Check file rendering with the command line](check-files-with-the-command-line.md) | Tutorial | From download to rendered files checked against the expected output, and a filter that does not fit |
+| [Test that the output is correct](null-test.md) | Tutorial | Comparing a render with the exact answer, which you can work out again yourself |
 | [Install](install.md) | How-to | A package or your own build, for every plug-in format and system |
 | [Add Convolver to a track](add-to-a-track.md) | How-to | Getting a host to list the plug-in and adding it as an effect, with steps for common hosts |
 | [Use Convolver in Audacity](audacity.md) | How-to | Audacity's rate, choosing a filter or preset there, and checking the export |
@@ -88,6 +89,7 @@ you need that proof.
 | [Plug-in status and the Convolver log](plugin-status.md) | Reference | What each Status means, and where the log is |
 | [Convolver's window](plugin-window.md) | Reference | Each part of the window in the Audio Unit and in the VST3 plug-in on macOS and Windows, and the smaller VST3 window on Linux |
 | [Notes for particular hosts](plugin-hosts.md) | Reference | Host controls, channels, files and workarounds |
+| [What one plug-in can handle](supported-workloads.md) | Reference | Processor time, memory and saved size of twelve common filters, on named machines |
 | [The LV2 plug-in](plugin-lv2.md) | Reference | Its channel layouts, ports and Filter parameter |
 | [Limits](limits.md) | Reference | What Convolver does not do |
 | [Index](index-of-terms.md) | Reference | Every option, setting, `.cfg` field, message code and term, and the page that explains it |

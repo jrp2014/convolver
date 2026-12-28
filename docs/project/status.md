@@ -275,9 +275,11 @@ none qualifies a workload by itself ([responsiveness qualification](../develop/r
   also fitted there, but not on the virtual Mac
   ([again at 0.22.17](../develop/fft-measurements.md#again-at-02217-with-pffft)),
   and jrp's M5 Max measured the main workloads with Accelerate and PFFFT
-  (FFT-6). The [limits
-  guide](../use/limits.md#filter-length-channels-and-processor-load) states
-  them. Stereo room correction and the 2-to-6
+  (FFT-6). Measured again at 1.5.12 (28 December 2026), on the three runners
+  and the M5 Max, with the size of each saved state (EDGE-5):
+  [the record](../archive/reviews/2026-12-28-edge-5-workloads.md). The user
+  guide [what one plug-in can handle](../use/supported-workloads.md) states
+  the figures. Stereo room correction and the 2-to-6
   crossover have an everyday budget of 3% of one core at 48 kHz, Latency 0
   and 64-frame callbacks (0.6 to 2.1% then), checked on the runners before
   each release (PERF-21,

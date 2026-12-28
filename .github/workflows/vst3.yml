@@ -745,6 +745,7 @@ jobs:
       - name: Check that the plug-in scans and plays with no display and no desktop library
         if: matrix.window
         run: |
+          set -o pipefail
           cmake -S . -B build-headless -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
             -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_VST3=ON \
             "-DCONVOLVER_VST3_SDK=${{ steps.sdk.outputs.vst3sdk }}" -DCONVOLVER_LEGACY_TESTS=OFF \
@@ -757,6 +758,22 @@ jobs:
         run: >-
           ctest --test-dir build-vst3 --output-on-failure --output-junit junit.xml
           --no-tests=error ${{ matrix.tests }}
+      # TEST-32: pluginval, a JUCE host, opens the window with each window
+      # program and changes parameters while it is open. It cannot load the
+      # instrumented bundle, so it takes the one built for window.headless.
+      - name: Newest pluginval release
+        id: pluginval
+        if: matrix.window
+        uses: ./.github/actions/pluginval
+      - name: pluginval opens the window with each window program
+        if: matrix.window
+        run: |
+          set -o pipefail
+          cmake -S . -B build-headless "-DCONVOLVER_PLUGINVAL=${{ steps.pluginval.outputs.path }}"
+          ctest --test-dir build-headless --parallel 2 -V --no-tests=error \
+            -R '^vst3\.pluginval\.(qt6|gtk4)$' | tee pluginval.txt
+          grep -q 'convolver-window-qt6 had its window on the screen' pluginval.txt
+          grep -q 'convolver-window-gtk4 had its window on the screen' pluginval.txt
       # CI-143: the checks in .clang-tidy on the adapter's sources that this
       # build compiles, as the LV2 workflow runs them on its adapter; the
       # window's entry takes the window programs and the adapter's side of
@@ -794,7 +811,7 @@ jobs:
         if: failure()
         uses: ./.github/actions/test-evidence
         with:
-          builds: build-vst3
+          builds: build-vst3 ${{ matrix.window && 'build-headless' || '' }}
           job-index: ${{ strategy.job-index }}
       # CI-22: a pass on re-run says so, so the earlier failure stays visible.
       - name: Note a pass on re-run
