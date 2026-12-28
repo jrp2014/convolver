@@ -1327,7 +1327,11 @@ void match_from_window() {
                         what + "refused");
                 std::string edits;
                 for (const auto id : {gain_id, gain_mode_id, match_loudness_id})
-                    edits += "b" + std::to_string(id) + " e" + std::to_string(id) + " ";
+                    edits.append("b")
+                        .append(std::to_string(id))
+                        .append(" e")
+                        .append(std::to_string(id))
+                        .append(" ");
                 require(pair.host.gestures == (hand_back ? edits : "( " + edits + ") "),
                         what + "the host saw " + pair.host.gestures);
                 const auto [low, high] = std::minmax(before, 1.f);

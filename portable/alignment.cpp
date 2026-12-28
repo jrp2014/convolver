@@ -178,6 +178,11 @@ AlignmentTaken take_alignment(const HostFilter& filter, const HostState& next,
         taken.note += " Gain is Manual at " + detail::signed_text(detail::fixed_text(*gain, 1)) +
                       " dB, the level you aligned at: " + gain_mode_name(now.gain_mode) +
                       " would work out another for this filter.";
+    // EDGE-14: the copy is a configuration, so what the match took off is in Gain now.
+    else if (now.match_loudness && std::abs(match_loudness_db(filter.gains())) >= .05)
+        taken.note += " Gain is " + detail::signed_text(detail::fixed_text(*gain, 1)) +
+                      " dB, the level you aligned at: Match loudness does not act on this "
+                      "filter.";
     return taken;
 }
 } // namespace convolver

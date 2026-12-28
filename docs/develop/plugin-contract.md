@@ -1653,7 +1653,7 @@ draws it.
 - **A filter removed from a bank that keeps two or more** leaves Gain as it
   is. If it was the quietest that the others were matched to, each of them
   takes the difference into its own offset, so none gets louder.
-- **Put Back** restores the filters, Gain and Gain mode from before the last
+- **Put Back** restores the filters, Gain, Gain mode and Match loudness from before the last
   removal, until any other filter is accepted. It is never saved.
 - **Response** draws the filter with what matches it, in level and time
   (`ResponseSource::matched_db`, `matched_ms`).

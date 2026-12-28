@@ -90,8 +90,10 @@ FilterDelay filter_delay(const Configuration& c) {
     std::erase_if(routes, [&](const Feed& r) {
         return r.energy <= detail::own_input_share * heard[r.output];
     });
-    if (routes.empty())
+    if (routes.empty()) {
+        found.kind = Kind::silent;
         return found;
+    }
     if (std::ranges::any_of(routes, [](const Feed& r) { return !r.middle; })) {
         found.kind = Kind::uneven;
         return found;

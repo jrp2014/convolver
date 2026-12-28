@@ -290,6 +290,7 @@ ComparisonEdited edited(const HostFilter& filter, const ComparisonEdit& edit,
         auto settings = now;
         settings.gain_db = last->settings.gain_db;
         settings.gain_mode = last->settings.gain_mode;
+        settings.match_loudness = last->settings.match_loudness; // Gain counts from it.
         if (!filter.filter())
             settings.mix = last->settings.mix;
         r.state->settings = settings;

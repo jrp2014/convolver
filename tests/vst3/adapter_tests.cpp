@@ -5741,8 +5741,15 @@ void window_comparison_edits(bool offers_dirty) {
                 std::ranges::any_of(handler.edits,
                                     [](const Handler::Edit& e) { return e.id == gain_id; }),
             "Gain did not take the level over: " + std::to_string(gain()));
-    require(send({.kind = Kind::put_back}).empty() && now().active && std::abs(gain()) < 1e-3,
-            "Put Back: Gain " + std::to_string(gain()));
+    // EDGE-14: and the end of it gives Match loudness back as it was.
+    require(c.setParamNormalized(match_loudness_id, 1) == kResultOk, "Match loudness");
+    handler.edits.clear();
+    require(
+        send({.kind = Kind::put_back}).empty() && now().active && std::abs(gain()) < 1e-3 &&
+            c.getParamNormalized(match_loudness_id) == 0 &&
+            std::ranges::any_of(handler.edits,
+                                [](const Handler::Edit& e) { return e.id == match_loudness_id; }),
+        "Put Back: Gain " + std::to_string(gain()));
     p.setActive(false);
     disconnect_and_terminate(p, c);
     require(!c.edit_comparison({.kind = Kind::remove, .letter = 0}).empty(),

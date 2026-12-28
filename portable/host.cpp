@@ -1344,14 +1344,19 @@ FilterDelay HostFilter::delay_of(std::span<const HeldFilter* const> all,
     const auto& one = *all.front();
     auto d = side_delay(one);
     // Switching among them changes no latency, so they must agree; whichever
-    // has none says why. One that does not suit the host plays nothing.
+    // has none says why. One that does not suit the host, and a silent one,
+    // play nothing.
     for (const auto* held : all.subspan(1)) {
-        if (d.kind != FilterDelay::Kind::shared)
+        if (d.kind != FilterDelay::Kind::shared && d.kind != FilterDelay::Kind::silent)
             break;
         if (!held->unsuited.empty())
             continue;
         const auto beside = side_delay(*held);
-        if (beside.kind != d.kind)
+        if (beside.kind == FilterDelay::Kind::silent)
+            continue;
+        if (d.kind == FilterDelay::Kind::silent)
+            d = beside;
+        else if (beside.kind != d.kind)
             d.kind = beside.kind;
         else if (beside.frames != d.frames)
             d.kind = FilterDelay::Kind::filters_differ;

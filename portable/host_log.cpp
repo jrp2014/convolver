@@ -628,6 +628,8 @@ std::string no_filter_delay_reason(const FilterDelay& delay) {
     switch (delay.kind) {
     case FilterDelay::Kind::no_filter:
         return "no filter plays";
+    case FilterDelay::Kind::silent:
+        return "the filter is silent";
     case FilterDelay::Kind::uneven:
         return "it is not the same at every frequency";
     case FilterDelay::Kind::routes_differ:

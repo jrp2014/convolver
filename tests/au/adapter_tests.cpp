@@ -2409,8 +2409,9 @@ void width_match_and_delay() {
     require(choose(unit, at_100, au::compare_property), "a second filter");
     told(unit, 0, "two filters with different delays");
     heard(unit, 40, .5f, 0, "two filters with different delays");
-    require(choose(unit, at_40), "one filter again");
-    told(unit, 40, "one filter again");
+    // The one that plays, at 40, gives way to one with the other's delay.
+    require(choose(unit, at_100), "two filters with one delay");
+    told(unit, 100, "two filters with one delay");
 
     // Saved and restored; a project from before the three has them at their
     // defaults, and a preset without settings leaves them.
@@ -2426,7 +2427,7 @@ void width_match_and_delay() {
                           parameter(copy, au::report_filter_delay_parameter)};
     };
     require(settings() == std::array{1.f, 50.f, 1.f}, "the three settings are not restored");
-    told(copy, 40, "restored before the start");
+    told(copy, 100, "restored before the start");
     check(copy.initialize(), "copy initialization");
     require(copy.load(unit.saved()) == noErr && settings() == std::array{1.f, 50.f, 1.f},
             "a preset without settings changed the three");

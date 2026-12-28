@@ -119,7 +119,8 @@ bool plays_a_sound_file(const Configuration& c) noexcept;
 // none (docs/develop/plugin-contract.md#report-filter-delay).
 struct FilterDelay {
     enum class Kind : std::uint8_t {
-        no_filter,      // None, or one that plays silence.
+        no_filter,      // None.
+        silent,         // It plays nothing that could be late.
         shared,         // `frames` on every route.
         uneven,         // Some response does not mirror about its middle.
         routes_differ,  // Each has one, but not at the same time.

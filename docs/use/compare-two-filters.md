@@ -92,8 +92,8 @@ If Match timing held that filter back, its sound skips once as the delay ends.
 If you keep **No filter**, Convolver is left with no filter loaded and passes
 your sound on at the level of the comparison, with **Mix** at 100%.
 
-Removed the wrong one? **Put Back** in the same menu restores it, with Gain and
-Gain mode, until you next load or change a filter.
+Removed the wrong one? **Put Back** in the same menu restores it, with Gain,
+Gain mode and Match loudness, until you next load or change a filter.
 
 ## Hear what a correction does
 

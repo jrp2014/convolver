@@ -5,6 +5,7 @@
 // what is refused.
 #include "cases.hpp"
 #include "comparison_edit.hpp"
+#include "gain_rules.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
 #include "host_report_codec.hpp"
@@ -274,6 +275,34 @@ void one_is_kept() {
                             what + ": the file put back");
                     require(w->compared().put_back.empty(), what + ": twice");
                 }
+}
+
+// EDGE-14: Gain counts from the match, so Put Back restores Match loudness with
+// it, whichever way the box was changed meanwhile.
+void match_put_back() {
+    for (const bool matched : {true, false}) {
+        const std::string what = matched ? "matched" : "not matched";
+        HostSettings s;
+        s.match_loudness = matched;
+        const auto w = two(s, 8, 4);
+        const auto heard = w->settled();
+        if (matched)
+            is(heard, 1, what + ", compared", .05);
+        w->give(w->does(Do::remove, B).value_or(w->settings));
+        const auto kept = w->settled();
+        const auto other =
+            with_match_loudness(w->settings, match_loudness_db(w->filter().gains()), !matched);
+        w->give(other);
+        w->playing().set_match_loudness(other.match_loudness);
+        if (matched) // Clearing the box moves the match into Gain.
+            is(w->settled(), kept, what + ", the box changed");
+        const auto back = w->does(Do::put_back);
+        require(back && back->match_loudness == matched && back->gain_db == s.gain_db,
+                what + ": the settings put back");
+        w->give(*back);
+        w->playing().set_match_loudness(back->match_loudness);
+        is(w->settled(), heard, what + ", put back");
+    }
 }
 
 // Calls of 64 frames in which nothing plays beside `one` and `other`.
@@ -903,6 +932,7 @@ int main(int argc, char** argv) {
             {"a_preset_of_one", a_preset_of_one},
             {"switching", switching},
             {"one_is_kept", one_is_kept},
+            {"match_put_back", match_put_back},
             {"its_settings_are_there", its_settings_are_there},
             {"gain_moves_on", gain_moves_on},
             {"what_goes_keeps_its_level", what_goes_keeps_its_level},

@@ -1866,18 +1866,21 @@ void files() {
             text(NSStringFromRect(chooser_then)) + ", name " + text(NSStringFromRect(name_then)) +
             ", watch " + text(view.watchNoteField.stringValue));
     // PLUG-77, PLUG-110: the Mix note's slot is 4 points under Mix and as
-    // tall as its longest note, whether or not one shows, so Latency is
-    // that slot and 12 points under Mix.
+    // tall as its longest note, whether or not one shows. EDGE-13: 2 points
+    // under it is the slot of the filter delay's note, which takes the place
+    // of the gap over Latency.
     {
         const NSRect mix_row = in_view(view.settingSliders[1].superview.superview);
         const NSRect latency_row = in_view(view.settingMenus[1].superview);
         const NSRect slot = in_view(view.mixNoteField);
+        const NSRect delay_slot = in_view(view.settingRows.filterDelayNoteField);
         const CGFloat gap = NSMinY(latency_row) - NSMaxY(mix_row);
         require(view.mixNoteField.stringValue.length == 0 && !view.mixNoteField.hidden &&
                     NSHeight(slot) >= 12 && std::abs(NSMinY(slot) - NSMaxY(mix_row) - 4) <= 1 &&
-                    std::abs(gap - (4 + NSHeight(slot) + 12)) <= 2,
+                    std::abs(gap - (4 + NSHeight(slot) + 2 + NSHeight(delay_slot) + 2)) <= 2,
                 "Mix to Latency with the note's slot: gap " + std::to_string(gap) + ", slot " +
-                    text(NSStringFromRect(slot)));
+                    text(NSStringFromRect(slot)) + ", the filter delay's " +
+                    text(NSStringFromRect(delay_slot)));
     }
     // Refuse a replacement while watching: the top line stays put, the watch
     // note still names the watched file, and the problems area says what was

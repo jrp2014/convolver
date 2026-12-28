@@ -148,7 +148,7 @@ void delay_found() {
     found(straight({written, long_one}), Kind::shared, 1000, "a linear-phase 16-bit file");
     found(straight({reverb(4000, 1), reverb(4000, 2)}), Kind::uneven, 0, "a reverb");
     found(straight({long_one, reverb(4000, 2)}), Kind::uneven, 0, "a reverb on one side");
-    require(of(straight({{0.f}, {0.f}})).kind == Kind::no_filter, "silence");
+    require(of(straight({{0.f}, {0.f}})).kind == Kind::silent, "silence");
 
     // A crossover from two files, whose .cfg makes up the difference, and one
     // that does not.
@@ -668,6 +668,25 @@ void pair_reports_a_shared_delay() {
     i.core.stop(true);
 }
 
+// A silent file plays nothing that could be late, on either side.
+void silence_beside_reports_a_delay() {
+    HostState nothing;
+    nothing.configuration = straight({{0.f}, {0.f}});
+    for (const bool silent_first : {false, true}) {
+        Instance i;
+        const HostInstance::Locked locked(i.core);
+        require(i.report(true), "turned on");
+        i.load(silent_first ? nothing : holding(500), HostRequestKind::chosen_file);
+        if (silent_first)
+            require(i.core.filter.delay().kind == Kind::silent, "a silent file alone");
+        i.load(silent_first ? holding(500) : nothing, HostRequestKind::chosen_file, true);
+        require(i.core.filter.partner() && i.core.filter.delay().kind == Kind::shared &&
+                    i.delay() == 500,
+                "a filter beside a silent one");
+        i.core.stop(true);
+    }
+}
+
 // EDGE-4: the host switches a bank without a new latency, so every filter of
 // it must have the delay reported.
 void bank_reports_a_shared_delay() {
@@ -821,6 +840,20 @@ void window_notes() {
          "The filter's delay is not reported: it is not the same at every frequency.");
     require(host_report(crossover, facts).gain_note.empty(), "a note under Gain with no match");
 
+    // A list's .cfg routed as a sound file is: the list says that it is none.
+    HostState list;
+    HostListEntry flat{1, false, false, "Flat",
+                       std::make_shared<const Configuration>(straight({taps, taps}))};
+    auto second = flat;
+    second.position = 2;
+    list.list = std::make_shared<const HostList>(HostList{flat, second});
+    HostFilter listed(8);
+    listed.load(list, stereo, {}, {});
+    facts.host = stereo;
+    r = host_report(listed, facts).reverb;
+    require(!r.match_db, "a list's configuration is matched");
+    says(r.match, "This filter is a configuration, so it plays as it was designed.");
+
     // And through the report's encoding, with the room each window keeps.
     const auto whole = host_report(f, facts);
     require(decode_report(encode_report(whole)) == whole, "the notes through the encoding");
@@ -846,6 +879,7 @@ int main(int argc, char** argv) {
          {"replaced_in_place", replaced_in_place},
          {"instance_restarts_for_a_delay", instance_restarts_for_a_delay},
          {"pair_reports_a_shared_delay", pair_reports_a_shared_delay},
+         {"silence_beside_reports_a_delay", silence_beside_reports_a_delay},
          {"bank_reports_a_shared_delay", bank_reports_a_shared_delay},
          {"said_in_words", said_in_words},
          {"window_notes", window_notes}},

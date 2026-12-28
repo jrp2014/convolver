@@ -393,6 +393,31 @@ void takes_over(const Folder& f) {
     }
 }
 
+// EDGE-14: the copy is no longer matched, so the match is in Gain, which says so.
+void takes_over_a_match(const Folder& f) {
+    write(f.path / "flat.cfg", "48000 2 2 0\n0 0\n0 0\nleft.wav\n0\n0.0\n0.0\n"
+                               "right.wav\n0\n1.0\n1.0\n");
+    for (const bool matched : {true, false}) {
+        Instance i;
+        i.settings.match_loudness = matched;
+        i.start();
+        require(i.choose(f.at("flat.cfg")).empty(), "the .cfg refused");
+        const auto level = i.core.filter.levels(i.settings, 2)[0].total_db().value();
+        require((level > .5) == matched, "the match before");
+        i.align();
+        const auto copy = matched ? "flat aligned.cfg" : "flat aligned 2.cfg";
+        const auto saved = i.save(f.at(copy));
+        require(saved.empty(), "not saved: " + detail::advice_line(saved));
+        require(i.choose(f.at(copy)).empty(), "the copy refused");
+        require(i.settings.gain_db == level &&
+                    i.core.filter.levels(i.settings, 2)[0].total_db().value() == level,
+                "the gain that played");
+        require(has(i.core.filter.outputs_note(), "Match loudness does not act on this filter") ==
+                    matched,
+                "the match's note: " + i.core.filter.outputs_note());
+    }
+}
+
 // Each frame of the change is the old filter fading out, silence, or the new
 // one fading in: never both, never either louder than alone, and never the
 // copy with the settings, whatever the callback.
@@ -796,6 +821,7 @@ int main() {
              const Folder f;
              what_can_be_saved(f);
              takes_over(f);
+             takes_over_a_match(f);
              never_twice_or_together(f);
              interrupted(f);
              compared(f);

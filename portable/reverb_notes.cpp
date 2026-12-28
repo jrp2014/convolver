@@ -130,7 +130,10 @@ HostReverb reverb_notes(const HostSettings& s, const HostFilter& filter,
         r.match_db = match_loudness_db(gains);
     if (s.match_loudness && s.gain_mode == GainMode::set)
         r.adds_db = r.match_db;
-    auto note = loudness_note(s, plays_a_sound_file(*c), gains, name);
+    // A list says which of its entries are .cfg files, whatever their routing.
+    const auto* entry = filter.list_entry();
+    auto note =
+        loudness_note(s, plays_a_sound_file(*c) && (!entry || entry->sound_file), gains, name);
     r.match = std::move(note.text);
     r.match_advice = std::move(note.advice);
     if (s.match_loudness)
@@ -171,9 +174,9 @@ ReverbNoteTexts reverb_note_texts() {
         texts.brief.push_back(std::move(note.brief));
     }
     texts.width = {width_off(16, 16), width_off(2, 2), width_protected};
-    for (const auto kind :
-         {FilterDelay::Kind::shared, FilterDelay::Kind::uneven, FilterDelay::Kind::routes_differ,
-          FilterDelay::Kind::filters_differ, FilterDelay::Kind::too_long})
+    for (const auto kind : {FilterDelay::Kind::shared, FilterDelay::Kind::silent,
+                            FilterDelay::Kind::uneven, FilterDelay::Kind::routes_differ,
+                            FilterDelay::Kind::filters_differ, FilterDelay::Kind::too_long})
         texts.delay.push_back(delay_note({.kind = kind}));
     return texts;
 }
