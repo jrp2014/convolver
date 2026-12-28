@@ -6,11 +6,13 @@ line; this module holds what they share.
 
   validate <pluginval> <plugin> [extra pluginval options...]
            Host conformance at strictness level 10: lifecycle, state, buses,
-           parameter fuzzing and allocations during processing. On macOS,
-           where the plug-ins have a window, pluginval's editor tests open and
-           close it too; elsewhere they are skipped. <plugin> is a VST3
-           bundle, an installed Audio Unit component or a one-plug-in LV2
-           bundle (the LV2 test makes one for each plug-in).
+           parameter fuzzing and allocations during processing. On macOS and
+           Windows, where the plug-ins have a window, pluginval's editor
+           tests open and close it too. On Linux only a VST3 bundle built
+           with the Linux window has one, and the VST3 test asks for those
+           tests then (TEST-32); otherwise they are skipped.
+           <plugin> is a VST3 bundle, an installed Audio Unit component or a
+           one-plug-in LV2 bundle (the LV2 test makes one for each plug-in).
 
 pluginval 1 and 2 take different command lines; the version is read from
 `pluginval --version`.
@@ -47,14 +49,14 @@ def major_version(pluginval):
     return int(match[1])
 
 
-def validate_command(major, plugin, extra, platform=sys.platform):
+def validate_command(major, plugin, extra, platform=sys.platform, *, window=False):
     """pluginval 2 has a `validate` command; pluginval 1 takes options and --validate.
 
     The editor tests run on macOS (VST3-11 and the Audio Unit) and Windows
-    (VST3-12); on Linux, whose window needs a display and a toolkit, they do
-    not yet (TEST-32).
+    (VST3-12), and elsewhere for a plug-in that has a window there (`window`:
+    the VST3 bundle built with the Linux window, TEST-32).
     """
-    gui = [] if platform in ('darwin', 'win32') else ['--skip-gui-tests']
+    gui = [] if window or platform in ('darwin', 'win32') else ['--skip-gui-tests']
     options = ['--strictness-level', STRICTNESS, *gui, *extra]
     if major >= 2:
         return ['validate', *options, plugin]

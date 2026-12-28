@@ -137,8 +137,10 @@ impulse responses and multichannel routing.
 
 <a id="measured-load"></a>
 In a [test on an Apple M5 Max](docs/use/features.md#measured-load),
-a 30-second stereo reverb used 0.9% of one core at 48 kHz with 64-frame
-buffers (Convolver 0.22.17).
+a 30-second stereo reverb used 0.54% of one core at 48 kHz with 64-frame
+buffers (Convolver 1.5.12). [What one plug-in can handle](docs/use/supported-workloads.md)
+gives twelve filters on four machines, and
+[a null test](docs/use/null-test.md) lets you check that the output is correct.
 
 <a id="four-demonstrations"></a>
 [Four demonstrations](docs/use/features.md#four-demonstrations) ·

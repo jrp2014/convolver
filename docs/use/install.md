@@ -338,7 +338,8 @@ and `convolver-equalizer-apo`, and on Windows Convolver Doctor, `convolver-docto
 examples and presets made from them in `examples/first-use/`, the filters
 that [Try an Example](first-sound-in-a-host.md#where-the-examples-are)
 plays, a listening
-clip to play through Convolver in `examples/host-audio/`, these pages in
+clip to play through Convolver in `examples/host-audio/`, the files of the
+[null test](null-test.md) in `examples/null-test/`, these pages in
 `docs/use/` (start with `docs/use/README.md`) and licence notices in
 `licenses/`. [Licences](#licences) says which licence covers each program.
 

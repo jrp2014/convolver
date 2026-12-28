@@ -75,7 +75,7 @@ and what only a person can check afterwards joins the
 | Group | Items | What is taken together | Starts |
 | --- | --- | --- | --- |
 | Linux window's comparison | **EDGE-4** (Linux part) | Switch between two filters, match them and keep one, in both window programs | Now. Auto-Reload's Before and Now follow with the group below |
-| Linux window in pluginval | **TEST-32** | pluginval's editor tests on Linux CI | Now |
+| Gain in JUCE hosts | **VST3-54** | Whether a real host's automation meets it, then the fix or the limit in the guide | Now |
 
 **One after another:** these share the macOS and Windows windows, where only
 one pull request is open at a time (jrp, 24 December 2026).
@@ -204,11 +204,19 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
 - [ ] **TEST-8 — Window tests that check usability, not only size.**
   `usable_everywhere` runs at 1x on macOS CI and 100–250% on Windows.
   **Remains:** macOS at 2x on a 2x display. **Done when** that runs too.
-- [ ] **TEST-32 — pluginval's editor tests on Linux.** `vst3.pluginval` passes
-  `--skip-gui-tests` on Linux, from before the VST3 window there; on macOS and
-  Windows pluginval opens the window and changes parameters while it is open.
-  **Done when** it does so on Linux in CI, on a virtual display with the
-  Qt 6 and the GTK 4 program, or the reason it cannot is recorded.
+- [ ] **VST3-54 — A Gain change lost in a JUCE host when Status changes.**
+  Found by pluginval 1.0.4 with `--randomise --random-seed 0x6a2c5a9`, with or
+  without the window: `Plugin state restoration` says Gain was not restored,
+  in most runs, because the host shows a Gain that the plug-in is not playing.
+  **Cause shown:** it needs Convolver's `restartComponent(kParamValuesChanged)`,
+  made when Status changes; with that call ignored in pluginval it passed 18
+  of 18 runs. JUCE 8.0.3 reads every value again on that call, but passes a
+  change made off its main thread to the controller up to 1/60 s late, so it
+  takes the old Gain back. Not known: whether a real JUCE host's automation
+  meets this, and whether Convolver should ask for less. (Seed 0x1818499 fails
+  the same check for a reason of pluginval's own; the SDK's `adelay` sample
+  does too.) **Done when** the host and the plug-in agree on that seed, or the
+  reason it stays is a documented limitation.
 - [ ] **PLUG-119 — Simpler first use, Response and playback ergonomics.**
   jrp agreed the pictures on 26 December 2026 ([plan](docs/project/plans/2026-12-26-simpler-first-use.md)).
   Its Gain part (Manual takes over the calculated gain, and a file that is far
@@ -462,6 +470,44 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **DOC-113 — Pull requests leave TODO.md alone, merges go in rounds and
+  the windows take one pull request a day.** 28 December 2026
+  ([recording progress](docs/develop/workflow.md#recording-progress-in-todo)).
+- [x] **TEST-36 — Restore what was saved in the host transitions fuzzer.**
+  28 December 2026
+  ([overnight fuzzing](docs/develop/testing.md#overnight-fuzzing)).
+- [x] **TEST-35 — Judge the engine soak's error before routes cancel.**
+  28 December 2026
+  ([native production tests](docs/develop/testing.md#native-production-tests)).
+- [x] **CI-144 — Soak the FFT backend the plug-ins ship with.** 28 December 2026
+  ([overnight soaks](docs/develop/testing.md#overnight-soaks)).
+- [x] **VST3-55 — The old name stays when a filter is renamed on Ubuntu
+  22.04.** 28 December 2026
+  ([the window on Linux](docs/use/plugin-window.md#on-linux)).
+- [x] **PLUG-104 — Report assembly, codec and text apart.** 28 December
+  2026 ([implementation map](docs/develop/architecture.md)).
+- [x] **TEST-34 — Keep pluginval's window from taking the window test's
+  focus.** 28 December 2026
+  ([causes of intermittent failures](docs/develop/ci.md#intermittent-failures)).
+- [x] **CI-85 — Check what the portable pull request scope saves.**
+  28 December 2026
+  ([the count](docs/archive/reviews/2026-12-28-ci-85-portable-scope.md)).
+- [x] **CI-82 — Spend fewer macOS runner-minutes.** 28 December 2026
+  ([where the time goes](docs/archive/reviews/2026-12-28-ci-82-macos-test-time.md)).
+- [x] **CI-114 — One place for GitHub API calls and release policy.**
+  28 December 2026: the macOS target and the image patterns each have one
+  home, after the API calls (#875) and the parsers (#905).
+- [x] **DOC-112 — Group the open items into changes that can be taken
+  together.** 28 December 2026
+  ([execution priorities](TODO.md#execution-priorities)).
+- [x] **VST3-13 — Editor window on Linux.** 28 December 2026: in the
+  released Linux package since 1.5.0, from the Qt 6 or the GTK 4 already on
+  the computer, and tried in REAPER and Ardour (#892, #917); the three
+  faults the desktop trial found are pull request #916
+  ([the window on Linux](docs/use/plugin-window.md#on-linux)).
+- [x] **CI-143 — Analyse the VST3 adapter and the Linux window in CI.**
+  27 December 2026, from the audit of v1.4.116
+  ([formatting and analysis](CONTRIBUTING.md#formatting-and-analysis)).
 - [x] **PLUG-131 — A new instance's Gain can read 0.000001 dB.**
   27 December 2026, PR #892
   ([the record](docs/archive/test-results/2026-12-27-linux-window-ubuntu-desktop/README.md#the-gain-box)).

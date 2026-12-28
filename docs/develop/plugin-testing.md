@@ -737,10 +737,22 @@ add:
   thread safety, allocations during processing and oversized blocks, at
   several sample rates and block sizes. On macOS and Windows its editor
   tests also open Convolver's window (VST3-11, VST3-12) and change
-  parameters while it is open; on Linux the test still passes
-  `--skip-gui-tests` (TEST-32). `CONVOLVER_PLUGINVAL_ARGS`
+  parameters while it is open; on Linux, where this test's bundle has no
+  window, it passes `--skip-gui-tests`. `CONVOLVER_PLUGINVAL_ARGS`
   adds options; CI adds `--rtcheck;relaxed` on macOS with pluginval 2, which
   can flag real-time-unsafe calls in process callbacks.
+- `vst3.pluginval.qt6` and `vst3.pluginval.gtk4`, in place of
+  `vst3.pluginval` in a build with
+  [the Linux window](build.md#the-linux-window-prototype): the same
+  validation with the editor tests, allowed only the window program named.
+  pluginval passes a view that opens and stays empty, so the test itself
+  also requires that program's window on the screen in `Editor Automation`
+  (10 seconds of parameter changes) and in `Background thread state` (a
+  state restored), no line about the window in the Convolver log, and no
+  window program left afterwards. On Linux, pluginval's other editor tests
+  close the view within about 0.1 s of opening it, before a window program can
+  show a window, so they test only that starting and stopping one is safe.
+  Needs `Xvfb` and `xdotool`. CI's Linux window job runs both.
 - `vst3.pluginval.acceptance`: makes presets from a stereo impulse WAV (block
   size 300) and a cross-feed `.cfg` (block size 61), loads each through the
   host's state call, renders noise with `pluginval test`, and compares the
@@ -789,6 +801,40 @@ the weekly and manual runs but not for pull requests (CI-38); on macOS the
 pre-release adds `--rtcheck relaxed`. These runs load the plug-ins without a
 filter; audio with a filter loaded is checked by the PLUG-2 harnesses, the
 VST3 acceptance test and the Audio Unit's [AVAudioEngine render](#avaudioengine-render).
+
+#### pluginval in a random order
+
+CI runs pluginval's tests in their own order. With `--randomise`,
+`Plugin state restoration` can fail with "Gain not restored on
+setStateInformation" (VST3-54, 28 December 2026). There are two causes, both
+in how the host handles its own changes:
+
+- **The host has not passed on a change it made** (seeds `0x1818499` and
+  `0x33`). The fuzz test runs just before and plays no audio, so the state
+  that pluginval reads lacks the value it then compares. The SDK's `adelay`
+  sample fails the same way.
+- **JUCE takes an old value back** (seed `0x6a2c5a9`). When Status changes,
+  the controller calls `restartComponent(kParamValuesChanged)`, and JUCE reads
+  every value again (`resetParameters()`). A change made off its main thread
+  reaches the controller up to 1/60 s later, and JUCE does not deliver those
+  that wait before it reads, although it does before it saves or restores a
+  state. JUCE 8.0.3, which pluginval 1.0.4 uses, and 9.0.7 do the same.
+
+One added line, `parameterDispatcher.flush()` at the start of
+`resetParameters()`, cures the second: with JUCE 8.0.3, pluginval 1.0.4 built
+here failed on that seed in 17 of 36 runs without it and in none of 36 with
+it. A small JUCE host that automated Gain on its audio thread, in bursts of
+50 ms with one Bypass change near each, showed an old Gain after 475 of
+3,000 bursts, and its plug-in played the old Gain after one. With the line,
+neither happened in 2,800 bursts. (JUCE 8.0.3 and 9.0.7 together, Linux.)
+
+Convolver keeps the call, and the guide states
+[what a user can meet](../use/plugin-hosts.md#hosts-built-on-juce). A host
+that keeps a copy of Status learns of a new one only by that call while no
+audio runs, as in that test. Holding it back until automation pauses would
+make Status late in every other host while automation runs, and could not
+see a change that JUCE has not passed on at all, which is the case that
+reaches the sound.
 
 ### Pedalboard
 

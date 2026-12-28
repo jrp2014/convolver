@@ -139,7 +139,7 @@ before they set the sample rate and channel layout (VST3 `setState` before
   (PLUG-27 and PLUG-42, below; LV2's `patch:Set` always, as its
   configuration never changes). LV2 keeps such state for the session, as
   its rate and ports are fixed for the instance: it plays silence, the
-  status port shows Load failed (it has no Mismatch value), log:log says
+  status port shows Mismatch (LV2-12), log:log says
   why, and saving keeps the filter, so a 48 kHz session opened and saved
   at 44.1 kHz still plays when reopened at 48 kHz. An embedded copy that
   does not suit first gives way to the saved file, whose list may have an
@@ -530,8 +530,7 @@ first match wins:
    waits for settings that suit it (`waits_for_settings()`), and the value
    is Mismatch instead, with the same reason (jrp, 21 November 2026,
    PLUG-44; its own value since DIAG-28, 4 December 2026, where it shared
-   Waiting before); LV2's port still shows Load failed for it, as its only
-   value for Waiting for host is running.
+   Waiting before; LV2's port has its own value for it since LV2-12).
 2. A fault, unless a failed load left no filter. Faults stay until an
    accepted load or an activation; while a load failure is shown the report
    adds them as a note.
@@ -1991,8 +1990,8 @@ How each adapter meets the contract where its format differs:
   otherwise the record's status in the order Status gives it in the other
   formats: the control side maps `host_status_value()` to the port's values
   (`port_status()` in `plugin.hpp`; Active, Waiting for host and Bypassed are
-  all 0, running, as is Silent (DIAG-40), and Mismatch is 2, Load failed; PLUG-39 step 4), and `run()` lays its own Audio fault and a refusal it
-  made itself over that, Load failed first; the path
+  all 0, running, as is Silent (DIAG-40), and Mismatch is 5 (LV2-12); PLUG-39 step 4), and `run()` lays its own Audio fault and a refusal it
+  made itself over that, Load failed and Mismatch first; the path
   it reports and saves follows the installed filter. If the host refuses
   `respond()` after working a file request, the worker keeps the newest
   refused answer in a fixed buffer. Each `run()` takes at most one such

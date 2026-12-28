@@ -33,6 +33,11 @@ FAKE_BENCHMARK = textwrap.dedent(
     #!/usr/bin/env python3
     import json, os, sys
     args = dict(zip(sys.argv[1::2], sys.argv[2::2]))
+    if args['--scenario'] == 'state':
+        samples = int(args['--outputs']) * int(args['--taps'])
+        print('state_bytes,fits')
+        print(f"{4 * samples + 100},{int(samples < 200000)}")
+        sys.exit()
     costs = json.loads(os.environ.get('FAKE_COSTS', '{}'))
     ns, p99 = costs.get(f"{args['--outputs']},{args['--taps']}", (100, 10))
     print('backend,kernels,scenario,block,callback,taps,channels,paths,repetitions,ns_per_frame,'
@@ -85,6 +90,12 @@ class BudgetRun(unittest.TestCase):
             {(r['rate'], r['latency'], r['callback'], r['scenario']) for r in runs}, {('48000', '0', '64', 'warm')}
         )
         self.assertNotIn('ceiling', out)
+
+    def test_saved_state_is_what_the_benchmark_encoded(self):
+        _, out, _, runs = self.run_script({}, '--budget')
+        sizes = {(r['workload'], r['state_bytes'], r['fits_plugin_state']) for r in runs}
+        self.assertEqual(sizes, {('stereo correction', '524388', 'True'), ('2-to-6 crossover', '1572964', 'False')})
+        self.assertIn('| 1.5 (over) |', out)
 
     def test_workload_over_budget_is_named_and_fails_the_run(self):
         status, out, err, _ = self.run_script({'2,65536': (WITHIN, 10), '6,65536': (OVER, 10)}, '--budget')

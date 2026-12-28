@@ -563,6 +563,12 @@ def main():
             # REL-41: the listening clip at both rates.
             'examples/host-audio/transients-48000-stereo.wav',
             'examples/host-audio/transients-44100-stereo.wav',
+            # EDGE-5: the null test and the script that works out its reference.
+            'examples/null-test/README.md',
+            'examples/null-test/reference.py',
+            'examples/null-test/input.wav',
+            'examples/null-test/reverb.wav',
+            'examples/null-test/expected.wav',
             'VST3/Convolver.vst3/Contents/Resources/moduleinfo.json',
             # PLUG-5: the plug-in's credits and the guides' VST Compatible logo.
             'VST3/Convolver.vst3/Contents/Resources/NOTICE.txt',
