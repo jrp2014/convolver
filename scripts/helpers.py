@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Helpers several scripts share (CI-93): running git, reading GitHub's REST
-API, writing a GitHub Actions step's outputs, a file's SHA-256 and reading a
-MAJOR.MINOR.PATCH version.
+API, writing a GitHub Actions step's outputs, a file's SHA-256, reading a
+MAJOR.MINOR.PATCH version and finding the images a page shows.
 
 A script imports it after putting `scripts/` first on `sys.path`, from its
 own file's location, so that it runs from any folder and a test can load it
@@ -25,6 +25,16 @@ from pathlib import Path
 
 # MAJOR.MINOR.PATCH, without leading zeros: the form of VERSION and the tags.
 VERSION_PATTERN = r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+
+# An image in Markdown or HTML, and the forms whose file image_files() reads:
+# spaces round the address, a title after it, an address in angle brackets
+# (where it may hold spaces), one level of brackets in the address, and an
+# HTML address in either kind of quote, which may hold the other kind.
+IMAGE = re.compile(r'!\[|<img\s')
+IMAGE_FILE = re.compile(
+    r'!\[[^\]]*\]\(\s*(?:<([^<>\n]+)>|((?!<)(?:[^\s()]|\([^\s()]*\))+))(?:\s+(?:"[^"]*"|\'[^\']*\'|\([^()]*\)))?\s*\)'
+    r'|<img\s[^>]*?(?<![\w-])src\s*=\s*(?:"([^"]+)"|\'([^\']+)\')'
+)
 
 
 class GitError(RuntimeError):
@@ -107,6 +117,14 @@ def sha256(path):
         for block in iter(lambda: stream.read(1 << 20), b''):
             digest.update(block)
     return digest.hexdigest()
+
+
+def image_files(text):
+    """The address of each image in Markdown text, in order, as written, and
+    how many images are in a form this cannot read (CI-114: the packages'
+    guides and CI's scope read them the same way)."""
+    files = [next(filter(None, match.groups())) for match in IMAGE_FILE.finditer(text)]
+    return files, len(IMAGE.findall(text)) - len(files)
 
 
 def version_tuple(text):

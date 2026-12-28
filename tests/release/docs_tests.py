@@ -51,9 +51,17 @@ class PackagedDocsTests(unittest.TestCase):
             '![a](https://example.org/x.png)',
             '<img\n  src="../images/x.png">',
             '![two\nlines](logo.png)',
+            # CI-114: an address with a title or spaces round it was missed.
+            '![a](logo.png "A title")',
+            "![a]( logo.png 'A title' )",
         ):
-            with self.subTest(text=text), self.assertRaisesRegex(ValueError, 'image'):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, 'image docs/use/logo.png|image .*x.png'):
                 self.rewrite(text)
+        # An image in a form the script cannot read is refused, not passed over.
+        for text in ('![a][logo]\n\n[logo]: images/logo.png', '<img src=images/logo.png>', '![a](logo.png'):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, 'cannot read'):
+                self.rewrite(text)
+        self.assertEqual(self.rewrite('```sh\necho "![a][b]"\n```'), '```sh\necho "![a][b]"\n```')
         with tempfile.TemporaryDirectory() as temporary:
             source = Path(temporary)
             (source / 'docs/use').mkdir(parents=True)

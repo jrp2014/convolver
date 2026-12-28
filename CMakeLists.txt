@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.20)
 # PLUG-15: every Mac build targets the macOS the packages are built for, unless
 # the command line or MACOSX_DEPLOYMENT_TARGET says otherwise. CMake reads it
 # before the first project() (its CMAKE_OSX_DEPLOYMENT_TARGET documentation).
+# scripts/release/contract.py reads the version from the set() line (CI-114).
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET AND
    NOT DEFINED ENV{MACOSX_DEPLOYMENT_TARGET})
     set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Oldest macOS the binaries run on")

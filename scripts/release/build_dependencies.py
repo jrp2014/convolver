@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 import resolve
-from contract import PLUGIN_FORMATS, load_policy, used_dependencies, with_records
+from contract import PLUGIN_FORMATS, load_policy, macos_target, used_dependencies, with_records
 from sources import unpack_dependencies
 
 
@@ -80,7 +80,7 @@ def build(
     ]
     generator = []
     if platform.system() == 'Darwin':
-        common += ['-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0']
+        common += ['-DCMAKE_OSX_DEPLOYMENT_TARGET=' + macos_target()]
         if architecture:
             common += ['-DCMAKE_OSX_ARCHITECTURES=' + architecture]
     elif platform.system() == 'Windows' and architecture:
