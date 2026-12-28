@@ -1027,7 +1027,10 @@ Latency as labels (not words in prose) on elements wholly inside the
 window, through its accessibility, the view's own or the system's, or
 else reads each label from a capture of the window with Vision's text
 recognition, waiting for each step by polling up to a time limit; a
-resized window must then keep its size for 2 seconds. The same job then runs two Debug builds, each in a
+resized window must then keep its size for 2 seconds. It prints each
+stage as it begins and, after 90 seconds without a result, names the one it
+is waiting in: macOS making the unit, macOS giving its view, or a check of
+the window. The same job then runs two Debug builds, each in a
 folder of its own and even when a Release step failed (CI-51; they were two
 more macOS jobs): the AU tests again with ASan and UBSan, built with the fallbacks
 (`CONVOLVER_AU_FILE_READER=LIBSNDFILE`, `CONVOLVER_FFT_BACKEND=FFTW`) so that
