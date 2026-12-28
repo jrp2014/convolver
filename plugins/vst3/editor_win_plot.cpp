@@ -233,10 +233,11 @@ std::vector<RECT> ResponsePlot::panel_rects(HDC dc, const RECT& all) const {
                 right = std::max(right, text_width(dc, wide(k.label)));
     }
     left += round_px(12 * scale_);
-    // Up, so that a name given its own width is never a pixel short of it.
+    // Up, and with the spaces paint() leaves rounded as it rounds them, so
+    // that a name given its own width is never a pixel short of it.
     right = static_cast<int>(std::ceil(
                 end_label_room(right / scale_, (all.right - all.left) / scale_) * scale_ - 1e-6)) +
-            round_px((12 + end_label_sample) * scale_);
+            2 * round_px(6 * scale_) + round_px(end_label_sample * scale_);
     const int gap = round_px(10 * scale_), top = round_px(4 * scale_),
               bottom = text_line + round_px(6 * scale_);
     const RECT inside{all.left + left, all.top + top, all.right - right, all.bottom - bottom};

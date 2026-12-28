@@ -60,12 +60,15 @@ class ScreenReaders {
     // arrow) is not its name.
     void menu_button(HWND control, const std::wstring& words);
     void menu_open(HWND control, bool open);
-    // VST3-53: any menu of the window's has closed. Screen readers are told
+    // VST3-53: any menu of the window's is about to open: what is announced
+    // from now on waits until it has closed.
+    void menu_opening();
+    // The menu has closed. Screen readers are told
     // that the focus is back on a control with its own element, which
     // Windows says only for its own controls: Narrator otherwise stays at
     // the item chosen. As it then reads the window and the control, it drops
     // what is announced meanwhile, so announce() holds that for
-    // after_menu_ms and say_held() says it.
+    // after_menu_ms and say_held(), called by the timer, says it.
     void menu_closed();
     void say_held();
     // PLUG-102: `words` read at once, as VoiceOver does an announcement.
@@ -91,7 +94,10 @@ class ScreenReaders {
     IAccPropServices* service_ = nullptr;
     std::vector<HWND> named_; // Controls given a property, cleared on stop().
     HWND window_ = nullptr;
-    // Announcements held since a menu closed, until `quiet_until_`.
+    // Announcements held since a menu opened, until `quiet_until_`, which
+    // is `menu_shows` until the menu closes. The timer runs whenever
+    // something is held and no menu shows.
+    static constexpr ULONGLONG menu_shows = ~ULONGLONG{0};
     struct Held {
         HWND control;
         std::wstring words;

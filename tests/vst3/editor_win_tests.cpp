@@ -708,9 +708,10 @@ class OpenMenu {
 }
 
 // VST3-48: the UI Automation notifications the window raises, as Narrator
-// hears them, and (VST3-53) where it hears the focus go. The handler runs on a thread of its own,
-// as a screen reader's would: UI Automation's client asks the window's thread for its elements,
-// which the test keeps pumping meanwhile (wait()).
+// hears them, and (VST3-53) where it hears the focus go. The handler runs on
+// a thread of its own, as a screen reader's would: UI Automation's client
+// asks the window's thread for its elements, which the test keeps pumping
+// meanwhile (wait()).
 //
 // TEST-6: a listener that is slow to start, or cannot, says which
 // operation it was in and for how long. The thread is always stopped and
@@ -3689,7 +3690,6 @@ void plot_options(const fs::path& picture) {
         require(heard->listening(),
                 "options: could not listen for notifications: " + heard->problem());
     }
-    const auto asked = Heard::Clock::now();
     {
         OpenMenu menu(reads(L"Plot shows: Effective response, submenu, unavailable\n"
                             L"Smoothing: 1/3 octave, submenu, unavailable\n"
@@ -3712,6 +3712,16 @@ void plot_options(const fs::path& picture) {
     }
     closed("showing Copy Data's answer");
     if (heard) {
+        // VST3-53: a second menu while the answer still waits. It is said
+        // once, that long after this one closes, not over it or soon after.
+        Heard::wait([] { return false; }, Heard::Milliseconds(500));
+        require(heard->said().empty(), "options: Copy Data's answer came at once after its menu");
+        const auto again = Heard::Clock::now();
+        {
+            OpenMenu menu([](HWND) {}, {VK_ESCAPE});
+            click(options);
+            menu.check("a second menu while an answer waits");
+        }
         const std::wstring answer =
             copied ? L"Data copied" : L"Could not copy the data. Try again.";
         Heard::wait_for_words([&] { return !heard->said().empty(); });
@@ -3719,15 +3729,16 @@ void plot_options(const fs::path& picture) {
         require(said.size() == 1 && said.front() == answer,
                 "options: Copy Data's answer was said " + std::to_string(said.size()) +
                     " times: " + (said.empty() ? "" : utf8(said.front())));
-        // VST3-53: Narrator is told that the focus is back on the button, and
-        // the answer waits until it has read that: it drops words said sooner
-        // after a menu closes.
-        const auto focused = heard->focused();
-        require(!focused.empty() && focused.back() == L"Plot options",
-                "options: after its menu closed the focus was heard at " +
-                    (focused.empty() ? "nothing" : utf8(focused.back())));
-        require(Heard::Clock::now() - asked >= std::chrono::milliseconds(win::after_menu_ms),
+        require(Heard::Clock::now() - again >= Heard::Milliseconds(win::after_menu_ms),
                 "options: Copy Data's answer was said while Narrator reads the focus");
+        // Narrator is told that the focus is back on the button. The desktop's
+        // other windows are heard too.
+        const auto focused = heard->focused();
+        const auto chosen = std::ranges::find(focused, L"Copy Data");
+        require(std::find(chosen == focused.end() ? focused.begin() : chosen, focused.end(),
+                          L"Plot options") != focused.end(),
+                "options: the focus was not heard back on the button, last at " +
+                    (focused.empty() ? "nothing" : utf8(focused.back())));
         heard.reset();
     }
     tick(shown, win::data_copied_timer);
@@ -3748,87 +3759,103 @@ void plot_options(const fs::path& picture) {
     session.close();
 }
 
-// PLUG-132: the names beside the plot's curves, as Decay's Show Bands draws
-// them for a named output. Each ends before the plot's edge at every width:
-// whole in a wide window, with an ellipsis in one too small for it.
+// PLUG-132: the name beside a plot's curve, as Decay's Show Bands draws it for
+// a named output. At every width and scale it ends before the plot's edge,
+// drawn as Windows draws the name alone where its room is enough, and
+// otherwise cut, ending in an ellipsis.
 void curve_names() {
     const HMODULE module = GetModuleHandleW(nullptr);
     win::ResponsePlot::register_class(module);
     HWND host = host_window(1300, 300);
-    const std::wstring name = L"Front left, all frequencies";
-    convolver::view::ResponseContent content;
-    convolver::view::PlotPanel panel;
-    panel.y.from = -60;
-    panel.y.to = 0;
-    for (const char* label : {"125 Hz 0.5 s", "Front left, all frequencies"}) {
-        convolver::view::PlotCurve k;
-        k.label = label;
-        k.colour = convolver::view::CurveColour::band;
-        k.x = {0, 1};
-        k.y = panel.curves.empty() ? std::vector<double>{-10, -10} : std::vector<double>{-40, -40};
-        panel.curves.push_back(std::move(k));
-    }
-    content.panels.push_back(std::move(panel));
-    for (const double scale : {1.0, 2.0}) {
-        const auto units = [&](double n) { return static_cast<int>(std::lround(n * scale)); };
-        const HFONT font = CreateFontW(-units(11), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                                       DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                       ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
-        SIZE needs{};
-        {
-            const HDC dc = GetDC(host);
-            const auto old = SelectObject(dc, font);
-            GetTextExtentPoint32W(dc, name.c_str(), static_cast<int>(name.size()), &needs);
-            SelectObject(dc, old);
-            ReleaseDC(host, dc);
+    // The columns `draw` leaves dark in a picture of `size`.
+    const auto inked = [&](SIZE size, auto draw) {
+        const HDC screen = GetDC(host);
+        const HDC memory = CreateCompatibleDC(screen);
+        const HBITMAP bitmap = CreateCompatibleBitmap(screen, size.cx, size.cy);
+        const auto old = SelectObject(memory, bitmap);
+        const RECT all{0, 0, size.cx, size.cy};
+        FillRect(memory, &all, GetSysColorBrush(COLOR_WINDOW));
+        draw(memory);
+        std::vector<bool> columns(static_cast<std::size_t>(size.cx));
+        for (int x = 0; x < size.cx; ++x)
+            for (int y = 2; y < size.cy - 2 && !columns[static_cast<std::size_t>(x)]; ++y) {
+                const COLORREF c = GetPixel(memory, x, y);
+                columns[static_cast<std::size_t>(x)] =
+                    GetRValue(c) + GetGValue(c) + GetBValue(c) < 3 * 160;
+            }
+        SelectObject(memory, old);
+        DeleteObject(bitmap);
+        DeleteDC(memory);
+        ReleaseDC(host, screen);
+        return columns;
+    };
+    for (const std::wstring name : {L"Right", L"Front left, all frequencies"}) {
+        convolver::view::ResponseContent content;
+        convolver::view::PlotPanel panel;
+        panel.y.from = -60;
+        panel.y.to = 0;
+        convolver::view::PlotCurve curve;
+        curve.label = utf8(name);
+        curve.colour = convolver::view::CurveColour::band;
+        curve.x = {0, 1};
+        curve.y = {-30, -30};
+        panel.curves.push_back(std::move(curve));
+        content.panels.push_back(std::move(panel));
+        for (const double scale : {1.0, 1.25, 1.5, 1.75, 2.0, 2.25}) {
+            const auto units = [&](double n) { return static_cast<int>(std::lround(n * scale)); };
+            const HFONT font = CreateFontW(-units(11), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                           DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                           ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+            SIZE needs{};
+            const auto alone = inked({units(300), units(40)}, [&](HDC dc) {
+                const auto old = SelectObject(dc, font);
+                GetTextExtentPoint32W(dc, name.c_str(), static_cast<int>(name.size()), &needs);
+                SetBkMode(dc, TRANSPARENT);
+                SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
+                TextOutW(dc, 0, units(10), name.c_str(), static_cast<int>(name.size()));
+                SelectObject(dc, old);
+            });
+            // Narrower than any window's plot, the least window's, a wide one.
+            for (const int width : {400, 520, 1200}) {
+                HWND window =
+                    CreateWindowExW(0, win::plot_class, L"", WS_CHILD | WS_VISIBLE, 0, 0,
+                                    units(width), units(200), host, nullptr, module, nullptr);
+                require(window != nullptr, "curve names: no plot");
+                win::ResponsePlot plot;
+                plot.attach(window, {});
+                plot.set_style(font, scale, false);
+                plot.show(content);
+                // As it paints, whatever part of it the screen shows.
+                const auto drawn = inked({units(width), units(200)}, [&](HDC dc) {
+                    SendMessageW(window, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
+                });
+                plot.detach();
+                DestroyWindow(window);
+                // A name with room for all of it starts its own width, and 6
+                // units of space, before the edge: clear of its line's sample.
+                const bool fits =
+                    convolver::view::end_label_room(needs.cx / scale, width) * scale > needs.cx - 1;
+                const int edge = units(width) - units(6), from = edge - needs.cx;
+                int last = units(width) - 3;
+                while (last > 0 && !drawn[static_cast<std::size_t>(last)])
+                    --last;
+                const std::string at = "curve names: '" + utf8(name) + "' at " +
+                                       std::to_string(width) + " wide and " +
+                                       std::to_string(scale) + ", needing " +
+                                       std::to_string(needs.cx) + (fits ? ", whole" : ", cut");
+                std::cout << at << '\n';
+                require(last < edge && last > edge - units(14), at + ": its last column is " +
+                                                                    std::to_string(last) + " of " +
+                                                                    std::to_string(units(width)));
+                require(fits || (width < 1200 && name != L"Right"), at + ": cut where it has room");
+                bool same = true;
+                for (int x = 0; fits && x < needs.cx; ++x)
+                    same = same && drawn[static_cast<std::size_t>(from + x)] ==
+                                       alone[static_cast<std::size_t>(x)];
+                require(same, at + ": not drawn as the whole name is");
+            }
+            DeleteObject(font);
         }
-        // The smallest window's plot, one that just has room, and a wide one.
-        for (const int width : {400, 528, 1200}) {
-            HWND window = CreateWindowExW(0, win::plot_class, L"", WS_CHILD | WS_VISIBLE, 0, 0,
-                                          units(width), units(200), host, nullptr, module, nullptr);
-            require(window != nullptr, "curve names: no plot");
-            win::ResponsePlot plot;
-            plot.attach(window, {});
-            plot.set_style(font, scale, false);
-            plot.show(content);
-            // As it paints, whatever part of it the screen shows.
-            const HDC screen = GetDC(window);
-            const HDC memory = CreateCompatibleDC(screen);
-            const HBITMAP bitmap = CreateCompatibleBitmap(screen, units(width), units(200));
-            const auto old = SelectObject(memory, bitmap);
-            SendMessageW(window, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(memory), PRF_CLIENT);
-            const auto inked = [&](int x) {
-                for (int y = 2; y < units(200) - 2; ++y) {
-                    const COLORREF c = GetPixel(memory, x, y);
-                    if (GetRValue(c) + GetGValue(c) + GetBValue(c) < 3 * 160)
-                        return true;
-                }
-                return false;
-            };
-            int last = units(width) - 3;
-            while (last > 0 && !inked(last))
-                --last;
-            const int room = units(convolver::view::end_label_room(needs.cx / scale, width));
-            const int from = units(width) - units(6) - room;
-            bool apart = true; // From the sample of the curve's line.
-            for (int x = from - units(3); x < from - 1; ++x)
-                apart = apart && !inked(x);
-            SelectObject(memory, old);
-            DeleteObject(bitmap);
-            DeleteDC(memory);
-            ReleaseDC(window, screen);
-            plot.detach();
-            DestroyWindow(window);
-            const std::string at = "curve names: at " + std::to_string(width) + " wide and " +
-                                   std::to_string(scale) + ", the name needs " +
-                                   std::to_string(needs.cx) + " and has " + std::to_string(room);
-            require(last < units(width) - units(5) && last > units(width) - units(20) && apart,
-                    at + ": its last column is " + std::to_string(last) + " of " +
-                        std::to_string(units(width)) + (apart ? "" : ", over its line's sample"));
-            require(width < 1200 || room >= needs.cx, at + ": cut in a wide window");
-            std::cout << at << '\n';
-        }
-        DeleteObject(font);
     }
     DestroyWindow(host);
     win::ResponsePlot::unregister_class(module);

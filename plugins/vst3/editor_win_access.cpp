@@ -406,15 +406,34 @@ void ScreenReaders::menu_open(HWND control, bool open) {
         own->open(open);
 }
 
+void ScreenReaders::menu_opening() {
+    if (!window_)
+        return;
+    KillTimer(window_, timer_);
+    quiet_until_ = menu_shows;
+}
+
 void ScreenReaders::menu_closed() {
     if (!window_)
         return; // The window closed under the menu.
     quiet_until_ = GetTickCount64() + after_menu_ms;
+    const bool timed = held_.empty() || SetTimer(window_, timer_, after_menu_ms, nullptr);
     if (auto* own = element(GetFocus()))
         UiaRaiseAutomationEvent(own, UIA_AutomationFocusChangedEventId);
+    if (!timed) { // Said now rather than never.
+        quiet_until_ = 0;
+        say_held();
+    }
 }
 
 void ScreenReaders::say_held() {
+    // The timer's message can be one from before a menu, or a moment early.
+    const auto now = GetTickCount64();
+    if (quiet_until_ == menu_shows)
+        return;
+    if (window_ && now < quiet_until_ &&
+        SetTimer(window_, timer_, static_cast<UINT>(quiet_until_ - now), nullptr))
+        return;
     if (window_)
         KillTimer(window_, timer_);
     quiet_until_ = 0;
@@ -464,12 +483,14 @@ void ScreenReaders::announce(HWND control, const std::wstring& words, bool whole
     if (!control || words.empty())
         return;
     const auto now = GetTickCount64();
-    if (window_ && now < quiet_until_) {
+    const bool waiting = !held_.empty(); // Behind those, in order.
+    if (window_ && (waiting || now < quiet_until_)) {
         // The latest replaces the one before, as when it is said at once.
         if (!whole)
             std::erase_if(held_, [](const Held& h) { return !h.whole; });
         held_.push_back({control, words, whole});
-        if (SetTimer(window_, timer_, static_cast<UINT>(quiet_until_ - now), nullptr))
+        if (waiting || quiet_until_ == menu_shows ||
+            SetTimer(window_, timer_, static_cast<UINT>(quiet_until_ - now), nullptr))
             return;
         held_.pop_back(); // No timer: said now rather than never.
     }

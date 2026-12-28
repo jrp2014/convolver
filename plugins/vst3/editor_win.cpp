@@ -5582,6 +5582,7 @@ void Editor::filter_menu() {
             Editor& editor;
             explicit ModalGuard(Editor& e) : editor(e) {
                 ++editor.modal_;
+                editor.screen_readers_.menu_opening();
             }
             ~ModalGuard() {
                 editor.screen_readers_.menu_closed();
@@ -5657,6 +5658,7 @@ int Editor::drop_menu(HMENU menu, HWND button) {
         ModalGuard(Editor& e, HWND b) : editor(e), button(b) {
             ++editor.modal_;
             editor.screen_readers_.menu_open(button, true);
+            editor.screen_readers_.menu_opening();
         }
         ~ModalGuard() {
             editor.screen_readers_.menu_open(button, false);

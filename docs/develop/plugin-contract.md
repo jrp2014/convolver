@@ -1875,7 +1875,7 @@ How each adapter meets the contract where its format differs:
   closed menu gives the focus back without an event from an element of our
   own, so `ScreenReaders::menu_closed()` raises one; Narrator then drops what
   it hears while it reads the control, so announcements, a refusal's too,
-  wait `after_menu_ms` after any menu (VST3-53,
+  wait while a menu shows and `after_menu_ms` after it (VST3-53,
   [measured](../archive/reviews/2026-12-28-reaper-size-and-narrator-after-menus.md)).
 - **Audio Unit window in a host** (the evidence is in TODO AU-6); the VST3
   window (VST3-11) follows these too:

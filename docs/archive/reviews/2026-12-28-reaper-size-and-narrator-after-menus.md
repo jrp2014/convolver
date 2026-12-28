@@ -54,15 +54,23 @@ after the focus moved.
 
 So there were two causes: the focus event was missing, and Narrator drops
 words while it reads the window and control after a menu. The window now
-raises the event and holds words for 2.5 s. Tried so, by GitHub job:
+raises the event and holds words for 2.5 s. That was tried at commit
+`8f21a21c` ([first run](https://github.com/jrp2014/convolver/actions/runs/52284478730),
+[second](https://github.com/jrp2014/convolver/actions/runs/52285145455), on
+Windows 11 only):
 
 | Machine | A choice by keys | A choice by the mouse | Escape | A refusal |
 | --- | --- | --- | --- | --- |
 | Windows Server 2025, x64, two jobs | Said, 6 of 6 | Said, 4 of 4 | The button is read, both times | Said, 4 of 4 |
-| Windows 11 on Arm, four jobs | Said, 4 of 4 | Not tried | Not tried | Not tried |
+| Windows 11 on Arm, four jobs | Said, 4 of 4 | Not heard: another window took the focus | No result: that window was in the way | No result, for the same reason |
 
 On Windows 11 only each job's first try counts. The mouse click then brought
 Windows' own first-run window ("Choose privacy settings for your device") to
 the front, and Narrator read that; keeping the test's window on top did not
-stop it. So a choice by the mouse on Windows 11, and any choice in a real
-host, are still to be checked by hand (VST3-53).
+stop it, and it was in the way of the tries after. So a choice by the mouse on
+Windows 11, and any choice in a real host, are still to be checked by hand
+(VST3-53).
+
+The window has since been changed to hold words while a menu shows, too: a
+second menu opened within the 2.5 s let them out early. `vst3.editor` checks
+that; Narrator was not run again.

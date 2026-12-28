@@ -1685,7 +1685,7 @@ void curve_names() {
         panel.curves.push_back(std::move(k));
     }
     content.panels.push_back(std::move(panel));
-    for (const CGFloat width : {400, 528, 1200}) {
+    for (const CGFloat width : {400, 520, 1200}) {
         CONVOLVER_RESPONSE_PLOT* plot =
             [[CONVOLVER_RESPONSE_PLOT alloc] initWithFrame:NSMakeRect(0, 0, width, 200)];
         plot.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
