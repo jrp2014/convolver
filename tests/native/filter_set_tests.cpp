@@ -239,6 +239,19 @@ void pairs(const fs::path& root) {
     filter.load(std::move(*again.state), stereo, {}, again.request);
     same(host_report(filter, HostReportFacts{}).filter_name, "Hall (L + R).wav", "the window");
 
+    // Refused, the window names it as a pair, beside the one that plays on.
+    const auto gone = read(pair("Hall L.wav", "Gone R.wav"));
+    filter.reject(gone.failure.kind, gone.failure.message, gone.request, gone.failure.filter());
+    const auto report = host_report(filter, HostReportFacts{});
+    require(has(report.problem, "Hall L.wav + Gone R.wav: cannot open"), report.problem);
+    sound(dir / "Odd L.wav", 44100, {.5f, .5f});
+    sound(dir / "Odd R.wav", 48000, {.5f, .5f});
+    const auto odd = read(pair("Odd L.wav", "Odd R.wav"));
+    filter.reject(odd.failure.kind, odd.failure.message, odd.request, odd.failure.filter());
+    const auto told = host_report(filter, HostReportFacts{});
+    require(has(told.problem, "Odd (L + R).wav: the two files have"), told.problem);
+    require(has(told.filter_refused, "“Odd (L + R).wav”"), told.filter_refused);
+
     // Refused, with the reason and both names.
     sound(dir / "Slow L.wav", 44100, {.5f});
     sound(dir / "Slow R.wav", 48000, {.5f});

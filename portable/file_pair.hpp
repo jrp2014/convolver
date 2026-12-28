@@ -40,4 +40,7 @@ std::optional<FilePair> split_pair(std::string_view path);
 // "Hall (L + R).wav" for a pair, or both names where they differ in more
 // than the side.
 std::string chosen_name(std::string_view path);
+// The path as text shows it: a pair's as chosen_name() in the left file's
+// folder, any other as it is.
+std::string shown_path(const std::string& path);
 } // namespace convolver::detail

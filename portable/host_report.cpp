@@ -88,7 +88,8 @@ std::string file_name(const std::string& path) {
 }
 // The folder that holds `path`, as written ("/Users/me/Downloads"; "/" at
 // the root); empty with none.
-std::string file_name_folder(const std::string& path) {
+std::string file_name_folder(const std::string& chosen) {
+    const auto path = detail::shown_path(chosen);
     const auto slash = path.find_last_of("/\\");
     return slash == std::string::npos ? std::string() : path.substr(0, slash == 0 ? 1 : slash);
 }
@@ -145,8 +146,9 @@ RefusalNote refusal_note(const HostRequest& request, const HostFilter& filter, b
     const auto name = heading_name(kept, "");
     const auto attempted = attempted_name(request);
     const auto path = [](const HostRequest& r, const std::string& label) {
-        auto text =
-            r.source == HostFilterSource::file && file_name(r.path) == label ? r.path : label;
+        auto text = r.source == HostFilterSource::file && file_name(r.path) == label
+                        ? detail::shown_path(r.path)
+                        : label;
         std::ranges::replace(text, '\\', '/');
         return detail::utf8_path(text);
     };

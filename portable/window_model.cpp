@@ -623,10 +623,7 @@ std::vector<RecentEntry> recent_entries(const std::vector<std::string>& files) {
         if (!exists(file) && !(pair && exists(pair->left) && exists(pair->right)))
             continue;
         shown.push_back(file);
-        paths.push_back(pair && !exists(file)
-                            ? detail::utf8_path(pair->left)
-                                  .replace_filename(detail::utf8_path(detail::chosen_name(file)))
-                            : detail::utf8_path(file));
+        paths.push_back(detail::utf8_path(exists(file) ? file : detail::shown_path(file)));
     }
     // PLUG-100: the file's name and its folder's, and for files whose two
     // would match (copies of a filter.cfg in an installed and a downloaded

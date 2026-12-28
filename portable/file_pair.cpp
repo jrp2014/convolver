@@ -218,4 +218,10 @@ std::string chosen_name(std::string_view path) {
         return std::string(stem(shared)) + " (L + R)" + std::string(ending);
     return std::string(left) + std::string(joint) + std::string(right);
 }
+std::string shown_path(const std::string& path) {
+    const auto pair = split_pair(path);
+    if (!pair)
+        return path;
+    return pair->left.substr(0, pair->left.size() - name_of(pair->left).size()) + chosen_name(path);
+}
 } // namespace convolver::detail
