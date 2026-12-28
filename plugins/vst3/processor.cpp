@@ -1014,8 +1014,7 @@ bool Processor::install_chosen(const ChosenLoad& load, LoadAnswer& answer) {
         core_.filter.reject(why.kind, why.message, chosen.request, why.filter(), why.host);
         return false;
     }
-    chosen.request.reloaded = load.reloaded;
-    chosen.request.beside = load.beside;
+    chosen.request.loaded_as(load.how);
     // PLUG-119: the Gain the window shows, with the mode that plays.
     const HostInstance::LoudFile loud{[this, &load] {
                                           auto now = settings();
@@ -1040,9 +1039,10 @@ std::optional<HostFailure> Processor::failure() {
 // What getState() saves, taken with the lock held: the filter shared, not
 // copied (PERF-26).
 HostSnapshot Processor::saved_state() const {
-    auto state = core_.filter.snapshot();
+    const auto now = settings();
+    auto state = core_.filter.snapshot(now, layout().inputs);
     state.bypass = bypass_.load();
-    state.settings = settings(); // Version 3, defaults included (PLUG-35).
+    state.settings = now; // Version 3, defaults included (PLUG-35).
     return state;
 }
 tresult PLUGIN_API Processor::getState(IBStream* stream) try {

@@ -195,9 +195,11 @@ class HostInstance {
     // host), for the window while it shows Response. The first call for a
     // filter starts its analysis on the instance's own low-priority thread
     // and says it is analysing; later calls return it once it is ready.
-    // Nothing a load, a switch or the audio thread waits for.
+    // Nothing a load, a switch or the audio thread waits for. With it, that
+    // of the filter it is compared with (EDGE-4).
     ResponseAnalysis::Answer response() {
-        return analysis_.request(filter.filter(), filter.filter_identity());
+        return analysis_.request(filter.filter(), filter.filter_identity(), filter.partner_filter(),
+                                 filter.partner_identity());
     }
     // The window closed or stopped showing Response: the analysis in
     // progress stops. Any thread; needs no lock.

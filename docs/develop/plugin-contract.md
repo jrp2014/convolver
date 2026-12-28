@@ -1433,6 +1433,16 @@ state from a project, preset or `convolver-preset` brings both, and
   of it is accepted: a file that fits alone may be refused beside a large
   partner.
 
+- **Two versions of one file are never saved** (jrp, 26 December 2026).
+  `snapshot()` writes the version that plays, alone, in the slot both stand
+  for, with what Match levels takes off it as its own offset, so an adapter
+  gives it the settings and the host's inputs. A host that restores either of
+  them while they are compared, as an undo of something else does, gets the
+  comparison back with that one playing (`restored_version()`), unless the state
+  has a level that Match levels never gave it, such as one from before the save:
+  it then plays alone, and Match levels is not turned off to fit. Each version
+  must fit in the state by itself (`size_error()`).
+
 `snapshot()` writes a bank only for a pair, or for a filter alone whose slot
 says something. The log and Copy Diagnostics say which slot plays, what it is
 compared with and what is matched (`comparison_words()`).
@@ -1466,6 +1476,27 @@ draws it.
   after a comparison ended holds a bank of one, which
   [is taken as its filter](#restoring-and-saving-a-pair); one of two filters is
   refused.
+- **Auto-Reload keeps the version before** (`HostRequest::followed`,
+  `FileLoad::follow`, `follow_property` in the Audio Unit). The accepted filter
+  becomes the partner, `HostBankHead::before` names its slot, and the new
+  version plays. Each later save or Reload replaces the version now, silently
+  when the one before plays. `keeps_versions()` holds the conditions: the same
+  path, a filter whose taps or routes have changed, one filter held, and
+  nothing in the request but the filter. Otherwise the file is reloaded as
+  before.
+  - The window follows the version now, whichever plays
+    (`HostReport::filter_watched`), so listening to Before does not hide a
+    save. A switch, Match levels or a Keep reads nothing again
+    (`HostRequest::read_as`), and leaves the reason a save was refused in place.
+    Another file refused after it gives its own reason instead.
+  - **Keep Now** and **Keep Before** are the removal of the other. The one kept
+    takes the slot both stood for. After Keep Before the file holds a version
+    that was set aside: `HostRequest::newer` keeps its time and
+    `HostRequest::stamps` its files' state, so Auto-Reload takes it as seen, and
+    Reload compares it again.
+  - The two are named by when their files were changed (`version_names()`), and
+    carry no letters. A third filter to compare with is refused while there
+    are two versions, and the menu offers no name or reference mark.
 - **An edit is a load too,** of a state with the kind
   `HostRequestKind::edited`, so it reaches the processor, the project, the log
   and the host's undo as any other does. A switch alone publishes no filter.
@@ -1491,13 +1522,27 @@ draws it.
   [for one filter](#gain-from-the-window).
 - **Put Back** restores the filters, Gain and Gain mode from before the last
   removal, until any other filter is accepted. It is never saved.
-- **Response** draws the filter with what matches it, in level and time
-  (`ResponseSource::matched_db`, `matched_ms`).
+- **Response** draws both filters, each with what matches it, in level and
+  time (`ResponseSource::playing`, `other`), and says how they differ
+  (`portable/response_comparison.*`).
+  - `ResponseAnalysis` analyses the one that plays first and the other only once
+    that is ready, and keeps both results, so a switch analyses nothing. The
+    Audio Unit's window reads the second with `other_response_property`, and
+    `read_answer()` swaps the two it holds.
+  - The words and the sign of the difference never depend on which filter plays
+    (`ResponseSource::about_playing`). Whether curves are solid and the
+    difference strip has its place depends on the comparison alone, so nothing
+    moves when the second analysis arrives.
+  - With the strip, the plot keeps at least `least_difference_plot`, 160
+    points.
 
 Tests: `native.comparison_edit` (each edit through `HostInstance`, by the
-sound it leaves), `native.comparison_view` (the words, the menu and when the
-note goes), `native.response_view` (the plot), and `comparison()` in the macOS
-and Windows windows' tests. On Linux the `compared` cases of `vst3.editor`
+sound it leaves), `native.file_versions` (a file saved again: keeping, undo,
+saving and the refusals), `native.comparison_view` (the words, the menu and when
+the note goes), `native.response_view` (the plot) and `native.response_worker`
+(the order of the analyses and what the Audio Unit's window reads), and
+`comparison()` and `file_versions()` in the macOS and Windows windows' tests and
+the Audio Unit's and VST3's own. On Linux the `compared` cases of `vst3.editor`
 check what the plug-in tells its window programs of the two filters and does
 with their answers, and `window.face.*` works the rows and the menu in each
 program.
@@ -1714,6 +1759,9 @@ How each adapter meets the contract where its format differs:
   tables and file names take the width while prose and the settings' rows
   keep to `reading_width()`) and at least the least height, which comes from the
   controls' measured sizes, never from what they show (`least_height()`);
+  REAPER 7.86 on Windows gives the view that least size when its FX window is
+  dragged smaller, and scrolls the view in it, so the window's own scrolling
+  below the least size never runs there (PLUG-133);
   a size `onSize` gives after that check is the user's, which the view
   remembers for the next window (`ResponsePreferences` in
   `portable/response_view.hpp`); any other size is the host's, taken but
@@ -1867,7 +1915,13 @@ How each adapter meets the contract where its format differs:
   pull-down button's own role, on Windows an element of its own
   (`ScreenReaders::menu_button()`), which also says whether the menu is
   open and lets a screen reader open and close it, since a push button's
-  says neither. Copy Data's answer is announced on both.
+  says neither. Copy Data's answer is announced on both. On Windows a
+  closed menu gives the focus back without an event from an element of our
+  own, so `ScreenReaders::menu_closed()` raises one after every menu
+  (VST3-53). Narrator still drops Copy Data's answer, and can drop a refusal
+  of a file chosen from the menu, in the second or so after a menu closes, as
+  it did in a program without Convolver's code: recorded as its limitation,
+  without a delay to work round it (jrp, [measured](../archive/reviews/2026-12-28-reaper-size-and-narrator-after-menus.md)).
 - **Audio Unit window in a host** (the evidence is in TODO AU-6); the VST3
   window (VST3-11) follows these too:
   - The host may run the plug-in in a process of its own (GarageBand:

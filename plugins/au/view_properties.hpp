@@ -5,7 +5,9 @@
 // Internal between the window and the unit, which always ship together: not
 // a stable interface, so not in plugins/identities.json.
 #pragma once
+#include "convolver/host.hpp"
 #include <AudioToolbox/AudioToolbox.h>
+#include <optional>
 
 namespace convolver::au {
 // Read-only, global. A CFDataRef holding encode_report() (portable/
@@ -47,8 +49,8 @@ inline constexpr AudioUnitPropertyID reset_meters_property = 64005;
 // EDGE-2 step 7: read-only, global. A CFDataRef the caller releases, holding
 // encode_response_state() (portable/response_codec.hpp): whether the
 // playing filter's response is ready, being analysed or failed, and the
-// filter's identity. Reading it asks for the analysis: the window reads it
-// only while it shows Response. Returns an error while a load or a Latency
+// filter's identity, and the same of the filter compared with it. Reading it asks for the analysis:
+// the window reads it only while it shows Response. Returns an error while a load or a Latency
 // change holds the unit, which the window waits out.
 inline constexpr AudioUnitPropertyID response_state_property = 64006;
 // EDGE-2 step 7: read-only, global. A CFDataRef the caller releases, holding
@@ -58,8 +60,8 @@ inline constexpr AudioUnitPropertyID response_property = 64007;
 // EDGE-2 step 7: write-only, global. A UInt32 of any value: the window
 // stopped showing Response or closed, so the analysis in progress stops.
 inline constexpr AudioUnitPropertyID stop_response_property = 64008;
-// PLUG-119: write-only, global. load_property for the window's Reload and
-// Auto-Reload: the same file read again, which never changes Gain mode, as a
+// PLUG-119: write-only, global. load_property for the window's Reload: the
+// same file read again, which never changes Gain mode, as a
 // file chosen anew can when it is far too loud (HostInstance::LoudFile).
 // Listeners are told of load_property.
 inline constexpr AudioUnitPropertyID reload_property = 64009;
@@ -82,4 +84,22 @@ inline constexpr AudioUnitPropertyID compare_property = 64012;
 // reading it then gives why, as a CFStringRef with a line for each part of the
 // Advice: problem, cause, fix.
 inline constexpr AudioUnitPropertyID save_aligned_copy_property = 64013;
+// EDGE-4: write-only, global. reload_property for Auto-Reload, which keeps the
+// version that plays to compare with (HostRequest::followed).
+inline constexpr AudioUnitPropertyID follow_property = 64014;
+// EDGE-4: response_property of the filter compared with the playing one.
+inline constexpr AudioUnitPropertyID other_response_property = 64015;
+// Which of the four loads a file for `how`, and the other way round.
+inline constexpr AudioUnitPropertyID loading_property(FileLoad how) noexcept {
+    return how == FileLoad::beside   ? compare_property
+           : how == FileLoad::reload ? reload_property
+           : how == FileLoad::follow ? follow_property
+                                     : load_property;
+}
+inline constexpr std::optional<FileLoad> loads_file(AudioUnitPropertyID id) noexcept {
+    for (const auto how : {FileLoad::chosen, FileLoad::beside, FileLoad::reload, FileLoad::follow})
+        if (loading_property(how) == id)
+            return how;
+    return std::nullopt;
+}
 } // namespace convolver::au

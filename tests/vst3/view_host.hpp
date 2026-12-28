@@ -190,6 +190,12 @@ struct TwoFilters {
         return now.active ? std::string(1, static_cast<char>('A' + (now.sides[0].plays ? 0 : 1)))
                           : std::string();
     }
+    // one.wav saved again, louder (`held` samples long) and `minutes` from now.
+    void save_again(int held, int minutes) const {
+        write_impulse_wav(one, 48000, 2, 4800, held);
+        std::filesystem::last_write_time(one, std::filesystem::file_time_type::clock::now() +
+                                                  std::chrono::minutes(minutes));
+    }
     // The first alone, below what Gain can be set to, as after a comparison.
     void below_gain() {
         Configuration filter{48000, 2, 2, 0, {}, {}, {}};

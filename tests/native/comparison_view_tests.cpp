@@ -209,6 +209,100 @@ void menu() {
             clear_question(f).text);
 }
 
+// EDGE-4: a file and the version before it, which Auto-Reload kept.
+HostWindowFacts file_versions() {
+    auto f = two();
+    auto& c = f.comparison;
+    c.versions = true;
+    c.filters = 7;
+    c.changed_at = "19:47";
+    c.sides[0].title = "Before (19:42)";
+    c.sides[0].letter = 0;
+    c.sides[0].plays = false;
+    c.sides[1].title = "Now (19:47)";
+    c.sides[1].plays = true;
+    return f;
+}
+void versions() {
+    auto f = file_versions();
+    auto c = comparison_content(f, {}, 48000);
+    require(c.versions, "versions");
+    same(c.sides[0].title, "Play Before (19:42)");
+    same(c.sides[1].title, "✓ Playing Now (19:47)");
+    same(c.keep[0].title, "Keep Before");
+    same(c.keep[1].spoken, "Keep Now (19:47)");
+    require(c.keep[0].enabled && c.keep[1].enabled, "each can be kept");
+    // The other is what goes.
+    require(c.keeping(0) == ComparisonEdit{Kind::remove, 1, false, {}, 7} &&
+                c.keeping(1) == ComparisonEdit{Kind::remove, 0, false, {}, 7},
+            "what Keep does");
+    f.comparison.sides[0].later_ms = 5;
+    c = comparison_content(f, {}, 48000);
+    require(c.timing_help.starts_with("Before (19:42) arrives 5.0 ms later."), c.timing_help);
+    // One that cannot play is not kept.
+    f.comparison.sides[0].unavailable = "For 44100 Hz.";
+    c = comparison_content(f, {}, 48000);
+    require(!c.keep[0].enabled && c.keep[0].help == "For 44100 Hz." && c.keep[1].enabled,
+            "one that cannot play");
+
+    // The line under them stays while they are compared, whatever came first.
+    f = file_versions();
+    ComparisonNote n;
+    const std::string kept = "Changed at 19:47; the version before is kept to compare. Each save "
+                             "replaces Now.";
+    n.read(f, true);
+    same(n.text(), kept);
+    n.acted({.problem = "that cannot be done", .fix = "Try again."});
+    same(n.text(), "That cannot be done. Try again.");
+    n.acted({});
+    same(n.text(), kept);
+    f.comparison.changed_at.clear();
+    n.read(f);
+    same(n.text(), "The file changed; the version before is kept to compare. Each reload "
+                   "replaces Now.");
+    same(reload_tip(f), "Reads the filter file again, in place of Now.");
+    // Nothing else is done to them in the menu.
+    f.comparison.put_back = "three.wav";
+    const auto items = comparison_items(f);
+    require(items.size() == 3, "the menu's items");
+    for (const char* title : {"Compare With Another Filter…", "Compare With No Filter"})
+        require(!item(items, title).enabled &&
+                    item(items, title).help == "Keep Before or Now first.",
+                title);
+    require(item(items, "Put Back three.wav").enabled, "Put Back");
+    same(choose_file_title(f), "Choose File…");
+    same(newer_note(f), "");
+
+    // The one kept, which the file no longer holds.
+    HostWindowFacts one;
+    one.filter_request = f.filter_request;
+    one.comparison.newer = true;
+    one.comparison.kept_title = "Before (19:42)";
+    one.comparison.newer_at = "19:47";
+    one.comparison.put_back = "Now (19:47)";
+    n.read(one);
+    same(n.text(),
+         "Playing Before (19:42). The 19:47 version is on disk: Reload compares it again.");
+    same(reload_tip(one), "The 19:47 version was set aside: this reads it again, to compare with "
+                          "the one that plays.");
+    same(reload_tip({}), reload_help);
+    n.acted({});
+    same(n.text(), "");
+    same(newer_note(one), "The 19:47 version is on disk. Reload compares it.");
+    one.comparison.newer_at.clear();
+    same(newer_note(one), "The newer version is on disk. Reload compares it.");
+    // The other one kept.
+    n.read(file_versions());
+    one.comparison.newer = false;
+    one.comparison.put_back = "Before (19:42)";
+    n.read(one);
+    same(n.text(), "The version now plays on. Put Back in Choose Filter restores the one before.");
+    // Another file in place of both.
+    n.read(file_versions());
+    n.read({});
+    same(n.text(), "");
+}
+
 void names_and_notes() {
     same(typed_slot_name("  Night \t"), "Night");
     same(typed_slot_name(" "), "");
@@ -244,6 +338,7 @@ int main(int argc, char** argv) {
                                                        {"timing", timing},
                                                        {"note", note},
                                                        {"menu", menu},
+                                                       {"versions", versions},
                                                        {"names_and_notes", names_and_notes}},
                                                       argc, argv);
     if (failed)

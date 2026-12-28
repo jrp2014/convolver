@@ -71,7 +71,8 @@ be made narrower than 560 or shorter than its least height, which depends
 on the system's text size, not on what the window shows. A host that keeps
 the window smaller than that still lets you reach everything: the window
 scrolls under the top line, and sideways when it is narrower, with Bypass
-always in view. In a very narrow window the filter's name, then the status
+always in view. REAPER on Windows does otherwise: it puts
+[scroll bars of its own](plugin-hosts.md#reaper) around the window. In a very narrow window the filter's name, then the status
 (which the problems area also gives), then Choose Filter make way for
 Bypass, and come back as the window widens. A size the host or the screen limits the window to is not
 remembered for the next one.
@@ -238,6 +239,10 @@ otherwise it has the current layout. From the top, the window has:
     host keeps a list of its own. A sandboxed host may refuse to read a file from the list that
     it allowed through the file dialog; the explanation then gives the
     system's reason, and Choose File… works.
+
+  With Auto-Reload on, the version before an edit is kept, so that you can
+  switch between the two
+  ([compare a file before and after an edit](compare-two-filters.md#compare-a-file-before-and-after-an-edit)).
 
   **Auto-Reload While Window Is Open** works even behind other windows.
   Convolver records each file’s size, modification time and identity
@@ -439,13 +444,16 @@ otherwise it has the current layout. From the top, the window has:
       [`--inspect --response`](command-line-checks.md#what-a-filter-does).
     - **Smoothing** (Frequency only) is 1/6 octave unless you choose
       otherwise; the finding under the plot names it.
-    - **Show Cursor** is described below, and **Show Paths** (Frequency)
-      draws each path when the filter has several to a speaker.
+    - **Show Cursor** is described below, **Show Difference** (Frequency)
+      belongs to [two filters](#two-filters-in-response), and **Show Paths**
+      (Frequency) draws each path when the filter has several to a speaker.
     - **Copy Data** copies the curves shown as tab-separated values with
       their units, for a spreadsheet, with the caption that says what they
       are. **Copied** (or **Copy failed**) then appears for two seconds, at
       the end of the cursor's line or, in Routing, beside **Plot options**,
-      and VoiceOver or Narrator announces the result.
+      and VoiceOver announces the result. Narrator reads **Plot options**
+      again but not the result: it drops what is said just after a menu
+      closes.
   - Words appear directly under the plot only while what you hear differs
     from it: when the plot shows **Filter only**, while Bypass is on, and while Mix lets
     the dry signal through, with the level of each. They also say when some
@@ -680,6 +688,37 @@ window updates twice a second while it is on screen. While the host restores
 a project or preset on another thread, it shows what plays until the
 filter is ready.
 
+### Two filters in Response
+
+While you [compare two filters](compare-two-filters.md), every view shows both,
+so you can see what you are listening for:
+
+| View | What is added |
+| --- | --- |
+| **Frequency** | The other filter's curve, dashed, and a strip under the plot with the difference between the two at the selected speaker. The strip reaches 6 dB either way, or 12 or 24 dB when it needs to. **Show Difference** in **Plot options** gives its room to the plot |
+| **Impulse**, **Phase**, **Decay** | The other filter's curve, dashed. With **Show Bands**, the bands are those of the filter that plays, beside the other's whole decay |
+| **Routing** | `≠` in each cell where the two differ, by their impulse response, gain or delay; the lines under the table say how |
+
+- Each speaker keeps its colour, and names at the ends of the curves say which
+  filter is which: `Left, Now` and `Left, Before`, or `Left, A` and `Left, B`.
+  The curves of speakers that are not selected are faint, and only the filter
+  that plays is named there.
+- Both are drawn as you would hear them: at their own gains, with what **Match
+  levels** and **Match timing** do to each. With **Plot shows: Filter only**, both
+  are drawn as designed.
+- The finding says how the two differ: in level, in when they arrive, in group
+  delay, or in how long they take to fade. **More about this difference** gives
+  each filter's own figures, the other views' differences and the other
+  speakers'.
+- The difference is always the same way round, whichever plays: Now less Before,
+  the filter less **No filter** or the one you marked as the uncorrected
+  reference, and otherwise A less B. Levels more than 40 dB below the highest
+  are left out, because neither filter is heard there.
+- The cursor's line and **Copy Data** give both filters and the difference.
+
+The other filter is analysed after the one that plays, so its curve can come a
+moment later. A switch then draws at once.
+
 ## In VST3
 
 On macOS and Windows, the VST3 plug-in's window behaves as
@@ -753,7 +792,8 @@ as the VST3 window above, except:
 - The window gives screen readers control names and slider values through
   UI Automation: the Gain slider reads its setting, such as "−12 dB", and
   Mix its share of wet sound, such as "100% wet", and a file that fails to
-  load is announced once as it appears. With Convolver 1.4.53, in
+  load is announced once as it appears, though Narrator can miss that just
+  after a menu closes. With Convolver 1.4.53, in
   [REAPER on Windows](../project/host-compatibility.md#windows-hosts),
   Narrator reported Gain as a percentage of the slider's travel (48% at
   −12 dB) and skipped the warning; there, Tab to the Gain box to read the

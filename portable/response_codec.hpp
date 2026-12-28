@@ -6,6 +6,7 @@
 #pragma once
 #include "response.hpp"
 #include "response_worker.hpp"
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -21,8 +22,18 @@ std::string encode_response(const FilterResponse&, std::uint64_t identity = 0);
 // text, another encoding, or counts or values a response cannot hold.
 std::optional<FilterResponse> decode_response(std::string_view bytes,
                                               std::uint64_t* identity = nullptr);
-// An answer's state, the identity of its filter and why it failed, without
-// the response, which a window reads apart only when the identity is new.
+// An answer's state, the identity of its filter and why it failed, and the
+// same of the filter compared with it (EDGE-4), without the responses, which
+// a window reads apart only when an identity is new.
 std::string encode_response_state(const ResponseAnalysis::Answer&);
 std::optional<ResponseAnalysis::Answer> decode_response_state(std::string_view bytes);
+// What a window that reads them as data shows now: `state` as
+// encode_response_state() wrote it, with each response taken from `kept`, the
+// last answer, when that holds it for either filter, and otherwise from
+// read(), which returns encode_response()'s bytes for the playing filter or
+// the other (empty: not to be had now). `kept` itself when `state` does not
+// read, or the playing filter's response is not to be had. May throw
+// std::bad_alloc.
+ResponseAnalysis::Answer read_answer(const ResponseAnalysis::Answer& kept, std::string_view state,
+                                     const std::function<std::string(bool other)>& read);
 } // namespace convolver

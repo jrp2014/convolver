@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <ctime>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -210,6 +211,8 @@ ComparisonEdited edited(const HostFilter& filter, const ComparisonEdit& edit,
     if (!filter.filter())
         return gone();
     if (edit.kind == Kind::no_filter) {
+        if (filter.versions())
+            return gone();
         const auto none = [](const HostSlotHead& s) {
             return s.kind == HostSlotHead::Kind::no_filter;
         };
@@ -233,6 +236,9 @@ ComparisonEdited edited(const HostFilter& filter, const ComparisonEdit& edit,
         return r;
     }
     if (!filter.partner())
+        return gone();
+    // Two versions of a file have no name, mark or other filter of their own.
+    if (filter.versions() && (edit.kind == Kind::rename || edit.kind == Kind::reference))
         return gone();
     auto bank = *filter.bank();
     if (edit.kind == Kind::match_levels || edit.kind == Kind::match_timing) {
@@ -298,6 +304,60 @@ Advice reference_refusal(const HostFilter& filter) {
     const auto bank = filter.bank();
     return reference_refusal(*bank,
                              *std::ranges::find(bank->slots, bank->playing, &HostSlot::letter));
+}
+
+VersionNames version_names(std::int64_t before, std::int64_t now) {
+    const auto local = [](std::int64_t seconds) {
+        const auto time = static_cast<std::time_t>(seconds);
+        std::tm at{};
+#ifdef _WIN32
+        const bool known = seconds > 0 && localtime_s(&at, &time) == 0;
+#else
+        const bool known = seconds > 0 && localtime_r(&time, &at) != nullptr;
+#endif
+        return known ? std::optional(at) : std::nullopt;
+    };
+    const auto a = local(before), b = local(now), today = local(std::time(nullptr));
+    const auto same_day = [](const std::tm& x, const std::tm& y) {
+        return x.tm_year == y.tm_year && x.tm_yday == y.tm_yday;
+    };
+    const bool one_minute = a && b && same_day(*a, *b) && a->tm_hour == b->tm_hour &&
+                            a->tm_min == b->tm_min && before != now;
+    const auto words = [&](const std::optional<std::tm>& at) -> std::string {
+        if (!at)
+            return {};
+        // Appended piece by piece: GCC 12 warns wrongly of "text" + a temporary.
+        std::string text;
+        const auto two = [&](int n) {
+            if (n < 10)
+                text += '0';
+            text += std::to_string(n);
+        };
+        two(at->tm_hour);
+        text += ':';
+        two(at->tm_min);
+        if (one_minute) {
+            text += ':';
+            two(at->tm_sec);
+        }
+        if (today && same_day(*at, *today))
+            return text;
+        constexpr std::array months{"January",   "February", "March",    "April",
+                                    "May",       "June",     "July",     "August",
+                                    "September", "October",  "November", "December"};
+        auto date = std::to_string(at->tm_mday);
+        date += ' ';
+        date += months.at(static_cast<std::size_t>(at->tm_mon));
+        return date + ", " + text;
+    };
+    VersionNames names;
+    names.before_time = words(a);
+    names.now_time = words(b);
+    for (auto [name, time] :
+         {std::pair(&names.before, &names.before_time), std::pair(&names.now, &names.now_time)})
+        if (!time->empty())
+            *name += " (" + *time + ")";
+    return names;
 }
 
 std::string slot_letter(std::uint32_t letter) {

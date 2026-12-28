@@ -23,6 +23,7 @@ void set_words(NSTextField* field, const std::string& words) {
     NSLayoutConstraint* width_;
     NSArray<NSLayoutConstraint*>* sideWidths_;
     NSArray<NSBox*>* outlines_;
+    NSArray<NSView*>* keepRows_; // The keep buttons, each in its side's width.
 }
 
 - (instancetype)initWithWidth:(CGFloat)wide {
@@ -52,6 +53,8 @@ void set_words(NSTextField* field, const std::string& words) {
     NSMutableArray<NSTextField*>* playing = [NSMutableArray array];
     NSMutableArray<NSTextField*>* details = [NSMutableArray array];
     NSMutableArray<NSBox*>* outlines = [NSMutableArray array];
+    NSMutableArray<NSButton*>* keeps = [NSMutableArray array];
+    NSMutableArray<NSView*>* keepRows = [NSMutableArray array];
     NSMutableArray<NSView*>* sides = [NSMutableArray array];
     NSMutableArray<NSLayoutConstraint*>* widths = [NSMutableArray array];
     for (NSInteger i = 0; i < 2; ++i) {
@@ -89,7 +92,19 @@ void set_words(NSTextField* field, const std::string& words) {
         NSTextField* detail = label(small_font(), secondary_text());
         detail.selectable = NO;
         stretches(detail);
-        NSStackView* side = stack(@[ place, detail ], NSUserInterfaceLayoutOrientationVertical, 2);
+        // In the middle of its side, away from the button that only plays.
+        NSButton* keep = [NSButton buttonWithTitle:@"Keep"
+                                            target:self
+                                            action:@selector(keepClicked:)];
+        keep.tag = i;
+        keep.translatesAutoresizingMaskIntoConstraints = NO;
+        NSView* keepRow = [[NSView alloc] initWithFrame:NSZeroRect];
+        keepRow.translatesAutoresizingMaskIntoConstraints = NO;
+        keepRow.hidden = YES;
+        [keepRow addSubview:keep];
+        NSStackView* side =
+            stack(@[ place, detail, keepRow ], NSUserInterfaceLayoutOrientationVertical, 2);
+        [side setCustomSpacing:6 afterView:detail];
         NSLayoutConstraint* across =
             [side.widthAnchor constraintEqualToConstant:(wide - between_sides) / 2];
         [NSLayoutConstraint activateConstraints:@[
@@ -99,6 +114,10 @@ void set_words(NSTextField* field, const std::string& words) {
             [detail.heightAnchor
                 constraintGreaterThanOrEqualToConstant:ceil(detail.fittingSize.height)],
             [place.heightAnchor constraintEqualToConstant:high],
+            [keepRow.widthAnchor constraintEqualToAnchor:side.widthAnchor],
+            [keepRow.heightAnchor constraintEqualToConstant:ceil(keep.fittingSize.height)],
+            [keep.centerXAnchor constraintEqualToAnchor:keepRow.centerXAnchor],
+            [keep.centerYAnchor constraintEqualToAnchor:keepRow.centerYAnchor],
             [button.leadingAnchor constraintEqualToAnchor:place.leadingAnchor],
             [button.trailingAnchor constraintEqualToAnchor:place.trailingAnchor],
             [button.centerYAnchor constraintEqualToAnchor:place.centerYAnchor],
@@ -116,6 +135,8 @@ void set_words(NSTextField* field, const std::string& words) {
         [playing addObject:status];
         [details addObject:detail];
         [outlines addObject:outline];
+        [keeps addObject:keep];
+        [keepRows addObject:keepRow];
         [sides addObject:side];
         [widths addObject:across];
     }
@@ -123,6 +144,8 @@ void set_words(NSTextField* field, const std::string& words) {
     _playingFields = playing;
     _detailFields = details;
     outlines_ = outlines;
+    _keepButtons = keeps;
+    keepRows_ = keepRows;
     sideWidths_ = widths;
     NSStackView* pair = stack(sides, NSUserInterfaceLayoutOrientationHorizontal, between_sides);
     NSStackView* all = stack(@[ top, pair ], NSUserInterfaceLayoutOrientationVertical, 6);
@@ -183,6 +206,15 @@ void set_words(NSTextField* field, const std::string& words) {
         _detailFields[i].accessibilityElement = side.plays && !side.detail.empty();
         for (NSView* view in @[ button, _playingFields[i], _detailFields[i] ])
             view.toolTip = ns(side.help);
+        keepRows_[i].hidden = !content.versions;
+        if (content.versions) {
+            const auto& keep = content.keep[i];
+            if (![_keepButtons[i].title isEqualToString:ns(keep.title)])
+                _keepButtons[i].title = ns(keep.title);
+            _keepButtons[i].accessibilityLabel = ns(keep.spoken);
+            _keepButtons[i].toolTip = ns(keep.help);
+            _keepButtons[i].enabled = keep.enabled;
+        }
         if (side.plays && before && before->shown && !before->sides[i].plays)
             say(self, ns(side.spoken), NSAccessibilityPriorityHigh);
     }
@@ -195,6 +227,11 @@ void set_words(NSTextField* field, const std::string& words) {
         _edited({.kind = Kind::play,
                  .letter = _content->sides[static_cast<std::size_t>(button.tag)].letter,
                  .filters = _content->filters});
+}
+
+- (void)keepClicked:(NSButton*)button {
+    if (_content && _content->versions && _edited)
+        _edited(_content->keeping(static_cast<std::size_t>(button.tag)));
 }
 
 - (void)matchClicked:(NSButton*)button {

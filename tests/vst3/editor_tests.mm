@@ -1668,6 +1668,58 @@ void first_view(const std::filesystem::path& picture) {
     p.terminate();
 }
 
+// PLUG-132: the names beside the plot's curves, as Decay's Show Bands draws
+// them for a named output. Each ends before the plot's edge at every width:
+// whole in a wide window, with an ellipsis in one too small for it.
+void curve_names() {
+    convolver::view::ResponseContent content;
+    convolver::view::PlotPanel panel;
+    panel.y.from = -60;
+    panel.y.to = 0;
+    for (const char* label : {"125 Hz 0.5 s", "Front left, all frequencies"}) {
+        convolver::view::PlotCurve k;
+        k.label = label;
+        k.colour = convolver::view::CurveColour::band;
+        k.x = {0, 1};
+        k.y = panel.curves.empty() ? std::vector<double>{-10, -10} : std::vector<double>{-40, -40};
+        panel.curves.push_back(std::move(k));
+    }
+    content.panels.push_back(std::move(panel));
+    for (const CGFloat width : {400, 520, 1200}) {
+        CONVOLVER_RESPONSE_PLOT* plot =
+            [[CONVOLVER_RESPONSE_PLOT alloc] initWithFrame:NSMakeRect(0, 0, width, 200)];
+        plot.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+        [plot showContent:content];
+        NSBitmapImageRep* drawn = [plot bitmapImageRepForCachingDisplayInRect:plot.bounds];
+        [plot cacheDisplayInRect:plot.bounds toBitmapImageRep:drawn];
+        const double scale = static_cast<double>(drawn.pixelsWide) / width;
+        const auto inked = [&](NSInteger x) {
+            const auto inset = static_cast<NSInteger>(2 * scale);
+            for (NSInteger y = inset; y < drawn.pixelsHigh - inset; ++y) {
+                NSColor* c = [[drawn colorAtX:x
+                                            y:y] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+                if (c.redComponent + c.greenComponent + c.blueComponent < 1.9)
+                    return true;
+            }
+            return false;
+        };
+        auto last = drawn.pixelsWide - static_cast<NSInteger>(2 * scale) - 1;
+        while (last > 0 && !inked(last))
+            --last;
+        const double ends = static_cast<double>(last) / scale;
+        NSArray<NSString*>* cut = plot.cutNames;
+        const std::string at = "curve names: at " + std::to_string(width) + " wide, " +
+                               std::to_string(cut.count) + " cut, the last column at " +
+                               std::to_string(ends);
+        std::cout << at << '\n';
+        require(ends < width - 5 && ends > width - 20, at);
+        if (width == 400)
+            require([cut isEqualToArray:@[ @"Front left, all frequencies" ]], at);
+        if (width == 1200)
+            require(cut.count == 0, at);
+    }
+}
+
 // PLUG-22 with PLUG-23: a 2->6 crossover on a six-channel track has no dry
 // signal, so Mix is dimmed with the report's note under it, and stays
 // disabled across refreshes (reading the settings enables the controls).
@@ -2613,6 +2665,199 @@ void comparison(const std::filesystem::path& picture) {
     session.close();
 }
 
+// EDGE-4: a file saved again while the window is open. Auto-Reload plays the
+// new version and keeps the one before: each is heard by pressing its side and
+// kept by the button under it, and the version set aside can be compared again.
+void file_versions(const std::filesystem::path& picture) {
+    std::error_code ignored;
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    TwoFilters session(std::filesystem::path("vst3-window-versions"));
+    Controller& c = session.c;
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "versions: view");
+    NSWindow* host =
+        [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, size.getWidth(), size.getHeight())
+                                    styleMask:NSWindowStyleMaskTitled
+                                      backing:NSBackingStoreBuffered
+                                        defer:NO];
+    host.releasedWhenClosed = NO;
+    require(view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "versions: attach");
+    CONVOLVER_DIAGNOSTIC_VIEW* shown = find_view(host.contentView);
+    require(shown != nil, "versions: no view");
+    [host orderFrontRegardless];
+    CONVOLVER_COMPARISON_ROW* row = shown.comparisonRow;
+    const auto line = [&] { return text(shown.descriptionField.stringValue); };
+    const auto status = [&](NSUInteger i) { return text(row.playingFields[i].stringValue); };
+    const auto button = [&](NSUInteger i) { return text(row.playButtons[i].title); };
+    const auto listed = [&](NSString* title) {
+        [shown updateFilterMenu];
+        return [shown.chooseButton.menu itemWithTitle:title];
+    };
+    const auto says = [&](const std::string& what) {
+        return "versions: " + what + ": " + status(0) + " | " + button(0) + " | " + status(1) +
+               " | " + button(1) + " | " + line();
+    };
+    const auto keep = [&](const char* part) {
+        if (picture.empty())
+            return;
+        auto file = picture;
+        file.replace_filename(picture.stem().string() + part + picture.extension().string());
+        keep_picture(shown, file);
+    };
+    const auto settle = [&] {
+        play(session.p, .25f, 40, 2);
+        [shown refresh];
+    };
+    // Saved, and read once it has stayed the same for one check.
+    const auto save = [&](int held, int minutes) {
+        const auto before = session.c.report()->filter_watched;
+        session.save_again(held, minutes);
+        // The window's own timer can be the one that finds it.
+        for (int i = 0; i < 2000 && session.c.report()->filter_watched == before; ++i) {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.002, false);
+            [shown checkForChanges];
+        }
+        require(session.c.report()->filter_watched != before, says("not read again"));
+        settle();
+    };
+    // An earlier step can have left another workspace chosen.
+    [shown showWorkspace:0];
+    settle();
+    save(4, 1);
+    require(session.held().versions && status(1).starts_with("✓ Playing Now (") &&
+                row.playButtons[1].hidden && button(0).starts_with("Play Before (") &&
+                !row.playButtons[0].hidden && row.playButtons[0].enabled,
+            says("saved"));
+    require(text(row.keepButtons[0].title) == "Keep Before" &&
+                text(row.keepButtons[1].title) == "Keep Now" &&
+                !row.keepButtons[0].hiddenOrHasHiddenAncestor &&
+                !row.keepButtons[1].hiddenOrHasHiddenAncestor && row.keepButtons[0].toolTip.length,
+            says("the buttons that keep one"));
+    require(line().starts_with("Changed at ") && line().ends_with("Each save replaces Now."),
+            says("why there are two"));
+    require(row.levelsButton.state == NSControlStateValueOn &&
+                text(row.detailFields[1].stringValue).starts_with("matched \u2212"),
+            says("matched: " + text(row.detailFields[1].stringValue)));
+    // Response draws both, and says how they differ in the same words
+    // whichever plays.
+    CONVOLVER_RESPONSE_WORKSPACE* response = shown.responseWorkspace;
+    const auto headline = [&] { return text(response.headlineField.stringValue); };
+    for (int i = 0; i < 400 && headline().find("than Before") == std::string::npos; ++i) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        [shown refresh];
+    }
+    const auto differs = headline();
+    require(differs.starts_with("Front left: Now is ") &&
+                differs.find(" than Before at ") != std::string::npos &&
+                text(response.moreButton.accessibilityLabel) == "More about this difference",
+            "versions: how they differ: " + differs + " | " + response.content.message + " | " +
+                response.content.finding.headline + " | " + text(response.plot.accessibilityLabel) +
+                ", workspace " + std::to_string(shown.workspaceBar.selectedSegment));
+    require(response.content.panels.size() == 2 &&
+                text(response.plot.accessibilityHelp).find("Dashed: Before (") != std::string::npos,
+            "versions: the plot: " + text(response.plot.accessibilityHelp));
+    keep("-versions");
+    {
+        const CGFloat height = NSHeight(response.plot.frame);
+        [response chooseOption:response.differenceItem];
+        [shown layoutSubtreeIfNeeded];
+        require(response.content.panels.size() == 1 && NSHeight(response.plot.frame) == height &&
+                    headline() == differs,
+                "versions: Show Difference off");
+        [response chooseOption:response.differenceItem];
+        [shown layoutSubtreeIfNeeded];
+        require(response.content.panels.size() == 2 && NSHeight(response.plot.frame) == height,
+                "versions: Show Difference on");
+    }
+    // Everything has its room.
+    const auto placed = [&](NSView* v) { return [shown convertRect:v.bounds fromView:v]; };
+    const auto room = [&] {
+        [shown layoutSubtreeIfNeeded];
+        NSMutableArray<NSView*>* views = [NSMutableArray
+            arrayWithArray:@[ row.questionField, row.levelsButton, shown.descriptionField ]];
+        for (NSUInteger i = 0; i < 2; ++i) {
+            [views addObject:row.playButtons[i].hidden ? row.playingFields[i] : row.playButtons[i]];
+            [views addObject:row.detailFields[i]];
+            [views addObject:row.keepButtons[i]];
+        }
+        [views addObject:shown.workspaceBar];
+        for (NSView* v in views) {
+            require(NSContainsRect(NSInsetRect(shown.bounds, 17, 0), placed(v)) &&
+                        NSHeight(v.frame) >= v.fittingSize.height - 1,
+                    "versions: cut: " + text(NSStringFromClass([v class])) + " at " +
+                        text(NSStringFromRect(placed(v))));
+            for (NSView* other in views)
+                require(v == other || !NSIntersectsRect(NSInsetRect(placed(v), 1, 1),
+                                                        NSInsetRect(placed(other), 1, 1)),
+                        "versions: overlap: " + text(NSStringFromRect(placed(v))) + " and " +
+                            text(NSStringFromRect(placed(other))));
+        }
+    };
+    room();
+    const NSRect bar = placed(shown.workspaceBar), kept = placed(row.keepButtons[0]);
+
+    // Before, which plays on as the file is saved again; nothing moves.
+    [row.playButtons[0] performClick:nil];
+    settle();
+    require(status(0).starts_with("✓ Playing Before (") && button(1).starts_with("Play Now ("),
+            says("Before"));
+    require(headline() == differs, "versions: a switch changed the words: " + headline());
+    const auto now = button(1);
+    save(8, 3);
+    require(!row.playingFields[0].hiddenOrHasHiddenAncestor && button(1) != now,
+            says("saved as it plays"));
+    room();
+    require(NSEqualRects(placed(shown.workspaceBar), bar) &&
+                NSEqualRects(placed(row.keepButtons[0]), kept),
+            says("moved"));
+    NSMenuItem* add = listed(@"Compare With Another Filter…");
+    require(add && !add.enabled && [add.toolTip isEqualToString:@"Keep Before or Now first."] &&
+                listed(@"Choose File…") && ![shown chooseComparison:@"Rename A…"],
+            says("the menu"));
+    // Without Auto-Reload it is Reload that replaces it.
+    NSMenu* menu = shown.chooseButton.menu;
+    [menu performActionForItemAtIndex:[menu indexOfItem:shown.watchItem]];
+    require(line().ends_with("Each reload replaces Now."), says("without Auto-Reload"));
+    [menu performActionForItemAtIndex:[menu indexOfItem:shown.watchItem]];
+
+    // Kept. The focus goes where the file can be read again.
+    require([host makeFirstResponder:row.keepButtons[0]], "versions: the button took no focus");
+    [row.keepButtons[0] performClick:nil];
+    settle();
+    require(!session.held().active && row.hidden && line().starts_with("Playing Before (") &&
+                line().ends_with(" is on disk: Reload compares it again.") &&
+                host.firstResponder == shown.chooseButton,
+            says("Keep Before"));
+    keep("-versions-kept");
+    // Not read again by itself, and compared again when asked.
+    for (int i = 0; i < 3; ++i)
+        require(![shown checkForChanges], says("the version set aside came back"));
+    require([shown.reloadItem.toolTip containsString:@"was set aside"], says("what Reload does"));
+    [menu performActionForItemAtIndex:[menu indexOfItem:shown.reloadItem]];
+    settle();
+    require(session.held().versions && !row.hidden && row.playButtons[1].hidden, says("Reload"));
+    [row.keepButtons[1] performClick:nil];
+    settle();
+    require(!session.held().active && !session.held().newer && row.hidden &&
+                line().starts_with("The version now plays on."),
+            says("Keep Now"));
+    require(session.held().put_back.starts_with("Before ("), says("Put Back"));
+    // Two filters of the user's have no such buttons.
+    require([shown finishChoosing:[shown startComparing]
+                              URL:[NSURL fileURLWithPath:@(session.two.c_str())]],
+            "versions: another filter");
+    settle();
+    require(!row.hidden && row.keepButtons[0].hiddenOrHasHiddenAncestor, says("another filter"));
+    require(view->removed() == kResultOk, "versions: remove");
+    view->release();
+    [host close];
+    session.close();
+}
+
 // EDGE-20: Save Aligned Copy…, from the menu to the question whether to use
 // the copy, which leaves the speakers' settings neutral. The save panel is the
 // system's: what it answers is given instead.
@@ -2758,12 +3003,16 @@ int main(int argc, char** argv) {
             window(picture);
             step("first_view");
             first_view(picture);
+            step("curve_names");
+            curve_names();
             step("mix_note");
             mix_note();
             step("outputs_panel");
             outputs_panel(picture);
             step("comparison");
             comparison(picture);
+            step("file_versions");
+            file_versions(picture);
             step("aligned_copy");
             aligned_copy();
             step("host_keys");

@@ -1139,6 +1139,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                  .least_keep = e.least_keep,
                                  .workspace = workspace,
                                  .plot = plot ? plot_height : rows,
+                                 .plot_least = plot ? least_plot_height(response) : least_plot,
                                  .list = speakers == YES,
                                  .playback = playback,
                                  .held = held ? &*laid_ : nullptr,
@@ -1171,7 +1172,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         if (!plot)
             _speakersWorkspace.listHeight =
                 std::min(std::max(_speakersWorkspace.listHeight + left, 0.0), rows);
-        else if (_responseWorkspace.plotHeight + left >= least_plot)
+        else if (_responseWorkspace.plotHeight + left >= least_plot_height(response))
             _responseWorkspace.plotHeight = _responseWorkspace.plotHeight + left;
     }
     [self sizeWorkspaceDocument];
@@ -1762,7 +1763,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (!timer_)
         watch_.follow(c.filter_path, {}, 0, {}, [self examplesFolderPath]);
     else
-        watch_.follow(c.filter_path, c.filter_files, c.filter_request, c.filter_stamps,
+        watch_.follow(c.filter_path, c.filter_files, c.filter_watched, c.filter_stamps,
                       [self examplesFolderPath]);
 }
 
@@ -1961,11 +1962,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (!shown_)
         return;
     const auto waiting = metersRead_ ? metersRead_->waiting : std::nullopt;
-    const BOOL before = _comparisonRow.hidden;
+    const CGFloat before = _comparisonRow.fittingSize.height;
+    const BOOL hidden = _comparisonRow.hidden;
     [_comparisonRow showContent:_comparisonEdit
                                     ? comparison_content(*shown_, waiting, shown_->sample_rate)
                                     : ComparisonContent{}];
-    if (_comparisonRow.hidden != before)
+    if (_comparisonRow.hidden != hidden || (!hidden && _comparisonRow.fittingSize.height != before))
         [self fit];
 }
 
@@ -1983,6 +1985,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     CFAutorelease(CFBridgingRetain(self));
     using Kind = convolver::ComparisonEdit::Kind;
     [settings_ endGesture];
+    // One of two versions is kept, by a button that then goes.
+    const BOOL keeps = edit.kind == Kind::remove && shown_ && shown_->comparison.versions;
+    const auto& buttons = _comparisonRow.keepButtons;
+    const BOOL focused =
+        keeps && [buttons containsObject:static_cast<id>(self.window.firstResponder)];
     if (edit.kind == Kind::remove || edit.kind == Kind::clear_matching)
         [settings_ endingComparison];
     const auto refused = _comparisonEdit(edit);
@@ -1991,7 +1998,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         NSBeep();
     [self refresh];
     [self showDescription];
-    if (!refused.empty())
+    if (focused && _comparisonRow.hidden) // Where Put Back and Reload are.
+        [self.window makeFirstResponder:_chooseButton];
+    if (!refused.empty() || keeps)
         say(_comparisonRow, _descriptionField.stringValue, NSAccessibilityPriorityHigh);
 }
 
@@ -2139,7 +2148,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     }
     if (!shown_ || shown_->audio != c.audio)
         [self showAudio:c.audio];
-    comparisonNote_.read(c);
+    const bool versions = shown_ && shown_->comparison.versions;
+    comparisonNote_.read(c, _watchItem.state == NSControlStateValueOn);
+    if (NSString* help = ns(reload_tip(c)); ![_reloadItem.toolTip isEqualToString:help])
+        _reloadItem.toolTip = help;
     const bool newDetails = !shown_ || shown_->reference != c.reference;
     const bool opened = !shown_; // What a window opens with is not announced.
     shown_ = c;
@@ -2156,6 +2168,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self showComparison]; // and the filters compared.
     fitHeld_ = NO;
     [self fit];
+    // Auto-Reload brings them while the user is elsewhere, so they are said.
+    if (c.comparison.versions && !versions && !opened)
+        say(_comparisonRow, ns(comparisonNote_.text()), NSAccessibilityPriorityMedium);
 }
 
 // PLUG-102: the problems area, set only when the message changes, so a selection in its text and
@@ -2226,9 +2241,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // EDGE-4: none beside what to know about the comparison, which needs the line.
     NSString* shown =
         ns(!comparisonNote_.text().empty() ? std::string()
-           : aligned.empty()
-               ? watch_note(watch_.path(), loader_ && _watchItem.state == NSControlStateValueOn)
-               : aligned);
+           : !aligned.empty()              ? aligned
+           : shown_ && shown_->comparison.newer
+               ? newer_note(*shown_)
+               : watch_note(watch_.path(), loader_ && _watchItem.state == NSControlStateValueOn));
     if ([_watchNoteField.stringValue isEqualToString:shown])
         return;
     _watchNoteField.stringValue = shown;
@@ -2271,7 +2287,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const auto path = watch_.reload_due([&] { [self refresh]; });
     if (!path)
         return NO;
-    [self loadFile:ns(*path) reloaded:YES];
+    [self loadFile:ns(*path) how:convolver::FileLoad::follow];
     return YES;
 }
 
@@ -2279,13 +2295,15 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     item.state =
         item.state == NSControlStateValueOn ? NSControlStateValueOff : NSControlStateValueOn;
     watch_.enable(item.state == NSControlStateValueOn);
-    [self showWatchNote];
+    if (shown_)
+        comparisonNote_.read(*shown_, item.state == NSControlStateValueOn);
+    [self showDescription];
 }
 
 - (void)reloadFilter:(id)sender {
     static_cast<void>(sender);
     NSString* path = ns(watch_.path());
-    if (path.length == 0 || ![self loadFile:path reloaded:YES])
+    if (path.length == 0 || ![self loadFile:path how:convolver::FileLoad::reload])
         NSBeep();
 }
 
@@ -2462,7 +2480,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // EDGE-4: what can be compared with the filter, and done to the two.
 - (void)addComparison:(NSMenu*)menu {
     comparisonItems_.clear();
-    if (shown_ && _comparisonEdit && _compareLoader)
+    if (shown_ && _comparisonEdit && loader_)
         comparisonItems_ = comparison_items(*shown_);
     [menu itemAtIndex:1].title =
         @(comparisonItems_.empty() ? words::choose_file : choose_file_title(*shown_));
@@ -2615,14 +2633,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 }
 
 - (BOOL)loadFile:(NSString*)path {
-    return [self loadFile:path reloaded:NO];
+    return [self loadFile:path how:convolver::FileLoad::chosen];
 }
 
-- (BOOL)loadFile:(NSString*)path reloaded:(BOOL)reloaded {
-    return [self remember:path accepted:loader_ && path.length > 0 && loader_(path, reloaded)];
-}
-
-- (BOOL)remember:(NSString*)path accepted:(BOOL)accepted {
+- (BOOL)loadFile:(NSString*)path how:(convolver::FileLoad)how {
+    const BOOL accepted = loader_ && path.length > 0 && loader_(path, how);
     // PLUG-45: not the examples, which Try an Example always lists.
     if (accepted && path.UTF8String && !is_try_example(path.UTF8String, [self examplesFolderPath]))
         convolver::remember_recent_file(path.UTF8String);
@@ -2649,9 +2664,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (!url.fileURL || !self.window)
         return NO;
     NSString* path = readable_path(url);
-    if (chooseBeside_ ? [self remember:path
-                              accepted:_compareLoader && path.length > 0 && _compareLoader(path)]
-                      : [self loadFile:path])
+    if ([self loadFile:path
+                   how:chooseBeside_ ? convolver::FileLoad::beside : convolver::FileLoad::chosen])
         return YES;
     NSBeep();
     return NO;

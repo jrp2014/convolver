@@ -4,8 +4,9 @@
 [Using Convolver](README.md) · [Convolver's window](plugin-window.md) · [Plug-in presets](presets.md)
 
 For anyone choosing between two filters, such as a new room correction and
-the one it would replace: how to switch between them in the plug-in's window
-while music plays, equally loud and with no gap.
+the one it would replace, or a filter before and after an edit: how to switch
+between them in the plug-in's window while music plays, equally loud and with
+no gap.
 
 **In short:**
 
@@ -18,6 +19,9 @@ while music plays, equally loud and with no gap.
 - To finish, choose **Remove** in the same menu for the filter you don't want.
   The other plays on, as loud as it was.
 - The project keeps both filters until you remove one.
+- When you save the filter's file again in another program, the window compares
+  the version before with the new one by itself
+  ([Before and Now](#compare-a-file-before-and-after-an-edit)).
 
 **Status:** the window has these controls on macOS (VST® 3 and Audio Unit),
 Windows (VST3) and Linux (VST3). LV2 has no window: it plays the filter that a
@@ -55,8 +59,8 @@ Click **Play B**, listen, then click **Play A**. The one you hear shows
 switch back.
 
 The filters keep their letters and their places. The name at the top of the
-window, **Response** and **Speakers** follow the filter that plays. Response
-draws it at the level you hear, matching included.
+window, **Response** and **Speakers** follow the filter that plays.
+[Response shows both](#see-how-they-differ).
 
 Under each filter the window says what it does to make the comparison fair:
 
@@ -79,6 +83,19 @@ linear-phase and a minimum-phase correction usually are. Tick it to hold back
 the earlier one, so that a switch skips and repeats nothing. Leave it off to
 compare reverbs: a pause before the reverb is part of its sound.
 
+### See how they differ
+
+On macOS and Windows, **Response** draws both filters while you compare: the
+one that plays as a solid line, the other dashed, each at the level you hear
+it, matching included. Under the Frequency plot a narrow strip draws the
+difference between them.
+
+The line in bold says how they differ at the selected speaker, for example
+`Left: Now is 1.8 dB quieter than Before at 63 Hz, and within 0.3 dB of it above
+200 Hz.` The line after it suggests music to listen for that with. The words
+and the strip stay the same as you switch: only the solid line changes hands.
+[What Response shows](plugin-window.md#two-filters-in-response) has the details.
+
 ## 3. Keep the one you prefer
 
 Open the **Choose Filter** menu and choose **Remove** for the other, for
@@ -95,6 +112,44 @@ your sound on at the level of the comparison, with **Mix** at 100%.
 
 Removed the wrong one? **Put Back** in the same menu restores it, with Gain and
 Gain mode, until you next load or change a filter.
+
+## Compare a file before and after an edit
+
+On macOS and Windows, with **Auto-Reload While Window Is Open** ticked in the
+**Choose Filter** menu:
+
+1. Load your filter, and play music.
+2. Change it in the program that makes it, and save it to the same file.
+3. In a second or two the window shows **Before**, the version that was
+   playing, and **Now**, the one you saved, each with the time its file was
+   changed. Now plays. Switch between them as above.
+4. Change it again if you like. Each save replaces Now, whichever of the two
+   you are listening to, and Before stays.
+5. Click **Keep Now** or **Keep Before**, under the one you want.
+
+Keep Before changes nothing on disk: the file still holds the newer version,
+and the window says so. **Reload** compares it again, and so does your next
+save.
+
+- With Auto-Reload off, **Reload** replaces the filter as it always did. While
+  the window compares Before with Now, it replaces Now.
+- A save that changes nothing in the filter starts no comparison, and neither
+  does one while you compare two different files: the new version then takes the
+  place of the old one.
+- A save that cannot be loaded leaves both versions, and the window says why.
+  The reason stays as you switch between them.
+- The project saves the version that plays, as loud as you hear it, and not the
+  comparison. While that is the version **Match levels** turns down, Convolver
+  1.5.0 and earlier cannot open the project's filter, as
+  [below](#names-other-filters-and-projects).
+- Keeping a version changes no level, so with Gain on **Auto** or **Clip-safe**
+  it may set Gain to **Manual** at the level you heard, as removing a filter
+  does.
+- An undo in the host that goes back to before the save plays Before as loud as
+  it was then. If that is not the level **Match levels** gives it, the comparison
+  ends.
+- To compare with another file, keep one of the versions first. Choosing another
+  file ends the comparison.
 
 ## Hear what a correction does
 
@@ -118,7 +173,9 @@ Gain mode, until you next load or change a filter.
   filter that plays. **Compare With Another Filter…** replaces the one that
   does not.
 - **Reload** and **Auto-Reload While Window Is Open** follow the file of the
-  filter that plays. (The window on Linux has neither, nor Recent Filters.)
+  filter that plays. Without another filter beside it, the version before is
+  kept to compare ([above](#compare-a-file-before-and-after-an-edit)). (The
+  window on Linux has neither, nor Recent Filters.)
 - **Gain**, **Mix** and the speakers' settings apply to both filters, but
   Gain and Mix do nothing while **No filter** plays. If the host automates
   Gain, removing a filter cannot keep the level: automation sets it again. In
@@ -144,6 +201,7 @@ Gain mode, until you next load or change a filter.
 | After a switch there is a short wait before the new filter is heard | It has not yet heard enough of the music to play without a gap, which happens just after it was added. The window says when it plays |
 | `The filters Convolver compares have changed` | Other filters were loaded, by the host for example, while the menu or a box was open. Look at the window and choose again |
 | **Remove** is dimmed for a filter | The other could not play alone: the item says why. Remove that one instead, or choose another |
+| `Keep one of the versions first` when you choose a file to compare with | Convolver holds two filters at most, and Before and Now are two. Keep one, then choose the file |
 | The filter plays quieter than its Gain after you removed the other | The difference takes Gain below its lowest value. **Clear Matching** in the menu ends it, and asks first if the filter would then play louder |
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->

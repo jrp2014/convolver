@@ -469,7 +469,7 @@ void Effect::deliver_notices(std::uintptr_t notices) noexcept {
 
 void Effect::PropertyChanged(AudioUnitPropertyID id, AudioUnitScope scope,
                              AudioUnitElement element) {
-    if (id == reload_property || id == compare_property) // PLUG-119: a file was loaded, as below.
+    if (loads_file(id)) // PLUG-119: a file was loaded, as below.
         id = load_property;
     // AU-21: AUBase tells listeners on the calling thread, walking their
     // unlocked vector: DispatchSetProperty of a custom property it has set,

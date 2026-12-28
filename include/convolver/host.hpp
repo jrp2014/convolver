@@ -192,6 +192,11 @@ struct HostBankHead {
     std::optional<std::uint32_t> partner = std::nullopt;
     bool match_levels = false, match_timing = false; // Never with one slot.
     bool delays_known = false; // False: each delay is 0, for the load to work out.
+    // The two are versions of one file, which Auto-Reload read again: the
+    // letter of the version before, whose slot both stand for; the other holds
+    // the version now. Never saved: a state holds the version that plays, in
+    // that slot.
+    std::optional<std::uint32_t> before = std::nullopt;
     bool operator==(const HostBankHead&) const = default;
 };
 struct HostBank : HostBankHead {
@@ -726,6 +731,10 @@ struct HostFileStamp {
     std::string target{}; // CFG-5: where a symbolic link leads, even at equal time and size.
     bool operator==(const HostFileStamp&) const = default;
 };
+// How a window loads a file: one the user chose, one to compare with
+// (HostRequest::beside), or the one it chose before, read again by Reload or
+// by Auto-Reload (HostRequest::followed).
+enum class FileLoad : std::uint8_t { chosen, beside, reload, follow };
 struct HostRequest {
     HostFilterSource source = HostFilterSource::state;
     std::string path; // The filter file, for HostFilterSource::file.
@@ -757,6 +766,9 @@ struct HostRequest {
     //   processor and the controller did before they paired. Both order
     //   changes between two objects, not requests to one HostFilter.
     std::uint64_t number = 0;
+    // EDGE-4: the number under which the file was read, once an edit of a
+    // comparison has given what plays a later one; 0 until then.
+    std::uint64_t read_as = 0;
     // VST3-11: every file an accepted file's filter was read from (the file
     // itself, then for a .cfg or list the lists and configurations visited
     // and the IRs of each entry kept, but not the IRs of list entries passed
@@ -786,8 +798,18 @@ struct HostRequest {
     // PLUG-119: a chosen_file read again by the window's Reload or
     // Auto-Reload, not chosen anew: it never changes Gain mode.
     bool reloaded = false;
+    // EDGE-4: a `reloaded` one that Auto-Reload made: the version that plays is
+    // kept beside the new one to compare with (HostBankHead::before).
+    bool followed = false;
     // In files order, before the first read of each source.
     std::vector<HostFileStamp> stamps{};
+    // EDGE-4: when the newest of `files` was changed, in seconds since 1970;
+    // 0 when unknown.
+    std::int64_t changed = 0;
+    // EDGE-4: the user kept this version, and the file holds one changed then,
+    // which was set aside. `files` and `stamps` are that one's, so Auto-Reload
+    // takes it as seen; Reload compares it with this one.
+    std::optional<std::int64_t> newer{};
     // EDGE-4: a chosen_file for the slot compared with, which it fills or
     // takes over; what plays plays on.
     bool beside = false;
@@ -797,6 +819,11 @@ struct HostRequest {
     std::optional<HostSettings> before{};
     bool bypassed = false;
     bool aligned = false; // EDGE-20: HostFilter::load() found it to be that copy.
+    void loaded_as(FileLoad how) noexcept {
+        followed = how == FileLoad::follow;
+        reloaded = followed || how == FileLoad::reload;
+        beside = how == FileLoad::beside;
+    }
 };
 inline constexpr std::size_t max_filter_name_bytes = 1024;
 // PLUG-53: the filter file's name a request gives its filter, which is saved
@@ -1090,6 +1117,14 @@ class HostFilter {
     const HostSlotHead* partner() const noexcept {
         return partner_ ? &partner_->slot : nullptr;
     }
+    // Its filter (of a list, the entry for the host; for No filter, the input
+    // unchanged) and that one's filter_identity(); null and 0 without one.
+    std::shared_ptr<const Configuration> partner_filter() const noexcept {
+        return partner_ ? partner_->chosen.filter : nullptr;
+    }
+    std::uint64_t partner_identity() const noexcept {
+        return partner_ ? partner_->chosen.identity : 0;
+    }
     // Why partner() cannot play on the host as last checked, or empty.
     const Advice& partner_unsuited() const noexcept {
         return partner_ ? partner_->unsuited : held_.unsuited; // Only a partner has one.
@@ -1109,7 +1144,9 @@ class HostFilter {
     // What filter() and partner() play at under `settings`, as the processor
     // works it out; the second is empty without a partner.
     std::array<HostSideLevel, 2> levels(const HostSettings& settings,
-                                        std::size_t inputs) const noexcept;
+                                        std::size_t inputs) const noexcept {
+        return levels(settings, inputs, comparison_.match_levels);
+    }
     // Why No filter cannot be compared with filter(), or where it is one of the
     // two, cannot play; empty when it can.
     Advice no_filter_refusal() const;
@@ -1126,9 +1163,23 @@ class HostFilter {
     // What this instance holds as a bank, whether or not saving needs one.
     // Only with a filter. May throw std::bad_alloc.
     std::shared_ptr<const HostBank> bank() const;
+    // EDGE-4: whether filter() and partner() are two versions of one file
+    // (HostBankHead::before), and the one read last, whichever plays.
+    bool versions() const noexcept {
+        return partner_ && comparison_.before;
+    }
+    const HostRequest& version_now() const noexcept {
+        return versions() && held_.slot.letter == *comparison_.before ? partner_->from : accepted_;
+    }
+    const HostRequest& version_before() const noexcept {
+        return versions() && held_.slot.letter != *comparison_.before ? partner_->from : accepted_;
+    }
     // PERF-26: what a host saves now: filter(), the accepted preset name
     // with it, and failed(), without copying the filter.
-    HostSnapshot snapshot() const;
+    // EDGE-4: of two versions() the one that plays, with what Match levels
+    // takes off it under `now` on `inputs` channels, so an adapter whose window
+    // follows files gives both; the defaults do for any other.
+    HostSnapshot snapshot(const HostSettings& now = {}, std::size_t inputs = 0) const;
     // worst_case_peak() of filter(), found when it was accepted; 0 without one.
     double filter_peak() const noexcept {
         return held_.chosen.peak;
@@ -1220,7 +1271,9 @@ class HostFilter {
     // Why the instance plays silence or rejected its last load (PLUG-8).
     // A failure found at activation comes first; it clears at the next
     // activation that suits the filter. A rejected request's failure stays
-    // until a later request succeeds, also across activations.
+    // until a later request succeeds, also across activations; that of a file
+    // read again outlasts an edit of the comparison while that file is the one
+    // the window follows, version_now() (EDGE-4).
     const std::optional<HostFailure>& failure() const noexcept {
         return start_failure_ ? start_failure_ : load_failure_;
     }
@@ -1512,6 +1565,8 @@ class HostFilter {
     HeldFilter held_;
     std::optional<HeldFilter> partner_;
     HostBankHead comparison_;
+    // Of versions(): Match levels was off at some moment of the comparison.
+    bool unmatched_ = false;
     HostLag lag_; // Empty for one filter alone.
     std::optional<HostPutBack> put_back_;
     std::uint64_t filters_number_ = 0;
@@ -1550,7 +1605,20 @@ class HostFilter {
     // EDGE-4: a filter chosen from a file as the bank it is saved in, when it
     // joins a comparison or keeps what its slot says; null when neither. A
     // preset may hold a bank of one, which it takes from the state.
-    std::shared_ptr<const HostBank> in_its_slot(HostState&, const HostRequest&) const;
+    std::shared_ptr<const HostBank> in_its_slot(HostState&, HostRequest&) const;
+    // EDGE-4: whether a file read again is kept beside the version before it,
+    // or takes the place of the newer of two versions(); false for one that
+    // replaces what plays as any chosen file does.
+    bool keeps_versions(const HostState&, const HostRequest&) const;
+    // The slots with the one of two versions() that `state`, restored by the
+    // host, holds chosen to play as it was saved; null when it holds neither.
+    std::shared_ptr<const HostBank> restored_version(const HostState&,
+                                                     const std::optional<HostLayout>&) const;
+    std::array<HostSideLevel, 2> levels(const HostSettings&, std::size_t inputs,
+                                        bool matched) const noexcept;
+    // host_state_size_error() of `state`, or for two versions of a file of
+    // each alone, as only one is ever saved.
+    static Advice size_error(const HostState& state);
     // Whether what is held needs a bank to be saved.
     bool in_a_bank() const noexcept;
     // Chooses what `other` plays on `host` beside `one`, or says why nothing,
