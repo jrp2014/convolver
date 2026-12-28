@@ -71,7 +71,8 @@ be made narrower than 560 or shorter than its least height, which depends
 on the system's text size, not on what the window shows. A host that keeps
 the window smaller than that still lets you reach everything: the window
 scrolls under the top line, and sideways when it is narrower, with Bypass
-always in view. In a very narrow window the filter's name, then the status
+always in view. REAPER on Windows does otherwise: it puts
+[scroll bars of its own](plugin-hosts.md#reaper) around the window. In a very narrow window the filter's name, then the status
 (which the problems area also gives), then Choose Filter make way for
 Bypass, and come back as the window widens. A size the host or the screen limits the window to is not
 remembered for the next one.

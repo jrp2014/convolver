@@ -1,0 +1,68 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# REAPER's small windows, and Narrator after a menu, 28 December 2026
+
+jrp's Windows check of 1.5.0 left two things unexplained
+([record](2026-12-27-release-evidence-1.5.0.md#windows-by-hand)): scroll bars
+around a small window in REAPER (PLUG-133), and Narrator silent after **Copy
+Data** (VST3-53). Both causes were found without his computer.
+
+## REAPER gives the least size and scrolls it
+
+REAPER 7.86 x64 ran under Wine 9.0 at 200% scaling with a MinGW build of the
+plug-in, at the source of #918 (`535d8252`). A small program read every
+window's size; the FX window was sized by a program and by dragging its
+corner. Sizes are pixels, two to a point.
+
+| FX window, inside its frame | Convolver's window | REAPER's scroll bars |
+| --- | --- | --- |
+| 1120 × 1327 (as opened) | 1120 × 1280 | None |
+| 1120 × 1105 | 1120 × 1058 | None |
+| 1090 × 1327 | 1120 × 1246 | Sideways |
+| 990 × 1055 | 1120 × 1032 | Both |
+| 890 × 1055, dragged | 1120 × 1032 | Both |
+
+REAPER asks for the least size (560 points wide; 516 tall here, which depends
+on the system's font) and gives the view that, but does not stop its own
+window at it. What does not fit, Bypass and the number boxes at the right and
+Latency at the bottom, is behind REAPER's scroll bars. Closed and opened
+again, the FX window fitted the least size and had none. Convolver keeps its
+least size, and the [guide](../../use/plugin-hosts.md#reaper) says what
+happens.
+
+## What Narrator says after a menu
+
+A small window with the plug-in's own `ScreenReaders` announced words to
+Narrator on GitHub's Windows machines, and read back what Narrator had said
+from its Speech Recap and its "copy last phrase" key. No plug-in host was
+involved. The first tries ran on Windows 11 on Arm (build 26200), each in a
+button with the plug-in's own element, as **Plot options** is:
+
+| After the menu closes | Narrator says |
+| --- | --- |
+| Words at once, or up to 1 s later (as in 1.5.0) | Nothing: it stays at "Copy Data, menu item" |
+| Escape, no words (as in 1.5.0) | Nothing |
+| The focus event, words up to 1 s later | "Plot options, menu button, collapsed", not the words |
+| The focus event, words 1.5 s later | The button, then the words in one try of two |
+| The focus event, words 2 s or 2.5 s later | The button, then the words, in all four tries |
+
+A plain button, whose focus Windows tells by itself, was read again, but words
+said within 0.5 s of its menu closing were lost there too. That is where a
+file chosen from Choose Filter's menu and refused at once is announced. The
+importance given to the words made no difference within 1 s, nor did raising
+them from the button instead. Without a menu words were said, but for one try 0.3 s
+after the focus moved.
+
+So there were two causes: the focus event was missing, and Narrator drops
+words while it reads the window and control after a menu. The window now
+raises the event and holds words for 2.5 s. Tried so, by GitHub job:
+
+| Machine | A choice by keys | A choice by the mouse | Escape | A refusal |
+| --- | --- | --- | --- | --- |
+| Windows Server 2025, x64, two jobs | Said, 6 of 6 | Said, 4 of 4 | The button is read, both times | Said, 4 of 4 |
+| Windows 11 on Arm, four jobs | Said, 4 of 4 | Not tried | Not tried | Not tried |
+
+On Windows 11 only each job's first try counts. The mouse click then brought
+Windows' own first-run window ("Choose privacy settings for your device") to
+the front, and Narrator read that; keeping the test's window on top did not
+stop it. So a choice by the mouse on Windows 11, and any choice in a real
+host, are still to be checked by hand (VST3-53).

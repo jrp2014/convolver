@@ -1066,7 +1066,6 @@ FORMAT_REFERENCES = {
         'tests/release/windows_installer.py': 'imports moduleinfo_fixture.py, which builds the candidates (REL-31)',
         'tests/release/clean_machine.py': 'runs the VST3 validator on installed Windows packages (CI-88)',
         'tests/release/windows_side_by_side.py': 'opens installed packages in VSTHost, in the candidates (REL-56)',
-        '.github/workflows/narrator-try.yml': 'temporary (VST3-53): builds one test program; removed before review',
         '.github/workflows/release.yml': "restores the VSTHost archives the VST3 jobs cache, for REL-56's job",
         'scripts/release/responsiveness.py': "times the candidate source's VST3 build, on manual tag runs (REL-44)",
         'plugins/window/CMakeLists.txt': "a comment; the Linux window is the VST3 workflow's too (PLUG-112)",

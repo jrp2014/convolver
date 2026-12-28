@@ -37,7 +37,8 @@ signed and notarized; its Windows packages, a 32-bit one for 32-bit hosts
 among them, are unsigned and checked automatically, and the x64 installer
 passed jrp's checks by hand in REAPER with Narrator, in Audacity and with
 Convolver Doctor, but for one announcement Narrator did not make (VST3-53)
-and scroll bars REAPER put around a small window (PLUG-133)
+and scroll bars REAPER puts around a small window
+([guide](../use/plugin-hosts.md#reaper))
 ([record](../archive/reviews/2026-12-27-release-evidence-1.5.0.md#windows-by-hand)).
 Its x86-64 Linux package passed scripted steps in REAPER and Ardour with both
 window programs on a virtual display; with no display both scanned it, and

@@ -1715,6 +1715,9 @@ How each adapter meets the contract where its format differs:
   tables and file names take the width while prose and the settings' rows
   keep to `reading_width()`) and at least the least height, which comes from the
   controls' measured sizes, never from what they show (`least_height()`);
+  REAPER 7.86 on Windows gives the view that least size when its FX window is
+  dragged smaller, and scrolls the view in it, so the window's own scrolling
+  below the least size never runs there (PLUG-133);
   a size `onSize` gives after that check is the user's, which the view
   remembers for the next window (`ResponsePreferences` in
   `portable/response_view.hpp`); any other size is the host's, taken but
@@ -1868,7 +1871,12 @@ How each adapter meets the contract where its format differs:
   pull-down button's own role, on Windows an element of its own
   (`ScreenReaders::menu_button()`), which also says whether the menu is
   open and lets a screen reader open and close it, since a push button's
-  says neither. Copy Data's answer is announced on both.
+  says neither. Copy Data's answer is announced on both. On Windows a
+  closed menu gives the focus back without an event from an element of our
+  own, so `ScreenReaders::menu_closed()` raises one; Narrator then drops what
+  it hears while it reads the control, so announcements, a refusal's too,
+  wait `after_menu_ms` after any menu (VST3-53,
+  [measured](../archive/reviews/2026-12-28-reaper-size-and-narrator-after-menus.md)).
 - **Audio Unit window in a host** (the evidence is in TODO AU-6); the VST3
   window (VST3-11) follows these too:
   - The host may run the plug-in in a process of its own (GarageBand:

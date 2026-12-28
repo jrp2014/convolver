@@ -62,7 +62,8 @@
 #include <utility>
 #include <vector>
 
-#include "editor_win_plot.hpp" // After the SDK, which asks for wide characters.
+#include "editor_win_access.hpp" // After the SDK, which asks for wide characters.
+#include "editor_win_plot.hpp"
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;
@@ -707,15 +708,16 @@ class OpenMenu {
 }
 
 // VST3-48: the UI Automation notifications the window raises, as Narrator
-// hears them. The handler runs on a thread of its own, as a screen
-// reader's would: UI Automation's client asks the window's thread for its
-// elements, which the test keeps pumping meanwhile (wait()).
+// hears them, and (VST3-53) where it hears the focus go. The handler runs on a thread of its own,
+// as a screen reader's would: UI Automation's client asks the window's thread for its elements,
+// which the test keeps pumping meanwhile (wait()).
 //
 // TEST-6: a listener that is slow to start, or cannot, says which
 // operation it was in and for how long. The thread is always stopped and
 // joined: a running std::thread that is destroyed ends the program without
 // a message (std::terminate).
-class Heard final : public IUIAutomationNotificationEventHandler {
+class Heard final : public IUIAutomationNotificationEventHandler,
+                    public IUIAutomationFocusChangedEventHandler {
   public:
     using Clock = std::chrono::steady_clock;
     using Milliseconds = std::chrono::milliseconds;
@@ -769,6 +771,11 @@ class Heard final : public IUIAutomationNotificationEventHandler {
         std::lock_guard lock(mutex_);
         return said_;
     }
+    // The names of what took the focus, in order.
+    std::vector<std::wstring> focused() {
+        std::lock_guard lock(mutex_);
+        return focused_;
+    }
     bool listening() const {
         return listening_;
     }
@@ -811,6 +818,10 @@ class Heard final : public IUIAutomationNotificationEventHandler {
             *out = static_cast<IUIAutomationNotificationEventHandler*>(this);
             return S_OK;
         }
+        if (id == __uuidof(IUIAutomationFocusChangedEventHandler)) {
+            *out = static_cast<IUIAutomationFocusChangedEventHandler*>(this);
+            return S_OK;
+        }
         *out = nullptr;
         return E_NOINTERFACE;
     }
@@ -825,6 +836,17 @@ class Heard final : public IUIAutomationNotificationEventHandler {
                                                       BSTR) override {
         std::lock_guard lock(mutex_);
         said_.emplace_back(words ? words : L"");
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE HandleFocusChangedEvent(IUIAutomationElement* element) override {
+        BSTR name = nullptr;
+        if (element)
+            element->get_CurrentName(&name);
+        {
+            std::lock_guard lock(mutex_);
+            focused_.emplace_back(name ? name : L"");
+        }
+        SysFreeString(name);
         return S_OK;
     }
 
@@ -881,11 +903,15 @@ class Heard final : public IUIAutomationNotificationEventHandler {
                       const HRESULT found = automation->ElementFromHandle(window, &element);
                       return SUCCEEDED(found) && !element ? E_POINTER : found;
                   }) &&
-            start("AddNotificationEventHandler", [&] {
-                return automation->AddNotificationEventHandler(
-                    element, static_cast<TreeScope>(TreeScope_Element | TreeScope_Descendants),
-                    cache, this);
-            });
+            start("AddNotificationEventHandler",
+                  [&] {
+                      return automation->AddNotificationEventHandler(
+                          element,
+                          static_cast<TreeScope>(TreeScope_Element | TreeScope_Descendants), cache,
+                          this);
+                  }) &&
+            start("AddFocusChangedEventHandler",
+                  [&] { return automation->AddFocusChangedEventHandler(nullptr, this); });
         if (listening_)
             doing_ = "listening";
         started_ = true;
@@ -893,9 +919,9 @@ class Heard final : public IUIAutomationNotificationEventHandler {
             std::unique_lock lock(mutex_);
             stop_.wait(lock, [&] { return stopping_; });
         }
-        if (listening_) {
-            doing_ = "RemoveNotificationEventHandler";
-            automation->RemoveNotificationEventHandler(element, this);
+        if (automation) { // Whichever were added.
+            doing_ = "RemoveAllEventHandlers";
+            automation->RemoveAllEventHandlers();
         }
         doing_ = "letting go of UI Automation";
         if (element)
@@ -920,7 +946,7 @@ class Heard final : public IUIAutomationNotificationEventHandler {
     std::atomic<bool> held_ = false, started_ = false, stopped_ = false;
     bool listening_ = false; // Set before started_, as problem_ is.
     std::string problem_;
-    std::vector<std::wstring> said_;
+    std::vector<std::wstring> said_, focused_;
     inline static int running_ = 0; // Only the test's own thread counts.
     std::thread worker_;            // Last: it uses the rest.
 };
@@ -3663,6 +3689,7 @@ void plot_options(const fs::path& picture) {
         require(heard->listening(),
                 "options: could not listen for notifications: " + heard->problem());
     }
+    const auto asked = Heard::Clock::now();
     {
         OpenMenu menu(reads(L"Plot shows: Effective response, submenu, unavailable\n"
                             L"Smoothing: 1/3 octave, submenu, unavailable\n"
@@ -3692,6 +3719,15 @@ void plot_options(const fs::path& picture) {
         require(said.size() == 1 && said.front() == answer,
                 "options: Copy Data's answer was said " + std::to_string(said.size()) +
                     " times: " + (said.empty() ? "" : utf8(said.front())));
+        // VST3-53: Narrator is told that the focus is back on the button, and
+        // the answer waits until it has read that: it drops words said sooner
+        // after a menu closes.
+        const auto focused = heard->focused();
+        require(!focused.empty() && focused.back() == L"Plot options",
+                "options: after its menu closed the focus was heard at " +
+                    (focused.empty() ? "nothing" : utf8(focused.back())));
+        require(Heard::Clock::now() - asked >= std::chrono::milliseconds(win::after_menu_ms),
+                "options: Copy Data's answer was said while Narrator reads the focus");
         heard.reset();
     }
     tick(shown, win::data_copied_timer);
@@ -3699,6 +3735,12 @@ void plot_options(const fs::path& picture) {
             "options: Copy Data's answer stayed");
     choose_view(L"Frequency");
 
+    // The window closed with an answer still to say.
+    {
+        OpenMenu menu([](HWND) {}, {VK_UP, VK_RETURN});
+        click(options);
+        menu.check("a click before closing");
+    }
     require(view->removed() == kResultOk, "options: remove");
     view->release();
     DestroyWindow(host);

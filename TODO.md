@@ -66,10 +66,9 @@ one pull request is open at a time (jrp, 24 December 2026).
 
 | Order | Group | Items | What is taken together | Starts after |
 | --- | --- | --- | --- | --- |
-| 1 | Findings from 1.5.0 | **VST3-53**, **PLUG-133** | Narrator after Copy Data, REAPER's scroll bars; the last two need their cause shown first | Now |
-| 2 | Before and Now | **EDGE-4** with **EDGE-2**'s overlay | Auto-Reload keeps the version before to compare with, and Response draws the other filter's curve and the difference ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#auto-reload-keeps-the-version-before)) | Group 1 |
-| 3 | Blind comparison | **EDGE-4** | Rounds that hide which filter plays, with a tally at the end (step 3 of the [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery)) | Group 2, whose curves it hides |
-| 4 | Response and Speakers together | **EDGE-2**, **EDGE-20** (input peak) | Speakers beside Response where both fit, annotations for several speakers, the input's peak and clip indicator, Audio Unit resize checks | Group 3 |
+| 1 | Before and Now | **EDGE-4** with **EDGE-2**'s overlay | Auto-Reload keeps the version before to compare with, and Response draws the other filter's curve and the difference ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#auto-reload-keeps-the-version-before)) | Now |
+| 2 | Blind comparison | **EDGE-4** | Rounds that hide which filter plays, with a tally at the end (step 3 of the [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery)) | Group 1, whose curves it hides |
+| 3 | Response and Speakers together | **EDGE-2**, **EDGE-20** (input peak) | Speakers beside Response where both fit, annotations for several speakers, the input's peak and clip indicator, Audio Unit resize checks | Group 2 |
 
 ### Decisions that start the next groups
 
@@ -93,7 +92,7 @@ One sitting on each machine clears a row. The steps are in
 | Where | Items | What to check |
 | --- | --- | --- |
 | Mac, with REAPER, GarageBand and Logic | **PLUG-99**, **AU-25**, **PLUG-119**, **TEST-8**, **HOST-1** | The two small diagnostic buttons, keys in the Audio Unit window, Logic's undo, new guide pictures, a 2x display, a pair of filters by ear, and the rest of HOST-1's Mac list |
-| Windows, with REAPER and Narrator | **PLUG-124**, **VST3-53**, **PLUG-133**, **HOST-1** | A second monitor at another scale, the fixes of group 1, and the rest of HOST-1's Windows list |
+| Windows, with REAPER and Narrator | **PLUG-124**, **VST3-53**, **HOST-1** | A second monitor at another scale, "Data copied" after Copy Data, and the rest of HOST-1's Windows list |
 | Linux desktop with a sound card | **LV2-4** | The LV2 plug-in's hosts, and the window's comparison |
 | Any computer with FFmpeg and headphones | **EDGE-21** | Music through `convolver-stream` while its page changes settings and switches between two filters ([command](docs/develop/build.md#live-pcm-and-local-control)) |
 | Someone new to Convolver | **REL-3**, then **REL-4** | The newest release with only its guides; then the steps that make it findable |
@@ -162,21 +161,14 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   so Space on a focused button in the AU window can still start playback.
   **Done when** REAPER on macOS is checked and either the window keeps the
   focused control's keys or the guide documents REAPER's setting.
-- [ ] **VST3-53 — Narrator says nothing after Copy Data.** On 1.5.0 in REAPER
-  on Windows, choosing **Copy Data** in **Plot options** (PLUG-111) copied the
-  data, but Narrator did not say "Data copied" in three tries; it does say
-  "Diagnostics copied"
-  ([record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#windows-by-hand)).
-  `vst3.editor` sees the announcement sent, so the cause is not shown. To
-  check first: whether Narrator drops it as the menu closes and the focus goes
-  back to Plot options, which Copy Diagnostics does not do. **Done when**
-  Narrator says it in REAPER after a choice by the keyboard and by the mouse.
-- [ ] **PLUG-133 — REAPER's scroll bars around a small window on Windows.** At
-  200% scaling, near 560 by 640 points, REAPER put its own scroll bars around
-  the window, and Bypass, the number boxes and Latency had to be scrolled to
-  ([record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#windows-by-hand)).
-  **Done when** the size REAPER gives the window there is known, and either
-  Bypass and the settings stay in reach or the guide says what REAPER does.
+- [ ] **VST3-53 — Narrator says nothing after Copy Data.** The cause is shown
+  with Narrator on Windows 11
+  ([record](docs/archive/reviews/2026-12-28-reaper-size-and-narrator-after-menus.md)):
+  it was not told that the focus was back on **Plot options**, and it drops
+  words said in the second or so after a menu closes. The window now tells it,
+  and holds what it says until then. **Remains:** a check in REAPER on Windows.
+  **Done when** Narrator says "Data copied" there after a choice by the
+  keyboard and by the mouse.
 - [ ] **TEST-8 — Window tests that check usability, not only size.**
   `usable_everywhere` runs at 1x on macOS CI and 100–250% on Windows.
   **Remains:** macOS at 2x on a 2x display. **Done when** that runs too.
