@@ -309,6 +309,9 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   each output's settings and a mute lifted with a new filter included, a
   second filter is matched, switched to, waited for and removed without a
   click or a louder sample,
+  two browser pages at once never undo what the other changed (ROBUST-65; the
+  page's own script, run by `stream_page.mjs`, which needs Node.js: without it
+  the two page cases are skipped),
   NDJSON framing and limits, stereo PCM, ten seconds of audio under 160
   queued groups ending bit-exact, a controller, browser or launcher that
   goes away while audio keeps playing, a partial last frame, 100 exits
