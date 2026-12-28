@@ -7,6 +7,7 @@
 #include "chosen_file.hpp"
 #include "core_foundation.hpp"
 #include "effect.hpp"
+#include "file_pair.hpp"
 #include "host_log.hpp"
 #include "presets.hpp"
 #include "utf8.hpp"
@@ -466,9 +467,7 @@ OSStatus Effect::load_file(const std::string& path, bool reloaded, bool beside) 
     if (accepted && beside) {
         notices |= notice_present_preset;
     } else if (accepted) {
-        const auto name = preset_name.empty()
-                              ? detail::utf8_string(detail::utf8_path(path).filename())
-                              : preset_name;
+        const auto name = preset_name.empty() ? detail::chosen_name(path) : preset_name;
         if (const auto present = cf_string(name.empty() ? path : name)) {
             static_cast<void>(NewCustomPresetSet(AUPreset{-1, present.get()}));
             notices |= notice_present_preset;

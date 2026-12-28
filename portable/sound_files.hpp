@@ -46,7 +46,7 @@ class SoundFile {
 // be read.
 struct SoundFiles {
     // A file read through its own header.
-    std::unique_ptr<SoundFile> (*open)(const std::filesystem::path&);
+    std::function<std::unique_ptr<SoundFile>(const std::filesystem::path&)> open;
     // A headerless file of `spec` channels at its rate, stored as `encoding`.
     std::unique_ptr<SoundFile> (*open_raw)(const std::filesystem::path&, RawSpec spec,
                                            RawEncoding encoding);
@@ -58,6 +58,15 @@ struct SoundFiles {
     std::function<void(const std::filesystem::path&)> before_read{};
     // PERF-75: avoid an expensive audio format search on text documents.
     bool probe_text_first = false;
+    // EDGE-19: for a file chosen in a plug-in's window (chosen_reader(),
+    // filter_set.hpp); empty everywhere else. The files a folder stands for,
+    // read as a list that names them would be, or none for any other path; it
+    // throws where the folder cannot be read as one filter.
+    std::function<std::optional<std::vector<std::filesystem::path>>(const std::filesystem::path&)>
+        entries{};
+    // Whether a path is a left and a right file's together (file_pair.hpp):
+    // open() reads the two as one, and no file has that path.
+    std::function<bool(const std::filesystem::path&)> joined{};
 };
 // libsndfile, as the command line reads files (io.cpp, in Convolver::io).
 const SoundFiles& libsndfile_files();

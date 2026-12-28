@@ -4,6 +4,7 @@
 #include "comparison_edit.hpp"
 #include "convolver_version.hpp"
 #include "decimal_text.hpp"
+#include "file_pair.hpp"
 #include "gain_rules.hpp"
 #include "host_common.hpp"
 #include "host_log.hpp"
@@ -62,7 +63,7 @@ std::string short_paths(std::string text, const HostFailure& failure) {
     const auto& path = failure.request.path;
     if (failure.request.source != HostFilterSource::file || path.empty())
         return text;
-    const auto name = detail::utf8_string(detail::utf8_path(path).filename());
+    const auto name = detail::chosen_name(path);
     if (name.empty() || name == path)
         return text;
     for (auto at = text.find(path); at != std::string::npos; at = text.find(path, at + name.size()))
@@ -83,8 +84,7 @@ bool chosen_away(HostFailureKind kind) {
     return kind != HostFailureKind::preparation && kind != HostFailureKind::activation;
 }
 std::string file_name(const std::string& path) {
-    const auto slash = path.find_last_of("/\\");
-    return slash == std::string::npos ? path : path.substr(slash + 1);
+    return detail::chosen_name(path);
 }
 // The folder that holds `path`, as written ("/Users/me/Downloads"; "/" at
 // the root); empty with none.

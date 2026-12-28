@@ -45,7 +45,8 @@ void ConfigurationError::format() {
     const auto newline = std::min(a.problem.find('\n'), a.problem.size());
     std::string lists;
     for (auto it = chain_.rbegin(); it != chain_.rend(); ++it)
-        lists += "; included from " + utf8_string(it->file) + ':' + std::to_string(it->line);
+        lists += "; included from " + utf8_string(it->file) +
+                 (it->line ? ':' + std::to_string(it->line) : std::string()); // 0: a folder's.
     a.problem = where + a.problem.substr(0, newline) + lists + a.problem.substr(newline);
     message_ = advice_text(a);
     advise(std::move(a));

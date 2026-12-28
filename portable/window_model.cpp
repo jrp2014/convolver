@@ -2,6 +2,7 @@
 #include "window_model.hpp"
 #include "convolver/host.hpp"
 #include "decimal_text.hpp"
+#include "file_pair.hpp"
 #include "file_stamp.hpp"
 #include "gain_rules.hpp"
 #include "host_log.hpp"
@@ -516,7 +517,7 @@ const char* const choose_prompt = "Choose an IR file, .cfg, configuration list o
 const char* const choose_button = "Load";
 
 std::string file_name(const std::string& path) {
-    const auto name = detail::utf8_string(detail::utf8_path(path).filename());
+    const auto name = detail::chosen_name(path);
     return name.empty() ? path : name;
 }
 
@@ -613,12 +614,19 @@ std::vector<RecentEntry> recent_entries(const std::vector<std::string>& files) {
     std::vector<std::string> shown;
     std::vector<std::filesystem::path> paths;
     for (const auto& file : files) {
-        auto path = detail::utf8_path(file);
-        std::error_code error;
-        if (file.empty() || !std::filesystem::exists(path, error))
+        const auto exists = [](const std::string& path) {
+            std::error_code error;
+            return !path.empty() && std::filesystem::exists(detail::utf8_path(path), error);
+        };
+        // EDGE-19: a pair's path names two files.
+        const auto pair = detail::split_pair(file);
+        if (!exists(file) && !(pair && exists(pair->left) && exists(pair->right)))
             continue;
         shown.push_back(file);
-        paths.push_back(std::move(path));
+        paths.push_back(pair && !exists(file)
+                            ? detail::utf8_path(pair->left)
+                                  .replace_filename(detail::utf8_path(detail::chosen_name(file)))
+                            : detail::utf8_path(file));
     }
     // PLUG-100: the file's name and its folder's, and for files whose two
     // would match (copies of a filter.cfg in an installed and a downloaded

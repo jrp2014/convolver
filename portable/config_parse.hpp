@@ -299,6 +299,11 @@ class Resolver {
         FileExists exists;
         std::function<void(const std::filesystem::path&)> before_read{};
         bool probe_text_first = false;
+        // SoundFiles' own.
+        std::function<std::optional<std::vector<std::filesystem::path>>(
+            const std::filesystem::path&)>
+            entries{};
+        std::function<bool(const std::filesystem::path&)> joined{};
     };
     // Files read with `reader`, otherwise from the filesystem.
     static Sources from(const SoundFiles& reader);
@@ -321,6 +326,10 @@ class Resolver {
 
   private:
     bool visit(const std::filesystem::path&);
+    // One entry of a list or a folder, named at `where`.
+    bool visit_entry(const std::filesystem::path& child, const SourceLocation& where);
+    // Gives the handler `e` with the outer `depth` lists of the chain added.
+    bool handled(const ConfigurationError& e, std::size_t depth);
     std::filesystem::path canonical(const std::filesystem::path&, const SourceLocation&);
     std::filesystem::path canonical_or_named(const std::filesystem::path&);
     Visitor visitor_;

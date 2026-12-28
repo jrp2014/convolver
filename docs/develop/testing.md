@@ -68,7 +68,7 @@ failed case can leave set, such as an allocation guard. `native.engine`,
 `native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.replacement`, `native.pair`, `native.saved_pair`, `native.comparison_edit`, `native.aligned_copy`, `native.host_settling`,
 `native.host_instance`, `native.playing_processor`,
 `native.host_report`, `native.outputs_view`, `native.comparison_view`,
-`native.denormals`, `native.io`, `native.utilities`, `native.filter_file`,
+`native.denormals`, `native.io`, `native.utilities`, `native.filter_file`, `native.filter_set`,
 `native.journeys`, `native.try_examples`,
 `vst3.adapter`, `au.adapter` and `lv2.adapter` use it. To run a long case as a CTest test
 of its own, beside the others, pass the program's arguments through
@@ -412,6 +412,14 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   rate before its IR is read. A list with a default-routing entry and a
   PLUG-33 entry still plays the PLUG-33 entry, named, from its input to
   both outputs, opening its files no more times than before.
+- `native.filter_set` (EDGE-19): a left and a right file as one filter, a
+  folder of sample rates as one list, and stepping through a folder, as a
+  window loads them. A pair must give the same saved bytes as its channels
+  in one file, for two mono files and for two stereo ones of different
+  lengths, and a folder the same bytes as a list that names its files. It
+  also covers which names say a side, the files Auto-Reload watches, each
+  refusal, the order, the files passed over and their reasons, what is
+  asked before loading, and pairs and folders in Recent Filters.
 - `native.journeys` (HOST-17): what reverb users report going wrong, through
   the layer every plug-in format shares: a filter file read as a window reads
   it, accepted by `HostFilter`, played by `HostProcessor` and saved and

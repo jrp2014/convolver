@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "chosen_file.hpp"
 #include "advice.hpp"
+#include "file_pair.hpp"
 #include "file_stamp.hpp"
+#include "filter_set.hpp"
 #include "presets.hpp"
 #include "utf8.hpp"
 #include <exception>
 #include <filesystem>
 #include <map>
 #include <stdexcept>
+#include <system_error>
 #include <utility>
 
 namespace convolver {
@@ -126,15 +129,38 @@ ChosenFile read_chosen_request(const std::string& path, const ChosenFileCheck& c
     // A list can visit a source more than once. Keep its first observation
     // so an edit between passes cannot become the baseline by accident.
     std::map<std::string, HostFileStamp> first;
-    auto observed = reader;
-    observed.before_read = [&](const std::filesystem::path& file) {
+    auto observed = chosen_reader(reader, path);
+    const auto observe = [&](const std::filesystem::path& file) {
         auto [entry, inserted] = first.try_emplace(detail::utf8_string(file));
         if (inserted)
             entry->second = detail::file_stamp(file);
     };
+    observed.before_read = [&](const std::filesystem::path& file) {
+        const auto pair = observed.joined && observed.joined(file)
+                              ? detail::split_pair(detail::utf8_string(file))
+                              : std::nullopt;
+        if (!pair)
+            return observe(file);
+        observe(detail::utf8_path(pair->left));
+        observe(detail::utf8_path(pair->right));
+    };
     chosen.state = read_chosen_file(path, check.host, observed, chosen.failure, r.files,
                                     check.settled, check.keep_unsuited, r.name);
     if (chosen.state) {
+        // EDGE-19: the files themselves are watched, not a pair's path nor
+        // the folder they were found in.
+        std::vector<std::string> files;
+        for (auto& file : r.files) {
+            const auto as_path = detail::utf8_path(file);
+            std::error_code ec;
+            if (observed.joined && observed.joined(as_path)) {
+                const auto pair = detail::split_pair(file);
+                files.insert(files.end(), {pair->left, pair->right});
+            } else if (!observed.entries || !std::filesystem::is_directory(as_path, ec)) {
+                files.push_back(std::move(file));
+            }
+        }
+        r.files = std::move(files);
         r.stamps.reserve(r.files.size());
         for (const auto& file : r.files) {
             const auto found = first.find(file);

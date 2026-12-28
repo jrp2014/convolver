@@ -334,7 +334,8 @@ if(CONVOLVER_BUILD_NATIVE)
         portable/comparison_edit.cpp portable/comparison_view.cpp
         portable/output_settings.cpp portable/alignment.cpp
         portable/recent_files.cpp portable/state.cpp portable/window_model.cpp portable/file_stamp.cpp
-        portable/outputs_view.cpp portable/response_view.cpp portable/gain_rules.cpp)
+        portable/outputs_view.cpp portable/response_view.cpp portable/gain_rules.cpp
+        portable/file_pair.cpp)
     add_library(Convolver::host ALIAS convolver_host)
     set_target_properties(convolver_host PROPERTIES EXPORT_NAME host POSITION_INDEPENDENT_CODE ON)
     target_link_libraries(convolver_host PUBLIC Convolver::core)
@@ -397,7 +398,8 @@ if(CONVOLVER_BUILD_NATIVE)
     list(APPEND native_targets convolver_filter_file)
     # PLUG-26: a file chosen in a plug-in window, a filter file or a Convolver
     # .vstpreset; for the adapters with windows (VST3, Audio Unit), not LV2.
-    add_library(convolver_chosen_file STATIC portable/chosen_file.cpp portable/aligned_copy.cpp)
+    add_library(convolver_chosen_file STATIC portable/chosen_file.cpp portable/aligned_copy.cpp
+        portable/filter_set.cpp)
     set_target_properties(convolver_chosen_file PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_link_libraries(convolver_chosen_file PUBLIC convolver_filter_file convolver_presets)
     list(APPEND native_targets convolver_chosen_file)
@@ -789,6 +791,10 @@ if(CONVOLVER_BUILD_NATIVE)
             # PLUG-9: a refused filter file's short status text.
             convolver_native_test(native.filter_file convolver_filter_file_tests
                 SOURCES tests/native/filter_file_tests.cpp
+                LIBRARIES convolver_io convolver_chosen_file)
+            # EDGE-19: a left and right pair, a folder of rates, and stepping through a folder.
+            convolver_native_test(native.filter_set convolver_filter_set_tests
+                SOURCES tests/native/filter_set_tests.cpp
                 LIBRARIES convolver_io convolver_chosen_file)
             # EDGE-20: an aligned copy of a .cfg, and what an instance makes of one.
             convolver_native_test(native.aligned_copy convolver_aligned_copy_tests

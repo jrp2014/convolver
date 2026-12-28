@@ -8,6 +8,7 @@
 #include "convolver_identities.hpp"
 #include "decimal_text.hpp"
 #include "figure_cache.hpp"
+#include "file_pair.hpp"
 #include "host_common.hpp"
 #include "host_log.hpp"
 #include "list_selection.hpp"
@@ -675,8 +676,7 @@ std::string HostFilter::error() const {
 
 std::string filter_file_name(const HostRequest& r) {
     if (r.source == HostFilterSource::file && !r.path.empty())
-        return r.preset.empty() ? detail::utf8_string(detail::utf8_path(r.path).filename())
-                                : r.name;
+        return r.preset.empty() ? detail::chosen_name(r.path) : r.name;
     return r.source == HostFilterSource::state ? r.name : std::string();
 }
 

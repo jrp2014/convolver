@@ -2,6 +2,7 @@
 #include "filter_file.hpp"
 #include "advice.hpp"
 #include "config_parse.hpp"
+#include "file_pair.hpp"
 #include "host_common.hpp"
 #include "utf8.hpp"
 #include <algorithm>
@@ -25,11 +26,14 @@ Advice refusal(const std::string& path, const std::exception& e) {
     return a;
 }
 // PLUG-27, EDGE-1: whether `path` is a configuration list, read as text
-// alone (no sound file is decoded). Anything that cannot be read or parsed
-// is not: the read that follows explains it.
-bool configuration_list(const std::string& path) noexcept {
+// alone (no sound file is decoded), or a folder read as one (EDGE-19).
+// Anything that cannot be read or parsed is not: the read that follows
+// explains it.
+bool configuration_list(const std::string& path, const detail::SoundFiles& reader) noexcept {
     try {
         const auto file = detail::utf8_path(path);
+        if (reader.entries && reader.entries(file))
+            return true;
         // PERF-46: a sound file is known for one at its first piece.
         const auto text = detail::read_configuration_text(file, true);
         return !detail::not_configuration_text(text) &&
@@ -56,11 +60,12 @@ namespace {
 // its folders as tell it from those, outermost first ("stereo/filter.cfg"),
 // or the file name alone where that would pass max_list_label_bytes.
 // Entries that name the same file keep the same label; their positions tell
-// them apart.
+// them apart. EDGE-19: a left and a right file have their name as a pair.
 std::vector<std::string> entry_labels(const std::vector<std::filesystem::path>& paths) {
     std::vector<std::string> labels;
     labels.reserve(paths.size());
-    for (const auto& names : detail::distinguishing_names(paths)) {
+    for (auto& names : detail::distinguishing_names(paths)) {
+        names[0] = detail::chosen_name(names[0]);
         std::string label;
         for (std::size_t k = names.size(); k-- > 0;)
             label += names[k] + (k ? "/" : "");
@@ -157,7 +162,7 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
     failure.host.reset();
     if (files)
         files->clear();
-    if (configuration_list(path))
+    if (configuration_list(path, reader))
         return read_list(path, known, reader, failure, files, list_channels);
     // PLUG-27: while the host is not playing, a single filter is read as it
     // is, to be kept and checked when the host starts.
