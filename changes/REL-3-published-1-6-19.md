@@ -4,8 +4,8 @@
 ## For contributors
 
 - Releases (REL-3): 1.6.19 was published on 29 December 2026. The changelog
-  has its heading, and the README, the status page, TODO, the signing guide,
-  the features page and the
+  has its heading, and the README, the status page, the signing guide, the
+  features page and the
   [host compatibility](../docs/project/host-compatibility.md) page name it.
   1.5.0's host results stay beside its own, as they cover more by hand;
   1.5.0's runs moved to the

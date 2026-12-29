@@ -11,13 +11,11 @@ moves the product forward; earlier longer text is
 [26 December](docs/archive/todo/2026-12-26-open-item-history.md) cutbacks), and
 finished items are listed under [done](#done).
 
-**In short:** [1.6.19](https://github.com/jrp2014/convolver/releases/tag/v1.6.19)
-(29 December 2026) is the newest release, treated as a beta like those
-before it. It compares two filters by ear (EDGE-4), steps through folders and
-pairs files (EDGE-19) and shows Speakers beside Response (EDGE-2, EDGE-20).
-Banks of up to eight filters (EDGE-4, #932 and #945) and Match loudness, Width and
-Report filter delay (#936) are built, not merged, and for the release after
-it. The open items are
+**In short:** [1.5.0](https://github.com/jrp2014/convolver/releases/tag/v1.5.0)
+(27 December 2026) is the newest release, treated as a beta like those
+before it. It has simpler first use (PLUG-119), the Outputs panel (EDGE-20)
+and the Linux window (VST3-13); comparing a pair of filters (EDGE-4, #909) is
+on `main` for the release after it. The open items are
 [grouped](#execution-priorities) by what they share and what they wait for:
 groups that can be built unattended, decisions for jrp, checks by a person,
 and what is held. CLAP (#766), resampling (IO-2), Windows signing (REL-42) and
