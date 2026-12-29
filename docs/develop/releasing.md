@@ -988,13 +988,14 @@ scripts did:
   finding that failed or could not be tried), with a **To write** for
   [the review of its pictures](#the-window-by-script). A part W that was
   skipped, or recorded nothing, is listed under **Missing evidence**:
-  there are then no pictures to review.
+  there is then no complete set of pictures to review.
 - **The look list.** Each entry part L asked, with its answer, then which
   entries were answered ok and [leave the page](#the-look-list) once the
   release is published, and which stay. A list that could not be read, an
-  entry without an answer, and results of a window or extended run that
-  never reached part L are listed under **Missing evidence**; a core run
-  leaves the list out and says so.
+  entry without an answer, and a finished window or extended run whose
+  results say nothing of the list, as a smoke test older than part L
+  writes them, are listed under **Missing evidence**; a core run leaves
+  the list out and says so.
 
 | Installed format | Automatic checks | Required host observations |
 | --- | --- | --- |

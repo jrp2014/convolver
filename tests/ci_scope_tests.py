@@ -819,11 +819,12 @@ class Workflows(unittest.TestCase):
                     )
                 elif (workflow_name, job) == ('release.yml', 'smoke-rehearsal'):
                     # HOST-31: also when a run started by hand asks for the
-                    # rehearsal itself, and never on a release tag.
+                    # rehearsal itself; never on a release tag, nor with
+                    # signing, whose packages have other names.
                     self.assertIn(
                         "github.event_name == 'workflow_dispatch' && "
                         "(inputs.overnight || inputs.rehearse_smoke != 'no') && "
-                        "!startsWith(github.ref, 'refs/tags/')",
+                        "!startsWith(github.ref, 'refs/tags/') && !inputs.sign_macos",
                         condition,
                     )
                     self.assertIn("        options: ['no', window, reaper]\n        default: 'no'\n", text)

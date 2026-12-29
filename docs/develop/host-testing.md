@@ -414,8 +414,9 @@ What it takes care of, and what you do:
     `SCRIPT_STANDS` in `mac_smoke.sh` that jrp agrees, after reading in
     the release evidence where the script and he differed
     ([the script beside the tester](releasing.md#drafting-the-release-evidence)).
-    A rehearsal tries the other way with
-    `CONVOLVER_SMOKE_SCRIPT_STANDS=yes`.
+    `CONVOLVER_SMOKE_SCRIPT_STANDS=yes` tries the other way in the tests;
+    the [rehearsal on a CI Mac](#rehearsal-on-a-ci-mac) runs as the
+    tester's run does, with every question asked.
   - **Once they stand,** a question whose finding passed is not asked. One
     whose finding failed, or that the script could not try (REAPER was
     open, a script could not be fetched, REAPER would not do a step by
@@ -742,7 +743,8 @@ were typed.
 ### Rehearsal on a CI Mac
 
 **Summary:** every night that tests `main`, and whenever the candidates
-workflow is started by hand with **rehearse_smoke**, a GitHub Mac runner
+workflow is started by hand with **rehearse_smoke** (not on a release
+tag, and not together with signing), a GitHub Mac runner
 runs `scripts/mac_smoke.sh` itself on that run's own Mac packages, with
 stand-ins for the person and for signing
 ([`scripts/smoke/rehearsal.py`](../../scripts/smoke/rehearsal.py),
@@ -777,9 +779,13 @@ What stands in for what a runner lacks, each made in the run's own folder:
   `screencapture` takes nothing.
 
 The smoke test itself is not changed for it and does not know it is
-rehearsed: it runs the lines the tester's run does. The job first takes
-away the runner's permission to control other programs, so each night
-also shows that the smoke test needs none.
+rehearsed: it runs the lines the tester's run does, but for one argument.
+Left to itself it installs the latest published release in part B and
+stops when that is the version under test, as it is on the night after a
+release until a merge moves the version on; the rehearsal gives it the
+newest published release that is not the packages' own version. The job
+first takes away the runner's permission to control other programs, so
+each night also shows that the smoke test needs none.
 
 The verdict is the rehearsal's own: the results must be readable by
 [`evidence.py`](../../scripts/release/evidence.py), the session must have
@@ -789,12 +795,24 @@ fail or be skipped only for a reason listed in `ALLOWED` in the script
 Convolver log's host lines), and the job's log names each one it allowed.
 A check skipped for any other reason fails the rehearsal, since a part
 that did not run rehearses nothing; so does a part that recorded no check
-at all. What a runner cannot show stays with the tester: sound heard, the
+at all. With `reaper`, the parts that use REAPER must have run. A fault
+the smoke test only prints, and records no check for, is not seen: read
+`smoke-log.txt` when in doubt. What a runner cannot show stays with the
+tester: sound heard, the
 window in REAPER and GarageBand, GarageBand itself, which a runner lacks,
 the installer's own window, and signed packages.
 
-The job keeps `smoke-results.tsv`, `smoke-log.txt`, the Convolver log and
-`window-look.zip` as its `smoke-rehearsal` artifact for 14 days, and
+The rehearsal leans on downloads the project does not serve: Rosetta
+from Apple, which the runner's image lacks, the previous release's
+installer, and the smoke test's scripts and look list from GitHub. One
+that fails is a failed step of the project's, so the night reports it
+like any failure ([overnight full CI](ci.md#overnight-full-ci)); start
+the job again before looking further.
+
+The job keeps `smoke-results.tsv`, `smoke-log.txt`, the script's own
+`output.txt`, the Convolver log, `window-look.zip` and the note that
+marks the folder as a rehearsal as its `smoke-rehearsal` artifact for
+14 days, and
 writes into its summary how the window's accessibility text differs from
 [the text kept from the last release](releasing.md#the-window-by-script).
 That comparison is not part of the verdict: between releases the window

@@ -8,13 +8,16 @@ of a CI run on one of GitHub's Mac runners, so that a fault in the script, in
 what it fetches or in what it checks shows the night it is merged and not in
 the person's hour (docs/develop/host-testing.md#rehearsal-on-a-ci-mac).
 
-    python3 scripts/smoke/rehearsal.py CANDIDATES FOLDER [--previous VERSION]
+    python3 scripts/smoke/rehearsal.py CANDIDATES FOLDER [--previous VERSION] [--reaper]
 
 CANDIDATES holds the two Mac candidates as the candidates workflow uploads
 them (`macos-arm64-candidate.json` and `macos-x86_64-candidate.json`, each
 with its `.pkg` and `.zip`, in the folder itself or one folder down). FOLDER
-is a new folder for the run. What a runner lacks gets a stand-in, each made
-in FOLDER and nowhere else:
+is a new folder for the run. Part B installs the newest published release
+that is not the candidates' own version, which the smoke test's own choice,
+the latest, would be on the night after a release. With --reaper, REAPER is
+on the runner and its parts must have run. What a runner lacks gets a
+stand-in, each made in FOLDER and nowhere else:
 
 - **Signing.** An unsigned candidate is copied under the names a signed one
   has, with a receipt that says signed, so that the smoke test goes past
@@ -50,6 +53,8 @@ sys.path.insert(0, str(ROOT / 'scripts/release'))
 import evidence  # noqa: E402
 
 RECEIPTS = ('macos-arm64-candidate.json', 'macos-x86_64-candidate.json')
+# The repository whose releases the smoke test installs, as mac_smoke.sh has it.
+REPOSITORY = 'jrp2014/convolver'
 UNSIGNED = '-unsigned.pkg'
 # More answers than the longest walkthrough has questions and pauses.
 ANSWERS = 3000
@@ -92,13 +97,14 @@ def find_receipt(candidates, name):
 def prepare(candidates, folder):
     """Copies both candidates into FOLDER as the smoke test expects a signed
     run's download, and writes the stand-ins and the answers beside them.
-    Returns whether a candidate was unsigned."""
+    Returns whether a candidate was unsigned, and the candidates' version."""
     folder.mkdir(parents=True)
-    unsigned = False
+    unsigned, versions = False, set()
     for name in RECEIPTS:
         receipt = find_receipt(candidates, name)
         text = receipt.read_text(encoding='utf-8')
         record = json.loads(text)
+        versions.add(record['version'])
         target = folder / name.replace('-candidate.json', '')
         target.mkdir()
         for asset in record['assets']:
@@ -122,7 +128,23 @@ def prepare(candidates, folder):
         'skipped and, where the candidates were unsigned, their receipts here say signed.\n',
         encoding='utf-8',
     )
-    return unsigned
+    if len(versions) != 1:
+        raise ValueError(f'the two candidates are of different versions: {", ".join(sorted(versions))}')
+    return unsigned, versions.pop()
+
+
+def previous_release(version, releases):
+    """The release part B installs: the newest published full release that
+    is not the candidates' own version. `releases` is GitHub's list, newest
+    first. The smoke test's own choice is the latest, and it stops when
+    that is the version under test, as it is on the night after a release
+    until a merge moves the version on."""
+    for release in releases:
+        published = not release.get('draft') and not release.get('prerelease')
+        tag = release.get('tag_name') or ''
+        if published and re.fullmatch(r'v\d+\.\d+\.\d+', tag) and tag[1:] != version:
+            return tag[1:]
+    raise ValueError(f'GitHub lists no published release other than {version}')
 
 
 def allowed(key, result, conditions):
@@ -137,6 +159,8 @@ def judge(text, *, unsigned, reaper):
     """What the rehearsal makes of smoke-results.tsv: (problems, notes). No
     problem means the smoke test's own checks passed wherever a runner can
     pass them."""
+    if not text:
+        return ['the smoke test stopped before it recorded anything'], []
     try:
         smoke = evidence.smoke_results(text)
     except ValueError as error:
@@ -176,6 +200,8 @@ def run(script, folder, previous, *, time_limit=TIME_LIMIT):
     for the person inherits both, and a pipe would never close. Returns its
     status, or None when it was stopped at the time limit."""
     environment = dict(os.environ, PATH=f'{folder / "stand-ins"}{os.pathsep}{os.environ["PATH"]}')
+    # Given PREVIOUS, the smoke test asks GitHub nothing, and what it starts needs no token.
+    environment.pop('GH_TOKEN', None)
     with (folder / 'answers.txt').open('rb') as answers, (folder / 'output.txt').open('wb') as output:
         try:
             status = subprocess.run(
@@ -196,7 +222,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('candidates', type=Path, help='the folder with both Mac candidates of a CI run')
     parser.add_argument('folder', type=Path, help='a new folder for the run')
-    parser.add_argument('--previous', default='', help='the published release part B installs (default: the latest)')
+    parser.add_argument(
+        '--previous',
+        default='',
+        help="the published release part B installs (default: the newest that is not the candidates' version)",
+    )
+    parser.add_argument(
+        '--reaper', action='store_true', help='REAPER is installed on the runner: the parts that use it must have run'
+    )
     parser.add_argument('--script', type=Path, default=ROOT / 'scripts/mac_smoke.sh', help='the smoke test to rehearse')
     args = parser.parse_args(argv)
     if os.environ.get('GITHUB_ACTIONS') != 'true':
@@ -207,21 +240,28 @@ def main(argv=None):
     if args.folder.exists():
         parser.error(f'{args.folder} exists: give a new folder')
     try:
-        unsigned = prepare(args.candidates, args.folder)
+        unsigned, version = prepare(args.candidates, args.folder)
     except (OSError, ValueError, KeyError) as error:
         parser.error(f'cannot prepare the candidates: {error}')
+    previous = args.previous
+    if not previous:
+        try:
+            listed = subprocess.check_output(['gh', 'api', f'repos/{REPOSITORY}/releases?per_page=30'], text=True)
+            previous = previous_release(version, json.loads(listed))
+        except (OSError, subprocess.CalledProcessError, ValueError) as error:
+            parser.error(f'cannot choose the release before {version}: {error}')
     folder = args.folder.resolve()
-    reaper = any(Path(app).is_dir() for app in ('/Applications/REAPER.app', '/Applications/REAPER64.app'))
-    print(f'Rehearsing {args.script} in {folder}: candidates {"unsigned" if unsigned else "signed"}, ', end='')
-    print('with REAPER.' if reaper else 'without REAPER, so parts B, D, E and H are installed and not played.')
+    print(f'Rehearsing {args.script} in {folder}: candidates {version}, ', end='')
+    print(f'{"unsigned" if unsigned else "signed"}, over {previous}, ', end='')
+    print('with REAPER.' if args.reaper else 'without REAPER, so parts B, D, E and H are installed and not played.')
     sys.stdout.flush()
-    status = run(args.script.resolve(), folder, args.previous)
+    status = run(args.script.resolve(), folder, previous)
     # The smoke test leaves REAPER open for the person's next step. Only here,
     # past the refusal above: on a runner no other REAPER can be running.
     subprocess.run(['pkill', '-x', 'REAPER'], check=False)
     results = folder / 'smoke-results.tsv'
     if results.is_file():
-        problems, notes = judge(results.read_text(encoding='utf-8'), unsigned=unsigned, reaper=reaper)
+        problems, notes = judge(results.read_text(encoding='utf-8'), unsigned=unsigned, reaper=args.reaper)
     else:
         problems, notes = ['the smoke test wrote no smoke-results.tsv'], []
     if status is None:

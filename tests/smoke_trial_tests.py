@@ -2593,14 +2593,14 @@ tab=$(printf '\t')
 row() { local IFS="$tab"; printf '%s\n' "$*" >>"$DIR/smoke-results.tsv"; }
 row fact format 1
 for fact in mode:window version:"$version" source_commit:abc previous:"${3:-latest}" os_build:25A1 macos:26.1 \
-  architecture:arm64 cpu:M REAPER:"${FAKE_REAPER:-none}" GarageBand:none look_list:0; do
+  architecture:arm64 cpu:M REAPER:"${FAKE_SMOKE_REAPER:-none}" GarageBand:none look_list:0; do
   row fact "${fact%%:*}" "${fact#*:}"
 done
 row check A.arm "$([ "$signed" = True ] && echo pass || echo fail)" "receipt" ""
 row check A.intel pass "receipt" ""
 row check "A.gatekeeper.$(basename "$pkg")" fail "Gatekeeper" ""
 for key in C.vst3 C.au H.vst3 H.au J.log; do row check "$key" pass "$key" ""; done
-if [ -n "${FAKE_REAPER:-}" ]; then
+if [ -n "${FAKE_SMOKE_REAPER:-}" ]; then
   row check D.render1 pass "Native REAPER render" ""
   for key in B1 E1 H2; do row check "$key" pass "REAPER by script: $key" "read"; done
 else
@@ -2611,6 +2611,7 @@ case "${FAKE_SMOKE:-}" in
   *) row check window.look pass "Window by script" "89 findings passed, and the script reached its end" ;;
 esac
 row answer C1 "$answer" "Installed without a warning?" ""
+echo "token: ${GH_TOKEN:-none}" >"$DIR/token.txt"
 [ "${FAKE_SMOKE:-}" = stops ] && exit 1
 [ "${FAKE_SMOKE:-}" = hangs ] && sleep 30
 row finished
@@ -2625,6 +2626,13 @@ class Rehearsal(unittest.TestCase):
         self.tmp = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory(prefix=RATES_IN_A_NAME)))
         self.candidates = self.tmp / 'run'
         self.folder = self.tmp / 'rehearsal'
+        self.releases = [
+            {'tag_name': 'v1.7.0', 'draft': True, 'prerelease': False},
+            {'tag_name': 'v1.6.1', 'draft': False, 'prerelease': True},
+            {'tag_name': 'v1.6.0', 'draft': False, 'prerelease': False},
+            {'tag_name': 'v1.5.0', 'draft': False, 'prerelease': False},
+            {'tag_name': 'v1.4.99', 'draft': False, 'prerelease': False},
+        ]
 
     def candidate(self, platform, *, signed=False, folder=None):
         folder = folder or self.candidates / f'candidate-{platform}'
@@ -2661,7 +2669,7 @@ class Rehearsal(unittest.TestCase):
     def test_unsigned_candidates_are_copied_under_the_names_of_signed_ones(self):
         self.candidate('macos-arm64')
         self.candidate('macos-x86_64')
-        self.assertTrue(rehearsal.prepare(self.candidates, self.folder))
+        self.assertEqual(rehearsal.prepare(self.candidates, self.folder), (True, '1.6.0'))
         for platform in ('macos-arm64', 'macos-x86_64'):
             folder = self.folder / platform
             record = json.loads((folder / f'{platform}-candidate.json').read_text(encoding='utf-8'))
@@ -2686,7 +2694,7 @@ class Rehearsal(unittest.TestCase):
         for platform in ('macos-arm64', 'macos-x86_64'):
             self.candidate(platform, signed=True, folder=self.candidates)
         before = (self.candidates / 'macos-arm64-candidate.json').read_text(encoding='utf-8')
-        self.assertFalse(rehearsal.prepare(self.candidates, self.folder))
+        self.assertEqual(rehearsal.prepare(self.candidates, self.folder), (False, '1.6.0'))
         after = (self.folder / 'macos-arm64/macos-arm64-candidate.json').read_text(encoding='utf-8')
         self.assertEqual(json.loads(after), json.loads(before))
 
@@ -2757,11 +2765,17 @@ class Rehearsal(unittest.TestCase):
         )
         self.assertEqual(problems, ['answers that no stand-in gave: C1'])
         # What evidence.py could not read is no rehearsal of it.
-        for damaged in ('', text[:-3], text.replace('check\tJ.log\tpass', 'check\tJ.log\tperhaps')):
+        for damaged in (text[:-3], text.replace('check\tJ.log\tpass', 'check\tJ.log\tperhaps')):
             problems, notes = rehearsal.judge(damaged, unsigned=True, reaper=False)
             self.assertEqual(len(problems), 1, damaged[-40:])
             self.assertTrue(problems[0].startswith('scripts/release/evidence.py cannot read the results: '))
             self.assertEqual(notes, [])
+        # The smoke test empties its results before its first checks, and
+        # every early stop after that leaves them empty.
+        self.assertEqual(
+            rehearsal.judge('', unsigned=True, reaper=False),
+            (['the smoke test stopped before it recorded anything'], []),
+        )
 
     def rehearse(self, *arguments, actions=True, **environment):
         """Runs the script as the workflow does, against the stand-in smoke test."""
@@ -2773,7 +2787,18 @@ class Rehearsal(unittest.TestCase):
         executable(tools / 'installer', '#!/bin/sh\necho "installer $*"\n')
         executable(tools / 'pkill', f'#!/bin/sh\necho "$*" >>"{self.tmp}/stopped.txt"\n')
         executable(tools / 'screencapture', f'#!/bin/sh\ntouch "{self.tmp}/a-real-picture"\n')
+        # GitHub's list of releases, newest first: a draft, a preview, the
+        # candidates' own version as the night after a release has it, and
+        # the release before.
+        (self.tmp / 'releases.json').write_text(json.dumps(self.releases), encoding='utf-8')
+        executable(
+            tools / 'gh',
+            f'#!/bin/sh\necho "$*" >>"{self.tmp}/asked.txt"\n'
+            f'[ -z "$FAKE_GH_FAILS" ] || exit 1\ncat "{self.tmp}/releases.json"\n',
+        )
         env = dict(os.environ, PATH=f'{tools}{os.pathsep}{os.environ["PATH"]}', **environment)
+        # Stands for the job's token, which the smoke test must not be given.
+        env['GH_TOKEN'] = 'stand-in'  # noqa: S105
         env.pop('GITHUB_ACTIONS', None)
         if actions:
             env['GITHUB_ACTIONS'] = 'true'
@@ -2785,9 +2810,10 @@ class Rehearsal(unittest.TestCase):
     def test_a_rehearsal_runs_the_smoke_test_behind_the_stand_ins(self):
         self.candidate('macos-arm64')
         self.candidate('macos-x86_64')
-        done = self.rehearse('--previous', '1.5.0')
+        done = self.rehearse('--previous', '1.4.99')
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertIn('candidates unsigned, without REAPER', done.stdout)
+        self.assertIn('candidates 1.6.0, unsigned, over 1.4.99, without REAPER', done.stdout)
+        self.assertFalse((self.tmp / 'asked.txt').exists())
         self.assertIn(
             'allowed on this runner, Gatekeeper accepts only a signed and notarized package: A.gatekeeper.', done.stdout
         )
@@ -2803,8 +2829,58 @@ class Rehearsal(unittest.TestCase):
         self.assertFalse((self.tmp / 'a-real-picture').exists())
         results = (self.folder / 'smoke-results.tsv').read_text(encoding='utf-8')
         self.assertIn('answer\tC1\tskip\t', results)
-        self.assertIn('fact\tprevious\t1.5.0\n', results)
+        self.assertIn('fact\tprevious\t1.4.99\n', results)
+        # The token that lists the releases does not reach the smoke test or what it starts.
+        self.assertEqual((self.folder / 'token.txt').read_text(encoding='utf-8'), 'token: none\n')
         self.assertEqual((self.tmp / 'stopped.txt').read_text(encoding='utf-8'), '-x REAPER\n')
+
+    def test_the_release_before_is_never_the_version_under_test(self):
+        # On the night after a release the latest published release is the
+        # version main still builds, and the smoke test stops when PREVIOUS
+        # is the version under test: the rehearsal gives it the one before.
+        self.candidate('macos-arm64')
+        self.candidate('macos-x86_64')
+        done = self.rehearse()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn('candidates 1.6.0, unsigned, over 1.5.0, ', done.stdout)
+        self.assertIn('fact\tprevious\t1.5.0\n', (self.folder / 'smoke-results.tsv').read_text(encoding='utf-8'))
+        self.assertEqual(
+            (self.tmp / 'asked.txt').read_text(encoding='utf-8'), 'api repos/jrp2014/convolver/releases?per_page=30\n'
+        )
+        listed = self.releases
+        self.assertEqual(rehearsal.previous_release('1.6.2', listed), '1.6.0')
+        self.assertEqual(
+            rehearsal.previous_release('1.6.0', [*listed[:3], {'tag_name': 'nightly'}, listed[4]]), '1.4.99'
+        )
+        with self.assertRaisesRegex(ValueError, 'no published release other than 1.6.0'):
+            rehearsal.previous_release('1.6.0', listed[:3])
+        # A list that cannot be had stops the rehearsal before anything is installed.
+        for failing in ({'FAKE_GH_FAILS': 'yes'}, {}):
+            shutil.rmtree(self.folder)
+            if not failing:
+                self.releases = []
+            done = self.rehearse(**failing)
+            self.assertEqual(done.returncode, 2, failing)
+            self.assertIn('cannot choose the release before 1.6.0: ', done.stderr)
+            self.assertFalse((self.folder / 'opened.txt').exists())
+
+    def test_with_reaper_its_parts_must_have_run(self):
+        # The workflow says whether it installed REAPER; the machine is not
+        # asked, so a Mac with REAPER runs these tests as any other does.
+        self.candidate('macos-arm64')
+        self.candidate('macos-x86_64')
+        done = self.rehearse('--reaper', FAKE_SMOKE_REAPER='7.86')
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn('over 1.5.0, with REAPER.', done.stdout)
+        self.assertIn('3 findings by script in REAPER', done.stdout)
+        self.assertNotIn('REAPER is not installed', done.stdout)
+        # REAPER was to be there and its parts recorded nothing, or a skip.
+        shutil.rmtree(self.folder)
+        done = self.rehearse('--reaper')
+        self.assertEqual(done.returncode, 1)
+        self.assertIn('::error::Smoke rehearsal: D.render1 (Native REAPER render): skip', done.stdout)
+        for key in ('B1', 'E1', 'H2'):
+            self.assertIn(f'::error::Smoke rehearsal: {key} was not checked: its part did not run', done.stdout)
 
     def test_a_rehearsal_that_finds_a_problem_fails_and_shows_the_transcript(self):
         self.candidate('macos-arm64')
@@ -2851,8 +2927,12 @@ class Rehearsal(unittest.TestCase):
         rehearsal.prepare(self.candidates, self.folder)
         script = self.tmp / 'smoke.sh'
         executable(script, FAKE_SMOKE)
-        with mock.patch.dict(os.environ, {'FAKE_SMOKE': 'hangs'}):
-            self.assertIsNone(rehearsal.run(script, self.folder.resolve(), '', time_limit=3))
+        # Nothing of the system's is reached: its installer has a stand-in too.
+        tools = self.tmp / 'system'
+        executable(tools / 'installer', '#!/bin/sh\necho "installer $*"\n')
+        path = f'{tools}{os.pathsep}{os.environ["PATH"]}'
+        with mock.patch.dict(os.environ, {'FAKE_SMOKE': 'hangs', 'PATH': path}):
+            self.assertIsNone(rehearsal.run(script, self.folder.resolve(), '1.5.0', time_limit=3))
         results = (self.folder / 'smoke-results.tsv').read_text(encoding='utf-8')
         self.assertNotIn('finished', results)
         problems, _ = rehearsal.judge(results, unsigned=True, reaper=False)

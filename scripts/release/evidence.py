@@ -178,7 +178,8 @@ def smoke_results(text):
         'structured': True,
         'omitted': facts.get('omitted', ''),
         'script_answers': facts.get('script_answers', ''),
-        # How many entries of the look list part L asked, or None where it asked none.
+        # How many entries of the look list part L asked (0: the list had
+        # none), or None where the results give no look_list.
         'look_list': int(facts['look_list']) if 'look_list' in facts else None,
         'versions': {host: facts[host] for host in ('REAPER', 'GarageBand')},
         'files': files,
@@ -289,7 +290,7 @@ def beside_results(smoke):
     pairs = beside(smoke)
     if not pairs:
         return []
-    lines = ["The script's findings in REAPER beside the person's answers:", '']
+    lines = ['### The script beside the tester', '', "The script's findings in REAPER beside the person's answers:", '']
     lines += [
         f'- {key}: the script {finding["result"]}, the person {answer["result"]}' for key, finding, answer in pairs
     ]
@@ -314,8 +315,8 @@ def beside_results(smoke):
 
 
 def window_gap(smoke):
-    """Why part W of the smoke test left no pictures of the window to
-    review, or None. A finding of its script that failed is a failed check
+    """Why part W of the smoke test left no complete set of pictures of the
+    window to review, or None. A finding of its script that failed is a failed check
     of its own and is listed with those."""
     if 'structured' not in smoke:
         return None
@@ -324,9 +325,9 @@ def window_gap(smoke):
     if look is None:
         if any(key.startswith('window.') for key in checks):
             return None
-        return 'the window by script: part W recorded nothing, so there are no pictures of the window to review'
+        return 'the window by script: part W recorded nothing, so there is no complete set of pictures to review'
     if look['result'] == 'skip':
-        return f'the window by script: skipped ({look["note"]}), so there are no pictures of the window to review'
+        return f'the window by script: skipped ({look["note"]}), so there is no complete set of pictures to review'
     return None
 
 
@@ -339,7 +340,7 @@ def window_results(smoke):
     found = {key: check for key, check in smoke['automatic'].items() if key.startswith('window.')}
     lines = ['### The window by script', '']
     if not found:
-        lines += ['Part W recorded nothing: there are no pictures of the window to review.', '']
+        lines += ['Part W recorded nothing: there is no complete set of pictures of the window to review.', '']
         return lines
     look = found.pop('window.look', None)
     if look is None:
@@ -718,7 +719,7 @@ def report(candidate, notes, *, run, tag, tag_runs, smoke, responsiveness, today
         if 'structured' in smoke:
             lines += beside_results(smoke) + window_results(smoke) + look_results(smoke)
         if smoke['answers']:
-            lines += ['<details><summary>Guided answers</summary>', '']
+            lines += ['### Guided answers', '', '<details><summary>Every question and its answer</summary>', '']
             for key, answer in smoke['answers'].items():
                 lines.append(f'- {key}. {answer["label"]} **{answer["result"]}** {answer["note"]}'.rstrip())
             lines += ['', '</details>', '']

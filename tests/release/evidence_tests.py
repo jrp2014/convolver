@@ -507,7 +507,10 @@ class EvidenceTests(Fixture):
             responsiveness=[],
             today=dt.date(2026, 12, 29),
         )
-        self.assertIn("The script's findings in REAPER beside the person's answers:", text)
+        self.assertIn(
+            "### The script beside the tester\n\nThe script's findings in REAPER beside the person's answers:", text
+        )
+        self.assertIn('### Guided answers\n\n<details><summary>Every question and its answer</summary>', text)
         self.assertIn('- H2: the script fail, the person ok', text)
 
     def report(self, notes):
@@ -571,7 +574,7 @@ class EvidenceTests(Fixture):
         for key in found:
             del self.session['automatic'][key]
         _, notes = self.draft()
-        self.assertNotIn('beside the person', self.report(notes))
+        self.assertNotIn('beside the tester', self.report(notes))
 
     def test_the_window_by_script_is_reported_for_the_review_of_its_pictures(self):
         # Part W takes no question's place: the report says what its script
