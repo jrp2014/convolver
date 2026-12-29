@@ -206,6 +206,10 @@ inline constexpr double least_difference_plot = 160;
 inline constexpr double least_workspace = 120;
 inline constexpr double shortest_workspace = 48;
 
+// PLUG-119: the cue over the workspace's edge that has more beyond it: a
+// fade to the window's colour this high, or in high contrast a line.
+inline constexpr double more_fade = 20;
+
 struct FrameLayout;
 struct FrameNeeds {
     double height = 0;   // The window's height, as the user or the host gave it.
@@ -226,6 +230,14 @@ struct FrameNeeds {
     double workspace = 0;           // The shown workspace's whole height, its plot at `plot`.
     double plot = 0;                // The plot's own height in it (0: no plot).
     double plot_least = least_plot; // The height it gives up down to.
+    // PLUG-134, PLUG-136: what stands over the plot in the workspace, and the
+    // least height the plot can be drawn at (0: cut like the rest where the
+    // workspace scrolls). A plot that the workspace's edge would cut, or its
+    // cue fade (more_fade), gives up height down to this; with less room
+    // still, it starts under the edge, low enough to stand whole between the
+    // cues at both edges once scrolled to.
+    double above_plot = 0;
+    double plot_whole = 0; // Also while held, where the plot held is shorter.
     // EDGE-20: in Speakers, the list of outputs stands in the plot's place:
     // no taller than its rows, as it scrolls them itself. False for a plot,
     // which takes all the room there is.
@@ -247,6 +259,12 @@ struct FrameNeeds {
 struct FrameLayout {
     double explanation = 0; // Shorter than its text: the explanation scrolls.
     double plot = 0;
+    // PLUG-136: the room left over the plot, for words::plot_below, which puts
+    // all of the plot under the workspace's edge; 0 while it has room.
+    double before_plot = 0;
+    // The cues' height at the workspace's edges: lower where the plot, scrolled
+    // to, would leave no room for the whole of both beside it.
+    double fade = more_fade;
     double workspace = 0; // The workspace's visible height.
     double content = 0;   // Its whole height: taller than `workspace`, it scrolls.
     // Everything under the top line: taller than the window leaves it (a
@@ -460,9 +478,25 @@ StepControls step_controls(const HostWindowFacts&);
 // tooltip; empty otherwise.
 struct StepNote {
     std::string text, help;
+    // PLUG-137: the file's or folder's name in `text`, from `name_at`, the only
+    // part a short line cuts; and the words where not even that fits.
+    std::string name;
+    std::size_t name_at = 0;
+    std::string brief;
     bool operator==(const StepNote&) const = default;
 };
 StepNote step_note(const HostWindowFacts&);
+// The watch note as such a note.
+StepNote watched_note(const std::string& path, const std::vector<std::string>& files,
+                      bool watching);
+// PLUG-137: the note as its line shows it: whole where it `fits`, else with its
+// name cut in the middle, else its brief words. `help` still has all of it.
+std::string fitted_note(const StepNote&, const std::function<bool(const std::string&)>& fits);
+// The width the note is given at the end of the description's line, `full`
+// wide: all it needs, but over half the line only where the description leaves
+// it. The description has the rest, less note_gap.
+inline constexpr double note_gap = 10;
+double note_width(double full, double description, double note);
 // Under Details' table: what its tick means; empty while no entry plays.
 std::string list_note(const HostWindowFacts&);
 // The host's settings, for choose_filter_files(); none before it starts.
@@ -665,10 +699,6 @@ std::vector<RecentEntry> recent_entries(const std::vector<std::string>& files);
 // nothing loaded.
 inline constexpr const char* example_help =
     "Plays one of the filters that come with Convolver. They are also in the Choose Filter menu.";
-// PLUG-119: the cue over the workspace's edge that has more beyond it: a
-// fade to the window's colour this high, or in high contrast a line.
-inline constexpr double more_fade = 20;
-
 // PLUG-45 (jrp, 11 December 2026): Choose Filter's Try an Example submenu.
 // Each example is a configuration list of generated FIR files
 // (examples/try/generate.py, whose examples.json holds the

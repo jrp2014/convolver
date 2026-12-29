@@ -43,6 +43,12 @@ struct FilterFileFailure {
         return carried ? &*carried : nullptr;
     }
 };
+// An IR file read as headerless raw samples, and its filter's rate.
+struct RawFilter {
+    std::filesystem::path file;
+    int sample_rate = 0;
+    bool operator==(const RawFilter&) const = default;
+};
 // For a plug-in: the filter in `path` (UTF-8) for `host`'s rate and channels, or none
 // with `failure` filled in. EDGE-1: a configuration list is kept whole
 // (detail::import_configuration_list()), in HostState::list, or as its one
@@ -67,9 +73,12 @@ struct FilterFileFailure {
 // two outputs is read as true stereo. Where `host` is not binding (unsettled
 // or kept), the file is first read for its counts, then as it is, so a
 // four-channel file chosen on a stereo host is still true stereo.
+// PLUG-135: `raw_filters`, when given, receives the raw IR files of a filter
+// read without a host and of each entry a list keeps, each file once a rate.
 std::optional<HostState>
 read_filter_file(const std::string& path, const std::optional<HostLayout>& host,
                  const detail::SoundFiles& reader, FilterFileFailure& failure,
                  std::vector<std::string>* files = nullptr, bool settled = true,
-                 bool keep_unsuited = false, std::size_t list_channels = host_list_channels);
+                 bool keep_unsuited = false, std::size_t list_channels = host_list_channels,
+                 std::vector<RawFilter>* raw_filters = nullptr);
 } // namespace convolver

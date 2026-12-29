@@ -66,7 +66,12 @@ controls and values together, so a wider window is never harder to read.
 Buttons keep their size. A taller window gives the room to the plot. A shorter window takes height
 from a problem's explanation first, which keeps what still plays and the
 fix in view (a reason too long for the window keeps three lines, and you
-scroll the explanation for the rest), then from the plot. In a VST3 host the window cannot
+scroll the explanation for the rest), then from the plot, which is never cut
+at the edge: where the whole of it would not fit under a long problem,
+**Scroll down for the plot, or make the window taller.** stands in its place.
+At close to the least height, a long problem can leave less room than the
+plot needs, and you scroll to see it a part at a time.
+In a VST3 host the window cannot
 be made narrower than 560 or shorter than its least height, which depends
 on the system's text size, not on what the window shows. A host that keeps
 the window smaller than that still lets you reach everything: the window
@@ -141,8 +146,8 @@ otherwise it has the current layout. From the top, the window has:
   its main part is Choose File…, and its arrow opens the menu.) While
   **Auto-Reload While Window Is Open** is ticked for a loaded file, a single-line
   note at the end of the filter's description (below) names the file it
-  watches (`Reloads when room.cfg changes.`, with the full filename on hover
-  and for screen readers).
+  watches (`Reloads when room.cfg changes.`). Only a long file name is
+  shortened there; the full one is on hover and for screen readers.
   **Choose File…** opens the file dialog for an IR file, a `.cfg`, a
   configuration list or a Convolver `.vstpreset`
   ([a preset in the window](plugin-filters.md#a-preset-in-the-window)); dropping the file anywhere on the

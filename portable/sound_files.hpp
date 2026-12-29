@@ -129,6 +129,7 @@ struct ImportedEntry {
     std::uint32_t position = 0; // HostListEntry::position.
     bool sound_file = false, ambisonic = false;
     Configuration filter;
+    std::vector<std::filesystem::path> raw_filters; // As LoadOptions::raw_filters.
 };
 std::vector<ImportedEntry>
 import_configuration_list(const std::filesystem::path&, const SoundFiles& files,

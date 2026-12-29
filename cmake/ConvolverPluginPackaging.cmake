@@ -157,8 +157,8 @@ add_custom_command(OUTPUT "${first_use_presets}/stamp"
     COMMAND convolver_preset_tool "${first_use_source}/stereo/filter.cfg" "${first_use_presets}/stereo/first-use-stereo.vstpreset"
     COMMAND convolver_preset_tool "${first_use_source}/crossover/filter.cfg"
         "${first_use_presets}/crossover/first-use-crossover.vstpreset"
-    # EDGE-1: the whole list, for a host without a file chooser.
-    COMMAND convolver_preset_tool "${first_use_source}/formats/formats.txt"
+    # EDGE-1, PLUG-135: the whole list, for a host without a file chooser.
+    COMMAND convolver_preset_tool --whole-list "${first_use_source}/formats/formats.txt"
         "${first_use_presets}/formats/first-use-formats.vstpreset"
     COMMAND "${CMAKE_COMMAND}" -E touch "${first_use_presets}/stamp"
     # This file too, so a renamed preset reaches an existing build folder.

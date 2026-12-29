@@ -1794,6 +1794,32 @@ std::vector<std::optional<double>> axis_label_places(const std::vector<double>& 
     return at;
 }
 
+std::vector<bool> level_labels(const PlotAxis& axis, double height, double line) {
+    std::vector<bool> shown(axis.ticks.size());
+    std::vector<std::size_t> labelled;
+    std::size_t from = 0;
+    double apart = std::numeric_limits<double>::infinity();
+    height = std::max(height, 0.0);
+    for (std::size_t i = 0; i < axis.ticks.size(); ++i) {
+        const auto& tick = axis.ticks[i];
+        if (tick.label.empty())
+            continue;
+        if (!labelled.empty())
+            apart = std::min(apart, std::abs(axis.fraction(tick.value) -
+                                             axis.fraction(axis.ticks[labelled.back()].value)) *
+                                        height);
+        if (tick.heavy)
+            from = labelled.size();
+        labelled.push_back(i);
+    }
+    const auto all = static_cast<double>(std::max<std::size_t>(labelled.size(), 1));
+    const auto step = static_cast<std::size_t>(
+        apart > 0 ? std::clamp(std::ceil(line / apart - 1e-9), 1.0, all) : all);
+    for (std::size_t k = from % step; k < labelled.size(); k += step)
+        shown[labelled[k]] = true;
+    return shown;
+}
+
 std::vector<std::optional<PlotBox>> wide_mark_places(const PlotPanel& panel, const PlotBox& plot,
                                                      std::vector<PlotBox> taken,
                                                      const std::vector<double>& widths, double line,
@@ -1963,6 +1989,59 @@ double least_plot_height(const ResponseContent& c) {
     return c.compared && c.view == ResponseView::frequency && c.panels.size() > 1
                ? least_difference_plot
                : least_plot;
+}
+
+namespace {
+constexpr double over_panels = 4, between_panels = 10, over_axis_labels = 6;
+// The part of the panels' height that `p` has.
+double panel_weight(const ResponseContent& c, const PlotPanel& p) {
+    double shares = 0;
+    for (const auto& each : c.panels)
+        shares += each.share;
+    return shares > 0 ? p.share / shares : 1.0 / static_cast<double>(c.panels.size());
+}
+// What of a plot's height is none of its panels'.
+double round_panels(const ResponseContent& c, double line) {
+    return over_panels + between_panels * static_cast<double>(c.panels.size() - 1) + line +
+           over_axis_labels;
+}
+} // namespace
+
+std::vector<PanelSpan> panel_spans(const ResponseContent& c, double height, double line) {
+    std::vector<PanelSpan> spans;
+    if (c.panels.empty())
+        return spans;
+    const double room = height - round_panels(c, line);
+    double y = over_panels;
+    for (const auto& p : c.panels) {
+        const double high = room * panel_weight(c, p);
+        spans.push_back({y + line, high - line});
+        y += high + between_panels;
+    }
+    return spans;
+}
+
+double shortest_plot_height(const ResponseContent& c, double line) {
+    if (!c.message.empty() || c.panels.empty()) {
+        if (c.message.empty() && c.view == ResponseView::routing)
+            return 0;
+        // Some 70 letters fit a line at the least width in ordinary text.
+        const double across = 70 * 15 / line;
+        return 8 + line * (1 + std::floor(static_cast<double>(c.message.size()) / across));
+    }
+    const bool compared = least_plot_height(c) == least_difference_plot;
+    double room = 0;
+    for (const auto& p : c.panels) {
+        const bool strip = compared && &p != &c.panels.front();
+        room = std::max(room, (strip ? 2 : 3) * line / panel_weight(c, p));
+    }
+    return std::ceil(room + round_panels(c, line));
+}
+
+std::string plot_below(const ResponseContent& c, double room, double line, double fade) {
+    if (room < line + fade)
+        return {};
+    return c.message.empty() ? words::plot_below : words::more_below;
 }
 
 bool plot_options_shown(const ResponseContent& c) {

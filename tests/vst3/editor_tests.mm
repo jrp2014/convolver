@@ -343,6 +343,17 @@ void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown, NSScrollView* scrolled) {
     }
 }
 
+// Whether all of the plot is in the workspace, clear of the cue at its lower
+// edge that there is more (PLUG-134).
+bool plot_in_view(CONVOLVER_RESPONSE_WORKSPACE* r) {
+    NSScrollView* pane = r.enclosingScrollView;
+    const NSRect room = pane.contentView.bounds;
+    const NSRect at = [r.plot convertRect:r.plot.bounds toView:pane.documentView];
+    const bool more = NSHeight(pane.documentView.frame) > NSMaxY(room) + 1;
+    return NSMinY(at) >= NSMinY(room) &&
+           NSMaxY(at) <= NSMaxY(room) - (more ? convolver::view::more_fade : 0) + 1;
+}
+
 void window(const std::filesystem::path& picture) {
     HostApplication context;
     Handler handler; // Outlive the controller and the view, which hold them.
@@ -1286,7 +1297,8 @@ void window(const std::filesystem::path& picture) {
                     NSEqualRects(in_view(shown.descriptionField), described_then) &&
                     NSMinY(bar_then) >= NSMaxY(described_then) &&
                     NSMinY(in_view(shown.problemsArea)) >= NSMaxY(bar_then) &&
-                    NSHeight(response.plot.frame) >= convolver::view::least_plot - 1,
+                    NSHeight(response.plot.frame) >= response.shortestPlot - 1 &&
+                    plot_in_view(response),
                 "a refusal at 560 x 640: the bar " + text(NSStringFromRect(bar_then)) + " then " +
                     text(NSStringFromRect(in_view(shown.workspaceBar))) + ", the problem " +
                     text(NSStringFromRect(in_view(shown.problemsArea))) + ", plot " +
@@ -3745,6 +3757,221 @@ void bringing_filters_in(const std::filesystem::path& picture) {
     session.close();
     std::filesystem::remove_all(folder);
 }
+
+// What accessibility says of `element` and all in it: each part's role with its
+// label, and its value where it has words for one.
+struct Spoken {
+    std::string role, label, value;
+};
+void listen(id element, std::vector<Spoken>& parts) {
+    if (parts.size() > 5000 || ![element conformsToProtocol:@protocol(NSAccessibility)])
+        return;
+    id<NSAccessibility> part = element;
+    id value = part.accessibilityValue;
+    parts.push_back({text(part.accessibilityRole), text(part.accessibilityLabel),
+                     [value isKindOfClass:[NSString class]] ? text(value) : std::string()});
+    for (id child in NSAccessibilityUnignoredChildren(part.accessibilityChildren))
+        listen(child, parts);
+}
+
+// PLUG-134, PLUG-136: in a low window, whatever stands over it, the plot is
+// whole in the workspace, clear of the cue at its edge, or whole under that
+// edge, where words say how to reach it. PLUG-137: of the reload line only a
+// long file name is shortened, and its tooltip and VoiceOver have all of it.
+// PLUG-138, PLUG-139: no picture is read by its symbol's name, and every
+// triangle has one.
+void small_window(const std::filesystem::path& picture) {
+    const auto folder = std::filesystem::absolute("vst3-window-small");
+    std::filesystem::remove_all(folder);
+    TwoFilters session(folder);
+    IPlugView* view = session.c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "small: view");
+    NSWindow* host =
+        [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, size.getWidth(), size.getHeight())
+                                    styleMask:NSWindowStyleMaskTitled
+                                      backing:NSBackingStoreBuffered
+                                        defer:NO];
+    host.releasedWhenClosed = NO;
+    require(view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "small: attach");
+    CONVOLVER_DIAGNOSTIC_VIEW* shown = find_view(host.contentView);
+    require(shown != nil, "small: no view");
+    [host orderFrontRegardless];
+    play(session.p, .25f, 4, 2);
+    CONVOLVER_RESPONSE_WORKSPACE* r = shown.responseWorkspace;
+    [shown showWorkspace:0];
+    for (int i = 0; i < 400 && !r.content.message.empty(); ++i) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.025, false);
+        [shown refresh];
+    }
+    require(r.content.message.empty(), "small: no curves: " + r.content.message);
+    const auto resize = [&](int32 w, int32 h) {
+        ViewRect given(0, 0, w, h);
+        require(view->onSize(&given) == kResultTrue, "small: onSize");
+        [shown layoutSubtreeIfNeeded];
+    };
+    const auto keep = [&](const char* part) {
+        if (picture.empty())
+            return;
+        auto file = picture;
+        file.replace_filename(picture.stem().string() + part + picture.extension().string());
+        keep_picture(shown, file);
+    };
+    const auto body_scrolls = [&] {
+        NSScrollView* body = shown.workspaceBar.enclosingScrollView;
+        return NSHeight(body.documentView.frame) > NSHeight(body.contentView.bounds) + 1;
+    };
+    int scrolled_to = 0;
+    // Whether the plot is in view: whole, or not at all.
+    const auto seen = [&](const std::string& when) {
+        NSScrollView* pane = r.enclosingScrollView;
+        const NSRect room = pane.contentView.bounds;
+        const NSRect at = [r.plot convertRect:r.plot.bounds toView:pane.documentView];
+        const NSRect words = [r.plotBelowField convertRect:r.plotBelowField.bounds
+                                                    toView:pane.documentView];
+        const auto where = "small: " + when + ": the plot " + text(NSStringFromRect(at)) + " in " +
+                           text(NSStringFromRect(room));
+        const bool in = plot_in_view(r);
+        require(in || NSMinY(at) >= NSMaxY(room) - 1, where + ", is cut");
+        require(NSHeight(at) >= r.shortestPlot - 1 &&
+                    NSHeight(at) <= std::max(NSHeight(room), 110.),
+                where + ", cannot be seen whole");
+        const bool said = !r.plotBelowField.hidden && r.plotBelowField.stringValue.length;
+        // Clear of the cue too, or there is no room for them.
+        const NSView* cue = cue_in(shown, false);
+        const CGFloat over_cue = NSMaxY(room) - NSMinY(words) - (cue ? NSHeight(cue.frame) : 0) -
+                                 r.plotBelowField.cell.cellSize.height;
+        require(!said || (!in && NSMinY(words) >= NSMinY(room) && over_cue >= -1),
+                where + ", the words not in view");
+        require(in || said || over_cue < 4, where + ", without the words");
+        // Scrolled to, all of it stands between the cues at the edges, unless
+        // the room is lower than it.
+        if (!in && NSHeight(room) >= NSHeight(at) + 2) {
+            NSView* below = cue_in(shown, false);
+            require(below != nil, where + ", no cue that there is more");
+            const auto to = [&](CGFloat y) {
+                NSClipView* clip = pane.contentView;
+                NSRect wanted = clip.bounds;
+                wanted.origin.y = y;
+                [clip scrollToPoint:[clip constrainBoundsRect:wanted].origin];
+                [pane reflectScrolledClipView:clip];
+            };
+            to(NSMinY(at) - NSHeight(below.frame));
+            const NSRect now = pane.contentView.bounds;
+            NSView *upper = cue_in(shown, true), *lower = cue_in(shown, false);
+            const CGFloat over = NSMinY(at) - NSMinY(now), under = NSMaxY(now) - NSMaxY(at);
+            require(over >= (upper ? NSHeight(upper.frame) : 0) - 1 &&
+                        under >= (lower ? NSHeight(lower.frame) : 0) - 1,
+                    where + ", scrolled to " + text(NSStringFromRect(now)) +
+                        ", is under a cue of " +
+                        std::to_string(NSHeight((upper ? upper : lower).frame)));
+            ++scrolled_to;
+            to(0);
+        }
+        return in;
+    };
+    // Down to where a host's lower window has the whole body scroll instead.
+    for (int32 h = 640; h >= 420; h -= 20) {
+        resize(560, h);
+        if (body_scrolls())
+            break;
+        require(seen(std::to_string(h) + " high"), "small: no plot at " + std::to_string(h));
+    }
+    keep("-small");
+
+    // A list with nothing for the host's rate: a notice of several lines.
+    write_impulse_wav(folder / "at 48.wav", 48000, 2, 4800);
+    write_impulse_wav(folder / "at 96.wav", 96000, 2, 9600);
+    std::ofstream(folder / "rates.txt") << "at 48.wav\nat 96.wav\n";
+    require(session.c.load_file((folder / "rates.txt").string()), "small: the list");
+    session.p.setActive(false);
+    ProcessSetup setup{kRealtime, kSample32, 512, 44100};
+    require(session.p.setupProcessing(setup) == kResultOk && session.p.setActive(true) == kResultOk,
+            "small: 44100 Hz");
+    play(session.p, .25f, 4, 2);
+    [shown refresh];
+    require(!shown.problemsArea.hidden, "small: no notice at 44100 Hz");
+    bool below = false;
+    for (int32 h = 760; h >= 420; h -= 20) {
+        resize(560, h);
+        if (body_scrolls())
+            break;
+        const bool now_below = !seen("the notice, " + std::to_string(h) + " high");
+        if (now_below && !below)
+            keep("-small-notice");
+        below = now_below || below;
+    }
+    require(below, "small: the notice left room at every height");
+    require(scrolled_to > 0, "small: no plot to scroll to");
+    resize(560, 580);
+
+    // What accessibility says, with the notice, in Response and in Details.
+    const auto heard = [&](NSInteger workspace, const std::string& triangle) {
+        [shown showWorkspace:workspace];
+        [shown refresh];
+        [shown layoutSubtreeIfNeeded];
+        std::vector<Spoken> parts;
+        listen(shown, parts);
+        std::string all;
+        bool named = false;
+        for (const auto& part : parts)
+            all += "\n" + part.role + " " + part.label + " | " + part.value.substr(0, 60);
+        for (const auto& part : parts) {
+            require(part.role != text(NSAccessibilityImageRole) ||
+                        part.label == text(r.plot.accessibilityLabel),
+                    "small: a picture read as \"" + part.label + "\"" + all);
+            if (part.role == text(NSAccessibilityDisclosureTriangleRole)) {
+                require(!part.label.empty(), "small: a triangle without a name" + all);
+                named = named || part.label == triangle;
+            }
+        }
+        require(named, "small: no triangle named \"" + triangle + "\"" + all);
+        return parts;
+    };
+    heard(0, r.content.finding.more_title);
+    heard(2, convolver::view::words::technical_details);
+    [shown showWorkspace:0];
+
+    // The reload line.
+    const std::string name = "a measured room correction for the listening seat at 48000.wav";
+    const std::string whole = "Reloads when " + name + " changes.";
+    write_impulse_wav(folder / name, 48000, 2, 4800);
+    require(session.c.load_file((folder / name).string()), "small: a long name");
+    play(session.p, .25f, 4, 2);
+    [shown refresh];
+    const auto line = [&] {
+        [shown layoutSubtreeIfNeeded];
+        NSTextField* field = shown.watchNoteField;
+        const auto now = text(field.stringValue);
+        std::vector<Spoken> parts;
+        listen(shown, parts);
+        require(field.cell.cellSize.width <= NSWidth(field.frame) + 0.5 &&
+                    text(field.toolTip) == whole &&
+                    std::ranges::count(parts, whole, &Spoken::value) == 1,
+                "small: the reload line: " + now + ", needs " +
+                    std::to_string(field.cell.cellSize.width) + " in " +
+                    text(NSStringFromRect(field.frame)) + " | " + text(field.toolTip));
+        return now;
+    };
+    const auto cut = line();
+    require(cut != whole && cut.starts_with("Reloads when a me") &&
+                cut.ends_with(".wav changes.") && cut.find("\u2026") != std::string::npos,
+            "small: the reload line's own words: " + cut);
+    keep("-small-note");
+    resize(1100, 640);
+    require(line() == whole, "small: room for the whole name: " + line());
+    resize(560, 640);
+    require(line() == cut, "small: back at the least width: " + line());
+
+    require(view->removed() == kResultOk, "small: remove");
+    view->release();
+    [host close];
+    session.close();
+    std::filesystem::remove_all(folder);
+}
 } // namespace
 
 // `argv[1]`, when given, is where to keep the window's picture.
@@ -3803,6 +4030,8 @@ int main(int argc, char** argv) {
             aligned_copy();
             step("bringing_filters_in");
             bringing_filters_in(picture);
+            step("small_window");
+            small_window(picture);
             step("host_keys");
             host_keys();
             step("window_freed_with_the_view_in_it");

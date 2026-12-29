@@ -1799,6 +1799,12 @@ How each adapter meets the contract where its format differs:
   marked silent only once the tail has decayed. Rejections are returned to the
   host as errors, shown by the Status parameter and written to the Convolver
   log and the unified log.
+- **Accessibility names on macOS (PLUG-138, PLUG-139).** AppKit's
+  accessibility tree holds a control's cell. A program outside, such as
+  VoiceOver, is given the view's label too, but the tree the window's own process
+  reads is not, and a view left out of the tree leaves its cell in it. So
+  `name_control()` and `leave_out_picture()` in
+  `plugins/editor/mac/view_layout.h` tell both.
 - **VST3 window on macOS (VST3-11).** Reached as the SDK documents an
   editor without VSTGUI: `Controller::createView(ViewType::kEditor)` returns
   the SDK's `EditorView` for `kPlatformTypeNSView` only, sized to the
@@ -1827,7 +1833,13 @@ How each adapter meets the contract where its format differs:
   down to what it keeps (what still plays, why, the Fix, at least three
   lines; a reason too long to leave the shortest workspace keeps only
   the three lines, so content never forces the window), then the plot down to its least, then the workspace scrolls as
-  one, with no scroll view inside it and its scroller in sight (PLUG-109);
+  one; a plot that the workspace's edge or its fade would then cut gives up
+  more height, down to `shortest_plot_height()`, or starts under the edge with
+  `words::plot_below` over it (`FrameNeeds::plot_whole`, PLUG-134, PLUG-136),
+  low enough to stand whole between the fades at both edges once scrolled to
+  (they are lower where there is no room for both, `FrameLayout::fade`),
+  and its level labels are thinned where they would touch (`level_labels()`);
+  there is no scroll view inside the workspace, and its scroller is in sight (PLUG-109);
   the height is shared out so when the size, the problem or the workspace
   shown changes, or Response gets its first filter or first draws an
   analysis, and any other change
@@ -1835,7 +1847,9 @@ How each adapter meets the contract where its format differs:
   (`FrameNeeds::held`; `frame_change()` names the kind of change,
   PLUG-117), so a disclosure never moves, except that another
   View or Input, chosen above the plot, or the words under the plot coming
-  or going (PLUG-119), lets the plot fill its room again;
+  or going (PLUG-119), lets the plot fill its room again, as does Show
+  Difference where the plot has too little height for it or stands under the
+  workspace's edge (PLUG-134);
   the cursor's readout keeps its line under the plot while it is hidden, so
   neither Show Cursor nor the focus on the plot moves anything;
   below the least height the body under the top line scrolls, and
