@@ -540,7 +540,7 @@ std::optional<double> manual_takeover_db(const HostFilter& filter, const HostSet
                 !none(at(i)) && (!quietest || own < *quietest))
                 quietest = own;
         }
-        if (matched_to(levels[0]) && heard && quietest)
+        if (heard && quietest && matched_to(levels[0]))
             return *heard - *quietest;
     }
     return manual(levels[none(&filter.slot()) ? 1 : 0]);

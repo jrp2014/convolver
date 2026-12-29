@@ -224,7 +224,8 @@ automation.
   had, so Filter Slot shows one filter, whichever of them plays.
 - **During a blind test** Filter Slot calls the two `Blind 1` and `Blind 2`, so
   that it does not tell which is which. It can switch between them, but to no
-  other filter until you click **Reveal**.
+  other filter until you click **Reveal**. Of Before and Now it says
+  `Blind comparison`, and it cannot switch them.
 - **Two filters run at a time:** the one you hear and the one you heard before
   it, so going back and forth is immediate. Any other first catches up with
   the music while the one before plays on: for about a fifteenth of its own
@@ -291,7 +292,7 @@ automation.
 | **Start Blind Test** is dimmed | Hold the pointer over it for the reason: one of the filters cannot play here, for example, or they are more than 2 seconds apart |
 | `Click Reveal first` during a blind test | Match levels, names and the rest wait until the test ends. Click **Reveal** |
 | `A file could not be loaded: click Reveal to see why` during a blind test | Both filters still play and you can go on. The reason would name a filter, so it waits for Reveal |
-| `Keep one of the versions first` when you choose a file to compare with | Convolver holds two filters at most, and Before and Now are two. Keep one, then choose the file |
+| `Keep one of the versions first` when you choose a file to compare with | Before and Now are still being compared. Keep one, then choose the file |
 | The filter plays quieter than its Gain after you removed the other | The difference takes Gain below its lowest value. **Clear Matching** in the menu ends it, and asks first if the filter would then play louder |
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->

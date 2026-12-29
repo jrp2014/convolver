@@ -1344,18 +1344,20 @@ struct HostProcessor::Impl {
         return next;
     }
     // Any thread: asks for the filter in `slot`, if it can play and, for the
-    // host, is one it may choose. A load may give the slot another place
-    // meanwhile (keep()), and is then followed there: that load makes a request
-    // of its own after it, so either this one sees the change or that decides.
+    // host, is one it may choose. A load that gives slots other places, or
+    // changes which the host may choose, makes a request of its own after it
+    // (keep(), publish()): it decides, or this one starts again and sees it.
     bool select(std::size_t slot, bool host) noexcept {
+        auto last = choice.load(std::memory_order_acquire);
         for (;;) {
             const auto word = slot_map.load(std::memory_order_acquire);
             const auto place = place_in(word, slot);
             if ((host && !(word >> (offered_at + place) & 1)) ||
                 !(playable.load(std::memory_order_acquire) >> place & 1))
                 return false;
-            request(place, no_place, 0);
-            if (place_for(slot) == place)
+            if (choice.compare_exchange_weak(last,
+                                             request_word(number_of(last) + 1, place, no_place),
+                                             std::memory_order_acq_rel, std::memory_order_acquire))
                 return true;
         }
     }
@@ -2706,11 +2708,12 @@ void HostProcessor::publish(Replacement&& r) noexcept {
             first.for_all = first.settings || first.unknown_settings;
             // What the host chose while this was prepared stands.
             const auto since = impl_->chosen_since(data.asked, data.slot_map, data.offered);
-            impl_->slot_map.store(Impl::slot_word(data.slot_map, data.offered),
-                                  std::memory_order_release);
+            const auto word = Impl::slot_word(data.slot_map, data.offered);
+            const bool moved = impl_->slot_map.exchange(word, std::memory_order_acq_rel) != word;
             if (!since)
                 chooses = impl_->request(data.plays, data.beside, Impl::brought_choice);
-            else if (*since != Impl::place_of(impl_->choice.load(std::memory_order_relaxed)))
+            else if (moved ||
+                     *since != Impl::place_of(impl_->choice.load(std::memory_order_relaxed)))
                 chooses = impl_->request(*since, Impl::no_place, Impl::brought_choice);
         }
         impl_->publish(data.prepared, chooses);
@@ -2842,8 +2845,8 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
     std::array<Impl::Kept, max_bank_slots> found{};
     std::size_t count = 0;
     unsigned filled = 0, offered = 0;
-    auto map = impl_->slot_map.load(std::memory_order_relaxed) & (Impl::slot_word(0, 1) - 1);
-    const auto map_before = map;
+    const auto word_before = impl_->slot_map.load(std::memory_order_relaxed);
+    auto map = word_before & (Impl::slot_word(0, 1) - 1);
     const bool all = Impl::each_of(p, [&](const HostPlayback& one) {
         const auto place = impl_->held(one);
         if (!place || one.slot >= max_bank_slots || (filled >> *place & 1))
@@ -2892,9 +2895,9 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
     if (p.partner)
         set_match_levels(p.match_levels);
     const bool pairs = beside < Impl::places && beside != impl_->to_compare();
-    impl_->slot_map.store(Impl::slot_word(map, offered), std::memory_order_release);
-    // Slots that change places are requested too: see Impl::select().
-    if (switches || map != map_before || (!since && pairs))
+    const auto word = Impl::slot_word(map, offered);
+    impl_->slot_map.store(word, std::memory_order_release);
+    if (switches || word != word_before || (!since && pairs)) // See Impl::select().
         impl_->request(plays, since ? Impl::no_place : beside, 0);
     impl_->remove(~filled, plays); // The filter left takes over if it did not play.
     impl_->took_delay(p.own_delay_frames, p.settings);

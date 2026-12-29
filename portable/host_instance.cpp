@@ -89,9 +89,9 @@ HostInstance::HostInstance(int max_channels, std::string tag)
 
 void HostInstance::follow_host(const HostProcessor* processor) noexcept {
     followed_ = asked_.load(std::memory_order_acquire);
-    const auto asked = shown_slot();
     const auto refused = filter.refused_slot();
-    const bool moved = filter.follow(processor, settling.last_start(), asked);
+    const bool moved = filter.follow(processor, settling.last_start(),
+                                     held_slot(shown_of(followed_)), held_slot(slot_of(followed_)));
     if (moved || (filter.refused_slot() && filter.refused_slot() != refused))
         lines.add([&] { return slot_line(filter); }, false);
 }

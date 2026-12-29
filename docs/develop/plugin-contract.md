@@ -1622,13 +1622,13 @@ filters come and go.
     `shown_number()`). Repeating it chooses neither version over the other, and
     choosing it from elsewhere plays the version now.
   - In a blind comparison the filter called 1 has the first of the two slots,
-    and the names say `Blind 1` and `Blind 2`, so the host's control tells no more
-    than the window. No other slot may be chosen until Reveal
+    and the names say `Blind 1` and `Blind 2` (`Blind comparison` for two versions
+    of a file), so the host's control tells no more than the window. No other slot may be chosen until Reveal
     (`host_may_choose()`), which gives the letters back.
-  - Slots that change places while the host asks for one: a choice is looked up in
-    one word that holds the places and which of them the host may choose, looks
-    again after it is made, and follows; and the load that moved them makes a
-    request of its own (`Impl::select()`, `keep()`).
+  - One word (`Impl::slot_map`) holds the place of each slot and which the host may
+    choose. A load that changes it then makes a request of its own, and a choice of
+    the host's counts only if nothing was asked for since it read the word, so the
+    load decides or the choice is looked up again (`Impl::select()`).
 - A switch by the host keeps the meters and the count of faults.
 
 Tests: `native.bank`, `in_a_bank` in `native.blind_comparison`,
