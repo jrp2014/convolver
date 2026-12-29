@@ -180,7 +180,8 @@ class Standalone(unittest.TestCase):
         # the script may import nothing else from the repository, such as
         # scripts/helpers.py, and needs no file it does not fetch (CI-93).
         smoke = (ROOT / 'scripts' / 'mac_smoke.sh').read_text(encoding='utf-8')
-        fetched = re.search(r'^for name in (reaper_check\.py .+); do$', smoke, re.MULTILINE).group(1).split()
+        fetched = ' '.join(re.findall(r'^ *if fetch (.+); then$', smoke, re.MULTILINE)).split()
+        self.assertEqual(fetched[0], 'reaper_check.py')
         self.assertEqual(
             sorted(name for name in fetched if name.startswith('reaper/')),
             sorted(f'reaper/{path.name}' for path in (ROOT / 'scripts' / 'reaper').glob('*.lua')),

@@ -166,6 +166,7 @@ def smoke_results(text):
         **{name: facts[name] for name in SMOKE_FACTS},
         'structured': True,
         'omitted': facts.get('omitted', ''),
+        'script_answers': facts.get('script_answers', ''),
         'versions': {host: facts[host] for host in ('REAPER', 'GarageBand')},
         'files': files,
         'automatic': checks,
@@ -213,20 +214,38 @@ def smoke_facts(text):
     return facts
 
 
+def by_script(smoke, key):
+    """What the smoke test's script found in REAPER for this question (pass,
+    fail or skip), or None: mac_smoke.sh records it as a check under the
+    question's key."""
+    return smoke.get('automatic', {}).get(key, {}).get('result')
+
+
 def scripted(smoke, key):
     """Whether the smoke test's script answered this question, and passed:
     the person is then not asked it."""
-    return key not in smoke['answers'] and smoke.get('automatic', {}).get(key, {}).get('result') == 'pass'
+    return key not in smoke['answers'] and by_script(smoke, key) == 'pass'
 
 
 def confirmed(smoke, key):
+    """A person's ok, or the script's pass where the person was not asked.
+    Once the script's answers stand for the person's (the smoke test's
+    script_answers fact says "stand"), a finding of its own that failed
+    leaves the question unconfirmed whatever the person then answered;
+    while it only runs beside the person, the person's answer decides and
+    the failed finding is listed as missing evidence."""
+    if smoke.get('script_answers') == 'stand' and by_script(smoke, key) == 'fail':
+        return False
     return smoke['answers'].get(key, {}).get('result') == 'ok' or scripted(smoke, key)
 
 
 def observed(smoke, key):
-    """How a question stands, for a message: the person's answer, else the script's."""
-    found = smoke['answers'].get(key) or smoke.get('automatic', {}).get(key)
-    return found['result'] if found else 'missing'
+    """How a question stands, for a message: the person's answer and the script's finding."""
+    answer, finding = smoke['answers'].get(key, {}).get('result'), by_script(smoke, key)
+    said = [answer] if answer else []
+    if finding:
+        said.append(finding if not answer else f'the script: {finding}')
+    return ', '.join(said) or 'missing'
 
 
 def smoke_gap(smoke, test):
@@ -528,18 +547,17 @@ def report(candidate, notes, *, run, tag, tag_runs, smoke, responsiveness, today
         if skipped:
             lines += ['Skipped automatic checks:', '', *skipped, '']
         lines += gain_results(smoke)
-        by_script = [
-            f'- {key}: {smoke["automatic"][key]["note"]}'
-            for key in dict.fromkeys(k for t in SMOKE_TESTS for k in t['observations'])
-            if 'structured' in smoke and scripted(smoke, key)
+        questions = list(dict.fromkeys(k for t in SMOKE_TESTS for k in t['observations']))
+        stood = [f'- {key}: {smoke["automatic"][key]["note"]}' for key in questions if scripted(smoke, key)]
+        if stood:
+            lines += ['Answered by the script in REAPER, and not asked of the person:', '', *stood, '']
+        beside = [
+            f'- {key}: the script {by_script(smoke, key)}, the person {smoke["answers"][key]["result"]}'
+            for key in questions
+            if by_script(smoke, key) and key in smoke['answers']
         ]
-        if by_script:
-            lines += [
-                'Answered by the script in REAPER, and not asked of the person:',
-                '',
-                *by_script,
-                '',
-            ]
+        if beside:
+            lines += ["The script's findings in REAPER beside the person's answers:", '', *beside, '']
         if smoke['answers']:
             lines += ['<details><summary>Guided answers</summary>', '']
             for key, answer in smoke['answers'].items():

@@ -462,6 +462,34 @@ class EvidenceTests(Fixture):
         self.session['automatic']['H2']['result'] = 'pass'
         self.assertFalse(evidence.confirmed(evidence.smoke_facts(self.smoke_log), 'H2'))
 
+    def test_a_failed_finding_of_the_script_against_the_persons_ok(self):
+        # While the script only runs beside the person, the person's answer
+        # decides and the failed finding is listed; once its answers stand,
+        # the row is left out.
+        self.session['automatic']['H2'] = {'label': 'REAPER by script: H2', 'result': 'fail', 'note': 'differs'}
+        rows = {}
+        for mode in ('beside', 'stand'):
+            self.session['script_answers'] = mode
+            found, notes = self.draft()
+            rows[mode] = len([e for e in found['evidence'] if e['kind'] == 'host'])
+            self.assertTrue([line for line in notes['missing'] if 'REAPER by script: H2' in line], mode)
+            unconfirmed = [line for line in notes['missing'] if 'H2 was not confirmed (ok, the script: fail)' in line]
+            self.assertEqual(bool(unconfirmed), mode == 'stand')
+        self.assertEqual(rows, {'beside': 4, 'stand': 3})
+        smoke = evidence.smoke_facts(self.smoke_log)
+        text = evidence.report(
+            self.candidate,
+            notes,
+            run=self.run,
+            tag='v' + self.version,
+            tag_runs=self.tag_runs,
+            smoke=smoke,
+            responsiveness=[],
+            today=dt.date(2026, 12, 29),
+        )
+        self.assertIn("The script's findings in REAPER beside the person's answers:", text)
+        self.assertIn('- H2: the script fail, the person ok', text)
+
     def test_report_lists_what_a_person_writes(self):
         self.session['automatic']['H.restore'] = {'label': 'Restore', 'result': 'skip', 'note': 'No Rosetta'}
         self.session['automatic']['H.extra'] = {'label': 'H2 REAPER under Rosetta', 'result': 'fail', 'note': ''}

@@ -9,7 +9,7 @@ docs/project/plans/2026-12-28-unattended-smoke-test.md):
   previous  the published release, installed: the echo preset, Gain at
             -3 dB, a render and a saved project (B1, B1.window)
   upgrade   the new release opens that project (E1.version, E1, E1.window)
-            and plays its own estimate of the gain, and its bypass (E2);
+            and plays its own estimate of the gain, and bypassed (E2);
             then a preset of two filters to compare, through a save and a
             reopening (N.pair)
   intel     REAPER under Rosetta with the Intel plug-ins: the VST3
@@ -24,10 +24,17 @@ and asked nothing more, and the sound devices' sample rates are put back.
 
 Each finding is one line of FOLDER/results.tsv: a key, then pass, fail,
 skip or info, then the detail. A key that is one of the smoke test's
-questions answers that question; every other key begins "script.". Sound
-is compared with the command-line tool's render of the same clip, and the
-version, the sample rate and the processor with what the plug-in itself
-wrote in the Convolver log for the REAPER this started.
+questions is the script's finding for that question; N.pair belongs to
+part N and has no question; every other key begins "script.". Sound is
+compared with the command-line tool's render of the same clip, or with
+the clip itself for bypass, and the version, the sample rate and the
+processor with what the plug-in itself wrote in the Convolver log for the
+REAPER this started.
+
+Two findings are about the run and not the candidate, and fail all the
+same so that they are looked at: script.stopped (REAPER gave no answer
+part-way and was stopped) and script.sound-restored (a sound device's
+sample rate could not be put back).
 
 Usage: reaper_part.py PART --package FOLDER --folder NEW_FOLDER --version V
            [--project FILE] [--reaper PROGRAM] [--window-tool PROGRAM]
@@ -80,6 +87,8 @@ INTEL_BUILD = '64-bit x86'
 RATE = 48000
 # How the plug-in's log names two filters loaded to compare.
 PAIR_WORDS = 'Comparison: Slot A'
+# What convolver-preset says of --bank in a release that has none.
+NO_BANK = 'invalid option: --bank'
 AU_BUNDLE = Path.home() / 'Library/Audio/Plug-Ins/Components/Convolver.component'
 # In a track's saved state the Audio Unit's property list follows its length
 # in this many bytes; the base64 lines written back are this long.
@@ -88,6 +97,9 @@ AU_LINE = 128
 # What the Audio Unit's Status parameter reads while a filter plays; the
 # VST3's Status is a sentence that begins "Filter loaded".
 AU_ACTIVE = 'Active'
+# Seconds REAPER has to list the Mac's Audio Units, and to write or take a
+# track's saved state with a filter inside.
+AU_WAIT = 120
 
 
 def normalized_gain(decibels):
@@ -269,18 +281,33 @@ class Part:
         self.results.add(f'script.plug-in.{purpose}', 'info', f'{name} ({kind}), {count} parameters')
         return track
 
-    def bypass_check(self, track, name, wet):
-        """Convolver's own Bypass, as a host sets it: the clip alone while
-        it is on, the filtered sound again once it is off."""
+    def bypass_check(self, track, name, wet, kind='VST3'):
+        """Bypass as a person switches it in REAPER: Convolver's own Bypass
+        parameter for the VST3, and REAPER's switch for the effect for the
+        Audio Unit, which has no such parameter (its host owns bypass).
+        While it is on, the render is the clip itself, which the filtered
+        render is not; once it is off, the filtered sound again."""
         session = self.session
-        session.call('enable', track, 0)
-        dry = self.render(f'{name}-clip-alone')
-        session.call('enable', track, 1)
-        session.call('set', track, 'Bypass', 1)
-        bypassed, bypassed_said = self.same(self.render(f'{name}-bypassed'), dry or 'no render of the clip alone')
-        session.call('set', track, 'Bypass', 0)
-        back, back_said = self.same(self.render(f'{name}-bypass-off'), wet or 'no earlier render')
-        return bypassed and back, f'bypassed against the clip alone: {bypassed_said}; bypass off again: {back_said}'
+        clip = self.package / CLIP
+
+        def switch(bypassed):
+            if kind == 'VST3':
+                session.call('set', track, 'Bypass', bypassed)
+            else:
+                session.call('enable', track, 1 - bypassed)
+
+        if wet is None:
+            return False, 'no filtered render to compare with'
+        filtered = not self.same(wet, clip)[0]
+        switch(1)
+        bypassed, bypassed_said = self.same(self.render(f'{name}-bypassed'), clip)
+        switch(0)
+        back, back_said = self.same(self.render(f'{name}-bypass-off'), wet)
+        by = "Convolver's Bypass parameter" if kind == 'VST3' else "REAPER's bypass of the effect"
+        return filtered and bypassed and back, (
+            f'the filtered render differs from the clip itself: {"yes" if filtered else "no"}; with {by} on, '
+            f'against the clip itself: {bypassed_said}; off again, against the filtered render: {back_said}'
+        )
 
     # -- part B: the published release saves a project -------------------
 
@@ -365,34 +392,44 @@ class Part:
             ]
         )
         if status != 0:
-            return results.add('N.pair', 'skip', f'convolver-preset --bank wrote no preset: {text}')
+            # A release from before EDGE-4 has no --bank; any other refusal is the tool's fault.
+            state = 'skip' if NO_BANK in text else 'fail'
+            return results.add('N.pair', state, f'convolver-preset --bank wrote no preset: {text}')
+
+        def pairs():
+            """What the plug-in has said so far of loads that hold both filters."""
+            return [
+                message[message.index(PAIR_WORDS) :].split(';')[0]
+                for _, message in self.own_lines('VST3')
+                if message.startswith('Request ') and PAIR_WORDS in message
+            ]
+
         track = self.new_track(VST3_NAMES, 'pair')
         applied = session.call('preset', track, preset)[0]
         said = session.settled(track)
         first = self.render('pair-first')
         project = self.folder / 'pair.rpp'
         saved = session.call('save', project)[0]
+        before = pairs()
         session.call('new', RATE)
         session.call('open', project, timeout=60)
         again_said = session.settled('0')
         same, compared = self.same(self.render('pair-reopened'), first or 'no first render')
-        # What the plug-in says it loaded, before the save and after the reopening.
-        loads = [
-            message[message.index(PAIR_WORDS) :].split(';')[0]
-            for _, message in self.own_lines('VST3')
-            if message.startswith('Request ') and PAIR_WORDS in message
-        ]
+        after = pairs()[len(before) :]
         return results.check(
             'N.pair',
             applied == 'true'
             and said.startswith('Filter loaded')
             and self.heard(first)
             and saved == 'yes'
+            and again_said.startswith('Filter loaded')
             and same
-            and len(loads) >= 2,
+            and bool(before)
+            and bool(after),
             f'the preset of two filters applied {applied}; Status: {said}; saved {saved}; reopened, Status: '
-            f'{again_said}; its render against the one before the save: {compared}; the log names a comparison '
-            f'in {len(loads)} load(s)' + (f', the last: {loads[-1]}' if loads else ''),
+            f'{again_said}; its render against the one before the save: {compared}; the log names both filters '
+            f'in {len(before)} load(s) before the save and {len(after)} after the reopening'
+            + (f', the last: {after[-1]}' if after else ''),
         )
 
     # -- part H: the Intel plug-ins in REAPER under Rosetta --------------
@@ -415,7 +452,7 @@ class Part:
             f"{loaded}; Status: {status}; the render against the command-line tool's: {said}",
         )
         if bypass_key:
-            bypass, bypass_said = self.bypass_check(track, f'intel-{sound_key}', wet)
+            bypass, bypass_said = self.bypass_check(track, f'intel-{sound_key}', wet, kind)
             results.check(bypass_key, playing(kind, status) and bypass, f'Status: {status}; {bypass_said}')
 
     def intel(self):
@@ -449,13 +486,13 @@ class Part:
             # REAPER takes no .aupreset by name, so the preset's state goes
             # into the track's saved state, as a reopened project gives it.
             saved = self.folder / 'audio-unit-track.txt'
-            session.call('state_to', track, saved)
+            session.call('state_to', track, saved, timeout=AU_WAIT)
             try:
                 changed = audio_unit_state(saved.read_bytes().decode('utf-8'), preset.read_bytes())
             except ValueError as error:
                 raise RefusedError(str(error)) from error
             saved.write_bytes(changed.encode('utf-8'))
-            taken = session.call('state_from', track, saved)[0]
+            taken = session.call('state_from', track, saved, timeout=AU_WAIT)[0]
             status = session.settled(track)
             if not playing('Audio Unit', status):
                 # This way in is the script's own: a person loads the filter instead.
@@ -464,7 +501,7 @@ class Part:
 
         try:
             # REAPER lists Audio Units when it first shows its list of effects.
-            session.call('list_effects')
+            session.call('list_effects', timeout=AU_WAIT)
             self.one_format(AU_NAMES, 'Audio Unit', AU_BUNDLE, ('H1.version', 'H1.rate', 'H1', 'H1.window'), au_preset)
         except RefusedError as error:
             for key in ('H1.version', 'H1.rate', 'H1', 'H1.window'):

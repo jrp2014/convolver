@@ -393,23 +393,36 @@ What it takes care of, and what you do:
   `kAudioUnitProperty_BypassEffect`. In that case expect Loaded and check
   bypass by ear and at the host's power button.
 - **What a script answers.** In parts B, E and H REAPER starts by itself,
-  works for about a minute and quits: leave it alone. It runs with
-  settings of its own, so yours are not touched, and the script sends it
-  no key and presses nothing in it, so macOS is asked for no permission
+  works for about a minute and quits: leave it alone, and have REAPER
+  closed before each of them. It runs with settings of its own, so yours
+  are not touched, and the script sends it no key and presses nothing in
+  it, so macOS is asked for no permission
   ([`scripts/smoke/reaper_part.py`](../../scripts/smoke/reaper_part.py),
-  HOST-31). It saves the project with the previous release (B1), opens
-  it in the new one and reads the version, the echo and the gain (E1),
-  plays Auto (Estimated) and Bypass (E2), and under Rosetta loads the
+  HOST-31). It saves a project with the previous release (B1), opens it
+  in the new one and reads the version, the echo and the gain (E1), plays
+  Auto (Estimated) and bypasses it (E2), and under Rosetta loads the
   Intel VST3 and Audio Unit (H1, H2). Sound is compared with the
-  command-line tool's render of the same clip; the version, the sample
-  rate and the processor are read from what the plug-in wrote in the
-  Convolver log for that REAPER. Each finding is a check in
-  `smoke-results.tsv` under the question's key. A question is asked only
-  when the script could not answer it in that run: REAPER was open, a
-  script could not be fetched, REAPER would not do a step by script, or
-  what it found failed. A finding that failed stays a failed check
-  whatever you then answer, so that the difference is looked at. Quit
-  REAPER before the script starts, and it has nothing to ask.
+  command-line tool's render of the same clip, and bypassed sound with the
+  clip itself; the version, the sample rate and the processor are read
+  from what the plug-in wrote in the Convolver log for that REAPER. Each
+  finding is a check in `smoke-results.tsv` under the question's key.
+  - **Until its answers stand,** every question is asked as well, and
+    the script keeps a project of its own beside the one you save. The
+    results then hold both, and the release evidence lists them side by
+    side. That is how it runs today: its first run beside a person on
+    jrp's Mac comes first, and letting its answers stand is a change to
+    `SCRIPT_STANDS` in `mac_smoke.sh` that jrp agrees.
+  - **Once they stand,** a question whose finding passed is not asked. One
+    whose finding failed, or that the script could not try (REAPER was
+    open, a script could not be fetched, REAPER would not do a step by
+    script), is asked as before, and a failed finding then leaves its
+    host test out of the evidence whatever you answer.
+  - **A failed finding is a failed check** either way, so the smoke test
+    ends with a failure and the difference is looked at. Two findings are
+    about the run and not the candidate, and fail all the same:
+    `script.PART.stopped`, when REAPER gave no answer part-way and was
+    stopped, and `script.PART.sound-restored`, when a sound device's
+    sample rate could not be put back (set it in Audio MIDI Setup).
 - **What is new (part N).** In the window run, part N has one step for
   each feature merged since the previous release that nobody has tried in
   a real host, the common journeys first. A step leaves the list once a
@@ -1413,7 +1426,8 @@ It leaves out what is settled:
 - The [1.4.53 checks](../archive/reviews/2026-12-21-window-check-1.4.53.md)
   covered the first-use message, one undo entry for a Gain drag, clicks on
   the Windows sliders and most tooltips. Their numbers (W1 to W9, N1 to N8)
-  belong to the steps of that date.
+  belong to the steps of that date; the smoke test's part N uses N1 to N8
+  for its own steps.
 
 Use the same candidate on both systems. **On Mac follow the script
 once.** The steps below give the detail behind its questions and can also

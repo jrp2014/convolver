@@ -202,14 +202,15 @@ What the steps take from it:
 ## What step 2 hands to a script
 
 `scripts/smoke/reaper_part.py` runs REAPER as the trial did, once for each
-of three parts of `scripts/mac_smoke.sh`, and the smoke test asks only the
-questions it leaves:
+of three parts of `scripts/mac_smoke.sh`. Once its answers stand for a
+person's, the smoke test asks only the questions it leaves; until then it
+asks them all and records both:
 
 | Part | A script answers | Left for the person, and why |
 | --- | --- | --- |
 | B | B1 and B1.window: the previous release loads the echo preset, takes Gain −3 dB, renders as the command-line tool does and saves the project | Nothing |
 | C | Nothing | The installer's pages: jrp's word is needed before they are looked at only when they change |
-| E | E1's three questions (the version from the Convolver log, the render, Gain) and E2 (Auto (Estimated) against `--gain-db auto`; Bypass against the clip alone) | E3 and its Undo: only Manual chosen in Convolver's window takes over Auto's gain, and Undo of a choice made there is the host's own |
+| E | E1's three questions (the version from the Convolver log, the render, Gain) and E2 (Auto (Estimated) against `--gain-db auto`; Convolver's Bypass parameter on against the clip itself, and off again against the filtered render) | E3 and its Undo: only Manual chosen in Convolver's window takes over Auto's gain, and Undo of a choice made there is the host's own |
 | F | Nothing | The list is chosen with Choose File…, the one click in a real host that the plan keeps for a person, and only the window keeps a whole list |
 | H | H.intel (what REAPER says it runs as), H2 for the VST3, and H1 for the Audio Unit, whose filter goes in through the track's saved state | What REAPER would not do by script in that run |
 
@@ -231,7 +232,7 @@ Convolver's window, so they move to the run's own host in step 3.
 On macOS 26 runners with REAPER 7.86 (29 December 2026), from the
 published 1.5.0 to main's 1.6.6 candidates, with no permission to control
 other programs. None of it has run on jrp's Mac yet: the next release's
-smoke test is its first run there, with every question behind it.
+smoke test is its first run there, and every question is asked beside it.
 
 - **The whole smoke test, every question skipped** (run 52426853921). The
   script's findings for parts B and E all passed: the project saved with
@@ -266,7 +267,8 @@ smoke test is its first run there, with every question behind it.
   says it runs as `OSX64`; the VST3 and the Audio Unit each give the
   version, load from the installed bundle, start at 48 kHz and render the
   echo as the command-line tool does; the VST3 says it is built for
-  64-bit x86; and the Audio Unit bypassed gives the clip alone. Before
+  64-bit x86; and the Audio Unit bypassed gives the clip alone (by the
+  bypass check of that day, which the review below replaced). Before
   that, two runs had no Convolver among REAPER's Audio Units under
   Rosetta (52436546055, 52437353107), and `auval` under Rosetta did not
   find the component for a minute after the Intel installer: those
@@ -279,13 +281,14 @@ Each is its own pull request, and the questions leave `mac_smoke.sh` only
 when the script that replaces them has passed on jrp's Mac.
 
 1. The trial, and its results (done, 28 December 2026).
-2. The REAPER scenarios in `mac_smoke.sh` in place of parts B, E and H's
-   questions that a script can answer (built and rehearsed on Mac
-   runners, 29 December 2026; first run on jrp's Mac at the next
-   release's smoke test). A question is asked
-   only when the script could not answer it in that run, so that a
-   scripted check that fails or cannot run falls back to the person, and
-   nothing is taken on trust before it has passed on jrp's Mac.
+2. The REAPER scenarios in `mac_smoke.sh` for the questions of parts B,
+   E and H that a script can answer (built and rehearsed on Mac
+   runners, 29 December 2026). Until the script has run once on jrp's
+   Mac and agreed with his answers, every question is asked and the
+   results hold both (`SCRIPT_STANDS=no`); that run is the next
+   release's smoke test. Letting its answers stand is then a change jrp
+   agrees: a question whose finding passed is no longer asked, and one
+   that failed or could not run falls back to the person.
 3. The window in the run's own host and the pictures, with the review of
    them described in the releasing guide.
 4. "Host look" lines in change fragments and the look list.

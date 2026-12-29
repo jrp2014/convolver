@@ -677,7 +677,7 @@ class WholeSession(StandIns):
         )
         return str(stand_in)
 
-    def session(self, mode, answers='ok\n' * 200, own=None, part=None):
+    def session(self, mode, answers='ok\n' * 200, own=None, part=None, *, stands=False):
         # Each session starts with no plug-ins of the user's own to park and none
         # parked in the same second, or with a VST3 of version `own`.
         for old in (self.home / 'Library/Audio', *self.home.glob('convolver-parked-*')):
@@ -694,6 +694,7 @@ class WholeSession(StandIns):
                 PATH=f'{self.bin}{os.pathsep}{os.environ["PATH"]}',
                 CONVOLVER_SMOKE=mode,
                 **({'FAKE_PART': part} if part else {}),
+                **({'CONVOLVER_SMOKE_SCRIPT_STANDS': 'yes'} if stands else {}),
             ),
             input=answers,
             capture_output=True,
@@ -770,7 +771,7 @@ class WholeSession(StandIns):
     def findings(keys, result='pass', also=''):
         return ''.join(f'{key}\t{result}\twhat the script found for {key}\n' for key in keys) + also
 
-    def test_a_question_the_script_answered_is_not_asked(self):
+    def test_once_its_answers_stand_a_question_the_script_answered_is_not_asked(self):
         part = self.scripted(
             {
                 'previous': self.findings(self.PREVIOUS_KEYS, also='script.sound\tinfo\tnot a check\n'),
@@ -782,9 +783,10 @@ class WholeSession(StandIns):
         for mode, questions in (('core', CORE_QUESTIONS), ('window', CORE_QUESTIONS + WINDOW_QUESTIONS)):
             with self.subTest(mode=mode):
                 (self.tmp / 'parts.txt').unlink(missing_ok=True)
-                result, text = self.session(mode, part=part)
+                result, text = self.session(mode, part=part, stands=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 found = evidence.smoke_facts(text)
+                self.assertIn('fact\tscript_answers\tstand\n', text)
                 self.assertEqual(sorted(found['answers']), sorted(set(questions) - answered))
                 self.assertEqual(found['failed'], [])
                 for key in (*answered, 'N.pair', 'script.intel.intel-build'):
@@ -816,6 +818,48 @@ class WholeSession(StandIns):
                 if mode == 'window':
                     self.assertIn('play the first 7 s. Still playing, choose Auto (Estimated)', result.stdout)
                 self.assertIn('In REAPER (open it if it is closed', result.stdout)
+                # Part D's own check is then the person's first REAPER of the run.
+                self.assertIn("Open REAPER once, choose this Mac's output at 48 kHz", result.stdout)
+
+    def test_until_its_answers_stand_every_question_is_asked_beside_the_script(self):
+        part = self.scripted(
+            {
+                'previous': self.findings(self.PREVIOUS_KEYS),
+                'upgrade': self.findings(('E1.version', 'E1.window', 'E2', 'N.pair')) + self.findings(('E1',), 'fail'),
+                'intel': self.findings(self.INTEL_KEYS),
+            }
+        )
+        result, text = self.session('window', part=part)
+        found = evidence.smoke_facts(text)
+        self.assertIn('fact\tscript_answers\tbeside\n', text)
+        self.assertEqual(sorted(found['answers']), sorted(CORE_QUESTIONS + WINDOW_QUESTIONS))
+        self.assertIn('PASS  B1, by script (its question is asked as well)', result.stdout)
+        self.assertNotIn('Answered by script', result.stdout)
+        self.assertNotIn("Open REAPER once, choose this Mac's output at 48 kHz", result.stdout)
+        # Both are kept: the script's finding as a check, the person's answer as an answer.
+        self.assertEqual(found['automatic']['H1.window']['result'], 'pass')
+        self.assertEqual(found['answers']['H1.window']['result'], 'ok')
+        self.assertFalse(evidence.scripted(found, 'H1.window'))
+        self.assertEqual(found['failed'], ['REAPER by script: E1'])
+        self.assertEqual(result.returncode, 1)
+        # The person's answer decides while the script only runs beside them.
+        self.assertTrue(evidence.confirmed(found, 'E1'))
+        self.assertEqual(evidence.observed(found, 'E1'), 'ok, the script: fail')
+        # The script keeps a project of its own, and the person saves theirs.
+        parts = (self.tmp / 'parts.txt').read_text(encoding='utf-8').splitlines()
+        work = self.folder / 'work'
+        self.assertIn(f'--project {work}/script-saved-with-1.2.2.rpp', parts[0])
+        self.assertIn(f'--project {work}/script-saved-with-1.2.2.rpp', parts[1])
+        self.assertIn(f'save as {work}/saved-with-1.2.2.rpp and quit REAPER', result.stdout)
+
+    def test_only_a_whole_line_with_a_plain_key_is_a_finding(self):
+        odd = 'B1\t\tpass\nB1.window pass\tpass\tspaces\n\tpass\tno key\nE9\tpass\nH2\tpass\tkept\tand a tab\nB1'
+        _, text = self.session('core', part=self.scripted({'previous': odd}), stands=True)
+        found = evidence.smoke_facts(text)
+        self.assertEqual(sorted(found['answers']), sorted(set(CORE_QUESTIONS) - {'H2'}))
+        self.assertEqual(found['automatic']['H2']['result'], 'pass')
+        for key in ('B1', 'B1.window', 'E9', ''):
+            self.assertNotIn(key, found['automatic'])
 
     def test_a_question_the_script_failed_or_could_not_try_is_asked(self):
         part = self.scripted(
@@ -827,7 +871,7 @@ class WholeSession(StandIns):
                 'intel': self.findings(self.INTEL_KEYS[:4]) + self.findings(self.INTEL_KEYS[4:], 'skip'),
             }
         )
-        result, text = self.session('core', part=part)
+        result, text = self.session('core', part=part, stands=True)
         found = evidence.smoke_facts(text)
         asked = set(found['answers'])
         self.assertLessEqual({'E1', 'H1.version', 'H1.rate', 'H1', 'H1.window'}, asked)
@@ -837,7 +881,8 @@ class WholeSession(StandIns):
         self.assertEqual(found['failed'], ['REAPER by script: E1'])
         self.assertIn('FAIL  E1, by script: what the script found for E1', result.stdout)
         self.assertEqual(found['automatic']['H1']['result'], 'skip')
-        self.assertTrue(evidence.confirmed(found, 'E1'))
+        self.assertEqual(found['answers']['E1']['result'], 'ok')
+        self.assertFalse(evidence.confirmed(found, 'E1'))
         self.assertFalse(evidence.scripted(found, 'E1'))
         # The same finding from two parts is kept apart.
         self.assertEqual(found['automatic']['script.previous.reaper']['result'], 'skip')

@@ -16,8 +16,9 @@
 # a double hit), so a switch between them is clear by ear and on the meter.
 # In parts B, E and H a script first does in REAPER what the questions ask
 # for (scripts/smoke/reaper_part.py, HOST-31): REAPER starts by itself with
-# settings of its own, and a question is asked only when the script could
-# not answer it, or what it found failed.
+# settings of its own, and each finding is recorded as a check under the
+# question's key. Every question is asked as well until the script's
+# answers stand for a person's (SCRIPT_STANDS below).
 # Automatic checks print PASS or FAIL; manual steps pause and ask what you
 # saw, in Convolver's window: the badge beside the filter's name (Active,
 # Mismatch, Load failed), the facts under it, and Technical details; the
@@ -83,9 +84,15 @@ record() {
   done
   printf '%s\n' "$line" >>"$RESULTS" || exit 1
 }
-# The questions a script answered in this run (HOST-31), each between
-# spaces: "ask" passes over them, and "observe" over a step whose every
-# question has an answer.
+# Whether a script's passed finding stands for its question (HOST-31).
+# "no": every question is asked and the finding is recorded beside the
+# answer, until one such run on jrp's Mac has agreed with him. "yes" is for
+# after that run, by a change here that jrp has agreed, and for tests and
+# rehearsals through CONVOLVER_SMOKE_SCRIPT_STANDS.
+SCRIPT_STANDS=${CONVOLVER_SMOKE_SCRIPT_STANDS:-no}
+# The questions a script answered in this run, each between spaces: "ask"
+# passes over them, and "observe" over a step whose every question has an
+# answer. It stays empty while SCRIPT_STANDS is "no".
 SCRIPTED=" "
 scripted_answer() {
   case "$SCRIPTED" in *" $1 "*) return 0 ;; esac
@@ -230,19 +237,19 @@ new_checks() {
     N2 "The name Echo (L + R).wav, the staircase on the left meter and the double hit on the right?"
   observe "Open the Choose Filter menu and choose Choose Folder of Rates... > $NEW/rates. Then Show > Details." \
     N3 "The staircase on both meters, the line under the name saying 48000 Hz, 1 of 2 rates, and Rates in this list with a line for each file?"
-  observe "Choose File... > $WORK/echo-48000-stereo/filter.cfg. Open the Choose Filter menu and choose Compare With Another Filter... > $ARM/examples/repeat-48000-stereo/filter.cfg. Click Play B, then Play A, then press Space twice." \
-    N4 "B the double hit and A the staircase, each switch at once with no gap or click, Playing marked on the one you hear, and the line under the pair saying how much lower one plays?"
-  observe "Click Start Blind Test. Use Play 2 and Play 1, click I Prefer This One, then Again, choose once more, then Reveal. Then open the Choose Filter menu and choose Remove B." \
+  observe "Choose File... > $WORK/echo-48000-stereo/filter.cfg. Open the Choose Filter menu and choose Compare With Another Filter... > $ARM/examples/repeat-48000-stereo/filter.cfg. Click Play B, then Play A, then press Space twice (each press switches to the other filter)." \
+    N4 "B the double hit and A the staircase, each switch at once with no gap or click, also by Space with the clip playing on, Playing marked on the one you hear, and the line under the pair saying how much lower one plays?"
+  observe "Click Start Blind Test. Use Play 2 and Play 1, click I Prefer This One, then Again, click I Prefer This One once more, then Reveal. Then open the Choose Filter menu and choose Remove B." \
     N5 "During the test: the names hidden and half a second of silence before each round? After Reveal: a line saying which you preferred? After Remove B: the staircase playing on at the same level?"
   pause "In the Choose Filter menu, make sure Auto-Reload While Window Is Open is ticked. Choose File... > $NEW/edited.wav and keep the clip looping (staircase). This script then saves another filter into that file."
   # Whole at once, as a program that saves a file replaces it.
   run cp "$ARM/examples/repeat-48000-stereo/impulse.wav" "$NEW/edited-next.wav" && run mv "$NEW/edited-next.wav" "$NEW/edited.wav"
   observe "Watch the window for a few seconds. Click the one that is not playing, then the other, then Keep Now." \
     N6 "Before and Now appeared within a few seconds, each with its file's time, Now playing the double hit and Before the staircase, and the double hit plays on after Keep Now?"
-  observe "Choose File... > $WORK/echo-48000-stereo/filter.cfg. Show > Speakers, click the first row and under Adjust set Trim to -6. Open the Choose Filter menu and choose Save Aligned Copy..., keep the folder it offers, name the copy echo aligned.cfg and choose Use the Copy." \
+  observe "Put Auto-Reload While Window Is Open back as it was, if you ticked it for the last step. Choose File... > $WORK/echo-48000-stereo/filter.cfg. Show > Speakers, click the first row and under Adjust set Trim to -6. Open the Choose Filter menu and choose Save Aligned Copy..., keep the folder it offers, name the copy echo aligned.cfg and choose Use the Copy." \
     N7 "The first speaker still 6 dB lower on its meter after a short fade, with its Trim back at 0?"
   run ls -l "$WORK/echo-48000-stereo"
-  observe "Show > Response, make the window wider than about 1,100 points and tick Speakers beside Response at the end of the Show bar. Set Gain to -20 first, then select the clip in REAPER, press F2 and set its Volume to +20 dB (or raise the clip's own volume by 20 dB another way), and play. Afterwards set the clip's Volume back to 0 dB, Gain to 0 and press Clear Peaks." \
+  observe "Show > Response, make the window wider than about 1,100 points and tick Speakers beside Response at the end of the Show bar. Set Gain to -20 first, then select the clip in REAPER, press F2 and set its Volume to +20 dB (or raise the clip's own volume by 20 dB another way), and play. Afterwards set the clip's Volume back to 0 dB, Gain to 0 and press Clear Peaks, and untick Speakers beside Response if it was not ticked before." \
     N8 "Speakers in a column to the right of the plot, with the bar offering Response and Details? With the clip 20 dB up: the Input peak line orange after a warning sign, over full scale? After Clear Peaks at 0 dB: no warning?"
 }
 # Screenshots for the user guides (jrp, 13 December 2026): macOS's own
@@ -280,11 +287,14 @@ skipped() {
 # One part of scripts/smoke/reaper_part.py: REAPER, started with settings
 # of its own, does what a question would have the person do, and the
 # script compares the sound, the settings and the Convolver log. Each
-# finding is recorded as an automatic check under its key, and a question
-# whose key passed is not asked. A part that cannot run records a skip,
-# and a finding that fails is counted: either way the question is asked.
+# finding is recorded as an automatic check under its key. While
+# SCRIPT_STANDS is "no" every question is asked as well; with "yes" a
+# question whose key passed is not asked. A part that cannot run records a
+# skip, and a finding that fails is counted: either way the question is
+# asked. Only a whole line "KEY<TAB>pass|fail|skip<TAB>detail" with a plain
+# key counts.
 scripted() {
-  local part=$1 version=$2 package=$3 folder="$WORK/script-$1" key result detail
+  local part=$1 version=$2 package=$3 folder="$WORK/script-$1" line key result detail tab=$'\t'
   shift 3
   if [ -z "$SCENARIOS" ] || [ ! -x "$REAPER_APP" ]; then
     say "No script for this part (not fetched, or no REAPER): its questions are asked."
@@ -296,13 +306,23 @@ scripted() {
     ${WINDOW_TOOL:+--window-tool "$WINDOW_TOOL"} "$@" >>"$LOG" 2>&1 ||
     say "reaper_part.py $part ended with status $?: the questions it left are asked."
   [ -f "$folder/results.tsv" ] || return 0
-  while IFS=$'\t' read -r key result detail; do
+  while IFS= read -r line; do
+    case "$line" in *"$tab"*"$tab"*) ;; *) continue ;; esac
+    key=${line%%"$tab"*}
+    line=${line#*"$tab"}
+    result=${line%%"$tab"*}
+    detail=${line#*"$tab"}
+    case "$key" in ""|*[!A-Za-z0-9.-]*) continue ;; esac
     case "$key" in script.*) key="script.$part.${key#script.}" ;; esac
     case "$result" in
       pass)
         PASSED=$((PASSED + 1))
-        SCRIPTED="$SCRIPTED$key "
-        say "PASS  $key, by script"
+        if [ "$SCRIPT_STANDS" = yes ]; then
+          SCRIPTED="$SCRIPTED$key "
+          say "PASS  $key, by script"
+        else
+          say "PASS  $key, by script (its question is asked as well)"
+        fi
         ;;
       fail)
         FAILED=$((FAILED + 1))
@@ -580,8 +600,9 @@ fi
 say "Candidate $VERSION, commit $COMMIT; previous release $PREVIOUS"
 record fact format 1
 record fact mode "$MODE"
+record fact script_answers "$([ "$SCRIPT_STANDS" = yes ] && echo stand || echo beside)"
 case "$MODE" in
-  core) record fact omitted "E3 F3-F6 G4 I1-I3 Q1-Q9 M1-M2" ;;
+  core) record fact omitted "E3 F3-F6 G4 I1-I3 N1-N8 Q1-Q9 M1-M2" ;;
   window) record fact omitted "F3-F6 G4 I1-I3 Q7-restart" ;;
 esac
 record fact version "$VERSION"
@@ -675,7 +696,9 @@ new_file repeat-48000-mono "pair/Echo R.wav" || NEW_FILES=""
 new_file echo-48000-stereo "rates/Echo 48000.wav" || NEW_FILES=""
 new_file repeat-96000-stereo "rates/Echo 96000.wav" || NEW_FILES=""
 new_file echo-48000-stereo "edited.wav" || NEW_FILES=""
-[ -n "$NEW_FILES" ] || say "Some of part N's files could not be made from the examples: skip the steps that need them."
+if [ -z "$NEW_FILES" ] && [ "$MODE" != core ]; then
+  say "Some of part N's files could not be made from the examples: in part N, skip the steps that need them."
+fi
 ROSETTA=yes
 if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
   ROSETTA=""
@@ -684,12 +707,21 @@ fi
 CHECKER="$WORK/reaper_check.py"
 SCENARIOS="$WORK/smoke/reaper_part.py"
 mkdir -p "$WORK/reaper" "$WORK/smoke"
-FETCHED=yes
-for name in reaper_check.py reaper/common.lua reaper/first.lua reaper/reopen.lua reaper/soak.lua reaper/serve.lua smoke/reaper_part.py smoke/trial.py smoke/window_tool.swift; do
-  curl -fsSL "https://raw.githubusercontent.com/$REPO/$COMMIT/scripts/$name" -o "$WORK/$name" || FETCHED=""
-done
-if [ -n "$FETCHED" ]; then
-  say "Fetched scripts/reaper_check.py, scripts/smoke/reaper_part.py and their ReaScripts in scripts/reaper/ from $COMMIT."
+fetch() {
+  local name
+  for name in "$@"; do
+    curl -fsSL "https://raw.githubusercontent.com/$REPO/$COMMIT/scripts/$name" -o "$WORK/$name" || return 1
+  done
+}
+# The scripted parts read reaper_check.py and common.lua too, so they need both fetches.
+if fetch reaper_check.py reaper/common.lua reaper/first.lua reaper/reopen.lua reaper/soak.lua; then
+  say "Fetched scripts/reaper_check.py and its ReaScripts in scripts/reaper/ from $COMMIT."
+  if fetch reaper/serve.lua smoke/reaper_part.py smoke/trial.py smoke/window_tool.swift; then
+    say "Fetched scripts/smoke/reaper_part.py and what it reads from $COMMIT."
+  else
+    say "Could not fetch scripts/smoke/reaper_part.py from $COMMIT; every question is asked."
+    SCENARIOS=""
+  fi
 else
   say "Could not fetch the REAPER scripts from $COMMIT; the automatic REAPER runs are skipped and every question is asked."
   CHECKER=""
@@ -732,7 +764,10 @@ reset_au_cache
 installed B.vst3 "VST3 is $PREVIOUS before the upgrade" "$USER_VST3" "$PREVIOUS"
 installed B.au "Audio Unit is $PREVIOUS before the upgrade" "$USER_AU" "$PREVIOUS"
 SAVED="$WORK/saved-with-$PREVIOUS.rpp"
-scripted previous "$PREVIOUS" "$ARM" --project "$SAVED"
+# While the person saves that project as well, the script keeps one of its own.
+SCRIPT_SAVED="$SAVED"
+[ "$SCRIPT_STANDS" = yes ] || SCRIPT_SAVED="$WORK/script-saved-with-$PREVIOUS.rpp"
+scripted previous "$PREVIOUS" "$ARM" --project "$SCRIPT_SAVED"
 observe "Open REAPER; dismiss anything it or macOS asks first (microphone, audio device, evaluation screen), and choose this Mac's input and output at 48 kHz. New project at 48 kHz: put $WORK/transients-48000-stereo.wav on a stereo track, insert Convolver (VST3), load $WORK/echo-48000-stereo/echo-48000-stereo.vstpreset from the preset menu, set Gain to -3 dB, play 7 s, save as $SAVED and quit REAPER." \
   B1 "Echo on the meter (each click back 3 times, 0.3 s apart)?" \
   B1.window "Gain -3 dB, and the project saved?"
@@ -759,6 +794,9 @@ check C.formats "the formats list is installed" test -f "$INSTALLED_FORMATS"
 say ""
 say "== D. VST3 on Apple silicon: REAPER from one command, $RUNS run(s)"
 if [ -n "$CHECKER" ] && [ -x "$REAPER_APP" ]; then
+  if scripted_answer B1; then
+    pause "Open REAPER once, choose this Mac's output at 48 kHz (Settings > Audio > Device) and quit it: the script's REAPER kept settings of its own."
+  fi
   say "REAPER must be closed and its audio device at 48 kHz. Answer any dialog REAPER shows."
   say "The first run has auval working in another process, the load under which 1.0.0's"
   say "first run rendered the reopened project silent (ROBUST-16); only extended repeats it twice without load."
@@ -784,7 +822,7 @@ fi
 
 say ""
 say "== E. The $PREVIOUS project in $VERSION, and Auto (Estimated) (about $([ "$MODE" = core ] && echo 3 || echo 6) minutes)"
-scripted upgrade "$VERSION" "$ARM" --project "$SAVED"
+scripted upgrade "$VERSION" "$ARM" --project "$SCRIPT_SAVED"
 # Whichever step is the first left for the person opens the project.
 E_START="Open REAPER (dismiss anything it or macOS asks first), open $SAVED, open Convolver's window and play the first 7 s. "
 if unanswered E1.version E1 E1.window; then

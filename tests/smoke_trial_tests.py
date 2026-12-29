@@ -1240,7 +1240,9 @@ class Run(unittest.TestCase):
 # to compare, 8000 for the clip alone), and writes the lines the plug-in
 # would to the Convolver log, under its own process number. FAKE_PART_VERSION
 # and FAKE_PART_BUILD are what the plug-in calls itself, FAKE_PART_OS what
-# REAPER runs as; FAKE_PART_GAIN_STUCK ignores a new Gain, FAKE_PART_DEAF_BYPASS
+# REAPER runs as; FAKE_PART_GAIN_STUCK ignores a new Gain, FAKE_PART_DEAF_SWITCH
+# REAPER's own bypass of the effect, FAKE_PART_PAIR_LOST reopens a project of
+# two filters with the first alone (which sounds the same), FAKE_PART_DEAF_BYPASS
 # a Bypass, FAKE_PART_NO_AU has no Audio Unit by name, FAKE_PART_AU_STATE is
 # what a track's saved state holds in place of the Audio Unit's property
 # list, FAKE_PART_AU_DEAF takes a saved state and loads nothing from it, and
@@ -1361,18 +1363,23 @@ FAKE_PART_REAPER = textwrap.dedent(
             elif name == 'Gain mode':
                 state['mode'] = round(value * 2)
                 answer(number, 'ok', ('Manual', 'Auto (Estimated)', 'Auto (Clip-safe)')[state['mode']])
+            elif name == 'Bypass' and state['kind'] == 'Audio Unit':
+                # The Audio Unit has no Bypass of its own: the name finds REAPER's
+                # switch for the effect, which this would then set.
+                state['enabled'] = value <= 0.5
+                answer(number, 'ok', 'bypassed' if value > 0.5 else 'normal')
             elif name == 'Bypass':
                 state['bypass'] = value > 0.5 and 'FAKE_PART_DEAF_BYPASS' not in os.environ
                 answer(number, 'ok', 'bypassed' if value > 0.5 else 'normal')
             else:
                 answer(number, 'error', 'Convolver has no parameter named ' + name)
         elif verb == 'enable':
-            state['enabled'] = arguments[1] == '1'
+            state['enabled'] = arguments[1] == '1' or 'FAKE_PART_DEAF_SWITCH' in os.environ
             answer(number, 'ok', str(state['enabled']).lower())
         elif verb == 'render':
             if not state['enabled'] or state['bypass'] or not state['preset']:
                 level = 8000
-            elif 'pair' in state['preset']:
+            elif 'pair' in state['preset'] or state['preset'] == 'only-a.vstpreset':
                 level = 5000
             elif state['mode'] == 1:
                 level = 7000
@@ -1385,6 +1392,8 @@ FAKE_PART_REAPER = textwrap.dedent(
             answer(number, 'ok', 'yes', '0')
         elif verb == 'open':
             state = json.load(open(arguments[0], encoding='utf-8'))
+            if 'FAKE_PART_PAIR_LOST' in os.environ and 'pair' in state['preset']:
+                state['preset'] = 'only-a.vstpreset'
             started(state['kind'])
             loaded()
             answer(number, 'ok', arguments[0], '1')
@@ -1397,14 +1406,14 @@ FAKE_PART_REAPER = textwrap.dedent(
 ).lstrip()
 
 # A stand-in convolver for reaper_part.py: --compare says two files match
-# when their first samples are the same, and --filter writes the level the
+# when their last samples are the same, and --filter writes the level the
 # stand-in REAPER renders for the same gain.
 FAKE_PART_CLI = textwrap.dedent(
     """
     #!/usr/bin/env python3
     import struct, sys
     if sys.argv[1] == '--compare':
-        same = open(sys.argv[2], 'rb').read()[44:46] == open(sys.argv[3], 'rb').read()[44:46]
+        same = open(sys.argv[2], 'rb').read()[-4:] == open(sys.argv[3], 'rb').read()[-4:]
         print('Match: no sample differs.' if same else 'Different: samples differ.')
         sys.exit(0 if same else 1)
     arguments = dict(zip(sys.argv[1::2], sys.argv[2::2]))
@@ -1425,6 +1434,9 @@ FAKE_PART_PRESET_TOOL = textwrap.dedent(
     if '--bank' in sys.argv and 'FAKE_PART_NO_BANK' in os.environ:
         print('convolver-preset: error: invalid option: --bank')
         sys.exit(2)
+    if '--bank' in sys.argv and 'FAKE_PART_BANK_BROKEN' in os.environ:
+        print('convolver-preset: error: cannot write the preset')
+        sys.exit(1)
     if sys.argv[-1].endswith('.aupreset'):
         import plistlib
         plistlib.dump({'name': os.path.basename(sys.argv[-1]), 'data': b'filter'}, open(sys.argv[-1], 'wb'))
@@ -1501,7 +1513,7 @@ class ReaperPart(unittest.TestCase):
         self.assertEqual(self.found(results, 'fail') + self.found(results, 'skip'), [])
         self.assertIn('Convolver 1.3.0 (expected 1.3.0)', results['E1.version'][1])
         self.assertIn('Auto (Estimated)', results['E2'][1])
-        self.assertIn('a comparison in 2 load(s)', results['N.pair'][1])
+        self.assertIn('in 1 load(s) before the save and 1 after the reopening', results['N.pair'][1])
         # The project the published release saved is left as it was.
         self.assertEqual(json.loads(self.project.read_text(encoding='utf-8'))['mode'], 0)
 
@@ -1536,7 +1548,43 @@ class ReaperPart(unittest.TestCase):
         self.run_part('previous', folder=self.base / 'good')
         _, results = self.run_part('upgrade', FAKE_PART_DEAF_BYPASS='1')
         self.assertEqual(self.found(results, 'fail'), ['E2'])
-        self.assertIn('bypassed against the clip alone: Different', results['E2'][1])
+        self.assertIn("with Convolver's Bypass parameter on, against the clip itself: Different", results['E2'][1])
+        self.assertIn('off again, against the filtered render: Match', results['E2'][1])
+
+    def test_bypass_is_measured_against_the_clip_itself(self):
+        self.run_part('previous')
+        _, results = self.run_part('upgrade')
+        self.assertIn('the filtered render differs from the clip itself: yes', results['E2'][1])
+        self.assertIn('on, against the clip itself: Match', results['E2'][1])
+        # A filtered render that is the clip itself shows nothing about bypass.
+        part = reaper_part.Part.__new__(reaper_part.Part)
+        part.package, part.cli, part.session = self.package, self.package / trial.CLI, mock.Mock()
+        part.render = lambda name: self.package / trial.CLIP
+        passed, said = part.bypass_check('0', 'unfiltered', self.package / trial.CLIP)
+        self.assertFalse(passed)
+        self.assertIn('differs from the clip itself: no', said)
+
+    def test_an_audio_unit_that_plays_on_under_reapers_bypass_fails(self):
+        intel = {'FAKE_PART_OS': 'OSX64', 'FAKE_PART_BUILD': '64-bit x86'}
+        _, results = self.run_part('intel', FAKE_PART_DEAF_SWITCH='1', **intel)
+        self.assertEqual(self.found(results, 'fail'), ['H1.window'])
+        self.assertIn(
+            "with REAPER's bypass of the effect on, against the clip itself: Different", results['H1.window'][1]
+        )
+        self.assertEqual(results['H1'][0], 'pass')
+
+    def test_two_filters_that_come_back_as_one_fail_the_pair(self):
+        self.run_part('previous')
+        _, results = self.run_part('upgrade', FAKE_PART_PAIR_LOST='1')
+        self.assertEqual(self.found(results, 'fail'), ['N.pair'])
+        self.assertIn('in 1 load(s) before the save and 0 after the reopening', results['N.pair'][1])
+        self.assertIn('against the one before the save: Match', results['N.pair'][1])
+
+    def test_a_preset_tool_that_fails_otherwise_fails_the_pair(self):
+        self.run_part('previous')
+        _, results = self.run_part('upgrade', FAKE_PART_BANK_BROKEN='1')
+        self.assertEqual(self.found(results, 'fail'), ['N.pair'])
+        self.assertIn('cannot write', results['N.pair'][1])
 
     def test_a_release_without_two_filters_to_compare_skips_that_check(self):
         self.run_part('previous')
