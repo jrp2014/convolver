@@ -261,15 +261,15 @@ void refusals() {
     spread.impulse = noise(20000, 41);
     refused({filter(64, 1, {gather}), filter(1, 64, {spread})}, "4096 paths of up to 20000 taps");
     // Unvalidated configuration (empty impulse) is rejected before convolution.
-    Configuration empty_impulse = mono;
+    Configuration empty_impulse = one;
     empty_impulse.paths[0].impulse.clear();
-    refused({empty_impulse, mono}, "empty");
+    refused({empty_impulse, one}, "impulse length");
     // Empty output_delays on the last filter is normalized to output_channels.
-    Configuration no_delays = mono;
+    Configuration no_delays = one;
     no_delays.output_delays.clear();
-    const auto combined = combine(std::array{mono, no_delays});
-    test::require(combined.output_delays.size() == combined.output_channels,
-                  "combine() normalizes output_delays size");
+    const auto combined = detail::combine(std::vector{one, no_delays});
+    require(combined.output_delays.size() == combined.output_channels,
+            "combine() normalizes output_delays size");
 }
 } // namespace
 int main(int argc, char** argv) {

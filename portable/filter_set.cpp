@@ -716,7 +716,7 @@ FilterChoice choose_side(const std::string& path, const std::optional<HostLayout
         choice.text = name + " has one channel, its name says it is the " + side_words(name) +
                       " side, and " +
                       (present && stereo ? other + ", beside it, does not match it. "
-                       : present         ? other + " is beside it. "
+                       : present ? other + " is beside it. "
                                  : "no " + side_words(name, true) + " side is beside it. ") +
                       (two ? "The left and right channels would both get this one response."
                            : "Every channel would get this one response.");

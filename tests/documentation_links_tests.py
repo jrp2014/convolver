@@ -57,6 +57,11 @@ class DocumentationLinks(unittest.TestCase):
         self.assertIn('README.md:3', result.stderr)
         self.assertIn('absent.md', result.stderr)
 
+    def test_list_indented_fenced_code_block_is_ignored(self):
+        text = '# Home\n1. Step:\n\n    ```sh\n    [Not a link](absent.md)\n    ```\n'
+        result = self.run_check({'README.md': text})
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_missing_target_and_fragment_are_both_reported(self):
         result = self.run_check(
             {

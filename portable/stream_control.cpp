@@ -170,7 +170,8 @@ HostPlayback stream_playback(const std::filesystem::path& file, const HostLayout
     auto playback = filter_playback(load_configuration(
         file, ConfigurationSelection{layout.sample_rate, layout.inputs, layout.outputs}));
     playback.gains = filter_gains(*playback.filter);
-    playback.level_db = pink_level_db(*playback.filter);
+    playback.level_db =
+        playback.filter->sample_rate > 40 ? pink_level_db(*playback.filter) : std::nullopt;
     return playback;
 }
 

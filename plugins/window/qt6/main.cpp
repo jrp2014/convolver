@@ -1034,9 +1034,10 @@ class Window final : public QWidget {
         if (auto* x = display(); x && dialog_->windowHandle()) {
             // Qt's object for the host's window (not the window itself)
             // goes with the dialog.
-            auto* host = QWindow::fromWinId(convolver::window::host_window(x, parent_));
-            dialog_->windowHandle()->setTransientParent(host);
-            connect(dialog_, &QObject::destroyed, host, &QObject::deleteLater);
+            if (auto* host = QWindow::fromWinId(convolver::window::host_window(x, parent_))) {
+                dialog_->windowHandle()->setTransientParent(host);
+                connect(dialog_, &QObject::destroyed, host, &QObject::deleteLater);
+            }
         }
         connect(dialog_, &QFileDialog::fileSelected, this,
                 [this](const QString& path) { session_.choose(path.toStdString()); });

@@ -1799,7 +1799,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             // suit plays silence, with no dry share and no bypass, as a
             // failed first load does.
             auto unfiltered = kept_failure ? unfiltered_playback(*host, true, false)
-                              : filter     ? HostPlayback{}
+                              : filter ? HostPlayback{}
                                        : unfiltered_playback(*host, state.failed, !state.failed);
             // PLUG-42: what plays before a kept filter that does not suit
             // mutes at once, as for a failed first load, rather than for

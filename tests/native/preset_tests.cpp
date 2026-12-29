@@ -437,7 +437,7 @@ int main() {
             bank->playing = 0;
             HostSlot empty_slot;
             empty_slot.letter = 0;
-            empty_slot.kind = HostSlot::Kind::none;
+            empty_slot.kind = HostSlot::Kind::no_filter;
             HostSlot wide_slot;
             wide_slot.letter = 1;
             wide_slot.kind = HostSlot::Kind::filter;

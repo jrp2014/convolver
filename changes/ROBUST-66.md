@@ -37,7 +37,7 @@
 - Codebase cleanup (ROBUST-66): share little-endian 64-bit string codecs in
   `portable/bytes.hpp`, locale-independent ASCII case/trim helpers in
   `portable/utf8.hpp`, `join_words()` in `portable/advice.hpp`, `play_at()` in
-  `portable/alignment.hpp`, and CommonMark fence and step-summary helpers in
+  `portable/alignment.hpp`, and CommonMark fence helpers in
   `scripts/helpers.py`; remove dead LV2 worker outcome state, unreachable Linux
   editor checks, and unused includes; fix `Summary` wire-size assertion in
   `plugins/window/messages.hpp`, CMake sanitizer helper deduplication,

@@ -57,7 +57,7 @@ HostFileStamp observe(const std::filesystem::path& path) noexcept {
         stamp.available = true;
     }
 #else
-    struct stat info {};
+    struct stat info{};
     if (::stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode))
         return stamp;
 #ifdef __APPLE__

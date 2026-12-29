@@ -110,16 +110,10 @@ def step_outputs(path, values):
         stream.writelines(f'{name}={value}\n' for name, value in values.items())
 
 
-def step_summary(text, path=None):
-    """Appends Markdown text to GitHub Actions' step summary when configured."""
-    target = path if path is not None else os.environ.get('GITHUB_STEP_SUMMARY')
-    if not target:
-        return
-    with Path(target).open('a', encoding='utf-8') as stream:
-        stream.write(text)
-
-
-FENCE_OPEN = re.compile(r'^\s{0,3}(?:(`{3,})[^`]*|(~{3,}).*)$')
+# CommonMark fenced code block opening: backtick fences cannot contain backticks in
+# their info string; tilde fences may contain anything. Leading indentation is
+# unconstrained so fences indented 4+ spaces inside list items are still skipped.
+FENCE_OPEN = re.compile(r'^\s*(?:(`{3,})[^`]*|(~{3,}).*)$')
 _CODE_SPAN = re.compile(r'(`+)(?!`)(.+?)(?<!`)\1(?!`)')
 
 
