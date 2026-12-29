@@ -342,33 +342,44 @@ scripted() {
 # scripts/smoke/window_part.py: the installed Audio Unit in a host of the
 # smoke test's own (scripts/smoke/trial_host.m), which works Convolver's
 # window from inside its own process, with no permission, plays a clip
-# through it and draws each state into a picture (HOST-31, step 3). A
+# through it and draws each state into a picture (HOST-31, step 3). The
+# unit there keeps a Convolver log and lists of its own in the work folder,
+# so the person's are not written and part J's log holds no line of it. A
 # finding that failed, or that could not be tried, is a check of its own;
-# the rest are counted in one, window.look. It takes no question's place.
+# the rest are counted in one, window.look, which passes only when the
+# script reached its end. It takes no question's place.
 window_by_script() {
-  local folder="$WORK/window-look" line key result detail tab=$'\t' passes=0 fails=0 attempt
+  local folder="$WORK/window-look" line key result detail tab=$'\t' passes=0 skips=0 finished=no attempt status
   say ""
   say "== W. Convolver's window in the smoke test's own host (about a minute, nothing to do)"
+  # Not an earlier run's: the last line names this file as one to send.
+  rm -f "$DIR/window-look.zip"
   if [ -z "$WINDOW_PART" ]; then
     skipped window.look "Window by script" "its script was not fetched or its host did not compile"
     return 0
   fi
   say "A small window named Convolver trial host now opens by itself, changes for about a minute and closes."
   say "Leave it in sight and do not click in it. It opens no sound device, so nothing is heard."
+  WINDOW_FAILS=0
   for attempt in 1 2; do
     say "\$ window_part.py --package $ARM --folder $folder --version $VERSION --host-tool $TRIAL_HOST"
-    rm -f "$DIR/window-look.zip"
+    status=0
     /usr/bin/python3 "$WINDOW_PART" --package "$ARM" --folder "$folder" --version "$VERSION" \
-      --host-tool "$TRIAL_HOST" --zip "$DIR/window-look.zip" >>"$LOG" 2>&1 || say "window_part.py ended with status $?."
+      --host-tool "$TRIAL_HOST" --zip "$DIR/window-look.zip" >>"$LOG" 2>&1 || status=$?
+    [ "$status" -eq 0 ] || say "window_part.py ended with status $status."
     # A window nobody can see is not read, and a release then has no pictures: once more.
     if [ "$attempt" = 2 ] || ! grep -q "^window\.out-of-sight$tab" "$folder/results.tsv" 2>/dev/null; then break; fi
+    # What the first try found wrong is not lost with it.
+    window_failures "$folder/results.tsv" .first-try
     pause "That window was out of sight, so nothing was read from it. Take this Terminal window out of full screen, stay on its desktop and keep the screen unlocked. The window then opens once more."
     folder="$WORK/window-look-again"
+    rm -f "$DIR/window-look.zip"
   done
   if [ ! -f "$folder/results.tsv" ]; then
-    skipped window.look "Window by script" "it wrote no findings"
+    skipped window.look "Window by script" "it wrote no findings (status $status)"
     return 0
   fi
+  window_failures "$folder/results.tsv" ""
   while IFS= read -r line; do
     case "$line" in *"$tab"*"$tab"*) ;; *) continue ;; esac
     key=${line%%"$tab"*}
@@ -378,31 +389,58 @@ window_by_script() {
     case "$key" in window.*) ;; *) continue ;; esac
     case "$key" in *[!A-Za-z0-9.-]*) continue ;; esac
     case "$result" in
-      pass) passes=$((passes + 1)) ;;
-      fail)
-        fails=$((fails + 1))
-        FAILED=$((FAILED + 1))
-        FAILURES="$FAILURES
-  $key, by script"
-        say "FAIL  $key, by script: $detail"
-        record check "$key" fail "Window by script: $key" "$detail"
+      pass)
+        passes=$((passes + 1))
+        [ "$key" != window.finished ] || finished=yes
         ;;
       skip)
+        skips=$((skips + 1))
         say "SKIP  $key, by script: $detail"
         record check "$key" skip "Window by script: $key" "$detail"
         ;;
     esac
   done <"$folder/results.tsv"
-  if [ "$fails" -eq 0 ] && [ "$passes" -gt 0 ]; then
+  # The window counts as looked at only when the script reached its end: its
+  # last finding says so, and a script that stopped part-way has none.
+  if [ "$WINDOW_FAILS" -gt 0 ]; then
+    :
+  elif [ "$finished" = yes ] && [ "$status" -eq 0 ]; then
     PASSED=$((PASSED + 1))
     say "PASS  window.look, by script: $passes findings"
-    record check window.look pass "Window by script" "$passes findings passed"
+    record check window.look pass "Window by script" "$passes findings passed, and the script reached its end"
+  elif [ "$skips" -gt 0 ] && [ "$status" -eq 0 ]; then
+    skipped window.look "Window by script" "it did not reach its end, for the reason skipped above; $passes findings passed before that"
+  else
+    FAILED=$((FAILED + 1))
+    FAILURES="$FAILURES
+  window.look, by script"
+    say "FAIL  window.look, by script: the script ended with status $status before its end; $passes findings passed before that. Its output is in $LOG."
+    record check window.look fail "Window by script" "the script ended with status $status before its end; $passes findings passed before that"
   fi
   if [ -f "$DIR/window-look.zip" ]; then
     say "The window's pictures, and what accessibility says of each, are in $DIR/window-look.zip."
   else
     say "The window's pictures were not put in $DIR/window-look.zip; they are in $folder."
   fi
+}
+# The failed findings in a results file of window_part.py become failed
+# checks, each under its key with SUFFIX added. Counts them in WINDOW_FAILS.
+window_failures() {
+  local line key detail tab=$'\t'
+  [ -f "$1" ] || return 0
+  while IFS= read -r line; do
+    case "$line" in window.*"$tab"fail"$tab"*) ;; *) continue ;; esac
+    key=${line%%"$tab"*}
+    case "$key" in *[!A-Za-z0-9.-]*) continue ;; esac
+    detail=${line#*"$tab"fail"$tab"}
+    key="$key$2"
+    WINDOW_FAILS=$((WINDOW_FAILS + 1))
+    FAILED=$((FAILED + 1))
+    FAILURES="$FAILURES
+  $key, by script"
+    say "FAIL  $key, by script: $detail"
+    record check "$key" fail "Window by script: $key" "$detail"
+  done <"$1"
 }
 installed() {
   local ACTUAL_VERSION

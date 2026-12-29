@@ -29,7 +29,8 @@ BEFORE, the file, holds, once the differences have been printed: the pull
 request that drafts the release evidence then shows them as its own diff.
 
 Exit status: 0 nothing differs, 1 something differs, 2 it could not
-compare.
+compare, or would not keep a run that lacks a state or a picture kept
+before.
 """
 
 import argparse
@@ -42,17 +43,34 @@ from pathlib import Path
 
 PICTURES = 'pictures'
 HEADING = '== '
+VERSION = re.compile(r'\d+(?:\.\d+)+')
+
+
+def software(found):
+    """The Software row with its version numbers and process number left
+    out; the processor it was built for, the FFT backend and the CPU
+    kernels stay, since a change in those is one to see."""
+    row = VERSION.sub('N', found.group(2))
+    return found.group(1) + re.sub(r'\bprocess \d+', 'process N', row)
+
+
 # (what changes at every run, what stands for it), applied in order.
 STEADY = (
     (re.compile(r'0x[0-9a-fA-F]+'), '0x…'),
-    # The folders in front of a name: a package unpacked somewhere, a home folder.
-    (re.compile(r'(?<![^\s"“(])/(?! )(?:[^/"“”]+/)+?(?=examples/)'), '…/'),
+    # The folders in front of a name: a package unpacked somewhere, the log
+    # of the run's own, a home folder. No folder's name begins or ends with
+    # a space, so that the " / " between two rows is never taken for one.
+    (re.compile(r'(?<![^\s"“(])/(?:[^/"“” ](?:[^/"“”]*[^/"“” ])?/)+?(?=examples/)'), '…/'),
+    (re.compile(r'( / Log )/(?:[^/"“” ](?:[^/"“”]*[^/"“” ])?/)+'), r'\1…/'),
     (re.compile(r'/Users/[^/\s"“”]+'), '~'),
     (re.compile(r'\bConvolver \d+\.\d+\.\d+\b'), 'Convolver X.Y.Z'),
     (re.compile(r'_\d+_\d+_\d+\b'), '_X_Y_Z'),
     (re.compile(r'\(request \d+ in the log\)'), '(request N in the log)'),
     (re.compile(r'Audio Unit #\d+'), 'Audio Unit #N'),
-    # Levels and how long they were measured for.
+    # Levels and how long they were measured for. The clip is clicks with
+    # silence between them, so "no audio now" comes and goes with the moment
+    # a state is read; whether sound comes out is the script's finding
+    # window.plays, and a meter's peak is still compared.
     (re.compile(r'(?:[\u2212-]?\d+(?:\.\d+)? dBFS|no audio) now'), 'LEVEL now'),
     (re.compile(r'[\u2212-]?\d+(?:\.\d+)? dBFS'), 'N dBFS'),
     (re.compile(r' in (?:\d+(?:\.\d+)? s|\d+ min \d+ s|\d+ h \d+ min)(?=[;,.]|$)'), ' in N s'),
@@ -62,9 +80,8 @@ STEADY = (
     (re.compile(r'Longest block \d+(?:\.\d+)? ms \(\d+(?:\.\d+)?% of'), 'Longest block N ms (N% of'),
     (re.compile(r'(Blocks over \d+(?:\.\d+)? ms) (?:none|\d+ of \d+)'), r'\1 N'),
     (re.compile(r' / Suggestion the longest block took more than half of [^/]*?per block\.'), ''),
-    (re.compile(r'no real-time blocks measured'), 'N blocks, N s of audio,'),
     # The machine and its system.
-    (re.compile(r'( / Software ).*?(?= / Log )'), r'\1…'),
+    (re.compile(r'( / Software )(.*?)(?= / Log )'), software),
 )
 
 
@@ -96,7 +113,10 @@ def pruned(lines):
         while end < len(lines) and depth(lines[end]) > depth(line):
             end += 1
         element = line.strip()
-        notice = element.startswith('AXGroup') and any(RAN_LATE in inner for inner in lines[index + 1 : end])
+        # The group that holds the notice itself, not one around it.
+        inside = lines[index + 1 : end]
+        nearest = min((depth(inner) for inner in inside), default=0)
+        notice = element.startswith('AXGroup') and any(RAN_LATE in inner for inner in inside if depth(inner) == nearest)
         if notice or element.startswith('AXScrollBar'):
             late = late or notice
             index = end
@@ -259,6 +279,14 @@ def main(argv=None):
         print('\n'.join(lines))
         print(f'{differ} thing(s) differ.' if differ else 'Nothing differs.')
     if args.keep:
+        # A run that ended early would shrink what is kept, and the next release would be compared with less.
+        gone = sorted((before[0].keys() - after[0].keys()) | (before[1].keys() - after[1].keys()))
+        if gone:
+            print(
+                f'Not kept: this run lacks {", ".join(gone)}, which {args.before} holds. If the script no longer '
+                f'draws or reads them, delete {args.before} and keep this run as the first.'
+            )
+            return 2
         keep(args.before, after)
         print(f"Kept this run's text and picture sizes in {args.before}.")
     return 1 if differ else 0

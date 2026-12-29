@@ -67,7 +67,6 @@ from trial import (
     RefusedError,
     Results,
     StoppedError,
-    convolver_log,
     run,
     say,
     undisturbed,
@@ -79,12 +78,18 @@ RATE = 48000
 SECONDS = 21
 VIEWS = ('Response', 'Speakers', 'Details')
 APPEARANCES = ('light', 'dark')
-SIZES = (('small', 560, 420), ('large', 1400, 900))
+# The large one is as large as the screen allows, so only the small one must be exact.
+SIZES = (('small', 560, 420, True), ('large', 1400, 900, False))
 # The size every other picture is drawn at, in points: a window opens at the
 # size its last user left it, which differs from Mac to Mac, and pictures are
 # compared from release to release.
 USUAL = (560, 580)
 DETAILS = 'Technical details'
+# A row that only Technical details holds (portable/host_report_text.cpp).
+DETAILS_HOLDS = 'Processing time'
+APPEARANCE_NAMES = {'light': 'NSAppearanceNameAqua', 'dark': 'NSAppearanceNameDarkAqua'}
+LOG_NAME = 'convolver-log.txt'
+FINISHED = 'window.finished'
 
 
 class WindowPart:
@@ -96,10 +101,11 @@ class WindowPart:
         self.results = Results(self.folder / 'results.tsv')
         self.cli = self.package / CLI
         self.host = None
-        try:
-            self.log_start = convolver_log().stat().st_size
-        except OSError:
-            self.log_start = 0
+        # A Convolver log of this run's own. Convolver keeps its Recent
+        # Filters list and the Response view's choices and size beside the
+        # log that CONVOLVER_LOG names, so the unit in this host starts as a
+        # new installation does and writes nothing among the person's files.
+        self.log = self.folder / LOG_NAME
 
     # -- the Convolver log -----------------------------------------------
 
@@ -107,18 +113,20 @@ class WindowPart:
         """The version the unit gave itself in this host, and the file it
         says it was loaded from."""
         try:
-            data = convolver_log().read_bytes()
+            data = self.log.read_bytes()
         except OSError:
             data = b''
-        start = self.log_start if len(data) >= self.log_start else 0
         wanted = re.compile(
             r'Convolver (\S+) Audio Unit #\d+ in [^(]+ \(process ' + str(self.host.process.pid) + r'\): Session: (.*)'
         )
-        lines = data[start:].decode('utf-8', errors='replace').splitlines()
+        lines = data.decode('utf-8', errors='replace').splitlines()
         sessions = [found.groups() for line in lines if (found := wanted.search(line))]
         if not sessions:
             return self.results.add(
-                'window.version', 'fail', 'the Convolver log has no Session line from the Audio Unit in this host'
+                'window.version',
+                'fail',
+                f'{self.log.name}, the Convolver log this host was told to use, has no Session line from the '
+                'Audio Unit in it',
             )
         version, message = sessions[-1]
         loaded = message.rsplit(' loaded from ', 1)[-1].rstrip('.') if ' loaded from ' in message else ''
@@ -129,6 +137,20 @@ class WindowPart:
             expected and here,
             f'the Audio Unit in this host says it is Convolver {version} (expected {self.version}), loaded from '
             f'{loaded or "a file it does not name"}' + ('' if here else f', which is not in {AU_BUNDLE}'),
+        )
+
+    def faults(self):
+        """No Audio fault in what the unit wrote of this run."""
+        try:
+            lines = self.log.read_bytes().decode('utf-8', errors='replace').splitlines()
+        except OSError as error:
+            return self.results.add('window.no-audio-fault', 'fail', f'{self.log.name} could not be read: {error}')
+        found = [line for line in lines if 'audio fault' in line.lower()]
+        return self.results.check(
+            'window.no-audio-fault',
+            not found,
+            f'{len(lines)} lines in {self.log.name}'
+            + (f'; with Audio fault: {" | ".join(found)[:600]}' if found else ''),
         )
 
     # -- sound -----------------------------------------------------------
@@ -160,7 +182,7 @@ class WindowPart:
             return self.results.add(key, 'fail', f'{what}: the host wrote no render: {error}')
         if not isinstance(expected, Path):
             return self.results.add(key, 'fail', f'{what}: nothing to compare with: {expected}')
-        outcome = reaper_check.compare(self.cli, output, expected)
+        outcome = reaper_check.compare(self.cli, output, expected, timeout=120)
         return self.results.check(key, outcome['match'], f'{what}: {said}; {outcome["output"]}')
 
     def plays(self):
@@ -169,41 +191,69 @@ class WindowPart:
         host.call('levels')
         time.sleep(2)
         said = ' '.join(host.call('levels'))
-        found = re.search(r'out: (\S+).*blocks: (\d+); refused: (\d+)', said)
+        found = re.search(r'playing: yes; in: ([^;]+); out: ([^;]+); blocks: (\d+); refused: (\d+)', said)
         return self.results.check(
             'window.plays',
-            bool(found) and found.group(1) != 'silence' and int(found.group(2)) > 0 and int(found.group(3)) == 0,
+            bool(found) and 'silence' not in found.group(1, 2) and int(found.group(3)) > 0 and int(found.group(4)) == 0,
             said,
         )
 
     # -- the window ------------------------------------------------------
 
     def look(self, name, *, tree):
+        """The state's picture and, with `tree`, what accessibility says of it."""
         self.host.picture(name)
+        return self.host.tree(name) if tree else ''
+
+    def appearance(self, key, name):
+        return self.host.act(key, 'appearance', name, wants=APPEARANCE_NAMES[name])
+
+    def shown(self, key, *names):
+        """Chooses a view in the Show bar, and reads the bar to see that it is chosen."""
+        host = self.host
+        if not host.act(key, 'choose', 'Show', *names):
+            return False
+        time.sleep(0.5)
+        now = host.value('Show')
+        return self.results.check(f'window.{key}.chosen', now in names, f'the Show bar now has {now!r} chosen')
+
+    def resized(self, key, width, height, *, exact=True):
+        """Sets the window's size; with `exact`, a size that did not take is a failed finding."""
+        return self.host.act(key, 'resize', width, height, wants=f'content now {width} by {height}' if exact else None)
+
+    def technical_details(self, appearance, *, tree, details_text):
+        """Opens Technical details, looks, and closes it again. Where the
+        text is read, what it holds must be there now and not before."""
+        host, results = self.host, self.results
+        key = f'technical-details.{appearance}'
+        if not host.act(key, 'disclose', DETAILS, wants=f'{DETAILS} is now open'):
+            return
+        time.sleep(0.5)
+        text = self.look(f'{appearance}-technical-details', tree=tree)
         if tree:
-            self.host.tree(name)
+            results.check(
+                f'window.{key}.says',
+                DETAILS_HOLDS in text and DETAILS_HOLDS not in details_text,
+                f'"{DETAILS_HOLDS}" is in the text with {DETAILS} open: {DETAILS_HOLDS in text}; '
+                f'and with it closed: {DETAILS_HOLDS in details_text}',
+            )
+        host.act(f'{key}.closed', 'disclose', DETAILS, wants=f'{DETAILS} is now closed')
 
     def views(self):
         """Each view and Technical details, in light and in dark."""
-        host = self.host
         for appearance in APPEARANCES:
-            if not host.act(f'appearance.{appearance}', 'appearance', appearance):
+            if not self.appearance(f'appearance.{appearance}', appearance):
                 continue
             first = appearance == APPEARANCES[0]
             for view in VIEWS:
                 names = (view, 'Outputs') if view == 'Speakers' else (view,)
-                if not host.act(f'show.{appearance}.{view}', 'choose', 'Show', *names):
+                if not self.shown(f'show.{appearance}.{view}', *names):
                     continue
-                time.sleep(0.5)
-                self.look(f'{appearance}-{view.lower()}', tree=first)
-                if view != 'Details':
-                    continue
-                if host.act(f'technical-details.{appearance}', 'disclose', DETAILS):
-                    time.sleep(0.5)
-                    self.look(f'{appearance}-technical-details', tree=first)
-                    host.act(f'technical-details.{appearance}.closed', 'disclose', DETAILS)
-        host.act('appearance.light-again', 'appearance', APPEARANCES[0])
-        host.act('show.Response-again', 'choose', 'Show', 'Response')
+                text = self.look(f'{appearance}-{view.lower()}', tree=first)
+                if view == 'Details':
+                    self.technical_details(appearance, tree=first, details_text=text)
+        self.appearance('appearance.light-again', APPEARANCES[0])
+        self.shown('show.Response-again', 'Response')
 
     def gain(self, echo):
         """Gain typed in its box, by the keys and by the sound."""
@@ -257,28 +307,37 @@ class WindowPart:
             f'Status: {status}; Filter: {host.value("Filter")}; the window now also says: {" | ".join(new)[:600]}',
         )
         for appearance in reversed(APPEARANCES):
-            if host.act(f'refusal.appearance.{appearance}', 'appearance', appearance):
+            if self.appearance(f'refusal.appearance.{appearance}', appearance):
                 time.sleep(0.3)
                 host.picture(f'{appearance}-refusal')
         self.rendered('window.refusal.plays-on', 'refusal', echo, 'the render after the refused file against the echo')
 
     def sizes(self):
         host = self.host
-        for label, width, height in SIZES:
-            if host.act(f'size.{label}', 'resize', width, height):
+        for label, width, height, exact in SIZES:
+            if self.resized(f'size.{label}', width, height, exact=exact):
                 time.sleep(0.5)
                 host.picture(f'size-{label}')
-        host.act('size.back', 'resize', *USUAL)
+        self.resized('size.back', *USUAL)
 
     def all_of_it(self):
         host, results = self.host, self.results
         text = host.ready()
-        if not results.check('window.opened', 'READY' in text, ' '.join(text.split())):
+        if 'READY' not in text:
+            status = host.process.poll()
+            ended = 'it is still running' if status is None else f'it ended with status {status}'
+            results.add(
+                'window.opened',
+                'fail',
+                f'the host did not bring the window up: {ended}; it wrote: {" ".join(text.split()) or "nothing"}; '
+                f'and as errors: {host.said_last() or "nothing"}',
+            )
             return
+        results.add('window.opened', 'pass', ' '.join(text.split()))
         results.add('window.sight', 'info', ' '.join(host.call('sight')))
         self.version_check()
-        host.act('size.usual', 'resize', *USUAL)
-        host.act('appearance.start', 'appearance', APPEARANCES[0])
+        self.resized('size.usual', *USUAL)
+        self.appearance('appearance.start', APPEARANCES[0])
         if not host.act('rate.48000', 'rate', RATE):
             return
         if not host.act('play', 'play', self.package / CLIP):
@@ -304,16 +363,44 @@ class WindowPart:
             host.list_at_rates(self.package)
         host.act('stop', 'stop')
         results.add('window.parameters', 'info', str(host.parameters()))
-        # As it opened. The size Convolver remembers is put back with its files in any case.
-        found = re.search(r'window: content (\d+) x (\d+)', text)
-        if found:
-            host.act('size.as-found', 'resize', found.group(1), found.group(2))
+        self.faults()
+        # The last finding, and only of a run that came this far: without it
+        # the smoke test does not count the window as looked at.
+        results.add(FINISHED, 'pass', 'the script reached its end')
+
+    def settings_check(self, kept):
+        """Convolver's own per-user files, which this host should not have
+        touched: it was told to keep its lists beside this run's log. Where
+        the unit wrote that log, a file that changed meanwhile is another
+        program's doing and is left alone. Where it did not, the unit did
+        not take the log's place from this host, and the files are put back."""
+        results = self.results
+        took = self.log.is_file() and self.log.stat().st_size > 0
+        if took:
+            changed = kept.differing()
+            if changed:
+                results.add(
+                    'window.settings',
+                    'info',
+                    f'changed during this part, by another program, and left as they are: {"; ".join(changed)}',
+                )
+            return
+        changed, failed = kept.restore()
+        if changed or failed:
+            results.add(
+                'window.settings-restored',
+                'fail' if failed else 'info',
+                f"the unit did not write {self.log.name}, so Convolver's own files were put back: "
+                f'{"; ".join(changed) or "nothing"}' + (f'; could not put back: {"; ".join(failed)}' if failed else ''),
+            )
 
     def main(self):
         results = self.results
         kept = KeptSettings()
         try:
-            self.host = OwnHost(self.host_tool, results, self.folder, 'window')
+            self.host = OwnHost(
+                self.host_tool, results, self.folder, 'window', environment={'CONVOLVER_LOG': str(self.log)}
+            )
         except OSError as error:
             results.add('window.not-started', 'skip', f'the host could not be started: {error}')
             return 0
@@ -330,21 +417,21 @@ class WindowPart:
                 f'the rest was not run; leave the small window in sight and run this again: {error}',
             )
         except StoppedError as error:
-            results.add('window.stopped', 'fail', f'the host gave no answer and was stopped: {error}')
+            results.add(
+                'window.stopped',
+                'fail',
+                f'the host gave no answer and was stopped: {error}; its last errors: {self.host.said_last() or "none"}',
+            )
         except RefusedError as error:
             finished = True
             results.add('window.refused', 'skip', f'the host refused a command, and the part ended there: {error}')
         finally:
-            self.host.close(ask=finished)
+            # Nothing ends this before the person's files are looked at, a second Control-C included.
             with undisturbed():
-                changed, failed = kept.restore()
-            if changed or failed:
-                results.add(
-                    'window.settings-restored',
-                    'fail' if failed else 'info',
-                    f'put back: {"; ".join(changed) or "nothing"}'
-                    + (f'; could not put back: {"; ".join(failed)}' if failed else ''),
-                )
+                try:
+                    self.host.close(ask=finished)
+                finally:
+                    self.settings_check(kept)
         return 0
 
 
@@ -353,6 +440,7 @@ def zipped(folder, target):
     named = [(folder / 'results.tsv', 'window-look/findings.tsv')]
     named += [(path, f'window-look/pictures/{path.name}') for path in sorted(folder.glob('pictures/window-*.png'))]
     named += [(path, f'window-look/trees/{path.name}') for path in sorted(folder.glob('trees/window-*.txt'))]
+    named += [(folder / LOG_NAME, f'window-look/{LOG_NAME}')]
     partial = target.with_name(target.name + '.partial')
     try:
         with zipfile.ZipFile(partial, 'w', zipfile.ZIP_DEFLATED) as archive:

@@ -991,7 +991,7 @@ each, and its findings
 drafts the evidence reviews it before any entry is marked `passed`:
 
 1. **Compare what the window says with the last release.** From the
-   repository's top folder, with the ZIP beside it:
+   repository's top folder, with the ZIP copied into it:
 
    ```sh
    python3 scripts/smoke/window_compare.py tests/smoke/window-text.txt window-look.zip --keep
@@ -1001,12 +1001,15 @@ drafts the evidence reviews it before any entry is marked `passed`:
    new, gone or changed since the text kept in
    [`tests/smoke/window-text.txt`](../../tests/smoke/window-text.txt), and each
    picture that is new, gone or of another size. What changes at every
-   run is left out first: levels, times, Processing time's figures, the
-   machine, Convolver's version, the folders in front of a file's name,
-   scroll bars, and the notice that Convolver has run late, which a busy
-   Mac brings and which the script names where it showed. `--keep` then
-   replaces the kept text with this release's, so the
-   evidence pull request shows the differences as its own diff. Each
+   run is left out first: levels, times, Processing time's figures,
+   version numbers, the folders in front of a file's name, scroll bars,
+   and the notice that Convolver has run late, which a busy Mac brings
+   and which the script names where it showed. The processor the plug-in
+   was built for, its FFT backend and its CPU kernels are compared.
+   `--keep` then replaces the kept text with this release's, so the
+   evidence pull request shows the differences as its own diff. It keeps
+   nothing from a run that lacks a state or a picture kept before, as a
+   run that ended early does. Each
    difference is either what an entry in the changelog since the last
    release says would change, or a finding: a control or a label that
    went, moved or lost its name is one. The script judges nothing and
@@ -1025,8 +1028,9 @@ The text was first kept from a rehearsal on a macOS 26 runner (29
 December 2026), so the first comparison with a smoke test on jrp's Mac
 also shows what differs between the two Macs: the pictures' sizes in
 pixels, which a Retina display makes larger, and the large window,
-which is as tall as the screen allows. The review reads the window in
-the smoke test's own host only. The window in REAPER and GarageBand, a
+which is as tall as the screen allows. The window opens there as a new
+installation's does, whatever the tester's own choices in the Response
+view are. The review reads the window in the smoke test's own host only. The window in REAPER and GarageBand, a
 click, Choose File… and VoiceOver stay with the tester's answers.
 
 ## Licences and corresponding source

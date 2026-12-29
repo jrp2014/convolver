@@ -687,9 +687,10 @@ class WholeSession(StandIns):
         )
         return str(stand_in)
 
-    def window(self, findings, pictures=('window-light-response.png',), *, zipped=True, first=None):
+    def window(self, findings, pictures=('window-light-response.png',), *, zipped=True, first=None, status=0):
         """A stand-in for scripts/smoke/window_part.py that writes `findings`
-        (lines of KEY, result, detail; None for none) and its pictures."""
+        (lines of KEY, result, detail; None for none) and its pictures, and
+        ends with `status`."""
         stand_in = self.tmp / 'window_part.py'
         stand_in.write_text(
             textwrap.dedent(f"""\
@@ -713,6 +714,7 @@ class WholeSession(StandIns):
                     results.write(findings)
                 if {zipped!r}:
                     open(named['--zip'], 'w').write('zip')
+                sys.exit({status!r})
                 """),
             encoding='utf-8',
         )
@@ -944,7 +946,7 @@ class WholeSession(StandIns):
         self.assertIn('Stop. Remove the VST3 and insert Convolver from the AU list', result.stdout)
 
     def test_the_window_is_worked_by_script_and_its_pictures_are_kept(self):
-        findings = self.findings(('window.opened', 'window.render', 'window.picture.light-response'))
+        findings = self.findings(('window.opened', 'window.render', 'window.finished'))
         findings += 'window.sight\tinfo\tin sight: yes\nB1\tpass\tnot a finding of the window\n'
         result, text = self.session('core', window=self.window(findings))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -952,7 +954,11 @@ class WholeSession(StandIns):
         # One check for all that passed, and no question fewer.
         self.assertEqual(
             found['automatic']['window.look'],
-            {'result': 'pass', 'label': 'Window by script', 'note': '3 findings passed'},
+            {
+                'result': 'pass',
+                'label': 'Window by script',
+                'note': '3 findings passed, and the script reached its end',
+            },
         )
         self.assertEqual([key for key in found['automatic'] if key.startswith('window.')], ['window.look'])
         self.assertNotIn('B1', found['automatic'])
@@ -974,21 +980,49 @@ class WholeSession(StandIns):
 
     def test_an_earlier_runs_pictures_are_not_taken_for_this_runs(self):
         (self.folder / 'window-look.zip').write_text('an earlier run', encoding='utf-8')
-        findings = self.findings(('window.opened',))
+        findings = self.findings(('window.opened', 'window.finished'))
         result, _text = self.session('core', window=self.window(findings, zipped=False))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse((self.folder / 'window-look.zip').exists())
         self.assertIn(
             f'were not put in {self.folder}/window-look.zip; they are in {self.folder}/work/window-look.', result.stdout
         )
+        self.assertNotIn('window-look.zip and any screenshots', result.stdout)
+        # Nor when the script was not fetched at all: the last line names no ZIP to send.
+        shutil.rmtree(self.folder / 'work', ignore_errors=True)
+        (self.folder / 'window-look.zip').write_text('an earlier run', encoding='utf-8')
+        result, _text = self.session('core', window=None)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse((self.folder / 'window-look.zip').exists())
+        self.assertNotIn('window-look.zip', result.stdout)
+
+    def test_a_script_that_did_not_reach_its_end_is_not_a_window_looked_at(self):
+        # It wrote two passes and then ended with an error of its own.
+        partial = self.findings(('window.opened', 'window.render'))
+        result, text = self.session('core', window=self.window(partial, status=1))
+        self.assertEqual(result.returncode, 1)
+        found = evidence.smoke_facts(text)
+        self.assertEqual(found['automatic']['window.look']['result'], 'fail')
+        self.assertIn(
+            'ended with status 1 before its end; 2 findings passed before that',
+            found['automatic']['window.look']['note'],
+        )
+        self.assertEqual(found['failed'], ['Window by script'])
+        # The same with status 0 and no last finding, and with the last finding and a status.
+        for findings, status in ((partial, 0), (self.findings(('window.opened', 'window.finished')), 130)):
+            with self.subTest(status=status):
+                shutil.rmtree(self.folder / 'work', ignore_errors=True)
+                result, text = self.session('core', window=self.window(findings, status=status))
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(evidence.smoke_facts(text)['automatic']['window.look']['result'], 'fail')
 
     def test_a_window_that_was_out_of_sight_is_tried_once_more(self):
         unseen = self.findings(('window.opened',)) + self.findings(('window.out-of-sight',), 'skip')
-        seen = self.findings(('window.opened', 'window.render'))
+        seen = self.findings(('window.opened', 'window.finished'))
         result, text = self.session('core', window=self.window(seen, first=unseen))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         found = evidence.smoke_facts(text)
-        self.assertEqual(found['automatic']['window.look']['note'], '2 findings passed')
+        self.assertEqual(found['automatic']['window.look']['note'], '2 findings passed, and the script reached its end')
         self.assertNotIn('window.out-of-sight', found['automatic'])
         self.assertIn('That window was out of sight, so nothing was read from it.', result.stdout)
         said = (self.tmp / 'window.txt').read_text(encoding='utf-8').splitlines()
@@ -1002,16 +1036,31 @@ class WholeSession(StandIns):
         result, text = self.session('core', window=self.window(unseen))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(len((self.tmp / 'window.txt').read_text(encoding='utf-8').splitlines()), 2)
-        self.assertEqual(evidence.smoke_facts(text)['automatic']['window.out-of-sight']['result'], 'skip')
+        found = evidence.smoke_facts(text)
+        self.assertEqual(found['automatic']['window.out-of-sight']['result'], 'skip')
+        # And the window is not counted as looked at.
+        self.assertEqual(found['automatic']['window.look']['result'], 'skip')
+        self.assertIn('it did not reach its end', found['automatic']['window.look']['note'])
+        self.assertFalse(found['failed'])
+
+    def test_what_the_first_try_found_wrong_is_kept_when_the_window_is_tried_again(self):
+        unseen = self.findings(('window.settings-restored',), 'fail') + self.findings(('window.out-of-sight',), 'skip')
+        seen = self.findings(('window.opened', 'window.finished'))
+        result, text = self.session('core', window=self.window(seen, first=unseen))
+        self.assertEqual(result.returncode, 1)
+        found = evidence.smoke_facts(text)
+        self.assertEqual(found['automatic']['window.settings-restored.first-try']['result'], 'fail')
+        self.assertEqual(found['failed'], ['Window by script: window.settings-restored.first-try'])
+        self.assertNotIn('window.look', found['automatic'])
 
     def test_a_finding_of_the_window_that_failed_is_a_failed_check(self):
         findings = self.findings(('window.opened',)) + self.findings(('window.render',), 'fail')
-        findings += self.findings(('window.out-of-sight',), 'skip')
+        findings += self.findings(('window.refused',), 'skip')
         result, text = self.session('core', window=self.window(findings))
         self.assertEqual(result.returncode, 1)
         found = evidence.smoke_facts(text)
         self.assertEqual(found['failed'], ['Window by script: window.render'])
-        self.assertEqual(found['automatic']['window.out-of-sight']['result'], 'skip')
+        self.assertEqual(found['automatic']['window.refused']['result'], 'skip')
         self.assertNotIn('window.look', found['automatic'])
         self.assertIn('FAIL  window.render, by script: what the script found for window.render', result.stdout)
 

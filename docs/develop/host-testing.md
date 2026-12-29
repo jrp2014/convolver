@@ -438,28 +438,42 @@ What it takes care of, and what you do:
   works Convolver's window from inside, so macOS is asked for no
   permission. It plays the listening clip through the plug-in without
   opening a sound device, so nothing is heard and the window shows what it
-  shows while music plays. What it checks:
+  shows while music plays. The plug-in there is given a Convolver log of
+  its own in the smoke test's work folder (`CONVOLVER_LOG`), and Convolver
+  keeps its Recent Filters list and the Response view's choices and size
+  beside its log: so the window opens as a new installation's does, none
+  of your lists or settings is read or written, and the Convolver log that
+  part J collects holds no line of this host. What it checks:
   - the version the plug-in gives, and that it was loaded from the
     installed component;
   - the echo dropped on the window loads, plays, and renders as the
     command-line tool does;
   - Gain typed in its box: Return sets it, Escape puts the old value back,
-    and the render at −12 dB is the command-line tool's at the same;
+    and the render at the gain typed is the command-line tool's at the
+    same;
   - a filter for another sample rate dropped on the window is refused in
     words, and the echo plays on, by its render;
-  - a list of filters with the host at 48, 96 and 44.1 kHz.
+  - a list of filters with the host at 48 and 96 kHz, which it has an
+    entry for; what the window says at 44.1 kHz, for which it has none,
+    is recorded and pictured, not judged;
+  - no Audio fault in the log the plug-in wrote there.
+
+  Each finding judges what the window then was: the view the Show bar
+  has chosen, Light or Dark as the window reports it, Technical details
+  open with its text there, the size it was set to.
 
   It draws a picture of each state itself: no filter, each view of the
   Show bar and Technical details in Light and in Dark, the refusal, the
   window small and large, and the list at each rate. Every picture but the
   two of the sizes is drawn at 560 by 580 points, whatever size the
-  window opened at, so that pictures compare from release to release; the
-  size and the lists Convolver remembers are put back afterwards. The
-  pictures, what accessibility says of each state and the findings go
-  into `window-look.zip`, which is
+  window opened at, so that pictures compare from release to release.
+  The pictures, what accessibility says of each state, the findings and
+  that log go into `window-look.zip`, which is
   [reviewed](releasing.md#the-window-by-script) with the release
   evidence. A finding that failed is a failed check under its own key
-  (`window.…`); the rest are counted in one check, `window.look`. It
+  (`window.…`); the rest are counted in one check, `window.look`, which
+  passes only when the script reached its end: one that stopped part-way
+  is a failed check, and one that could not read the window is a skip. It
   takes no question's place: what a person sees and does in the window in
   REAPER and GarageBand is asked as before.
 - **What is new (part N).** In the window run, part N has one step for

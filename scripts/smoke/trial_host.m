@@ -527,7 +527,7 @@ static AUAudioUnitStatus render_block(BOOL loop) {
     }
     gClipAt = loop && gClipFrames > 0 ? (gClipAt + kBlock) % gClipFrames : gClipAt + kBlock;
 
-    char storage[offsetof(AudioBufferList, mBuffers) + kMostChannels * sizeof(AudioBuffer)];
+    _Alignas(AudioBufferList) char storage[offsetof(AudioBufferList, mBuffers) + kMostChannels * sizeof(AudioBuffer)];
     AudioBufferList* list = (AudioBufferList*)storage;
     list->mNumberBuffers = outputs;
     for (unsigned channel = 0; channel < outputs; ++channel) {
@@ -559,24 +559,25 @@ static AUAudioUnitStatus render_block(BOOL loop) {
 }
 
 static void play_on(void) {
-    @autoreleasepool {
-        uint64_t next = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-        while (atomic_load(&gPlaying)) {
-            double rate = 0;
+    uint64_t next = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    while (atomic_load(&gPlaying)) {
+        double rate = 0;
+        // A pool for each block: what a block leaves behind does not pile up until playing stops.
+        @autoreleasepool {
             [gSoundLock lock];
             if (gStarted && atomic_load(&gPlaying)) {
                 rate = unit_rate();
                 render_block(YES);
             }
             [gSoundLock unlock];
-            next += (uint64_t)(1e9 * kBlock / (rate > 0 ? rate : 48000.0));
-            const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-            if (next > now) {
-                const struct timespec wait = {(time_t)((next - now) / 1000000000ull), (long)((next - now) % 1000000000ull)};
-                nanosleep(&wait, NULL);
-            } else if (now - next > 500000000ull) {
-                next = now; // Fell behind (the machine slept): no burst to catch up.
-            }
+        }
+        next += (uint64_t)(1e9 * kBlock / (rate > 0 ? rate : 48000.0));
+        const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+        if (next > now) {
+            const struct timespec wait = {(time_t)((next - now) / 1000000000ull), (long)((next - now) % 1000000000ull)};
+            nanosleep(&wait, NULL);
+        } else if (now - next > 500000000ull) {
+            next = now; // Fell behind (the machine slept): no burst to catch up.
         }
     }
 }
@@ -617,7 +618,7 @@ static NSString* play(NSString* path) {
         make_tone(unit_rate());
     [gSoundLock unlock];
     if (problem)
-        return problem;
+        return [problem stringByAppendingString:@"; nothing plays now"];
     say([NSString stringWithFormat:@"playing %@: %ld frames at %.0f Hz, %lu channel(s), in blocks of %d",
                                    path ? path.lastPathComponent : @"its own tone", gClipFrames, unit_rate(),
                                    (unsigned long)gClip.count, kBlock]);
@@ -652,13 +653,22 @@ static NSString* render_to(NSString* path, double seconds) {
     NSString* problem = nil;
     [gSoundLock lock];
     @autoreleasepool {
-        [gUnit reset];
         const double rate = unit_rate();
+        // A clip from a file is at one rate; rendered at another it would be a different sound in a file
+        // that says nothing of it.
+        if (!gStarted)
+            problem = @"the unit has not started";
+        else if (gClipRate != rate)
+            problem = [NSString stringWithFormat:@"the clip is at %.0f Hz and the unit runs at %.0f Hz: play the clip again",
+                                                 gClipRate, rate];
+        if (!problem)
+            [gUnit reset];
         const unsigned outputs = MIN(unit_channels(gUnit.outputBusses), (unsigned)kMostChannels);
         const long latency = lround(gUnit.latency * rate);
         const long total = lround(seconds * rate);
         NSError* error = nil;
-        AVAudioFile* file = [[AVAudioFile alloc] initForWriting:[NSURL fileURLWithPath:path]
+        AVAudioFile* file = problem ? nil
+                                    : [[AVAudioFile alloc] initForWriting:[NSURL fileURLWithPath:path]
                                                        settings:@{
                                                            AVFormatIDKey : @(kAudioFormatLinearPCM),
                                                            AVSampleRateKey : @(rate),
@@ -673,7 +683,9 @@ static NSString* render_to(NSString* path, double seconds) {
         AVAudioPCMBuffer* block = file ? [[AVAudioPCMBuffer alloc] initWithPCMFormat:file.processingFormat
                                                                        frameCapacity:kBlock]
                                        : nil;
-        if (!file || !block || !block.floatChannelData) {
+        if (problem) {
+            // Said below; no file was made.
+        } else if (!file || !block || !block.floatChannelData) {
             problem = [NSString stringWithFormat:@"cannot write %@: %@", path, error.localizedDescription];
         } else {
             gClipAt = 0;

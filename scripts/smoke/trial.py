@@ -219,6 +219,10 @@ class KeptSettings:
         except OSError:
             return False
 
+    def differing(self):
+        """The names of the files that are no longer as they were."""
+        return [str(path) for path, before in self.before.items() if self.read(path) not in (False, before)]
+
     def restore(self):
         """Puts each file back: (the names of those that had changed, what
         could not be put back). One that fails does not keep the rest from
@@ -628,7 +632,7 @@ class OwnHost:
     still = 1.0
     out_of_sight = 10
 
-    def __init__(self, tool, results, folder, prefix, *, out_of_process=False, seconds=420):
+    def __init__(self, tool, results, folder, prefix, *, out_of_process=False, seconds=420, environment=None):
         self.results, self.folder, self.prefix = results, folder, prefix
         self.output = folder / f'{prefix}-output.txt'
         self.number = 0
@@ -641,7 +645,16 @@ class OwnHost:
             stdin=subprocess.PIPE,
             stdout=self.log,
             stderr=self.errors,
+            env={**os.environ, **environment} if environment else None,
         )
+
+    def said_last(self, lines=6):
+        """The end of what the system and the host wrote as errors, for a finding's detail."""
+        try:
+            text = (self.folder / f'{self.prefix}-errors.txt').read_bytes().decode('utf-8', 'replace')
+        except OSError:
+            return ''
+        return ' / '.join(line.strip() for line in text.splitlines()[-lines:] if line.strip())
 
     def text(self, start=0):
         return self.output.read_bytes()[start:].decode('utf-8', 'replace')
@@ -697,14 +710,19 @@ class OwnHost:
             time.sleep(0.05)
         raise StoppedError(f'the host gave no answer to "{command}" within {self.patience} s')
 
-    def act(self, key, command, *arguments):
+    def act(self, key, command, *arguments, wants=None):
+        """Has the host do a command: a finding that passes when the host
+        did it and, with `wants`, when its answer also holds that text."""
         try:
             lines = self.call(command, *arguments)
         except OutOfSightError:
             raise
         except RefusedError as error:
             return self.results.add(f'{self.prefix}.{key}', 'fail', str(error))
-        return self.results.add(f'{self.prefix}.{key}', 'pass', ' '.join(lines) or 'done')
+        said = ' '.join(lines) or 'done'
+        if wants is not None and wants not in said:
+            return self.results.add(f'{self.prefix}.{key}', 'fail', f'{said} (expected: {wants})')
+        return self.results.add(f'{self.prefix}.{key}', 'pass', said)
 
     def value(self, label):
         try:
