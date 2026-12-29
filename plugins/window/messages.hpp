@@ -25,10 +25,10 @@
 #include <vector>
 
 namespace convolver::window {
-inline constexpr std::uint32_t protocol_version = 8;
+inline constexpr std::uint32_t protocol_version = 11;
 // The longest payload: well under what a socket's default buffer holds, so
 // a packet this long can always be queued for a peer that is reading.
-inline constexpr std::size_t most_payload = 112 * 1024;
+inline constexpr std::size_t most_payload = 120 * 1024;
 
 enum class Kind : std::uint32_t {
     // Both ways, first. Payload: protocol_version (number()).
@@ -114,7 +114,10 @@ inline constexpr std::size_t most_short = 128;
 inline constexpr std::size_t most_entries = 32;
 // And for an `act`, and for the filter menu.
 inline constexpr std::size_t most_act = 32;
-inline constexpr std::size_t most_items = 12;
+// The menu's commands: Replace, Add, Compare With No Filter and each filter
+// held but the two compared, then what the two can be told (four), Clear
+// Matching and Put Back. The test in vst3.editor holds as many as there can be.
+inline constexpr std::size_t most_items = 16;
 // What stands before a problem's fix and its cause, as the window shows
 // them and as a screen reader is given them.
 inline constexpr const char* fix_label = "Fix: ";

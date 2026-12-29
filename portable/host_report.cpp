@@ -973,12 +973,14 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
         const auto gone = std::ranges::find(slots, last->removed, &HostSlot::letter);
         if (gone != slots.end()) {
             to.put_back = slot_title(*gone);
-            if (const auto before = last->bank->before) {
-                const auto now =
-                    last->bank->playing == *before ? *last->bank->partner : last->bank->playing;
-                const auto names = version_names(last->sources[*before % max_bank_slots].changed,
-                                                 last->sources[now % max_bank_slots].changed);
-                to.put_back = gone->letter == *before ? names.before : names.now;
+            // The host may have chosen another filter meanwhile, so neither of
+            // the versions need be one of the two compared.
+            if (last->bank->is_version(gone->letter)) {
+                const auto before = *last->bank->before;
+                const auto names =
+                    version_names(last->sources[before % max_bank_slots].changed,
+                                  last->sources[last->bank->now % max_bank_slots].changed);
+                to.put_back = gone->letter == before ? names.before : names.now;
             }
         }
     }

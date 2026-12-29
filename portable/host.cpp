@@ -1239,8 +1239,8 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
     // A preset saved from what a comparison left holds a bank of one, which
     // comes into a pair, or again into its slot, as its filter.
     const bool chosen = request.kind == HostRequestKind::chosen_file;
-    const bool joins =
-        request.beside || begins || (partner_ && !ends) || (request.reloaded && in_a_bank());
+    const bool pair = (partner_ && !(ends && others_.empty())) || request.beside || begins;
+    const bool joins = pair || (request.reloaded && in_a_bank());
     // `state` holds it until its slot is in the bank this returns.
     const auto left =
         chosen && joins && state.bank && state.bank->slots.size() == 1 ? state.bank : nullptr;
@@ -1257,7 +1257,6 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
         s.offset_db = 0;                        // In its Gain already.
     else if (state.settings && !request.beside) // The offset goes with its Gain.
         s.offset_db = alone ? alone->offset_db : 0;
-    const bool pair = (partner_ && !(ends && others_.empty())) || request.beside || begins;
     s.letter = ends ? *comparison_.before
                : begins || (request.beside && !keeps)
                    ? *first_free_slot(this->bank()->slots) // load() refuses a ninth.
@@ -1282,6 +1281,8 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
         // so: this file brings its own.
         if (std::exchange(s.preset_name, false))
             s.name.clear();
+        if (request.reloaded) // The mark of either version is both's.
+            s.reference = slot(*comparison_.before)->reference || slot(comparison_.now)->reference;
         if (alone) {
             if (s.name.empty())
                 s.name = alone->name;

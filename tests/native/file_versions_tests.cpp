@@ -60,11 +60,8 @@ HostChange reload(Window& w, HostState s, std::int64_t changed) {
     return w.load(std::move(s), r);
 }
 std::uint32_t letter_of(Window& w, bool before) {
-    const auto kept = *w.filter().comparison().before;
-    if (before)
-        return kept;
-    const auto playing = w.filter().slot().letter;
-    return playing == kept ? w.filter().partner()->letter : playing;
+    const auto& held = w.filter().comparison();
+    return before ? *held.before : held.now;
 }
 void play(Window& w, bool before) {
     if (const auto letter = letter_of(w, before); letter != w.filter().slot().letter)
@@ -719,39 +716,99 @@ void another_file_ends_it() {
     }
 }
 
-// ROBUST-68 with others held: a preset that brings settings, read again, takes the
-// slot of the two versions with its own offset and name, and the rest stay.
+// ROBUST-68 with others held: a preset that brings settings takes the slot of the
+// two versions with its own offset and name, whether it is their file read again
+// or another one chosen, and the rest stay.
 void a_preset_over_versions_in_a_bank() {
     for (const std::string name : {"", "Room"})
         for (const bool before : {false, true})
-            for (const bool alone_in_a_slot : {false, true}) {
-                const std::string what = std::string(alone_in_a_slot ? "a slot" : "a filter") +
-                                         " over " + (before ? "before" : "now") + " named \"" +
-                                         name + "\"";
-                const auto w = among(.0625f, name);
-                play(*w, before);
+            for (const bool alone_in_a_slot : {false, true})
+                for (const bool again : {false, true}) {
+                    const std::string what = std::string(alone_in_a_slot ? "a slot" : "a filter") +
+                                             (again ? " read again" : " chosen") + " over " +
+                                             (before ? "before" : "now") + " named \"" + name +
+                                             "\"";
+                    const auto w = among(.0625f, name);
+                    play(*w, before);
+                    w->settled();
+                    auto s = state(level(.75f));
+                    if (alone_in_a_slot) {
+                        auto kept = pairs::slot(A, level(.75f));
+                        kept.offset_db = -6;
+                        kept.name = "Night";
+                        s = state(pairs::alone(std::move(kept)));
+                    }
+                    s.settings = with_gain(0);
+                    if (again)
+                        follow(*w, std::move(s), noon + 120, revised);
+                    else
+                        choose(*w, std::move(s), noon + 120, "/music/other.vstpreset");
+                    const auto bank = w->bank();
+                    const auto held = in(bank, B);
+                    require(letters(bank) == std::vector<std::uint32_t>{A, B, C} && !bank.before &&
+                                bank.playing == B && same_configuration(*held.filter, level(.75f)),
+                            what + ": what is held");
+                    require(held.offset_db == (alone_in_a_slot ? -6 : 0) && !held.preset_name &&
+                                held.name == (alone_in_a_slot ? "Night" : ""),
+                            what + ": its offset and name, \"" + held.name + "\"");
+                    saved_bank(*w, w->settled(), what);
+                    w->does(Do::match_levels, 0, false);
+                    is(w->settled(), alone_in_a_slot ? .75 * std::pow(10, -.3) : .75, what);
+                }
+    // A mark on either version, whichever plays, stays with the file.
+    for (const bool marked : {false, true})
+        for (const bool plays : {false, true})
+            for (const bool again : {false, true}) {
+                const auto w = among();
+                play(*w, marked);
+                w->settled();
+                for (const auto slot : {A, B}) { // Marked beside A: the two alone take no mark.
+                    w->core.host_slot(w->playing(), slot);
+                    w->settled();
+                    const HostInstance::Locked lock(w->core);
+                }
+                w->does(Do::reference, letter_of(*w, marked), true);
+                w->does(Do::compare, letter_of(*w, !marked));
+                require(w->filter().versions(), "the two compared again");
+                play(*w, plays);
                 w->settled();
                 auto s = state(level(.75f));
-                if (alone_in_a_slot) {
-                    auto kept = pairs::slot(A, level(.75f));
-                    kept.offset_db = -6;
-                    kept.name = "Night";
-                    s = state(pairs::alone(std::move(kept)));
-                }
                 s.settings = with_gain(0);
-                follow(*w, std::move(s), noon + 120, revised);
-                const auto bank = w->bank();
-                const auto held = in(bank, B);
-                require(letters(bank) == std::vector<std::uint32_t>{A, B, C} && !bank.before &&
-                            bank.playing == B && same_configuration(*held.filter, level(.75f)),
-                        what + ": what is held");
-                require(held.offset_db == (alone_in_a_slot ? -6 : 0) && !held.preset_name &&
-                            held.name == (alone_in_a_slot ? "Night" : ""),
-                        what + ": its offset and name, \"" + held.name + "\"");
-                saved_bank(*w, w->settled(), what);
-                w->does(Do::match_levels, 0, false);
-                is(w->settled(), alone_in_a_slot ? .75 * std::pow(10, -.3) : .75, what);
+                if (again)
+                    follow(*w, std::move(s), noon + 120, revised);
+                else
+                    choose(*w, std::move(s), noon + 120, "/music/other.vstpreset");
+                require(in(w->bank(), B).reference == again,
+                        std::string("the mark on ") + (marked ? "before" : "now") + " while " +
+                            (plays ? "before" : "now") + " plays, " +
+                            (again ? "read again" : "another chosen"));
             }
+}
+
+// The host chose another filter while two versions are held: what is removed then
+// is named for what it is.
+void removed_after_the_host_switched() {
+    for (const bool before : {false, true})
+        for (const bool version : {false, true}) {
+            const std::string what = std::string(version ? before ? "before" : "now" : "A") +
+                                     " removed, the slot at " + (before ? "before" : "now");
+            const auto w = among();
+            play(*w, before);
+            w->settled();
+            w->core.host_slot(w->playing(), A);
+            w->settled();
+            {
+                const HostInstance::Locked lock(w->core);
+            }
+            const auto c = w->compared();
+            const auto& side = c.sides[(c.sides[0].slot == A) == version ? 1 : 0];
+            w->does(Do::remove, static_cast<std::uint32_t>(side.letter));
+            const auto named = w->compared().put_back;
+            require(named == side.title && named.starts_with(!version ? "a.cfg"
+                                                             : before ? "Before ("
+                                                                      : "Now ("),
+                    what + ": Put Back " + named + ", not " + side.title);
+        }
 }
 
 void refused_edits() {
@@ -968,6 +1025,7 @@ int main(int argc, char** argv) {
             {"reload_compares_again", reload_compares_again},
             {"another_file_ends_it", another_file_ends_it},
             {"a_preset_over_versions_in_a_bank", a_preset_over_versions_in_a_bank},
+            {"removed_after_the_host_switched", removed_after_the_host_switched},
             {"refused_edits", refused_edits},
             {"restored", restored},
             {"restored_outputs", restored_outputs},

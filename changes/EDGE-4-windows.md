@@ -22,7 +22,7 @@
 - EDGE-4: `ComparisonEdit::Kind::compare` puts another held filter beside the one
   that plays, and `HostFilter::plays_second()` keeps each filter on its side. In
   a bank two versions of a file have one letter for the window and the host
-  (`shown_number()`). The report's encoding is 16. See
+  (`shown_number()`). The report's encoding is 17. See
   [comparing from the window](../docs/develop/plugin-contract.md#comparing-from-the-window).
 - Tests (EDGE-4): cases of three to eight filters in `native.comparison_edit`,
   `native.comparison_view` and `native.file_versions`,

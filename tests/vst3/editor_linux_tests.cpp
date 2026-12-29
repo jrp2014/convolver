@@ -3296,6 +3296,38 @@ void compared_among() {
     shut(view, host);
 }
 
+// The menu of as many filters as can be held has every command, and so has that
+// of one fewer, with the one removed to put back.
+void compared_eight() {
+    const Files files;
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    require(plug.c.load_file(files.good.string()), "the first filter");
+    for (int i = 1; i < 8; ++i)
+        require(plug.c.load_file(files.good.string(), convolver::FileLoad::beside), "one more");
+    Scripted script("hello\nshown\nexpect summary\ncompared Play H\nnote eight\ngate chosen\n"
+                    "act item 12\ncompared Play B\nnote removed\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("noted eight", 1, turn);
+    const auto has = [](const std::string& menu, const char* item) {
+        return menu.find(item) != std::string::npos;
+    };
+    const auto menu = script.last("menu ");
+    require(std::ranges::count(menu, '|') == 12 && has(menu, "|Compare With G · ") &&
+                has(menu, "|Remove A · ") && has(menu, "|Remove H · "),
+            "the menu of eight: " + menu);
+    script.open("chosen");
+    script.wait_for("noted removed", 1, turn);
+    const auto seven = script.last("menu ");
+    require(std::ranges::count(seven, '|') == 12 && has(seven, "|Remove B · ") &&
+                has(seven, "|Put Back "),
+            "the menu of seven: " + seven);
+    require(plug.c.report()->comparison.others.size() == 5, "H is still held");
+    shut(view, host);
+}
+
 // A filter removed leaves the other as loud as it was compared, which sets
 // Gain: the note beside Gain mode says so, and what it was.
 void compared_ends() {
@@ -3665,6 +3697,7 @@ const std::map<std::string, void (*)()> cases{
     {"compared", compared},
     {"compared-asks", compared_asks},
     {"compared-among", compared_among},
+    {"compared-eight", compared_eight},
     {"compared-ends", compared_ends},
     {"compared-manual", compared_manual},
     {"edit-ends-with-program", [] { edit_ends(0); }},
