@@ -146,6 +146,57 @@ void delay_found() {
             std::round(32768. * static_cast<double>(v) + dither(random) + dither(random)) / 32768.);
     require(written != long_one, "the dither changed nothing");
     found(straight({written, long_one}), Kind::shared, 1000, "a linear-phase 16-bit file");
+    // Quiet taps far behind it, or before it, within what may not mirror.
+    for (const std::size_t taps : {std::size_t{4095}, std::size_t{4096}}) {
+        for (const bool smooth : {false, true})
+            for (const bool behind : {true, false}) {
+                Taps one(taps);
+                for (std::size_t t = 0; t < taps; ++t) {
+                    const double x = (static_cast<double>(t) - static_cast<double>(taps - 1) / 2) /
+                                     (smooth ? 200 : 2);
+                    one[t] = static_cast<float>(std::exp(-x * x / 2));
+                }
+                double energy = 0;
+                for (const double v : one)
+                    energy += v * v;
+                Taps quiet(150000, static_cast<float>(std::sqrt(energy * 4e-5 / 150000)));
+                std::size_t middle = (taps - 1) / 2;
+                if (behind) {
+                    one.insert(one.end(), quiet.begin(), quiet.end());
+                } else {
+                    quiet.resize(60000);
+                    one.insert(one.begin(), quiet.begin(), quiet.end());
+                    middle += quiet.size();
+                }
+                found(straight({one, one}), Kind::shared, middle,
+                      "a linear-phase filter with a quiet tail");
+            }
+    }
+    // Two equal peaks: neither is the middle, and most of the energy is far from it.
+    Taps twins(3001);
+    twins[500] = twins[2500] = 1;
+    twins[1500] = .01f;
+    twins[2900] = .009f;
+    found(straight({twins}), Kind::shared, 1500, "two peaks about a middle");
+    twins[2900] = .05f;
+    found(straight({twins}), Kind::uneven, 0, "a tail too loud to leave out");
+    // Low-pass filters written as 16-bit samples: a sample more or less hardly
+    // changes how they mirror.
+    for (unsigned seed = 1; seed < 9; ++seed) {
+        Taps low(4001);
+        for (std::size_t t = 0; t < low.size(); ++t) {
+            const double x = (static_cast<double>(t) - 2000) / 300;
+            low[t] = static_cast<float>(.02 * std::exp(-x * x / 2));
+        }
+        std::mt19937 noise(seed);
+        std::vector<Taps> two{low, low};
+        for (auto& one : two)
+            for (auto& v : one)
+                v = static_cast<float>(
+                    std::round(32768. * static_cast<double>(v) + dither(noise) + dither(noise)) /
+                    32768.);
+        found(straight(two), Kind::shared, 2000, "a low-pass filter in a 16-bit file");
+    }
     found(straight({reverb(4000, 1), reverb(4000, 2)}), Kind::uneven, 0, "a reverb");
     found(straight({long_one, reverb(4000, 2)}), Kind::uneven, 0, "a reverb on one side");
     require(of(straight({{0.f}, {0.f}})).kind == Kind::silent, "silence");
@@ -669,6 +720,42 @@ void pair_reports_a_shared_delay() {
     i.core.stop(true);
 }
 
+// While No filter plays beside it, the window goes on saying what is reported.
+void no_filter_beside_reports_a_delay() {
+    Instance i;
+    const HostInstance::Locked locked(i.core);
+    i.settings.match_loudness = true;
+    require(i.report(true), "turned on");
+    i.load(holding(500), HostRequestKind::chosen_file);
+    require(i.edit({.kind = ComparisonEdit::Kind::no_filter}).refused.empty(), "No filter beside");
+    HostReportFacts facts;
+    facts.host = stereo;
+    facts.running = true;
+    for (const bool matched : {false, true}) {
+        require(i.edit({.kind = ComparisonEdit::Kind::match_timing, .on = matched}).refused.empty(),
+                "Match timing");
+        bool heard = false;
+        for (const std::uint32_t letter : {0U, 1U}) {
+            (void)i.edit({.kind = ComparisonEdit::Kind::play, .letter = letter});
+            facts.settings = i.settings;
+            const auto report = host_report(i.core.filter, facts);
+            const auto& r = report.reverb;
+            require(i.delay() == (matched ? 500U : 0U), "the delay reported");
+            require(r.delay_ms.has_value() == matched && r.delay_note.empty() == matched &&
+                        (!matched || std::abs(*r.delay_ms - 500 / 48.) < 1e-9) &&
+                        (matched || has(r.delay_note, "do not all have the same one")),
+                    "what the window says of it: " + r.delay_note);
+            if (i.core.filter.slot().kind == HostSlotHead::Kind::no_filter) {
+                heard = true;
+                require(has(r.match, "nothing to match") && report.gain_note.empty(),
+                        "what the window says of the level: " + report.gain_note);
+            }
+        }
+        require(heard, "No filter never played");
+    }
+    i.core.stop(true);
+}
+
 // A silent file plays nothing that could be late, on either side.
 void silence_beside_reports_a_delay() {
     HostState nothing;
@@ -894,6 +981,7 @@ int main(int argc, char** argv) {
          {"replaced_in_place", replaced_in_place},
          {"instance_restarts_for_a_delay", instance_restarts_for_a_delay},
          {"pair_reports_a_shared_delay", pair_reports_a_shared_delay},
+         {"no_filter_beside_reports_a_delay", no_filter_beside_reports_a_delay},
          {"silence_beside_reports_a_delay", silence_beside_reports_a_delay},
          {"bank_reports_a_shared_delay", bank_reports_a_shared_delay},
          {"said_in_words", said_in_words},

@@ -197,6 +197,10 @@ The **version 7 filter record** is the earlier one with two changes:
   the figure for the filter as stored: one below the range is written as
   silent and one above it as not measured, and a slot's own offset is
   limited to its own range, so no filter that plays is impossible to save.
+  A saved figure serves beside other saved ones, so a project sounds as it was
+  saved. Beside a filter measured now it is measured again
+  (`HostFilter::compare()`): up to 1.6 the figure was summed another way, up to
+  2 dB apart for a tone at the edge of the band.
 - **Each impulse** is its tap count, one word for its encoding, and its
   samples: 0 for 32-bit floats as today, 1 for 16-bit and 2 for 24-bit
   integers, which stand for their value over 2^15 and 2^23. The integers are

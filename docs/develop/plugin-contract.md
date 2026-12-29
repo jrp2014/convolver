@@ -1161,7 +1161,8 @@ play unfiltered sound** is on (`no_width_reason()`). It ramps as Gain does.
 frequency: each response, with its channels' delays, mirrors about its middle,
 and all the middles come at the same time. What does not mirror may hold −40 dB
 of a route's energy, which a dithered 16-bit file meets and a minimum-phase
-filter does not by far. Half a sample is left out, and a delay beyond 2 seconds
+filter does not by far. The middle is the one about which the response mirrors
+best, wherever in it such quiet taps are. Half a sample is left out, and a delay beyond 2 seconds
 is not reported. Where several filters are held, to compare or for the host to
 choose among, all that suit the host must have the same delay once **Match
 timing** has delayed them (`HostFilter::delay()`), as switching among them gives
@@ -1178,8 +1179,10 @@ nor why Width does nothing or there is no delay.
 What the window's box does to Gain is worked out from every filter held
 (`match_gain()`), as choosing Manual is: cleared, all are heard as before, or in
 a blind comparison without Match levels neither gets louder. Ticked during a
-blind comparison it leaves Gain alone, as setting it to 0 dB depends on the
-filter.
+blind comparison, or while a filter it does not match plays beside one it does,
+it only lowers a Manual Gain above 0 dB to 0 dB (`MatchGain::lowers`): so no
+filter gets up to 24 dB louder than its input, and the change is the same
+whichever plays.
 
 While it is on, `HostProcessor` delays the dry signal by that much beside the
 Latency, for Mix and Bypass, and an adapter tells its host

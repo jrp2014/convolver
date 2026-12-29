@@ -147,7 +147,10 @@ exactly at it. The match turns a file up by at most 24 dB.
 In Convolver's window:
 
 - Ticking it sets Gain mode to Manual and Gain to 0 dB, so the file plays as
-  loud as the sound going in. A note says what they were.
+  loud as the sound going in. A note says what they were. A filter it does not
+  match, such as a `.cfg`, keeps its Gain and Gain mode. Only a Manual Gain
+  above 0 dB becomes 0 dB while a file it does match is held beside that one,
+  or during a blind test, so that neither becomes that much louder.
 - Clearing it keeps the level you were hearing: the amount moves into Gain.
   During a [blind test](compare-two-filters.md#3-choose-without-knowing-which-is-which)
   with Match levels off, Gain moves so that neither filter gets louder.

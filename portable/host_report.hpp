@@ -161,8 +161,7 @@ struct HostComparison {
 // EDGE-14, EDGE-26 and EDGE-13: what the window says beside Match loudness,
 // Width and Report filter's delay (reverb_notes()).
 struct HostReverb {
-    // What Match loudness adds to the filter that plays, on or off; 0 before
-    // one is chosen, and none for a filter it does not match.
+    // What the box does to Gain, ticked or cleared (match_gain()).
     MatchGain match_gain;
     // What it adds now, and Width as it plays (1 is 100%); none while they
     // change nothing. For Response.

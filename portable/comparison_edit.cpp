@@ -563,15 +563,19 @@ MatchGain match_gain(const HostFilter& filter, const HostSettings& now,
     MatchGain match;
     if (!filter.filter())
         return {.sets = true}; // For the reverb loaded next.
-    // Which of the two is matched is not for a blind comparison to tell.
-    match.sets = !filter.blind() && filter.slot().kind != HostSlotHead::Kind::no_filter &&
-                 filter.gains().level_db.has_value();
     auto ticked = now;
     ticked.match_loudness = true;
     ticked.gain_mode = GainMode::set;
+    const auto levels = filter.levels(ticked, inputs);
+    // Which of the two is matched is not for a blind comparison to tell.
+    match.sets = !filter.blind() && filter.slot().kind != HostSlotHead::Kind::no_filter &&
+                 filter.gains().level_db.has_value();
+    match.lowers = !match.sets && std::ranges::any_of(levels, [](const HostSideLevel& level) {
+        return level.loudness_match_db != 0;
+    });
     if (const auto gain = takeover_db(filter, ticked, inputs, false))
         match.keeps_db = *gain - now.gain_db;
-    match.same_level = !filter.blind() || heard_alike(filter, filter.levels(ticked, inputs));
+    match.same_level = !filter.blind() || heard_alike(filter, levels);
     return match;
 }
 } // namespace convolver

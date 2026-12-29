@@ -3,7 +3,7 @@
 
 ## Added
 
-- **Match loudness** plays a reverb as loud as the sound going in, whatever
+- **Match loudness** (EDGE-14) plays a reverb as loud as the sound going in, whatever
   level its file was made at, with Gain on top. It acts on sound files used
   directly; a `.cfg` plays as it was designed. A project or preset saved with
   it, or with Width or Report filter delay, does not open in the VST3 plug-in

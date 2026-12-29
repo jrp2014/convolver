@@ -54,6 +54,8 @@ HostSettings with_match_loudness(HostSettings s, const MatchGain& match, bool on
     if (on && match.sets) {
         s.gain_mode = GainMode::set;
         s.gain_db = 0;
+    } else if (on && match.lowers && s.gain_mode == GainMode::set) {
+        s.gain_db = std::min(s.gain_db, 0.);
     } else if (!on && s.gain_mode == GainMode::set) {
         s.gain_db = std::clamp(s.gain_db + match.keeps_db, min_gain_db, max_gain_db);
     }

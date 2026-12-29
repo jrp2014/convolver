@@ -1057,11 +1057,12 @@ HostStateHeader decode_host_state_header(std::span<const std::byte> start, std::
 namespace {
 HostLoudness read_loudness(Reader& r) {
     const auto state = r.word();
-    const HostLoudness l{static_cast<HostLoudness::State>(std::min(state, 3U)), r.number()};
+    HostLoudness l{static_cast<HostLoudness::State>(std::min(state, 3U)), r.number()};
     // Zero, and not negative zero, unless it was measured.
     if (state > 2 || (state == 1 ? !(l.db >= min_loudness_db && l.db <= max_loudness_db)
                                  : std::bit_cast<std::uint64_t>(l.db) != 0))
         throw std::invalid_argument(damaged_bank);
+    l.saved = true;
     return l;
 }
 // An impulse as version 7 stores it: its length, its packing, its samples.

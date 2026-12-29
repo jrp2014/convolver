@@ -32,6 +32,9 @@ struct MatchGain {
     // Manual and Gain 0 dB. False for a filter it does not match, such as a
     // crossover that Auto turns down, which keeps its gain.
     bool sets = false;
+    // Ticked, a Manual Gain above 0 dB becomes 0 dB: another filter held, or one
+    // of a blind comparison, is matched, and must not play that much louder.
+    bool lowers = false;
     // Cleared in Manual, this goes into Gain, within its range.
     double keeps_db = 0;
     // The level heard then stays. False for two filters of a blind comparison

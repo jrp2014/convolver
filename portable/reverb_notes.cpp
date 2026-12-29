@@ -148,6 +148,13 @@ HostReverb reverb_notes(const HostSettings& s, const HostFilter& filter,
         return r;
     }
     r.match_gain = match;
+    // Of every filter held, so also while No filter plays, delayed to match.
+    if (c && s.report_filter_delay && !(filter.list() && !host)) {
+        const auto delay = filter.delay();
+        r.delay_note = delay_note(delay);
+        if (r.delay_note.empty())
+            r.delay_ms = delay_told_ms(delay, filter, host);
+    }
     if (c && filter.slot().kind == HostSlotHead::Kind::no_filter) {
         r.match = "No filter plays your sound as it is, so there is nothing to match.";
         r.width_note = "No filter plays your sound as it is, so Width has no effect now.";
@@ -174,12 +181,6 @@ HostReverb reverb_notes(const HostSettings& s, const HostFilter& filter,
     r.width_note = width_note(filter, *c, host);
     if (r.width_note.empty() && s.width != 1)
         r.width = s.width;
-    if (s.report_filter_delay) {
-        const auto delay = filter.delay();
-        r.delay_note = delay_note(delay);
-        if (r.delay_note.empty())
-            r.delay_ms = delay_told_ms(delay, filter, host);
-    }
     return r;
 }
 

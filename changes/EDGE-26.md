@@ -3,14 +3,14 @@
 
 ## Added
 
-- **Width** makes a stereo reverb narrower, down to mono at 0%, or wider, up to
+- **Width** (EDGE-26) makes a stereo reverb narrower, down to mono at 0%, or wider, up to
   200%, without touching the dry sound. It acts on filters with two inputs and
   two outputs whose outputs are each fed by their own input, and can be
   automated.
 
 ## Fixed
 
-- In the Linux window, a number selected in the box of **Gain** or **Mix** to
+- In the Linux window (EDGE-26), a number selected in the box of **Gain** or **Mix** to
   type over stays selected when the host changes a setting at that moment.
   What was typed could be added to the old number.
 

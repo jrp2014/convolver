@@ -1406,11 +1406,22 @@ void HostFilter::measure_lags(std::span<HeldFilter* const> which, std::span<Held
 
 void HostFilter::compare(std::span<HeldFilter* const> all, HostBankHead& head,
                          const HostLayout& host, bool one_suits) {
+    // Figures a state gave serve among themselves, so that a project sounds as
+    // it was saved. Beside a filter measured now, each is measured again:
+    // Convolver up to 1.6 summed another way, up to 2 dB apart for a tone at the
+    // edge of the band.
+    const auto known = [](const HeldFilter& held) -> const HostLoudness& {
+        return held.loudness[held.entry];
+    };
+    const bool as_saved = std::ranges::all_of(all, [&](const HeldFilter* held) {
+        return held->none() ||
+               (known(*held).saved && known(*held).state != HostLoudness::State::not_measured);
+    });
     for (auto* held : all) {
         if (held->none())
             continue;
         auto& loudness = held->loudness[held->entry];
-        if (loudness.state != HostLoudness::State::not_measured)
+        if (as_saved || (!loudness.saved && loudness.state != HostLoudness::State::not_measured))
             continue;
         // A filter as true stereo is as loud as it is as read.
         const auto& c = *held->chosen.filter;

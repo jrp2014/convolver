@@ -211,7 +211,12 @@ struct HostLoudness {
     enum class State : std::uint8_t { not_measured, measured, silent };
     State state = State::not_measured;
     double db = 0; // Only when measured.
-    bool operator==(const HostLoudness&) const = default;
+    // Read from a state, whose Convolver may have measured a little differently:
+    // never compared with one measured here (HostFilter::compare()).
+    bool saved = false;
+    bool operator==(const HostLoudness& other) const noexcept {
+        return state == other.state && db == other.db;
+    }
 };
 // What a state says about a slot before any filter's samples.
 struct HostSlotHead {

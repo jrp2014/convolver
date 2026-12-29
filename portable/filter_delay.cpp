@@ -4,7 +4,6 @@
 #include "convolver/host.hpp"
 #include "routed_kernels.hpp"
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstddef>
 #include <optional>
@@ -16,35 +15,79 @@ namespace {
 // be, against the whole, in energy: -40 dB. A 16-bit file with dither is at
 // about -43 dB, a minimum-phase filter at -18 dB or more.
 constexpr double largest_uneven_share = 1e-4;
-// The middle of `n` taps in half samples, if they mirror about it: tap i is
-// near tap middle - i, one past either end counting as zero. `energy` is their
-// sum of squares, `centroid` the taps' middle by energy, and `loudest` the
-// largest one, near one of which the middle is.
+// Pairs of taps middle_of() compares for one route: under 0.1 s.
+constexpr std::ptrdiff_t most_work = std::ptrdiff_t{1} << 26;
+// The middle of taps in half samples, if they mirror about it: tap i is near
+// tap middle - i, one past either end counting as zero. Of several such, as a
+// low-pass has, the one about which they mirror best. before[i] is the energy
+// of the taps before i, and before[n] that of all n.
 template <class Tap>
-std::optional<std::ptrdiff_t> middle_of(std::size_t n, const Tap& tap, double energy,
-                                        double centroid, std::size_t loudest) {
-    const auto near = static_cast<std::ptrdiff_t>(std::llround(2 * centroid));
-    const std::array candidates{near, near - 1, near + 1, static_cast<std::ptrdiff_t>(2 * loudest)};
-    const auto size = static_cast<std::ptrdiff_t>(n);
-    // Each pair counts twice below, and so does the energy of an odd part of
-    // half the difference: four times in all.
-    const double most = 4 * largest_uneven_share * energy;
-    for (const auto middle : candidates) {
-        double uneven = 0;
-        for (std::ptrdiff_t i = 0; i < size && uneven <= most; ++i) {
-            const auto mirror = middle - i;
-            const double own = tap(static_cast<std::size_t>(i));
-            if (mirror < 0 || mirror >= size) {
-                uneven += 2 * own * own; // For the empty place too.
-                continue;
-            }
-            const double difference = own - tap(static_cast<std::size_t>(mirror));
-            uneven += difference * difference;
-        }
-        if (uneven <= most)
-            return middle;
+std::optional<std::ptrdiff_t> middle_of(const Tap& tap, const std::vector<double>& before) {
+    const auto size = static_cast<std::ptrdiff_t>(before.size()) - 1;
+    const double energy = before.back();
+    // Where the middle can be. A response is an even part and an odd part with
+    // at most largest_uneven_share of the energy, so the roots of the energies
+    // up to tap t and from tap middle - t on, its mirror, differ by at most
+    // twice the root of that share. So a few t leave no middle for most
+    // reverbs and few for a linear phase, wherever quiet taps beside it are.
+    const double apart = 2.01 * std::sqrt(largest_uneven_share);
+    std::ptrdiff_t first = 0, last = 2 * (size - 1);
+    // And where the energies from each such tap on would be equal.
+    std::vector<std::ptrdiff_t> about;
+    const auto narrow = [&](std::ptrdiff_t t) { // -1 for before the first tap.
+        const double root = std::sqrt(before[static_cast<std::size_t>(t + 1)] / energy);
+        const double least = energy * (1 - std::pow(root - apart, 2)),
+                     most = energy * (1 - std::pow(root + apart, 2));
+        if (root > apart)
+            last =
+                std::min(last, t + (std::ranges::upper_bound(before, least) - before.begin()) - 1);
+        if (most > 0)
+            first = std::max(first, t + (std::ranges::lower_bound(before, most) - before.begin()));
+    };
+    constexpr int parts = 16;
+    for (int part = 1; part < parts && first <= last; ++part) {
+        // The tap with which that part of the energy is reached, and the one
+        // before it: a single tap may hold most of it.
+        const auto t = std::max<std::ptrdiff_t>(
+            std::ranges::lower_bound(before, energy * part / parts) - before.begin() - 1, 0);
+        narrow(t);
+        narrow(t - 1);
+        const auto rest = energy - before[static_cast<std::size_t>(t + 1)];
+        about.push_back(t + (std::ranges::lower_bound(before, rest) - before.begin()));
     }
-    return std::nullopt;
+    // Every pair of taps counts twice below, and so does the energy of an odd
+    // part of half the difference: four times in all.
+    double least = 4 * largest_uneven_share * energy;
+    std::optional<std::ptrdiff_t> best;
+    // From the likeliest outwards. That is soonest the best, and the others are
+    // given up at the first taps that differ more; most_work bounds the time
+    // of a long response that hardly changes from one tap to the next.
+    std::ranges::sort(about);
+    const auto from = std::clamp(about[about.size() / 2], first, std::max(first, last));
+    std::ptrdiff_t work = 0;
+    for (std::ptrdiff_t n = 0; n <= 2 * (last - first) + 1 && work < most_work; ++n) {
+        const auto middle = n % 2 != 0 ? from + (n + 1) / 2 : from - n / 2;
+        if (middle < first || middle > last)
+            continue;
+        // Those taps whose mirror is past an end: for the empty place too.
+        const auto low = std::max<std::ptrdiff_t>(middle - size + 1, 0),
+                   high = std::min(middle, size - 1);
+        double uneven = 2 * (before[static_cast<std::size_t>(low)] + energy -
+                             before[static_cast<std::size_t>(high) + 1]);
+        auto i = low;
+        for (; 2 * i < middle && uneven <= least; ++i) {
+            const double difference =
+                static_cast<double>(tap(static_cast<std::size_t>(i))) -
+                static_cast<double>(tap(static_cast<std::size_t>(middle - i)));
+            uneven += 2 * difference * difference;
+        }
+        work += i - low;
+        if (uneven < least || (!best && uneven <= least)) {
+            least = uneven;
+            best = middle;
+        }
+    }
+    return best;
 }
 } // namespace
 
@@ -59,13 +102,16 @@ FilterDelay filter_delay(const Configuration& c) {
     std::vector<double> heard(c.output_channels); // Each output's energy.
     FilterDelay found;
     double loudest = 0;
+    std::vector<double> before;
     detail::visit_kernels(c, [&](std::size_t o, std::size_t i, std::size_t n, const auto& tap) {
-        double energy = 0, moment = 0, largest = 0;
+        double energy = 0, largest = 0;
+        before.assign(1, 0);
+        before.reserve(n + 1);
         std::size_t at = 0;
         for (std::size_t t = 0; t < n; ++t) {
             const double size = std::abs(tap(t)), power = size * size;
             energy += power;
-            moment += power * static_cast<double>(t);
+            before.push_back(energy);
             if (size > largest) {
                 largest = size;
                 at = t;
@@ -81,7 +127,7 @@ FilterDelay filter_delay(const Configuration& c) {
         }
         heard[o] += energy;
         Feed route{o, energy, std::nullopt};
-        if (const auto middle = middle_of(n, tap, energy, moment / energy, at))
+        if (const auto middle = middle_of(tap, before))
             route.middle = 2 * late + static_cast<std::size_t>(*middle);
         routes.push_back(route);
     });

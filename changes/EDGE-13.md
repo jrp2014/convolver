@@ -3,7 +3,7 @@
 
 ## Added
 
-- **Report filter delay** tells the host the delay of a filter that delays
+- **Report filter delay** (EDGE-13) tells the host the delay of a filter that delays
   every frequency alike, such as a linear-phase crossover, beside Latency, so
   that the host can line up other tracks. The dry sound in Mix and Bypass is
   then as late as the filtered sound. For any other filter Convolver says why

@@ -333,10 +333,11 @@ template <class Io, class Comparison> bool comparison_io(Io& io, Comparison& c) 
            io.number(c.rounds);
 }
 template <class Io, class Reverb> bool reverb_io(Io& io, Reverb& r) {
-    return io.flag(r.match_gain.sets) && io.decibel(r.match_gain.keeps_db) &&
-           io.flag(r.match_gain.same_level) && io.decibels(r.adds_db) && io.decibels(r.width) &&
-           io.text(r.match) && io.text(r.match_advice) && io.text(r.match_brief) &&
-           io.text(r.width_note) && io.decibels(r.delay_ms) && io.text(r.delay_note);
+    return io.flag(r.match_gain.sets) && io.flag(r.match_gain.lowers) &&
+           io.decibel(r.match_gain.keeps_db) && io.flag(r.match_gain.same_level) &&
+           io.decibels(r.adds_db) && io.decibels(r.width) && io.text(r.match) &&
+           io.text(r.match_advice) && io.text(r.match_brief) && io.text(r.width_note) &&
+           io.decibels(r.delay_ms) && io.text(r.delay_note);
 }
 // Every field, in one order, for either class. Report is HostReport or
 // const HostReport.

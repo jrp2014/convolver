@@ -6081,7 +6081,8 @@ void Editor::choose_match_loudness(bool on) {
     refresh(); // The gain that plays now; the box shows the old setting until the edit.
     if (const auto chosen = manual_note_.match_loudness(content_.reverb.match_gain, on);
         chosen.gain_db) {
-        edits_.drop_typing(gain_mode_ - 1); // Older than this Gain.
+        if (gain_mode_ != SIZE_MAX && gain_mode_ > 0)
+            edits_.drop_typing(gain_mode_ - 1); // Older than this Gain.
         owner().manual_from_window(*chosen.gain_db, on);
     } else {
         tick(match_loudness_id, on);

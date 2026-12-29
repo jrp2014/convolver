@@ -1409,9 +1409,12 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     r.settings = unchosen ? settings_words(facts.settings, dry, gains)
                           : settings_words(facts.settings, filter, host);
     r.reported_gain_mode = facts.settings.gain_mode;
+    // EDGE-14: No filter plays the input as it is: nothing makes it as loud.
+    const bool as_it_is = filter.slot().kind == HostSlotHead::Kind::no_filter,
+               manual = facts.settings.gain_mode == GainMode::set;
     r.gain_note = facts.turned_down_db && facts.settings.gain_mode == GainMode::estimate
                       ? too_loud_note(*facts.turned_down_db)
-                      : gain_note(facts.settings, filter.gains(), gains != nullptr);
+                      : gain_note(facts.settings, filter.gains(), gains && !(as_it_is && manual));
     r.gain_played = gain_played(facts.settings, filter.gains(), gains != nullptr);
     if (!r.gain_played.empty())
         r.gain_played_db = applied_gain_db(facts.settings, filter.gains());
