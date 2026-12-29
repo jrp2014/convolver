@@ -453,7 +453,8 @@ yet.
   `mac_smoke.sh` itself, unchanged, on a CI run's unsigned Mac packages
   with stand-ins for the tester and for signing, and judges what it
   recorded. The candidates workflow runs it every night that tests
-  `main`, without REAPER, and when started by hand with `rehearse_smoke`
+  `main`, with REAPER installed on the runner as jrp decided, and when
+  started by hand with `rehearse_smoke`
   ([rehearsal on a CI Mac](../../develop/host-testing.md#rehearsal-on-a-ci-mac)).
   A release-notes pull request names the rehearsal that passed on what
   the tag will hold.

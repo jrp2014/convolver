@@ -30,7 +30,7 @@ name: Plug-in distribution candidates
       rehearse_smoke:
         description: >-
           Rehearse the Mac release smoke test on this run's own packages (HOST-31; every night
-          as "window"): "window" installs them and works Convolver's window in the smoke test's
+          as "reaper"): "window" installs them and works Convolver's window in the smoke test's
           own host, "reaper" also installs REAPER for the parts a script plays in it
         type: choice
         options: ['no', window, reaper]
@@ -504,11 +504,13 @@ jobs:
   # or in what it installs, fetches and checks, shows the night it is merged
   # and not in the person's hour on a release
   # (docs/develop/host-testing.md#rehearsal-on-a-ci-mac). In the overnight
-  # full CI it runs without REAPER: the installers, Convolver's window in
-  # the smoke test's own host with its pictures, and the end of the session.
-  # A run started by hand on a branch that changes the smoke test chooses
-  # with rehearse_smoke, and "reaper" adds the parts a script plays in
-  # REAPER. Never on a release tag: jrp's own smoke test follows that run.
+  # full CI it runs with REAPER installed on the runner, as jrp decided on
+  # 29 December 2026: the installers, the renders and what a script
+  # answers in REAPER, Convolver's window in the smoke test's own host with
+  # its pictures, and the end of the session. A run started by hand on a
+  # branch that changes the smoke test chooses with rehearse_smoke:
+  # "reaper" is the night's rehearsal, "window" the same without REAPER.
+  # Never on a release tag: jrp's own smoke test follows that run.
   # Never with sign_macos either, whose Mac packages come from the signing
   # job under other names and are checked by check-signed.
   smoke-rehearsal:
@@ -543,7 +545,7 @@ jobs:
       - name: Take away the permission to control other programs
         run: sudo tccutil reset Accessibility || tccutil reset Accessibility
       - name: REAPER, with settings that ask nothing
-        if: inputs.rehearse_smoke == 'reaper'
+        if: inputs.overnight || inputs.rehearse_smoke == 'reaper'
         run: |
           brew install --cask reaper
           # Sound devices named in REAPER's ordinary settings, so that part D's own run
@@ -570,7 +572,7 @@ jobs:
         timeout-minutes: 45
         env:
           GH_TOKEN: ${{ github.token }}
-          REAPER_FLAG: ${{ inputs.rehearse_smoke == 'reaper' && '--reaper' || '' }}
+          REAPER_FLAG: ${{ (inputs.overnight || inputs.rehearse_smoke == 'reaper') && '--reaper' || '' }}
         run: >-
           python scripts/smoke/rehearsal.py "$RUNNER_TEMP/candidates" "$RUNNER_TEMP/rehearsal"
           ${REAPER_FLAG:+"$REAPER_FLAG"}

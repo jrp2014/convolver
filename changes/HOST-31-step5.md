@@ -19,11 +19,21 @@
   tester and for signing, over the newest published release older than
   the packages, and fails when a check that a runner can
   pass did not. The candidates workflow's new `smoke-rehearsal` job runs it in
-  the overnight full CI, without REAPER, and when the workflow is started
-  by hand with `rehearse_smoke`. A change to the smoke test or its scripts
+  the overnight full CI, with REAPER installed on the runner, and when the
+  workflow is started by hand with `rehearse_smoke`. A change to the smoke test or its scripts
   is rehearsed on its branch before it is marked ready, and a
   release-notes pull request names the rehearsal that passed on what the
   tag will hold. See
   [rehearsal on a CI Mac](../docs/develop/host-testing.md#rehearsal-on-a-ci-mac)
   and the
   [plan](../docs/project/plans/2026-12-28-unattended-smoke-test.md#what-step-5-adds).
+
+## Decisions: Licences and dependencies
+
+- **29 December 2026.** The nightly rehearsal of the Mac release smoke
+  test installs REAPER on its CI Mac and works the parts a script plays
+  in REAPER, with REAPER's unlicensed evaluation copy. jrp chose "REAPER
+  every night" over REAPER only in runs started by hand, no REAPER in CI,
+  and asking Cockos first, after being told that REAPER's licence gives
+  an unlicensed copy to evaluation. See
+  [rehearsal on a CI Mac](../docs/develop/host-testing.md#rehearsal-on-a-ci-mac).

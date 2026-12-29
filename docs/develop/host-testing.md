@@ -760,12 +760,13 @@ To rehearse a branch that changes the smoke test or its scripts, start
 
 | rehearse_smoke | What runs |
 | --- | --- |
-| `window` (also each night) | The installers of parts B, C and H, with their version, architecture and signature checks and `auval` under Rosetta; the window by script (part W) with its findings and pictures; the look list fetched; every question asked and skipped; the restoration and the end of the session |
-| `reaper` | The same with REAPER installed on the runner, so also part D's renders and what a script answers in REAPER in parts B, E and H |
+| `window` | The installers of parts B, C and H, with their version, architecture and signature checks and `auval` under Rosetta; the window by script (part W) with its findings and pictures; the look list fetched; every question asked and skipped; the restoration and the end of the session |
+| `reaper` (also each night) | The same with REAPER installed on the runner, so also part D's renders and what a script answers in REAPER in parts B, E and H |
 
-Whether CI may install REAPER, whose licence gives an unlicensed copy to
-evaluation only, is jrp's to decide; until he has, `reaper` is for a
-change to the scripts that work REAPER, and the night runs `window`.
+The night installs REAPER, as jrp decided on 29 December 2026
+([decisions](../project/decisions.md#licences-and-dependencies)), so each
+night rehearses every part a script works. `window` is the quicker choice
+for a branch that touches nothing REAPER runs.
 
 What stands in for what a runner lacks, each made in the run's own folder:
 
@@ -804,8 +805,9 @@ window in REAPER and GarageBand, GarageBand itself, which a runner lacks,
 the installer's own window, and signed packages.
 
 The rehearsal leans on downloads the project does not serve: Rosetta
-from Apple, which the runner's image lacks, the previous release's
-installer, and the smoke test's scripts and look list from GitHub. One
+from Apple, which the runner's image lacks, REAPER through Homebrew, the
+previous release's installer, and the smoke test's scripts and look list
+from GitHub. One
 that fails is a failed step of the project's, so the night reports it
 like any failure ([overnight full CI](ci.md#overnight-full-ci)); start
 the job again before looking further.
