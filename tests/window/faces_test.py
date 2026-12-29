@@ -754,6 +754,7 @@ def told(program, env, screen, scale):
             """What is drawn along the window's top, where the status is: a colour for each pixel."""
             size = f'{width}x{round(50 * scale)}+0+0'
             taken = run_bytes(['import', '-window', str(parent), '-crop', size, '+repage', '-depth', '8', 'rgb:-'], env)
+            require(taken, "there is no picture of the stand-in's window: it is not on the screen")
             return [tuple(taken[at : at + 3]) for at in range(0, len(taken) - 2, 3)]
 
         # What stands out as a colour, and not as a shade of grey.
@@ -910,6 +911,32 @@ def announce_frames(env):
             x11.XCloseDisplay(display)
     wait_for(lambda: FRAMES_SHOWN in (supported() or []), f'the screen to say {FRAMES_SHOWN}')
     require(set(names) <= set(supported()), 'the rest of what the window manager supports was lost')
+
+
+def window_manager_ready(env):
+    """Waits until the window manager shows a window that asks to be shown.
+
+    Openbox says what it supports before it reads its theme and fonts, and
+    a window that asks in between stays hidden until something else happens
+    on the screen. On a machine that has just started the fonts can take
+    seconds: the window of the test's own in told() was then never shown,
+    and nothing could be seen drawn in it. Each try is a new window, as the
+    next one is what wakes Openbox.
+    """
+    x11, display = xlib(env)
+    root = ctypes.c_ulong(x11.XDefaultRootWindow(display))
+
+    def shows():
+        tried = x11.XCreateSimpleWindow(display, root, 0, 0, 20, 20, 0, ctypes.c_ulong(0), ctypes.c_ulong(0))
+        x11.XMapWindow(display, ctypes.c_ulong(tried))
+        x11.XFlush(display)
+        time.sleep(0.1)
+        return 'IsViewable' in run(['xwininfo', '-id', str(tried)], env).stdout
+
+    try:
+        wait_for(shows, 'the window manager to show a window')
+    finally:
+        x11.XCloseDisplay(display)  # Its windows go with it.
 
 
 def geometry(env, window):
@@ -3241,6 +3268,8 @@ def main():
                 reader = screen_reader(env, scratch)
                 started.append(reader)
             announce_frames(env)
+            if not wayland:  # A Wayland session starts its program when it is ready.
+                window_manager_ready(env)
             os.environ.update(
                 {
                     key: env[key]
