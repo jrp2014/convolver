@@ -26,6 +26,7 @@ struct ComparisonEdit {
         clear_matching, // A filter alone: its own offset goes, into Gain if it can.
         no_filter,      // Compare with No filter.
         put_back,       // HostFilter::put_back()
+        compare,        // `letter` is the one beside the one that plays.
         // A blind comparison (HostFilter::blind()), during which `letter` of a
         // play is 0 for the side called 1 and 1 for the one called 2, and only
         // that and these are taken.
@@ -78,6 +79,15 @@ Advice blind_trouble(const HostFilter& filter);
 ComparisonEdited blind_start(const HostFilter& filter, bool match_levels);
 ComparisonEdited blind_edited(const HostFilter& filter, const ComparisonEdit& edit);
 
+// `bank` without the filter in `removed`, each other as loud as it was: where
+// that one was the quietest, what the others were turned down to meet it
+// becomes part of their own offsets. `levels`: all of them, as `filter` gives them.
+void keep_levels(const HostFilter& filter, HostBank& bank, std::uint32_t removed,
+                 std::span<const HostSideLevel> levels);
+// The slot in `head` of `kept`, the one of two versions of a file that is left:
+// the one both stood for.
+std::uint32_t one_version(HostBankHead& head, std::uint32_t kept) noexcept;
+
 // What Match levels takes off the louder of two filters, into its `match_db`,
 // as HostProcessor's matched() does on the audio thread.
 void match_sides(std::span<HostSideLevel> sides) noexcept;
@@ -114,8 +124,9 @@ std::string slot_label(const HostFilter& filter, std::uint32_t number);
 // Why the slot the host's control asks for does not play (refused_slot()), and
 // what does: "Filter Slot chose E, which is empty; A plays". Empty for none.
 std::string slot_refusal(const HostFilter& filter);
-// What each of the two compared is called ("Now (19:47)", "room.wav"): the one
-// that plays, then the other.
+// What a filter held is called in a comparison ("Now (19:47)", "room.wav"); and
+// the two compared, the one that plays first.
+std::string compared_title(const HostFilter& filter, const HostSlotHead& slot);
 std::array<std::string, 2> compared_titles(const HostFilter& filter);
 // The Gain at which Manual plays every filter as it plays now under `now`, or
 // for filters whose levels are not matched, the one that plays; none when

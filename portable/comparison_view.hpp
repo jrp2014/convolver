@@ -43,6 +43,22 @@ struct BlindButton {
     bool enabled = false;
     bool operator==(const BlindButton&) const = default;
 };
+// Compare with…, under the side that does not play, while three filters or more
+// are held: chooses which of the others is there. It plays nothing.
+struct CompareWith {
+    struct Choice {
+        std::string title; // "C · three.wav"
+        std::string help;
+        bool checked = false; // The one there now.
+        ComparisonEdit edit{};
+        bool operator==(const Choice&) const = default;
+    };
+    bool shown = false;
+    std::string help, spoken;
+    std::vector<Choice> choices; // In letter order; not the one that plays.
+    bool operator==(const CompareWith&) const = default;
+};
+inline constexpr const char* compare_with_title = "Compare with…";
 struct ComparisonContent {
     bool shown = false;                   // Two filters are held; nothing below applies otherwise.
     std::uint64_t filters = 0;            // For what the user does here, ComparisonEdit::filters.
@@ -56,6 +72,7 @@ struct ComparisonContent {
     // plays, and `keep` shows under them.
     bool versions = false;
     std::array<KeepButton, 2> keep;
+    CompareWith compare_with; // Never with `versions` or `blind`.
     // Start Blind Test, beside the question; while `blind`, the row of buttons
     // under the sides is there instead, with Match levels and Match timing
     // gone: what they do is settled until Reveal.
@@ -88,7 +105,8 @@ std::string said_after(const ComparisonEdit&, const Advice& refused, bool versio
                        const std::string& line);
 
 // What the line under it says in place of the filter's description: once a
-// second filter has come, how to use the pair; and why something the user did
+// second filter has come, how to use the pair, and once a third has, how to
+// choose among them; and why something the user did
 // there changed nothing. It goes when the user does something else there, the
 // filters change or the window closes. Two versions of a file say all the while
 // why they are there and, once one is kept, what became of the other. A blind
@@ -98,8 +116,9 @@ class ComparisonNote {
   public:
     // What the window has just read. The first reading never brings a note: a
     // project opened with two filters needs none.
-    // `watching`: Auto-Reload is on.
-    void read(const HostWindowFacts&, bool watching = false);
+    // `watching`: Auto-Reload is on. `choices`: the menu has them, as for
+    // comparison_items().
+    void read(const HostWindowFacts&, bool watching = false, bool choices = false);
     // The user did something in the comparison or its menu: `refused` as the
     // plug-in answered.
     void acted(const Advice& refused);
@@ -108,15 +127,18 @@ class ComparisonNote {
     }
     // For its tooltip and a screen reader: more than fits its line.
     const std::string& whole() const noexcept {
-        return note_.empty() && !whole_.empty() ? whole_ : text();
+        return note_.empty()            ? whole_.empty() ? standing_ : whole_
+               : note_in_whole_.empty() ? note_
+                                        : note_in_whole_;
     }
 
   private:
     std::optional<bool> active_;
     bool compares_versions_ = false;
-    std::string standing_, whole_; // What it says all the while.
-    std::uint64_t filter_ = 0;     // The request the note is about.
-    std::string note_;
+    std::size_t others_ = 0;           // Those not compared.
+    std::string standing_, whole_;     // What it says all the while.
+    std::uint64_t filter_ = 0;         // The request the note is about.
+    std::string note_, note_in_whole_; // The second only with more to say.
 };
 
 // An item of the Choose Filter menu, after the one that chooses a file.
@@ -129,10 +151,12 @@ struct ComparisonItem {
     // clear_question(); or, with none of those, sends `edit`.
     enum class Does : std::uint8_t { edit, choose_file, ask_name, ask_first } does = Does::edit;
     ComparisonEdit edit{};
+    std::string question{}; // name_question(), for ask_name.
     bool operator==(const ComparisonItem&) const = default;
 };
-// None without a filter, but for Put Back.
-std::vector<ComparisonItem> comparison_items(const HostWindowFacts&);
+// None without a filter, but for Put Back. `choices`: CompareWith's too, for a
+// window without that button.
+std::vector<ComparisonItem> comparison_items(const HostWindowFacts&, bool choices = false);
 // What the file dialog for one to compare with is called, and says.
 inline constexpr const char* compare_title = "Compare With Another Filter";
 inline constexpr const char* compare_prompt = "Choose a filter to compare with the one that plays";

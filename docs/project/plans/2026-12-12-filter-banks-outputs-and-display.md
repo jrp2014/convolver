@@ -630,7 +630,12 @@ except in these details:
   version down since, so that it plays as loud as it was saved.
 - With Auto-Reload off, Reload replaces the filter, as before, unless two
   versions are being compared or one was set aside.
-- Versions inside a bank come with step 4.
+- **Inside a bank** (28 December 2026) the two stand in the slot of the file
+  that was saved. Only one file at a time has its version before, and only while
+  a slot is free: with eight held, or where the bank would become too large for
+  the host to switch, the new version takes the place of the old one. While
+  another filter plays, the slot stands for the version that played last. **Compare with…**, No
+  filter and adding a filter wait until one version is kept.
 
 ### What switching sounds like
 
@@ -1196,7 +1201,7 @@ these details:
   nothing. A project saved during a test holds Match levels and Match timing as
   they were before it.
 - The value strings "Blind 1" and "Blind 2" come with host switching (step 4),
-  which brings the parameter they are for. The window on Linux has no blind test
+  which brought the parameter they are for. The window on Linux has no blind test
   yet.
 
 ## The outputs panel
@@ -1793,6 +1798,20 @@ outside review).
   each side shows its slot's offset.
 - **Blind** relabels the pair **1** and **2** and hides the names and the
   plot for the round, as decided.
+
+**Built** for up to eight (EDGE-4, 28 December 2026) in both windows
+([contract](../../develop/plugin-contract.md#comparing-from-the-window)), except
+in these details:
+
+- **Compare with…** stands on the line under the pair's buttons, below the side
+  that does not play, where **Keep Now** and **Keep Before** stand while two
+  versions are compared, so no row is added.
+- The window on Linux has the same choices in the Choose Filter menu
+  ("Compare With C · night.cfg"), not a menu of its own.
+- **Remove** is offered for the two compared, not for the others held: choose one
+  with **Compare with…** first.
+- Adding a filter puts it beside the one that plays; the one it takes over from
+  stays held.
 
 With one filter there is no comparison and no slot letter anywhere in the
 window ([what a bank is](#what-a-bank-is)): the heading is the filter's

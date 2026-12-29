@@ -720,7 +720,7 @@ ResponseSource response_source(const ResponseAnalysis::Answer& answer, const Hos
         const auto& side = compared.sides[i];
         auto& to = side.plays ? s.playing : s.other;
         to.name = compared.versions ? (i ? "Now" : "Before")
-                                    : slot_letter(static_cast<std::uint32_t>(side.letter));
+                                    : slot_letter(static_cast<std::uint32_t>(side.slot));
         to.title = compared.versions ? side.title : to.name + ", " + side.title;
         // Manual's setting as the window's control holds it, as above.
         const bool manual = !side.none && in_manual;

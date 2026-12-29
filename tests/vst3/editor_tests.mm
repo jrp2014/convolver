@@ -3221,7 +3221,171 @@ void file_versions(const std::filesystem::path& picture) {
             "versions: another filter");
     settle();
     require(!row.hidden && row.keepButtons[0].hiddenOrHasHiddenAncestor, says("another filter"));
+
+    // Beside another filter, which waits, the two are of one slot.
+    require(c.load_file(session.one.string()), "versions: the first again");
+    settle();
+    save(16, 7);
+    require(session.held().versions && session.held().others.size() == 1 &&
+                status(1).starts_with("✓ Playing A · Now (") &&
+                button(0).starts_with("Play A · Before (") &&
+                !row.keepButtons[0].hiddenOrHasHiddenAncestor &&
+                row.withButtons[0].hiddenOrHasHiddenAncestor,
+            says("in a bank"));
+    keep("-versions-bank");
+    require([host makeFirstResponder:row.keepButtons[1]], "versions: no focus");
+    [row.keepButtons[1] performClick:nil];
+    settle();
+    require(session.held().active && !session.held().holds_versions &&
+                row.keepButtons[1].hiddenOrHasHiddenAncestor &&
+                status(1) == "✓ Playing A · one.wav" && button(0) == "Play B · two.wav" &&
+                host.firstResponder == row.playButtons[0] &&
+                line().starts_with("The version now plays on."),
+            says("Keep Now in a bank"));
     require(view->removed() == kResultOk, "versions: remove");
+    view->release();
+    [host close];
+    session.close();
+}
+
+// EDGE-4: with three filters or more, Compare with… chooses which is beside the
+// one that plays, up to eight; it plays none, and moves nothing but itself.
+// comparison_among_eight() in editor_win_tests.cpp is the Windows window's.
+void comparison_among_eight(const std::filesystem::path& picture) {
+    TwoFilters session(std::filesystem::path("vst3-window-bank"));
+    session.beside("two.wav", 4);
+    IPlugView* view = session.c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue, "bank: view");
+    NSWindow* host =
+        [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, size.getWidth(), size.getHeight())
+                                    styleMask:NSWindowStyleMaskTitled
+                                      backing:NSBackingStoreBuffered
+                                        defer:NO];
+    host.releasedWhenClosed = NO;
+    require(view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "bank: attach");
+    CONVOLVER_DIAGNOSTIC_VIEW* shown = find_view(host.contentView);
+    require(shown != nil, "bank: no view");
+    [host orderFrontRegardless];
+    const auto settle = [&] {
+        play(session.p, .25f, 40, 2);
+        [shown refresh];
+        [shown layoutSubtreeIfNeeded];
+    };
+    settle();
+    CONVOLVER_COMPARISON_ROW* row = shown.comparisonRow;
+    const auto line = [&] { return text(shown.descriptionField.stringValue); };
+    const auto placed = [&](NSView* v) { return [shown convertRect:v.bounds fromView:v]; };
+    // The titles of the two sides, the one that plays first.
+    const auto shows = [&](const std::string& wanted) {
+        const NSUInteger plays = row.playButtons[0].hidden ? 0 : 1;
+        const auto is = text(row.playingFields[plays].stringValue) + " | " +
+                        text(row.playButtons[1 - plays].title);
+        require(is == wanted, "bank: \"" + is + "\", not \"" + wanted + "\"");
+    };
+    // What the menu under `side` lists as it opens.
+    const auto choices = [&](NSUInteger side) {
+        NSMenu* menu = row.withButtons[side].menu;
+        [menu.delegate menuNeedsUpdate:menu];
+        std::string all;
+        for (NSInteger i = 1; i < menu.numberOfItems; ++i) {
+            NSMenuItem* item = [menu itemAtIndex:i];
+            all += (i > 1 ? "|" : "") +
+                   std::string(item.state == NSControlStateValueOn ? "✓ " : "") + text(item.title);
+        }
+        return all;
+    };
+    const auto keep = [&](const char* part) {
+        if (picture.empty())
+            return;
+        auto file = picture;
+        file.replace_filename(picture.stem().string() + part + picture.extension().string());
+        keep_picture(shown, file);
+    };
+    // Under the middle of the side that does not play, clear of its button.
+    const auto under = [&](NSUInteger side) {
+        NSView* with = row.withButtons[side];
+        require(!with.hiddenOrHasHiddenAncestor &&
+                    row.withButtons[1 - side].hiddenOrHasHiddenAncestor,
+                "bank: which side has Compare with…");
+        const NSRect at = placed(with), over = placed(row.playButtons[side]),
+                     bar = placed(shown.workspaceBar);
+        require(NSMinX(at) >= NSMinX(over) && NSMaxX(at) <= NSMaxX(over) &&
+                    NSWidth(at) >= with.fittingSize.width - 1 && !NSIntersectsRect(at, over) &&
+                    !NSIntersectsRect(at, bar) &&
+                    !NSIntersectsRect(at, placed(shown.descriptionField)),
+                "bank: where Compare with… is: " + text(NSStringFromRect(at)) + ", over " +
+                    text(NSStringFromRect(over)) + ", bar " + text(NSStringFromRect(bar)));
+    };
+    require(row.withButtons[0].hiddenOrHasHiddenAncestor &&
+                row.withButtons[1].hiddenOrHasHiddenAncestor,
+            "bank: Compare with… for two filters");
+    const NSSize opened = shown.frame.size;
+
+    session.beside("three.wav", 8);
+    settle();
+    shows("✓ Playing A · one.wav | Play C · three.wav");
+    under(1);
+    require(NSEqualSizes(shown.frame.size, opened) &&
+                line() == "3 filters are held. Press Compare with… to choose which to hear next.",
+            "bank: a third filter: " + line());
+    NSPopUpButton* with = row.withButtons[1];
+    require(with.enabled && text(with.accessibilityLabel) == "Compare with, now C · three.wav" &&
+                text(with.toolTip).find("not heard until you press Play") != std::string::npos,
+            "bank: what its button says: " + text(with.accessibilityLabel));
+    keep("-comparison-three");
+
+    // The one there now is ticked. Another comes in its place, and is not
+    // played.
+    require(choices(1) == "B · two.wav|✓ C · three.wav", "bank: the menu: " + choices(1));
+    require([host makeFirstResponder:with], "bank: the button took no focus");
+    [with.menu performActionForItemAtIndex:1];
+    settle();
+    shows("✓ Playing A · one.wav | Play B · two.wav");
+    require(session.held().sides[0].plays && host.firstResponder == with,
+            "bank: the focus left Compare with…");
+    // Each keeps its side as B plays, and the menu is under A's, with the
+    // focus it had.
+    [row.playButtons[1] performClick:nil];
+    settle();
+    shows("✓ Playing B · two.wav | Play A · one.wav");
+    under(0);
+    require(host.firstResponder == row.withButtons[0], "bank: the focus stayed under B");
+
+    // The filter menu adds up to eight, and then says why not.
+    for (int i = 4; i <= 8; ++i)
+        session.beside(std::to_string(i) + ".wav");
+    settle();
+    shows("✓ Playing B · two.wav | Play H · 8.wav");
+    require(choices(0) == "A · one.wav|C · three.wav|D · 4.wav|E · 5.wav|F · 6.wav|G · 7.wav|"
+                          "✓ H · 8.wav",
+            "bank: seven to choose from: " + choices(0));
+    const auto listed = [&](NSString* title) {
+        [shown updateFilterMenu];
+        return [shown.chooseButton.menu itemWithTitle:title];
+    };
+    NSMenuItem* add = listed(@"Add Filter to Compare…");
+    require(add && !add.enabled && [add.toolTip hasPrefix:@"Eight filters"] &&
+                !listed(@"Compare With No Filter").enabled && listed(@"Remove H · 8.wav") &&
+                !listed(@"Remove A · one.wav"),
+            "bank: the menu of eight");
+    keep("-comparison-eight");
+
+    // Down to two, it goes, and gives the focus to what is left to press.
+    require([host makeFirstResponder:row.withButtons[0]], "bank: no focus");
+    for (int left = 8; left > 2; --left) {
+        const auto side = session.held().sides[0];
+        const auto title =
+            "Remove " + std::string(1, static_cast<char>('A' + side.letter)) + " · " + side.title;
+        require([shown chooseComparison:@(title.c_str())], "bank: " + title);
+        settle();
+        require(session.held().active && session.held().sides[1].plays, "bank: B went");
+    }
+    require(row.withButtons[0].hiddenOrHasHiddenAncestor &&
+                host.firstResponder == row.playButtons[0],
+            "bank: the focus was lost");
+    require(view->removed() == kResultOk, "bank: remove");
     view->release();
     [host close];
     session.close();
@@ -4070,6 +4234,8 @@ int main(int argc, char** argv) {
             speakers_beside(picture);
             step("comparison");
             comparison(picture);
+            step("comparison_among_eight");
+            comparison_among_eight(picture);
             step("file_versions");
             file_versions(picture);
             step("blind_comparison");

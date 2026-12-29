@@ -141,7 +141,7 @@ FilterMenu filter_menu(const HostWindowFacts& facts) {
                           .title = view::choose_file_title(facts),
                           .help = {},
                           .act = {}});
-    for (const auto& item : view::comparison_items(facts)) {
+    for (const auto& item : view::comparison_items(facts, true)) {
         FilterItem to;
         to.title = middle_cut(item.title, most_letters);
         if (!item.enabled) { // As a menu shows no tooltips everywhere.

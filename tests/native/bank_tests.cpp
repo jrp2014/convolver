@@ -975,12 +975,13 @@ void bank_timing() {
                 "how much later it arrives than the other: " + std::to_string(ms));
     };
     later(1, 25); // B than A.
+    // A filter that stays keeps its side.
     ask(i, 2);
     i.settled();
-    later(1, 50); // C than A.
+    later(1, 50); // C, now there, than A.
     ask(i, 1);
     i.settled();
-    later(1, 25); // C than B.
+    later(1, 25); // C than B, which took A's.
     using Edit = ComparisonEdit;
     pairs::require_text(
         detail::advice_line(edit(i, {.kind = Edit::Kind::match_timing, .on = true}).refused),

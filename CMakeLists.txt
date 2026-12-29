@@ -724,6 +724,9 @@ if(CONVOLVER_BUILD_NATIVE)
             SOURCES tests/native/blind_comparison_tests.cpp LIBRARIES Convolver::host)
         convolver_native_test(native.file_versions convolver_file_versions_tests
             SOURCES tests/native/file_versions_tests.cpp LIBRARIES Convolver::host)
+        # EDGE-4: random changes to a comparison, the same every time.
+        convolver_native_test(native.comparison_model convolver_comparison_model_tests
+            SOURCES tests/native/comparison_model_tests.cpp LIBRARIES Convolver::host)
         convolver_native_test(native.comparison_view convolver_comparison_view_tests
             SOURCES tests/native/comparison_view_tests.cpp LIBRARIES Convolver::host)
         # EDGE-20: each output's trim, polarity, mute, solo and delay.

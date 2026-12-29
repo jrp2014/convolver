@@ -4,9 +4,9 @@
 [Using Convolver](README.md) · [Convolver's window](plugin-window.md) · [Plug-in presets](presets.md)
 
 For anyone choosing between two filters, such as a new room correction and
-the one it would replace, or a filter before and after an edit: how to switch
-between them in the plug-in's window while music plays, equally loud and with
-no gap.
+the one it would replace, or among up to eight, or a filter before and after an
+edit: how to switch between them in the plug-in's window while music plays,
+equally loud and with no gap.
 
 **In short:**
 
@@ -20,15 +20,16 @@ no gap.
   ([below](#3-choose-without-knowing-which-is-which)).
 - To finish, choose **Remove** in the same menu for the filter you don't want.
   The other plays on, as loud as it was.
-- The project keeps both filters until you remove one.
+- The project keeps every filter until you remove it.
+- You can hold [up to eight](#compare-more-than-two): **Compare with…** chooses
+  which one stands beside the one that plays.
 - When you save the filter's file again in another program, the window compares
   the version before with the new one by itself
   ([Before and Now](#compare-a-file-before-and-after-an-edit)).
 
 **Status:** the window has these controls on macOS (VST® 3 and Audio Unit),
 Windows (VST3) and Linux (VST3), but on Linux no blind test. LV2 has no window:
-switch there with the host's
-[Filter Slot](#switch-from-the-host-or-among-more-than-two), between the
+switch there with the host's [Filter Slot](#switch-from-the-host-or-among-more-than-two), between the
 filters of a [preset that holds them](presets.md#two-or-more-filters-in-one-preset).
 
 ## Before you start
@@ -150,6 +151,35 @@ your sound on at the level of the comparison, with **Mix** at 100%.
 Removed the wrong one? **Put Back** in the same menu restores it, with Gain,
 Gain mode and Match loudness, until you next load or change a filter.
 
+## Compare more than two
+
+Once you compare two filters, **Add Filter to Compare…** in the **Choose
+Filter** menu adds another, up to eight, with the letters **A** to **H**. The
+one that plays stays on its side, and the new one takes the other. The rest are
+held, ready to be compared.
+
+- **Choose what to compare with.** Press **Compare with…**, under the filter
+  that does not play, and choose one: it takes that side. The filter you hear
+  plays on, and the new one is heard when you click **Play**. On Linux the
+  same choices are in the Choose Filter menu, such as
+  `Compare With C · night.cfg`.
+- **To hear a third against a fourth,** play the one you like better so far and
+  choose the next to put beside it.
+- **Match levels** turns every filter down to the quietest one held, so all are
+  equally loud whichever two you compare. Adding a quieter one therefore turns
+  the others down.
+- **Two filters run at a time,** the two you see. One you choose first catches
+  up with the music while the other plays on, so its first switch may take a
+  moment ([how long](#switch-from-the-host-or-among-more-than-two)). The window says when it plays.
+- **Remove** in the menu is for the two you see. When you remove the one that
+  plays, the other plays, and one of those held takes the empty side. The rest
+  keep their letters and stay as loud as they were, so none jumps in level.
+- **A blind test** is between the two you see.
+- A filter that does not suit the track is kept, and **Compare with…** says that
+  it cannot play here.
+
+With eight held, remove one to add another.
+
 ## Compare a file before and after an edit
 
 On macOS and Windows, with **Auto-Reload While Window Is Open** ticked in the
@@ -170,13 +200,19 @@ save.
 
 - With Auto-Reload off, **Reload** replaces the filter as it always did. While
   the window compares Before with Now, it replaces Now.
-- A save that changes nothing in the filter starts no comparison, and neither
-  does one while you compare two different files: the new version then takes the
-  place of the old one.
+- A save that changes nothing in the filter starts no comparison.
+- **While you compare several filters,** the two versions share the letter of the
+  filter you saved, as `C · Before (19:42)` and `C · Now (19:47)`, and the others
+  wait until you keep one. The version before is kept for one file at a time. It
+  is not kept with eight filters held, nor where the host could then no longer
+  [switch between them](#switch-from-the-host-or-among-more-than-two): the new version then takes the
+  place of the old one, as **Reload** does.
 - A save that cannot be loaded leaves both versions, and the window says why.
   The reason stays as you switch between them.
 - The project saves the version that plays, as loud as you hear it, and not the
-  comparison. While that is the version **Match levels** turns down, Convolver
+  comparison of the two. If the host has switched to another filter meanwhile, it
+  saves the version that played last. Other filters you compare are saved as
+  always. While that is the version **Match levels** turns down, Convolver
   1.5.0 and earlier cannot open the project's filter, as
   [below](#names-other-filters-and-projects).
 - Keeping a version changes no level, so with Gain on **Auto** or **Clip-safe**
@@ -185,10 +221,11 @@ save.
 - An undo in the host that goes back to before the save plays Before as loud as
   it was then. If that is not the level **Match levels** gives it, the comparison
   ends.
-- To compare with another file, keep one of the versions first. Choosing another
-  file ends the comparison.
+- To compare with another file, keep one of the versions first. **Choose File…**
+  with another file ends the comparison of the two versions.
 - A preset that your host saved brings its own Gain, Mix and Latency. Saved over
-  the file you are comparing, it ends the comparison and plays alone.
+  the file you are comparing, it ends the comparison of the two versions and
+  takes their place. With no other filter held, it plays alone.
 
 ## Hear what a correction does
 
@@ -217,13 +254,14 @@ automation.
   filter the project or preset was saved with. Going back to **As saved**
   after choosing a letter leaves that letter's filter playing, and a project
   saved then records it.
-- **More than two filters:** a preset can hold up to eight, which
-  [`convolver-preset --bank`](presets.md#two-or-more-filters-in-one-preset)
-  makes. The window shows the one that plays and the one it is compared with.
-  Filter Slot reaches them all.
+- **More than two filters:** Filter Slot reaches every one held, up to eight,
+  whichever two the window shows. Add them in the window
+  ([compare more than two](#compare-more-than-two)) or make a preset with
+  [`convolver-preset --bank`](presets.md#two-or-more-filters-in-one-preset).
 - **Before and Now**
   ([above](#compare-a-file-before-and-after-an-edit)) share the letter the file
-  had, so Filter Slot shows one filter, whichever of them plays.
+  had, so Filter Slot shows one filter, whichever of them plays. Coming back to
+  it from another filter plays the one of the two that played last.
 - **During a blind test** Filter Slot calls the two `Blind 1` and `Blind 2`, so
   that it does not tell which is which. It can switch between them, but to no
   other filter until you click **Reveal**. Of Before and Now it says
@@ -256,22 +294,21 @@ automation.
 - **Rename** in the menu gives the filter that plays a name of your own, such
   as `Night`. An empty name goes back to the file's name.
 - **Replace This Filter…**, **Previous** and **Next**, **Recent Filters** and a
-  dropped file replace the filter that plays. **Compare With Another Filter…** replaces the one that
-  does not.
+  dropped file replace the filter that plays. The others stay.
 - **Reload** and **Auto-Reload While Window Is Open** follow the file of the
-  filter that plays. Without another filter beside it, the version before is
+  filter that plays. The version before is
   kept to compare ([above](#compare-a-file-before-and-after-an-edit)). (The
   window on Linux has neither, nor Recent Filters.)
-- **Gain**, **Mix** and the speakers' settings apply to both filters, but
+- **Gain**, **Mix** and the speakers' settings apply to every filter, but
   Gain and Mix do nothing while **No filter** plays. If the host automates
   Gain, removing a filter cannot keep the level: automation sets it again. In
   **Auto** and **Clip-safe**, each filter has its own gain, and Match levels
   takes that into account. If you choose **Manual** during a comparison, Gain
   starts at the level both play at.
 - A preset you compare with brings its filter and its name. Gain, Gain mode, Mix
-  and Latency stay as they are; settings it holds for the speakers apply, to both
-  filters.
-- The project saves both filters, the one that plays, their names, the mark and
+  and Latency stay as they are; settings it holds for the speakers apply, to every
+  filter.
+- The project saves every filter, the one that plays, their names, the mark and
   the two boxes. Convolver 1.5.0 and earlier cannot open such a project's
   filters, nor 1.6 and earlier those of more than two. 1.5.0 and earlier cannot
   open one saved after you removed A and kept B either, even if
@@ -287,14 +324,15 @@ automation.
 | --- | --- |
 | **Compare With No Filter** is dimmed | Hold the pointer over it on macOS, or read the item on Windows and Linux, for the reason. Compare with an uncorrected filter instead |
 | A side is dimmed, with a reason under it | That filter does not suit the track's sample rate or channels. Choose one that does, or change the track |
-| After a switch there is a short wait before the new filter is heard | It has not yet heard enough of the music to play without a gap, which happens just after it was added, or when it is one of [more than two](#switch-from-the-host-or-among-more-than-two). The window says when it plays |
+| After a switch there is a short wait before the new filter is heard | It has not yet heard enough of the music to play without a gap, which happens just after it was added, or when it is one of [more than two](#compare-more-than-two). The window says when it plays |
 | Moving **Filter Slot** changes nothing | The window's message or the Convolver log says why: the letter has no filter, its filter does not suit the track, it is **No filter** while **Never play unfiltered sound** is ticked, or the filters are too large together |
 | `The filters Convolver compares have changed` | Other filters were loaded, by the host for example, while the menu or a box was open. Look at the window and choose again |
 | **Remove** is dimmed for a filter | The other could not play alone: the item says why. Remove that one instead, or choose another |
 | **Start Blind Test** is dimmed | Hold the pointer over it for the reason: one of the filters cannot play here, for example, or they are more than 2 seconds apart |
 | `Click Reveal first` during a blind test | Match levels, names and the rest wait until the test ends. Click **Reveal** |
 | `A file could not be loaded: click Reveal to see why` during a blind test | Both filters still play and you can go on. The reason would name a filter, so it waits for Reveal |
-| `Keep one of the versions first` when you choose a file to compare with | Before and Now are still being compared. Keep one, then choose the file |
+| `Keep one of the versions first`, or **Add Filter to Compare…** is dimmed with that reason | Before and Now are still being compared. Keep one, then choose the file |
+| **Add Filter to Compare…** is dimmed: eight filters are held | Eight is the most. Remove one you have decided against |
 | The filter plays quieter than its Gain after you removed the other | The difference takes Gain below its lowest value. **Clear Matching** in the menu ends it, and asks first if the filter would then play louder |
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->

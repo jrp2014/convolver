@@ -65,7 +65,7 @@ with `run_cases()` from [`tests/native/cases.hpp`](../../tests/native/cases.hpp)
 case's name and reason and goes on, and the program fails at the end, so one
 failure does not hide the next. Give `run_cases()` a function to undo what a
 failed case can leave set, such as an allocation guard. `native.engine`,
-`native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.reverb_settings`, `native.replacement`, `native.pair`, `native.saved_pair`, `native.comparison_edit`, `native.file_versions`, `native.blind_comparison`, `native.aligned_copy`, `native.combine`, `native.host_settling`,
+`native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.reverb_settings`, `native.replacement`, `native.pair`, `native.saved_pair`, `native.comparison_edit`, `native.file_versions`, `native.comparison_model`, `native.blind_comparison`, `native.aligned_copy`, `native.combine`, `native.host_settling`,
 `native.host_instance`, `native.playing_processor`,
 `native.host_report`, `native.outputs_view`, `native.comparison_view`,
 `native.denormals`, `native.io`, `native.utilities`, `native.filter_file`, `native.filter_set`,
@@ -638,6 +638,15 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   beside the new one, later saves while either plays, keeping one, Reload after
   Keep Before, what a project saves and an undo restores, lists, and when a
   file is only reloaded.
+- `native.comparison_model`: what a user, the host and Auto-Reload may do to up
+  to eight filters (EDGE-4), in random orders that are the same every time: six
+  seeds of 45 steps at 48 and 96 kHz. After each step every filter that the step
+  did not name must be as it was, and the sound, a project saved and opened
+  again and what the window offers must agree with what is held. A failure
+  prints its seed and steps. Each seed was chosen because it reached a fault
+  that was then fixed; a change to the items of the comparison's menu, or to
+  their order, gives the seeds other steps, so after one try a few hundred seeds
+  once (`run()` in the test).
 - `native.blind_comparison`: rounds that hide which of two filters plays
   ([rules](plugin-contract.md#comparing-from-the-window), EDGE-4). For pairs that
   differ in level, length, routing, name and kind, in each Gain mode and at three

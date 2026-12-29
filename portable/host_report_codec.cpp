@@ -15,7 +15,7 @@ namespace {
 // same order by the two classes below, so the encoding cannot drift from
 // the decoding. Numbers are 8 bytes, least significant first; a text is its
 // length then its bytes; a list is its count then its items.
-constexpr std::uint64_t report_encoding = 16; // The first number; bump on any change.
+constexpr std::uint64_t report_encoding = 18; // The first number; bump on any change.
 
 class ReportWriter {
   public:
@@ -121,6 +121,19 @@ class ReportWriter {
             text(r.channels);
             text(r.length);
             flag(r.plays);
+        }
+        return true;
+    }
+    bool others(const std::vector<HostOther>& list) {
+        number(list.size());
+        for (const auto& o : list) {
+            number(o.letter);
+            number(o.slot);
+            text(o.title);
+            flag(o.none);
+            flag(o.reference);
+            flag(o.silent);
+            text(o.unavailable);
         }
         return true;
     }
@@ -291,6 +304,17 @@ class ReportReader {
                    flag(r.plays);
         });
     }
+    bool others(std::vector<HostOther>& list) {
+        std::uint64_t n = 0;
+        if (!number(n) || n > max_bank_slots - 2)
+            return false;
+        list.assign(static_cast<std::size_t>(n), {});
+        return std::ranges::all_of(list, [&](HostOther& o) {
+            return number(o.letter) && o.letter < max_bank_slots && number(o.slot) &&
+                   o.slot < max_bank_slots && text(o.title) && flag(o.none) && flag(o.reference) &&
+                   flag(o.silent) && text(o.unavailable);
+        });
+    }
     bool pairs(std::vector<std::pair<std::string, std::string>>& list) {
         std::uint64_t n = 0;
         if (!count(n, 2 * 8)) // Two lengths.
@@ -317,14 +341,17 @@ template <class Io, class Comparison> bool comparison_io(Io& io, Comparison& c) 
            std::ranges::all_of(c.sides,
                                [&](auto& s) {
                                    return io.number(s.letter) && s.letter < max_bank_slots &&
-                                          io.text(s.title) && io.flag(s.none) && io.flag(s.plays) &&
-                                          io.flag(s.reference) && io.flag(s.silent) &&
-                                          io.decibels(s.reduction_db) && io.decibels(s.total_db) &&
+                                          io.number(s.slot) && s.slot < max_bank_slots &&
+                                          io.text(s.title) && io.text(s.name) && io.flag(s.none) &&
+                                          io.flag(s.plays) && io.flag(s.reference) &&
+                                          io.flag(s.silent) && io.decibels(s.reduction_db) &&
+                                          io.decibels(s.total_db) &&
                                           io.decibels(s.loudness_match_db) &&
                                           io.decibels(s.later_ms) && io.decibels(s.delay_ms) &&
                                           io.text(s.unavailable) && io.number(s.was) && s.was <= 2;
                                }) &&
-           io.flag(c.match_levels) && io.flag(c.match_timing) && io.flag(c.versions) &&
+           io.others(c.others) && io.flag(c.host_switches) && io.flag(c.match_levels) &&
+           io.flag(c.match_timing) && io.flag(c.versions) && io.flag(c.holds_versions) &&
            io.text(c.changed_at) && io.flag(c.newer) && io.text(c.kept_title) &&
            io.text(c.newer_at) && io.flag(c.can_compare) && io.text(c.no_filter_refused) &&
            io.text(c.reference_refused) && io.text(c.put_back) && io.decibels(c.own_offset_db) &&

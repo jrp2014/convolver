@@ -155,8 +155,7 @@ convolver-preset --bank --slot A=reference.cfg --slot B=corrected.cfg --name "Li
 The plug-in plays the first filter given and keeps the second ready beside
 it, so both take processor time. More than two take only memory until you
 switch to them. Switch with the host's **Filter Slot** control, in LV2 too, or
-between the first two with a click in Convolver's window, where you can also
-add a second filter without a preset
+in Convolver's window, where you can also add filters without a preset
 ([compare two filters by ear](compare-two-filters.md)).
 
 - **Level:** the louder filters are turned down until all are equally loud
