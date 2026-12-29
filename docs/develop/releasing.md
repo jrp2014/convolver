@@ -442,7 +442,13 @@ as left by hand. Just before jrp merges it, it merges `main` and folds
 again, so that fragments merged meanwhile are in the tag's changelog too
 and `changes/` holds only its README. The fold also gathers what to look
 at in a host, which the same pull request puts in order
-([the look list](#the-look-list)). Then
+([the look list](#the-look-list)). Before it is merged, the smoke test
+has also been through once on what the tag will hold: the newest
+[rehearsal on a CI Mac](host-testing.md#rehearsal-on-a-ci-mac) passed on
+a commit of `main` that has every change to the smoke test, its scripts
+and the plug-in's window, or the candidates workflow is started by hand
+on `main` with `rehearse_smoke` and passes; the pull request names the
+run. Then
 [`packaging/release-notes.md`](../../packaging/release-notes.md), which
 [`prepare_release.py`](../../scripts/release/prepare_release.py) reads for
 the words that change between releases, names the preview published before
@@ -784,7 +790,10 @@ final file hashes:
   by the previous release reopened (parts B and E of the smoke test, which
   [`scripts/mac_smoke.sh`](../../scripts/mac_smoke.sh) guides; a script
   also works those parts in REAPER, [beside the person's answers until
-  its own stand](host-testing.md#smoke-test-for-a-release)). The fuller
+  its own stand](host-testing.md#smoke-test-for-a-release)). The nightly
+  [rehearsal of the smoke test](host-testing.md#rehearsal-on-a-ci-mac)
+  on unsigned packages, with every question skipped, is no host test
+  and gives no evidence. The fuller
   [production qualification](host-testing.md#production-qualification)
   is not yet required.
 - A final dependency and licence review, and jrp's explicit authorization.
@@ -965,6 +974,29 @@ decides a row and a finding of the script that failed is listed.
 **Missing evidence** lists every failed check and answer, even one that
 no row requires.
 
+Beside the rows, the report has three sections for what the smoke test's
+scripts did:
+
+- **The script beside the tester.** Every question that has both a finding
+  of the script in REAPER and the tester's answer is listed with both,
+  whichever row it belongs to, followed by how many agree and, for each
+  that differs, the question with what each said. A skip on either side
+  compares nothing and is counted apart. This list is what jrp reads
+  before the script's answers may stand for a person's
+  ([`SCRIPT_STANDS`](host-testing.md#smoke-test-for-a-release)).
+- **The window by script.** What part W recorded (`window.look`, and each
+  finding that failed or could not be tried), with a **To write** for
+  [the review of its pictures](#the-window-by-script). A part W that was
+  skipped, or recorded nothing, is listed under **Missing evidence**:
+  there is then no complete set of pictures to review.
+- **The look list.** Each entry part L asked, with its answer, then which
+  entries were answered ok and [leave the page](#the-look-list) once the
+  release is published, and which stay. A list that could not be read, an
+  entry without an answer, and a finished window or extended run whose
+  results say nothing of the list, as a smoke test older than part L
+  writes them, are listed under **Missing evidence**; a core run leaves
+  the list out and says so.
+
 | Installed format | Automatic checks | Required host observations |
 | --- | --- | --- |
 | Apple silicon VST3 in REAPER | Previous and candidate VST3 versions, each requested REAPER render | B1 save with echo and −3 dB, E1 version and restored sound and gain, F1 echo at 48 kHz with its channels and list entry. Only F2 confirmed whole (double hit, rate, badge and list entry) adds 96 kHz. |
@@ -1030,7 +1062,8 @@ drafts the evidence reviews it before any entry is marked `passed`:
    legend, and a state that does not say what plays. Where the last
    release's ZIP is at hand, look at the two side by side.
 3. **Report.** Say in the evidence pull request what differed and why,
-   and what the pictures showed. A finding is a new open item in
+   and what the pictures showed, under the **To write** of the record's
+   **The window by script** section. A finding is a new open item in
    `TODO.md`, and jrp decides whether it holds the release.
 
 The text was first kept from a rehearsal on a macOS 26 runner (29
@@ -1061,9 +1094,11 @@ and the smoke test's part L asks each one of the tester
    there are more. Each entry still starts with its TODO IDs and ends
    with its question, in plain text.
 2. **After the smoke test,** each answer is in `smoke-results.tsv` under
-   L1, L2 and so on with the entry's words, and `evidence.py` lists them
-   among the guided answers. An entry answered fail is named under the
-   record's **Missing evidence**, like any failed answer.
+   L1, L2 and so on with the entry's words, and the record
+   `evidence.py` drafts lists them under **The look list**, with the
+   entries answered ok named as those to take out. An entry answered fail
+   is named under the record's **Missing evidence**, like any failed
+   answer.
 3. **After publishing,** the pull request that records the published
    version takes out of the page every entry the tester answered ok (the
    tag's list is `git show vX.Y.Z:docs/project/host-look.md`, and its

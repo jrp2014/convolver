@@ -72,6 +72,7 @@ name: Draft preview release
       - tests/release/package_smoke.py
       - tests/release/scratch.py
       - tests/release/lv2_bundle.py
+      - tests/release/needs_assertions.py
       - plugins/lv2/generate_ttl.py
       - tests/release/documentation_examples.py
       - scripts/release/candidate.py

@@ -303,7 +303,9 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   shaping choices, and the errors for removed options. A mono 24-bit WAV of
   five frames written by Python's `wave` module, which leaves out the final
   padding byte (the test checks that it did), renders as a filter and as an
-  input (IO-10).
+  input (IO-10). The `python_assertions` case checks that `native.fft_planning`
+  and `native.pipewire_config` refuse to run when Python would skip their
+  assertions. Run them without `-O` or `-OO` and with `PYTHONOPTIMIZE` unset.
 - `native.stream`: `convolver-stream` and its browser launcher as
   subprocesses. Change groups apply together at one block or not at all,
   each output's settings and a mute lifted with a new filter included, a
@@ -1311,9 +1313,13 @@ and removes its own tools with nothing left behind (REL-30), and uninstalls it
 ([what a package holds](releasing.md#what-a-package-holds)). The Linux
 candidate also builds the LV2 plug-in against the lv2 headers in the
 archive, runs the `lv2.*` tests with the runner's lilv, and
-`package_smoke.py` loads the packaged LV2 library and checks its plug-ins
-and version against its Turtle files
-([`lv2_bundle.py`](../../tests/release/lv2_bundle.py)). Windows also compiles a fixture installer and exercises
+`package_smoke.py` loads the packaged LV2 library and checks that its plug-ins
+are those its Turtle files list, each declaring the package's version once
+([`lv2_bundle.py`](../../tests/release/lv2_bundle.py)). The programs in
+`tests/release/` that check a package with `assert` stop at once when Python
+runs with `-O` or `PYTHONOPTIMIZE`, which would leave those checks out
+([`needs_assertions.py`](../../tests/release/needs_assertions.py), REL-66).
+Windows also compiles a fixture installer and exercises
 changed-directory upgrades, locked-file uninstall recovery, the replacement
 of a copied bundle, and the move of an older per-user copy, whole, out of
 the hosts' way, while a newer one, another product's, one that also serves
