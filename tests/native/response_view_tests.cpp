@@ -67,6 +67,39 @@ ResponseSource ready(const FilterResponse& r) {
     return s;
 }
 
+// PLUG-134, PLUG-136: at the least height the plot gives up to, in ordinary and
+// larger text, no words are over others: every panel has room for a title, a
+// line of text or more of curves and its level labels apart, and nothing
+// passes the plot's edges.
+void stands_whole(const ResponseContent& c, const std::string& what) {
+    for (const double line : {13., 15., 22., 26., 33.}) {
+        const double high = shortest_plot_height(c, line);
+        const auto spans = panel_spans(c, high, line);
+        const auto when =
+            what + ", lines of " + std::to_string(line) + " in " + std::to_string(high) + ": ";
+        require(spans.size() == c.panels.size() && !spans.empty(), when + "panels");
+        double above = 0;
+        for (std::size_t n = 0; n < spans.size(); ++n) {
+            const auto& [top, room] = spans[n];
+            require(top - line >= above && room >= line - 1e-6,
+                    when + "a panel " + std::to_string(room) + " high from " + std::to_string(top));
+            above = top + room;
+            const auto& axis = c.panels[n].y;
+            const auto shown = level_labels(axis, room, line);
+            std::optional<double> last;
+            for (std::size_t i = 0; i < shown.size(); ++i) {
+                if (!shown[i])
+                    continue;
+                const double at = axis.fraction(axis.ticks[i].value) * room;
+                require(!last || std::abs(at - *last) >= line - 1e-6, when + "labels touch");
+                last = at;
+            }
+            require(last.has_value(), when + "a panel without a level");
+        }
+        require(above + line <= high, when + "the axis's labels");
+    }
+}
+
 void messages() {
     ResponseSource s;
     ResponseChoices ch;
@@ -348,6 +381,9 @@ void hidden_in_a_blind_comparison() {
                              "back." &&
                     c.panels.empty() && c.finding.headline.empty(),
                 c.message);
+        // Two lines in the plot's place, and no plot to scroll to.
+        require(shortest_plot_height(c, 15) == 38 && plot_below(c, 40, 15, 20) == words::more_below,
+                "a message in the plot's place");
     }
 }
 
@@ -751,6 +787,10 @@ void phase_view() {
             "phase over group delay");
     require(c.panels[0].y.ticks.front().label == "\u2212180\u00b0", "degrees with minus signs");
     require(!c.note.empty(), "says what phase is relative to");
+    stands_whole(c, "phase");
+    require(plot_below(c, 35, 15, 20) == words::plot_below && plot_below(c, 34, 15, 20).empty() &&
+                plot_below(c, 16, 15, 1) == words::plot_below,
+            "where to find the plot, clear of the cue at the edge");
 }
 
 void decay_view() {
@@ -968,6 +1008,8 @@ void compared_frequency() {
                 plain.finding.headline == headline,
             "Show Difference off");
     require(least_plot_height(plain) == least_plot, "and gives up height as it does alone");
+    stands_whole(c, "a difference");
+    stands_whole(plain, "one panel");
     ch.preferences.difference = true;
     const auto menu = plot_menu(c, ch.preferences);
     const auto item = std::ranges::find(menu, PlotOption::difference, &PlotMenuItem::option);
@@ -1362,6 +1404,26 @@ void window_layout() {
     require(axis_label_places({0, 409, 455}, {28, 33, 33}, 4, -4, 459) == Places{-4, {}, 426},
             "an axis label that would touch the last is left out");
     require(axis_label_places({}, {}, 4, 0, 100).empty(), "no axis labels");
+    // PLUG-134: the labels beside a panel, thinned evenly where they would touch.
+    PlotAxis level;
+    level.from = -9;
+    level.to = 3;
+    for (const double v : {-9., -6., -3., 0., 3.})
+        level.ticks.push_back({v, std::to_string(v), v == 0});
+    using Shown = std::vector<bool>;
+    require(level_labels(level, 52, 13) == Shown{true, true, true, true, true}, "all fit");
+    require(level_labels(level, 51, 13) == Shown{false, true, false, true, false},
+            "every second, 0 dB among them");
+    require(level_labels(level, 20, 13) == Shown{true, false, false, true, false}, "every third");
+    require(level_labels(level, 1, 13) == Shown{false, false, false, true, false}, "0 dB alone");
+    level.ticks[3].heavy = false;
+    level.ticks[1].label.clear(); // As level_axis() leaves some.
+    require(level_labels(level, 40, 13) == Shown{true, false, false, true, false},
+            "from the lowest, a line without a label left out");
+    require(level_labels({}, 40, 13).empty(), "no lines");
+    require(level_labels(level, 0, 13) == Shown{true, false, false, false, false} &&
+                level_labels(level, -6, 13) == Shown{true, false, false, false, false},
+            "one where there is no height");
     // PLUG-132: a name keeps its own width where a quarter of the plot, or
     // 110 points, has room for it.
     require(end_label_room(48, 520) == 48, "a short name takes more than its width");

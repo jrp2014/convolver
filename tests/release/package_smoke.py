@@ -318,6 +318,10 @@ def check(root, validator=None, probe=None, version=None, *, current=False):
         listed = current or (relocated / 'examples/first-use/formats').is_dir()
         if listed:
             check_smoke_list(cli, relocated / 'examples')
+        # PLUG-135: that candidate's tool may also be from before --whole-list.
+        usage = subprocess.run([str(tool), '--help'], capture_output=True, text=True, check=True).stdout
+        assert not current or '--whole-list' in usage, 'the packaged convolver-preset has no --whole-list'
+        whole = ['--whole-list'] if '--whole-list' in usage else []
         for name, source in (
             ('mono', 'impulse.wav'),
             ('stereo', 'filter.cfg'),
@@ -328,7 +332,8 @@ def check(root, validator=None, probe=None, version=None, *, current=False):
             assert not (folder / 'README.md').exists() and not (folder.parent / 'README.md').exists()
             render_and_compare(cli, folder / source, folder)
             converted = folder / 'converted ü.vstpreset'
-            subprocess.run([str(tool), '--name', f'first-use-{name}', str(folder / source), str(converted)], check=True)
+            options = [*(whole if name == 'formats' else []), '--name', f'first-use-{name}']
+            subprocess.run([str(tool), *options, str(folder / source), str(converted)], check=True)
             shipped = folder / f'first-use-{name}.vstpreset'
             assert converted.read_bytes() == shipped.read_bytes(), f'{name} preset differs'
             assert not (folder / 'filter.vstpreset').exists(), f'{name} preset still has the old name'

@@ -161,6 +161,21 @@ inline bool plain_escape(NSEvent* event) {
            [event.charactersIgnoringModifiers isEqualToString:@"\033"];
 }
 
+// PLUG-138, PLUG-139: AppKit's accessibility tree holds a control's cell, not
+// the view. An assistive program gets the view's label all the same, but the
+// tree a program reads of its own window does not, and a view left out of the
+// tree leaves its cell in it. So both are told.
+inline void name_control(NSControl* control, NSString* name) {
+    control.accessibilityLabel = name;
+    control.cell.accessibilityLabel = name;
+}
+// A picture whose meaning the words beside it give: left out, or it is read by
+// its symbol's name ("selected", for the tick of Playing).
+inline void leave_out_picture(NSImageView* picture) {
+    picture.accessibilityElement = NO;
+    picture.cell.accessibilityElement = NO;
+}
+
 // A disclosure triangle, named for VoiceOver by the words beside it.
 inline NSButton* disclosure(id target, SEL action, const char* name) {
     NSButton* triangle = [[NSButton alloc] initWithFrame:NSZeroRect];
@@ -169,7 +184,7 @@ inline NSButton* disclosure(id target, SEL action, const char* name) {
     triangle.title = @"";
     triangle.target = target;
     triangle.action = action;
-    triangle.accessibilityLabel = @(name);
+    name_control(triangle, @(name));
     return triangle;
 }
 

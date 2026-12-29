@@ -92,6 +92,7 @@ enum Control : int {
     response_options,
     response_copied,
     response_caption,
+    response_plot_below, // PLUG-136: where to find a plot under the workspace's edge.
     response_headline,
     response_try,
     response_advisory,
