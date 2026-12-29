@@ -1,0 +1,380 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Convolver's window in the release smoke test's own host, by script.
+
+scripts/mac_smoke.sh runs this once the new release is installed (HOST-31,
+step 3 of docs/project/plans/2026-12-28-unattended-smoke-test.md). The
+installed Audio Unit is loaded by scripts/smoke/trial_host.m in that
+program's own process, where its window can be read and worked without
+any macOS permission: nothing is sent to another program. The host plays
+a clip through the unit, as a host does, so the window shows what it
+shows while music plays; no sound device is opened and nothing is heard.
+
+What it does, and the findings it writes, each key beginning "window.":
+
+  the window opens, and the unit gives the expected version and says it
+  was loaded from the installed component (opened, version);
+  the echo dropped on the window loads and plays, and its render is the
+  command-line tool's (drop.loaded, plays, render);
+  each view of the Show bar and Technical details, in light and in dark
+  (show.*, technical-details.*, appearance.*);
+  Gain typed in its box: Return sets it and Escape puts the old value
+  back, and the render with that gain is the command-line tool's with
+  the same (keys.*, gain-render, gain-back);
+  a filter for another sample rate dropped on the window is refused and
+  the echo plays on, by its render (refusal.*);
+  the window small and large (size.*);
+  a list of filters at each sample rate it names (list.*).
+
+Each state is drawn into FOLDER/pictures and what accessibility says of
+it is written to FOLDER/trees, for comparison with the last release's.
+Each finding is one line of FOLDER/results.tsv: a key, then pass, fail,
+skip or info, then the detail. Convolver's own per-user files (the Recent
+Filters list, the Response view's choices and size) are put back as they
+were. A host that gives no answer is stopped and asked nothing more, and
+that is a failed finding (window.stopped) so that it is looked at.
+
+Usage: window_part.py --package FOLDER --folder NEW_FOLDER --version V
+           --host-tool PROGRAM
+"""
+
+import argparse
+import re
+import signal
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import reaper_check
+from trial import (
+    CLI,
+    CLIP,
+    ECHO,
+    ECHO_44,
+    REPEAT,
+    KeptSettings,
+    OutOfSightError,
+    OwnHost,
+    RefusedError,
+    Results,
+    StoppedError,
+    convolver_log,
+    run,
+    say,
+    undisturbed,
+)
+
+AU_BUNDLE = Path.home() / 'Library/Audio/Plug-Ins/Components/Convolver.component'
+RATE = 48000
+# Seconds of the clip and its tail that are rendered, as REAPER's renders are.
+SECONDS = 21
+VIEWS = ('Response', 'Speakers', 'Details')
+APPEARANCES = ('light', 'dark')
+SIZES = (('small', 560, 420), ('large', 1400, 900))
+DETAILS = 'Technical details'
+
+
+class WindowPart:
+    def __init__(self, args):
+        self.package = Path(args.package).resolve()
+        self.folder = Path(args.folder).resolve()
+        self.version = args.version
+        self.host_tool = args.host_tool
+        self.results = Results(self.folder / 'results.tsv')
+        self.cli = self.package / CLI
+        self.host = None
+        try:
+            self.log_start = convolver_log().stat().st_size
+        except OSError:
+            self.log_start = 0
+
+    # -- the Convolver log -----------------------------------------------
+
+    def version_check(self):
+        """The version the unit gave itself in this host, and the file it
+        says it was loaded from."""
+        try:
+            data = convolver_log().read_bytes()
+        except OSError:
+            data = b''
+        start = self.log_start if len(data) >= self.log_start else 0
+        wanted = re.compile(
+            r'Convolver (\S+) Audio Unit #\d+ in [^(]+ \(process ' + str(self.host.process.pid) + r'\): Session: (.*)'
+        )
+        lines = data[start:].decode('utf-8', errors='replace').splitlines()
+        sessions = [found.groups() for line in lines if (found := wanted.search(line))]
+        if not sessions:
+            return self.results.add(
+                'window.version', 'fail', 'the Convolver log has no Session line from the Audio Unit in this host'
+            )
+        version, message = sessions[-1]
+        loaded = message.rsplit(' loaded from ', 1)[-1].rstrip('.') if ' loaded from ' in message else ''
+        here = bool(loaded) and AU_BUNDLE.resolve() in Path(loaded).resolve().parents
+        expected = version == self.version or version.startswith(f'{self.version}+g')
+        return self.results.check(
+            'window.version',
+            expected and here,
+            f'the Audio Unit in this host says it is Convolver {version} (expected {self.version}), loaded from '
+            f'{loaded or "a file it does not name"}' + ('' if here else f', which is not in {AU_BUNDLE}'),
+        )
+
+    # -- sound -----------------------------------------------------------
+
+    def expected(self, name, *options):
+        output = self.folder / f'{name}.wav'
+        status, text = run(
+            [
+                self.cli,
+                '--filter',
+                self.package / ECHO / 'filter.cfg',
+                '--input',
+                self.package / CLIP,
+                '--output',
+                output,
+                *options,
+            ]
+        )
+        return output if status == 0 else text
+
+    def rendered(self, key, name, expected, what):
+        """The host's render of the clip against the command-line tool's."""
+        output = self.folder / f'{name}.wav'
+        try:
+            said = ' '.join(self.host.call('render', output, SECONDS))
+        except OutOfSightError:
+            raise
+        except RefusedError as error:
+            return self.results.add(key, 'fail', f'{what}: the host wrote no render: {error}')
+        if not isinstance(expected, Path):
+            return self.results.add(key, 'fail', f'{what}: nothing to compare with: {expected}')
+        outcome = reaper_check.compare(self.cli, output, expected)
+        return self.results.check(key, outcome['match'], f'{what}: {said}; {outcome["output"]}')
+
+    def plays(self):
+        """Whether sound goes in and comes out, and the unit refuses no block."""
+        host = self.host
+        host.call('levels')
+        time.sleep(2)
+        said = ' '.join(host.call('levels'))
+        found = re.search(r'out: (\S+).*blocks: (\d+); refused: (\d+)', said)
+        return self.results.check(
+            'window.plays',
+            bool(found) and found.group(1) != 'silence' and int(found.group(2)) > 0 and int(found.group(3)) == 0,
+            said,
+        )
+
+    # -- the window ------------------------------------------------------
+
+    def look(self, name, *, tree):
+        self.host.picture(name)
+        if tree:
+            self.host.tree(name)
+
+    def views(self):
+        """Each view and Technical details, in light and in dark."""
+        host = self.host
+        for appearance in APPEARANCES:
+            if not host.act(f'appearance.{appearance}', 'appearance', appearance):
+                continue
+            first = appearance == APPEARANCES[0]
+            for view in VIEWS:
+                names = (view, 'Outputs') if view == 'Speakers' else (view,)
+                if not host.act(f'show.{appearance}.{view}', 'choose', 'Show', *names):
+                    continue
+                time.sleep(0.5)
+                self.look(f'{appearance}-{view.lower()}', tree=first)
+                if view != 'Details':
+                    continue
+                if host.act(f'technical-details.{appearance}', 'disclose', DETAILS):
+                    time.sleep(0.5)
+                    self.look(f'{appearance}-technical-details', tree=first)
+                    host.act(f'technical-details.{appearance}.closed', 'disclose', DETAILS)
+        host.act('appearance.light-again', 'appearance', APPEARANCES[0])
+        host.act('show.Response-again', 'choose', 'Show', 'Response')
+
+    def gain(self, echo):
+        """Gain typed in its box, by the keys and by the sound."""
+        host, results = self.host, self.results
+        host.gain_keys()
+        gain = host.parameters().get('Gain', '')
+        try:
+            number = float(gain)
+        except ValueError:
+            return results.add('window.gain-render', 'skip', f'the unit gave no Gain to render with: {gain!r}')
+        if number == 0:
+            return results.add('window.gain-render', 'skip', 'the keys left Gain at 0 dB, which the first render has')
+        self.rendered(
+            'window.gain-render',
+            'gain',
+            self.expected('gain-expected', '--gain-db', f'{number:g}'),
+            f'the render with Gain at {number:g} dB typed in the window against the command-line tool at the same',
+        )
+        # Back to 0 dB by the same keys, and the first render again.
+        done = True
+        try:
+            host.call('focus', 'Gain (dB)')
+            host.call('type', '0')
+            host.call('key', 'return')
+        except OutOfSightError:
+            raise
+        except RefusedError as error:
+            done = False
+            results.add('window.gain-back', 'fail', f'Gain could not be typed back to 0: {error}')
+        time.sleep(0.3)
+        if done:
+            after = host.parameters().get('Gain', '(not read)')
+            results.check('window.gain-back', after in ('0', '-0'), f'after 0 and Return the unit reads {after!r}')
+        return self.rendered('window.gain-back-render', 'gain-back', echo, 'the render with Gain back at 0 dB')
+
+    def refusal(self, echo):
+        """A filter for another rate dropped while the echo plays: what the
+        window says, and that the echo plays on."""
+        host, results = self.host, self.results
+        before = set(host.tree('before-refusal').splitlines())
+        wrong = self.package / ECHO_44 / 'filter.cfg'
+        if not host.act('refusal.drop', 'drop', wrong):
+            return
+        status = host.settled()
+        after = host.tree('refusal')
+        new = [line.strip() for line in after.splitlines() if line not in before]
+        # The window's words for it: what was refused, and that the filter before it keeps playing.
+        results.check(
+            'window.refusal.said',
+            any('playing' in line.lower() for line in new),
+            f'Status: {status}; Filter: {host.value("Filter")}; the window now also says: {" | ".join(new)[:600]}',
+        )
+        for appearance in reversed(APPEARANCES):
+            if host.act(f'refusal.appearance.{appearance}', 'appearance', appearance):
+                time.sleep(0.3)
+                host.picture(f'{appearance}-refusal')
+        self.rendered('window.refusal.plays-on', 'refusal', echo, 'the render after the refused file against the echo')
+
+    def sizes(self, text):
+        host = self.host
+        for label, width, height in SIZES:
+            if host.act(f'size.{label}', 'resize', width, height):
+                time.sleep(0.5)
+                host.picture(f'size-{label}')
+        found = re.search(r'window: content (\d+) x (\d+)', text)
+        if found:
+            host.act('size.back', 'resize', found.group(1), found.group(2))
+
+    def all_of_it(self):
+        host, results = self.host, self.results
+        text = host.ready()
+        if not results.check('window.opened', 'READY' in text, ' '.join(text.split())):
+            return
+        results.add('window.sight', 'info', ' '.join(host.call('sight')))
+        self.version_check()
+        host.act('appearance.start', 'appearance', APPEARANCES[0])
+        if not host.act('rate.48000', 'rate', RATE):
+            return
+        if not host.act('play', 'play', self.package / CLIP):
+            return
+        time.sleep(0.5)
+        self.look('no-filter', tree=True)
+
+        echo_filter = self.package / ECHO / 'filter.cfg'
+        if not host.act('drop', 'drop', echo_filter):
+            return
+        if not host.loaded('drop.loaded', f'{echo_filter} dropped on the window', echo_filter.name):
+            host.tree('not-loaded')
+            return
+        self.plays()
+        echo = self.expected('echo-expected')
+        self.rendered('window.render', 'echo', echo, 'the render of the dropped echo against the command-line tool')
+        self.views()
+        self.gain(echo)
+        self.refusal(echo)
+        self.sizes(text)
+        # Its own tone from here: a clip from a file is at one sample rate.
+        if host.act('play.tone', 'play'):
+            host.list_at_rates(self.package)
+        host.act('stop', 'stop')
+        results.add('window.parameters', 'info', str(host.parameters()))
+
+    def main(self):
+        results = self.results
+        kept = KeptSettings()
+        try:
+            self.host = OwnHost(self.host_tool, results, self.folder, 'window')
+        except OSError as error:
+            results.add('window.not-started', 'skip', f'the host could not be started: {error}')
+            return 0
+        finished = False
+        try:
+            self.all_of_it()
+            finished = True
+        except OutOfSightError as error:
+            # The host answers; its window cannot be read. The rest would read old text.
+            finished = True
+            results.add(
+                'window.out-of-sight',
+                'skip',
+                f'the rest was not run; leave the small window in sight and run this again: {error}',
+            )
+        except StoppedError as error:
+            results.add('window.stopped', 'fail', f'the host gave no answer and was stopped: {error}')
+        except RefusedError as error:
+            finished = True
+            results.add('window.refused', 'skip', f'the host refused a command, and the part ended there: {error}')
+        finally:
+            self.host.close(ask=finished)
+            with undisturbed():
+                changed, failed = kept.restore()
+            if changed or failed:
+                results.add(
+                    'window.settings-restored',
+                    'fail' if failed else 'info',
+                    f'put back: {"; ".join(changed) or "nothing"}'
+                    + (f'; could not put back: {"; ".join(failed)}' if failed else ''),
+                )
+        return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n', maxsplit=1)[0])
+    parser.add_argument('--package', required=True, help='the unzipped package folder, holding bin/ and examples/')
+    parser.add_argument('--folder', required=True, help='the folder for what this writes; it must not exist yet')
+    parser.add_argument('--version', required=True, help='the version the installed Audio Unit should give itself')
+    parser.add_argument('--host-tool', required=True, help='the compiled scripts/smoke/trial_host.m')
+    args = parser.parse_args(argv)
+    package = Path(args.package)
+    needed = (CLI, CLIP, ECHO / 'filter.cfg', ECHO_44 / 'filter.cfg', REPEAT / 'filter.cfg')
+    missing = [str(path) for path in needed if not (package / path).exists()]
+    if missing:
+        print(f'window_part: {package} is not an unzipped package folder; missing: {", ".join(missing)}')
+        return 2
+    folder = Path(args.folder)
+    try:
+        # Made here and new, so that nothing in it is anyone else's.
+        folder.mkdir(parents=True)
+    except FileExistsError:
+        print(f'window_part: {folder} exists already; name a folder that does not, and this makes it')
+        return 2
+    except OSError as error:
+        print(f'window_part: could not make {folder}: {error}')
+        return 2
+
+    signals = [getattr(signal, name) for name in ('SIGINT', 'SIGTERM', 'SIGHUP') if hasattr(signal, name)]
+
+    def interrupted(number, _frame):
+        # The clean-up runs (the host stopped, Convolver's files put back), and a
+        # second signal, as a closing terminal sends, does not cut it short.
+        for later in signals:
+            signal.signal(later, signal.SIG_IGN)
+        raise KeyboardInterrupt('Control-C' if number == signal.SIGINT else f'signal {number}')
+
+    for number in signals:
+        signal.signal(number, interrupted)
+    try:
+        return WindowPart(args).main()
+    except KeyboardInterrupt as error:
+        say(f'window_part: interrupted ({error}); what it had found is in {folder}')
+        return 130
+
+
+if __name__ == '__main__':
+    sys.exit(main())

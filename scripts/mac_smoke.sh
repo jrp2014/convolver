@@ -339,6 +339,68 @@ scripted() {
     record check "$key" "$result" "REAPER by script: $key" "$detail"
   done <"$folder/results.tsv"
 }
+# scripts/smoke/window_part.py: the installed Audio Unit in a host of the
+# smoke test's own (scripts/smoke/trial_host.m), which works Convolver's
+# window from inside its own process, with no permission, plays a clip
+# through it and draws each state into a picture (HOST-31, step 3). A
+# finding that failed, or that could not be tried, is a check of its own;
+# the rest are counted in one, window.look. It takes no question's place.
+window_by_script() {
+  local folder="$WORK/window-look" line key result detail tab=$'\t' passes=0 fails=0
+  say ""
+  say "== W. Convolver's window in the smoke test's own host (about a minute, nothing to do)"
+  if [ -z "$WINDOW_PART" ]; then
+    skipped window.look "Window by script" "its script was not fetched or its host did not compile"
+    return 0
+  fi
+  say "A small window named Convolver trial host now opens by itself, changes for about a minute and closes."
+  say "Leave it in sight and do not click in it. It opens no sound device, so nothing is heard."
+  say "\$ window_part.py --package $ARM --folder $folder --version $VERSION --host-tool $TRIAL_HOST"
+  /usr/bin/python3 "$WINDOW_PART" --package "$ARM" --folder "$folder" --version "$VERSION" \
+    --host-tool "$TRIAL_HOST" >>"$LOG" 2>&1 || say "window_part.py ended with status $?."
+  if [ ! -f "$folder/results.tsv" ]; then
+    skipped window.look "Window by script" "it wrote no findings"
+    return 0
+  fi
+  while IFS= read -r line; do
+    case "$line" in *"$tab"*"$tab"*) ;; *) continue ;; esac
+    key=${line%%"$tab"*}
+    line=${line#*"$tab"}
+    result=${line%%"$tab"*}
+    detail=${line#*"$tab"}
+    case "$key" in window.*) ;; *) continue ;; esac
+    case "$key" in *[!A-Za-z0-9.-]*) continue ;; esac
+    case "$result" in
+      pass) passes=$((passes + 1)) ;;
+      fail)
+        fails=$((fails + 1))
+        FAILED=$((FAILED + 1))
+        FAILURES="$FAILURES
+  $key, by script"
+        say "FAIL  $key, by script: $detail"
+        record check "$key" fail "Window by script: $key" "$detail"
+        ;;
+      skip)
+        say "SKIP  $key, by script: $detail"
+        record check "$key" skip "Window by script: $key" "$detail"
+        ;;
+    esac
+  done <"$folder/results.tsv"
+  if [ "$fails" -eq 0 ] && [ "$passes" -gt 0 ]; then
+    PASSED=$((PASSED + 1))
+    say "PASS  window.look, by script: $passes findings"
+    record check window.look pass "Window by script" "$passes findings passed"
+  fi
+  if [ -d "$folder/pictures" ]; then
+    if mkdir -p "$DIR/window-look" && cp -R "$folder/pictures" "$DIR/window-look/" &&
+      { [ ! -d "$folder/trees" ] || cp -R "$folder/trees" "$DIR/window-look/"; } &&
+      cp "$folder/results.tsv" "$DIR/window-look/findings.tsv"; then
+      say "The window's pictures, and what accessibility says of each, are in $DIR/window-look."
+    else
+      say "Could not copy the window's pictures to $DIR/window-look; they are in $folder."
+    fi
+  fi
+}
 installed() {
   local ACTUAL_VERSION
   ACTUAL_VERSION=$(version_of "$3")
@@ -507,7 +569,7 @@ finish() {
   [ "$LOG_FAILED" -eq 0 ] || return 1
   say "Automatic checks: $PASSED passed, $FAILED failed.$FAILURES"
   say "Keep $SAVED: it is the project saved with $PREVIOUS."
-  say "Send $RESULTS, $LOG, $DIR/convolver-log.txt and $SAVED, plus any screenshots in $DIR/screenshots."
+  say "Send $RESULTS, $LOG, $DIR/convolver-log.txt and $SAVED, plus any screenshots in $DIR/screenshots and the folder $DIR/window-look."
   [ "$LOG_FAILED" -eq 0 ] || return 1
   record finished
   [ "$FAILED" -eq 0 ]
@@ -709,6 +771,8 @@ if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
 fi
 CHECKER="$WORK/reaper_check.py"
 SCENARIOS="$WORK/smoke/reaper_part.py"
+WINDOW_PART="$WORK/smoke/window_part.py"
+TRIAL_HOST="$WORK/smoke/trial_host"
 mkdir -p "$WORK/reaper" "$WORK/smoke"
 fetch() {
   local name
@@ -721,20 +785,31 @@ if fetch reaper_check.py reaper/common.lua reaper/first.lua reaper/reopen.lua re
   say "Fetched scripts/reaper_check.py and its ReaScripts in scripts/reaper/ from $COMMIT."
   if fetch reaper/serve.lua smoke/reaper_part.py smoke/trial.py smoke/window_tool.swift; then
     say "Fetched scripts/smoke/reaper_part.py and what it reads from $COMMIT."
+    # The window's script reads trial.py and reaper_check.py as well.
+    if ! fetch smoke/window_part.py smoke/trial_host.m; then
+      say "Could not fetch scripts/smoke/window_part.py from $COMMIT; the window is not pictured."
+      WINDOW_PART=""
+    fi
   else
     say "Could not fetch scripts/smoke/reaper_part.py from $COMMIT; every question is asked."
     SCENARIOS=""
+    WINDOW_PART=""
   fi
 else
   say "Could not fetch the REAPER scripts from $COMMIT; the automatic REAPER runs are skipped and every question is asked."
   CHECKER=""
   SCENARIOS=""
+  WINDOW_PART=""
 fi
 # The scripted parts put the sound output's sample rate back with this tool;
 # without it the output is left at the 48 kHz REAPER asks it for.
 WINDOW_TOOL="$WORK/smoke/window_tool"
 if [ -z "$SCENARIOS" ] || ! run xcrun swiftc -O -o "$WINDOW_TOOL" "$WORK/smoke/window_tool.swift"; then
   WINDOW_TOOL=""
+fi
+if [ -n "$WINDOW_PART" ] && ! run xcrun clang -fobjc-arc -O -o "$TRIAL_HOST" "$WORK/smoke/trial_host.m" \
+  -framework AppKit -framework AudioToolbox -framework CoreAudioKit -framework AVFoundation; then
+  WINDOW_PART=""
 fi
 if [ -f "$CONVOLVER_LOG" ]; then
   run cp "$CONVOLVER_LOG" "$DIR/convolver-log-before.txt" || exit 1
@@ -822,6 +897,7 @@ else
     skipped "D.render$attempt" "Native REAPER render" "Checker or REAPER unavailable"
   done
 fi
+window_by_script
 
 say ""
 say "== E. The $PREVIOUS project in $VERSION, and Auto (Estimated) (about $([ "$MODE" = core ] && echo 3 || echo 6) minutes)"

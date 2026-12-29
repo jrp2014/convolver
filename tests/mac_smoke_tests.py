@@ -588,14 +588,24 @@ class WholeSession(StandIns):
         self.log = self.home / 'Library/Logs/Convolver/Convolver.log'
         for name in ('xattr', 'spctl', 'codesign', 'auval', 'killall', 'pkill', 'sleep'):
             self.stand_in(name, 'exit 0')
-        # What is fetched is empty, but for the script that answers in REAPER when a
-        # test supplies a stand-in for it (scripted()).
+        # What is fetched is empty, but for the script that answers in REAPER and
+        # the one that works the window when a test supplies a stand-in for it
+        # (scripted(), window()). Only the window's host "compiles", and only then.
         self.stand_in(
             'curl',
             'while [ "$1" != -o ]; do url=$1; shift; done\n'
-            'case "$url" in */smoke/reaper_part.py) cat "${FAKE_PART:-/dev/null}" >"$2" ;; *) : >"$2" ;; esac',
+            'case "$url" in\n'
+            '  */smoke/reaper_part.py) cat "${FAKE_PART:-/dev/null}" >"$2" ;;\n'
+            '  */smoke/window_part.py) cat "${FAKE_WINDOW:-/dev/null}" >"$2" ;;\n'
+            '  *) : >"$2" ;;\n'
+            'esac',
         )
-        self.stand_in('xcrun', 'exit 1')
+        self.stand_in(
+            'xcrun',
+            '[ "$1" = clang ] && [ -n "$FAKE_WINDOW" ] || exit 1\n'
+            'while [ "$1" != -o ]; do shift; done\n'
+            ': >"$2" && chmod +x "$2"',
+        )
         self.stand_in('uname', 'echo arm64')
         self.stand_in('defaults', 'cat "$2" 2>/dev/null')
         self.stand_in('arch', 'shift; exec "$@"')
@@ -677,7 +687,33 @@ class WholeSession(StandIns):
         )
         return str(stand_in)
 
-    def session(self, mode, answers='ok\n' * 200, own=None, part=None, *, stands=False):
+    def window(self, findings, pictures=('window-light-response.png',)):
+        """A stand-in for scripts/smoke/window_part.py that writes `findings`
+        (lines of KEY, result, detail; None for none) and its pictures."""
+        stand_in = self.tmp / 'window_part.py'
+        stand_in.write_text(
+            textwrap.dedent(f"""\
+                import os, sys
+                named = dict(zip(sys.argv[1::2], sys.argv[2::2]))
+                os.mkdir(named['--folder'])
+                with open(os.path.join({str(self.tmp)!r}, 'window.txt'), 'w') as said:
+                    said.write(' '.join(sys.argv[1:]) + '\\n')
+                findings = {findings!r}
+                if findings is None:
+                    sys.exit(2)
+                for kind in ('pictures', 'trees'):
+                    os.mkdir(os.path.join(named['--folder'], kind))
+                for name in {pictures!r}:
+                    open(os.path.join(named['--folder'], 'pictures', name), 'w').write('picture')
+                open(os.path.join(named['--folder'], 'trees', 'window-light-response.txt'), 'w').write('tree')
+                with open(os.path.join(named['--folder'], 'results.tsv'), 'w') as results:
+                    results.write(findings)
+                """),
+            encoding='utf-8',
+        )
+        return str(stand_in)
+
+    def session(self, mode, answers='ok\n' * 200, own=None, part=None, *, stands=False, window=None):
         # Each session starts with no plug-ins of the user's own to park and none
         # parked in the same second, or with a VST3 of version `own`.
         for old in (self.home / 'Library/Audio', *self.home.glob('convolver-parked-*')):
@@ -694,6 +730,7 @@ class WholeSession(StandIns):
                 PATH=f'{self.bin}{os.pathsep}{os.environ["PATH"]}',
                 CONVOLVER_SMOKE=mode,
                 **({'FAKE_PART': part} if part else {}),
+                **({'FAKE_WINDOW': window} if window else {}),
                 **({'CONVOLVER_SMOKE_SCRIPT_STANDS': 'yes'} if stands else {}),
             ),
             input=answers,
@@ -900,6 +937,56 @@ class WholeSession(StandIns):
         self.assertEqual(sorted(found['answers']), sorted(CORE_QUESTIONS))
         self.assertIn('reaper_part.py previous ended with status 2', result.stdout)
         self.assertIn('Stop. Remove the VST3 and insert Convolver from the AU list', result.stdout)
+
+    def test_the_window_is_worked_by_script_and_its_pictures_are_kept(self):
+        findings = self.findings(('window.opened', 'window.render', 'window.picture.light-response'))
+        findings += 'window.sight\tinfo\tin sight: yes\nB1\tpass\tnot a finding of the window\n'
+        result, text = self.session('core', window=self.window(findings))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        found = evidence.smoke_facts(text)
+        # One check for all that passed, and no question fewer.
+        self.assertEqual(
+            found['automatic']['window.look'],
+            {'result': 'pass', 'label': 'Window by script', 'note': '3 findings passed'},
+        )
+        self.assertEqual([key for key in found['automatic'] if key.startswith('window.')], ['window.look'])
+        self.assertNotIn('B1', found['automatic'])
+        self.assertEqual(sorted(found['answers']), sorted(CORE_QUESTIONS))
+        said = (self.tmp / 'window.txt').read_text(encoding='utf-8')
+        work = self.folder / 'work'
+        self.assertIn(f'--package {work}/arm64 --folder {work}/window-look', said)
+        self.assertIn(f'--version 1.3.0 --host-tool {work}/smoke/trial_host', said)
+        # After the new release is installed and its REAPER check, before part E.
+        output = result.stdout
+        self.assertLess(output.index('== D. '), output.index("== W. Convolver's window"))
+        self.assertLess(output.index("== W. Convolver's window"), output.index('== E. '))
+        self.assertIn('Leave it in sight and do not click in it.', output)
+        look = self.folder / 'window-look'
+        self.assertEqual(sorted(path.name for path in look.iterdir()), ['findings.tsv', 'pictures', 'trees'])
+        self.assertTrue((look / 'pictures/window-light-response.png').is_file())
+        self.assertIn(f'and the folder {look}.', output)
+
+    def test_a_finding_of_the_window_that_failed_is_a_failed_check(self):
+        findings = self.findings(('window.opened',)) + self.findings(('window.render',), 'fail')
+        findings += self.findings(('window.out-of-sight',), 'skip')
+        result, text = self.session('core', window=self.window(findings))
+        self.assertEqual(result.returncode, 1)
+        found = evidence.smoke_facts(text)
+        self.assertEqual(found['failed'], ['Window by script: window.render'])
+        self.assertEqual(found['automatic']['window.out-of-sight']['result'], 'skip')
+        self.assertNotIn('window.look', found['automatic'])
+        self.assertIn('FAIL  window.render, by script: what the script found for window.render', result.stdout)
+
+    def test_a_window_script_that_cannot_run_is_a_skip(self):
+        for window, why in ((None, 'not fetched or its host did not compile'), (self.window(None), 'no findings')):
+            with self.subTest(why=why):
+                result, text = self.session('core', window=window)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                found = evidence.smoke_facts(text)
+                self.assertEqual(found['automatic']['window.look']['result'], 'skip')
+                self.assertIn(why, found['automatic']['window.look']['note'])
+                self.assertFalse((self.folder / 'window-look').exists())
+                shutil.rmtree(self.folder / 'work', ignore_errors=True)
 
     def installed(self, name):
         contents = self.plugin(name)

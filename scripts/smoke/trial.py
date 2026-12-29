@@ -836,6 +836,50 @@ class OwnHost:
         )
         return found
 
+    def loaded(self, key, what, name):
+        """Whether the window says the filter it was given is loaded: the
+        badge reads Loaded, or Active while the host plays."""
+        status, shown = self.settled(), self.value('Filter')
+        return self.results.check(
+            f'{self.prefix}.{key}',
+            status.startswith(('Loaded', 'Active')) and name in shown,
+            f'{what}: Status: {status}; Filter: {shown}',
+        )
+
+    def list_at_rates(self, package):
+        """A configuration list dropped on the window (only the window keeps
+        a whole list), then the host at each rate the list names and at one
+        it does not."""
+        results, prefix = self.results, self.prefix
+        work = self.folder / 'audible-list'
+        work.mkdir()
+        for example in (ECHO, REPEAT):
+            shutil.copytree(package / example, work / example.name)
+        listing = work / 'echo-48k-repeat-96k.txt'
+        listing.write_text(f'{ECHO.name}/filter.cfg\n{REPEAT.name}/filter.cfg\n', encoding='utf-8')
+        if not self.act('list.drop', 'drop', listing):
+            return
+        if not self.loaded('list.48000', 'the list with the host at 48 kHz', listing.name):
+            self.tree('list-not-loaded')
+            return
+        self.picture('list-48000')
+        tree = self.tree('list-48000')
+        results.check(
+            f'{prefix}.list.named', listing.name in tree, f'accessibility names the list: {listing.name in tree}'
+        )
+        if self.act('list.rate.96000', 'rate', 96000):
+            self.loaded('list.96000', 'the list with the host at 96 kHz', listing.name)
+            self.picture('list-96000')
+        if self.act('list.rate.44100', 'rate', 44100):
+            results.add(
+                f'{prefix}.list.44100',
+                'info',
+                f'no entry for 44.1 kHz: Status: {self.settled()}; Filter: {self.value("Filter")}',
+            )
+            self.picture('list-44100')
+        if self.act('list.rate.48000-again', 'rate', 48000):
+            self.loaded('list.48000-again', 'at 48 kHz again without the list dropped again', listing.name)
+
     def close(self, *, ask=True):
         """Ends the host: asked to quit (`ask`), and stopped if it does not."""
         try:
@@ -1102,15 +1146,6 @@ class Trial:
 
     # -- part 3: the Audio Unit's window in the trial's own host, on a Mac --
 
-    def loaded(self, host, key, what, name):
-        """Whether the window says the filter it was given is loaded."""
-        status, shown = host.settled(), host.value('Filter')
-        return self.results.check(
-            key,
-            status.startswith('Loaded') and name in shown,
-            f'{what}: Status: {status}; Filter: {shown}',
-        )
-
     def own_host(self):
         """The installed unit in this trial's host, in the host's own
         process, its window worked from inside it."""
@@ -1130,7 +1165,7 @@ class Trial:
 
             # A filter dropped on the window, as from Finder, at the rate the host starts at.
             if host.act('drop.filter', 'drop', source):
-                self.loaded(host, 'host.drop.loaded', f'{source} dropped on the window', source.name)
+                host.loaded('drop.loaded', f'{source} dropped on the window', source.name)
                 host.picture('filter')
                 host.tree('filter')
 
@@ -1157,7 +1192,7 @@ class Trial:
                 host.tree('wrong-rate')
 
             if self.package:
-                self.list_in_host(host)
+                host.list_at_rates(self.package)
 
             for label, width, height in (('small', 560, 420), ('large', 1400, 900)):
                 if host.act(f'size.{label}', 'resize', width, height):
@@ -1176,38 +1211,6 @@ class Trial:
         finally:
             # One that stopped answering, or a run that was interrupted: stopped, and sent nothing more.
             host.close(ask=finished)
-
-    def list_in_host(self, host):
-        """A configuration list dropped on the window (only the window keeps
-        a whole list), then the host at each rate the list names and at one
-        it does not."""
-        results = self.results
-        work = self.folder / 'audible-list'
-        work.mkdir()
-        for example in (ECHO, REPEAT):
-            shutil.copytree(self.package / example, work / example.name)
-        listing = work / 'echo-48k-repeat-96k.txt'
-        listing.write_text(f'{ECHO.name}/filter.cfg\n{REPEAT.name}/filter.cfg\n', encoding='utf-8')
-        if not host.act('list.drop', 'drop', listing):
-            return
-        if not self.loaded(host, 'host.list.48000', 'the list with the host at 48 kHz', listing.name):
-            host.tree('list-not-loaded')
-            return
-        host.picture('list-48000')
-        tree = host.tree('list-48000')
-        results.check('host.list.named', listing.name in tree, f'accessibility names the list: {listing.name in tree}')
-        if host.act('list.rate.96000', 'rate', 96000):
-            self.loaded(host, 'host.list.96000', 'the list with the host at 96 kHz', listing.name)
-            host.picture('list-96000')
-        if host.act('list.rate.44100', 'rate', 44100):
-            results.add(
-                'host.list.44100',
-                'info',
-                f'no entry for 44.1 kHz: Status: {host.settled()}; Filter: {host.value("Filter")}',
-            )
-            host.picture('list-44100')
-        if host.act('list.rate.48000-again', 'rate', 48000):
-            self.loaded(host, 'host.list.48000-again', 'at 48 kHz again without the list dropped again', listing.name)
 
     def remote_host(self):
         """The same unit out of process, as GarageBand hosts it: its window

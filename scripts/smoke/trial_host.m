@@ -10,7 +10,11 @@
 // The unit is made through Apple's hosting stack (AUAudioUnit), in this
 // process by default, its window asked for with requestViewController, and
 // it is started as a host starts one before playing
-// (allocateRenderResources). With --out-of-process the unit and its window
+// (allocateRenderResources). It can also play a clip through the unit, in
+// blocks of 512 frames at the pace of a sound device on a thread of its
+// own, so that the window shows what it shows in a host that plays, and
+// render the clip to a file for comparison with the command-line tool's.
+// No sound device is opened and nothing is heard. With --out-of-process the unit and its window
 // run in AUHostingService, as GarageBand hosts them: the window can then
 // be shown and sized, but not read or worked from here.
 //
@@ -45,7 +49,19 @@
 //                        whether this program is the one in front
 //   drop PATH            the file dropped on the window, as from Finder
 //   parameters           the unit's parameters as the host reads them: NAME=VALUE
-//   rate HZ              the unit stopped, given that sample rate, and started again
+//   rate HZ              the unit stopped, given that sample rate, and started again;
+//                        clicks play on at the new rate, a clip from a file stops
+//   play [PATH]          plays the sound file, over and over, through the unit; with
+//                        no PATH, a short tone twice a second that the host makes
+//   stop                 stops playing
+//   levels               the peaks going in and coming out since the last time, how
+//                        many blocks were rendered and how many the unit refused
+//   render PATH SECONDS  the unit reset, then the clip played once from its start and
+//                        silence after it, SECONDS in all, its output written to the
+//                        32-bit float WAV file PATH with the unit's own latency left
+//                        out; playing then goes on from the clip's start
+//   appearance NAME      the window in dark, light or the system's appearance
+//   disclose TEXT        clicks the disclosure triangle beside the text TEXT
 //   resize W H           the window's content given that size, in points
 //   picture PATH         the window's content drawn into a PNG file
 //   quit                 ends the program
@@ -57,6 +73,10 @@
 #import <AppKit/AppKit.h>
 #import <AudioToolbox/AudioToolbox.h>
 #import <CoreAudioKit/CoreAudioKit.h>
+#include <math.h>
+#include <stdatomic.h>
+#include <stddef.h>
+#include <time.h>
 
 static AUAudioUnit* gUnit;
 static NSWindow* gWindow;
@@ -388,9 +408,304 @@ static NSString* choose(NSView* view, NSArray<NSString*>* items) {
     return [NSString stringWithFormat:@"a %@ is neither a menu nor a row of segments", NSStringFromClass(view.class)];
 }
 
+// -- sound ---------------------------------------------------------------
+
+enum { kBlock = 512, kMostChannels = 8 };
+
+// Held around every render and around every change to the unit's format or
+// to the clip, so that the thread that plays never renders across one.
+static NSLock* gSoundLock;
+static AURenderBlock gRender; // The unit's, taken each time it has started.
+static NSArray<NSData*>* gClip; // A channel each, 32-bit floats.
+static long gClipFrames = 0;
+static double gClipRate = 0; // 0 for the tone this host makes.
+static long gClipAt = 0;
+static double gSampleTime = 0;
+static atomic_bool gPlaying = false;
+static NSThread* gPlayer;
+static float gInput[kMostChannels][kBlock];
+static float gOutput[kMostChannels][kBlock];
+static float gInputPeak = 0;
+static float gOutputPeak = 0;
+static long gBlocks = 0;
+static long gRefused = 0;
+static AUAudioUnitStatus gLastRefusal = noErr;
+
+static double unit_rate(void) {
+    return gUnit.outputBusses.count > 0 ? [gUnit.outputBusses objectAtIndexedSubscript:0].format.sampleRate : 0;
+}
+
+static unsigned unit_channels(AUAudioUnitBusArray* busses) {
+    return busses.count > 0 ? [busses objectAtIndexedSubscript:0].format.channelCount : 0;
+}
+
+// A 1 kHz tone for 20 ms twice a second, at half of full scale, on every
+// channel: a meter moves and a filter's echo is a second burst.
+static void make_tone(double rate) {
+    const long frames = lround(rate / 2);
+    NSMutableData* channel = [NSMutableData dataWithLength:(NSUInteger)frames * sizeof(float)];
+    float* samples = channel.mutableBytes;
+    const long burst = lround(rate * 0.02);
+    for (long i = 0; i < burst && i < frames; ++i)
+        samples[i] = (float)(0.5 * sin(2.0 * M_PI * 1000.0 * (double)i / rate));
+    gClip = @[ channel ];
+    gClipFrames = frames;
+    gClipRate = 0;
+    gClipAt = 0;
+}
+
+static NSString* load_clip(NSString* path) {
+    NSError* error = nil;
+    AVAudioFile* file = [[AVAudioFile alloc] initForReading:[NSURL fileURLWithPath:path] error:&error];
+    if (!file)
+        return [NSString stringWithFormat:@"cannot read %@: %@", path, error.localizedDescription];
+    AVAudioFormat* format = file.processingFormat;
+    if (file.length <= 0 || file.length > (AVAudioFramePosition)(format.sampleRate * 600))
+        return @"the clip is empty or longer than ten minutes";
+    if (fabs(format.sampleRate - unit_rate()) > 0.5)
+        return [NSString stringWithFormat:@"the clip is at %.0f Hz and the unit runs at %.0f Hz", format.sampleRate,
+                                          unit_rate()];
+    AVAudioPCMBuffer* buffer = [[AVAudioPCMBuffer alloc] initWithPCMFormat:format
+                                                             frameCapacity:(AVAudioFrameCount)file.length];
+    if (!buffer || ![file readIntoBuffer:buffer error:&error] || buffer.frameLength == 0 || !buffer.floatChannelData)
+        return [NSString stringWithFormat:@"cannot read the sound in %@: %@", path, error.localizedDescription];
+    NSMutableArray<NSData*>* channels = [NSMutableArray array];
+    for (AVAudioChannelCount channel = 0; channel < format.channelCount && channel < kMostChannels; ++channel)
+        [channels addObject:[NSData dataWithBytes:buffer.floatChannelData[channel]
+                                           length:buffer.frameLength * sizeof(float)]];
+    gClip = channels;
+    gClipFrames = buffer.frameLength;
+    gClipRate = format.sampleRate;
+    gClipAt = 0;
+    return nil;
+}
+
+// One block through the unit. The caller holds gSoundLock. The clip goes
+// round again at its end when `loop`, and is followed by silence when not.
+// The output is left in gOutput.
+static AUAudioUnitStatus render_block(BOOL loop) {
+    const unsigned inputs = MIN(unit_channels(gUnit.inputBusses), (unsigned)kMostChannels);
+    const unsigned outputs = MIN(unit_channels(gUnit.outputBusses), (unsigned)kMostChannels);
+    for (unsigned channel = 0; channel < kMostChannels; ++channel) {
+        const float* source =
+            gClip.count > 0 && gClipFrames > 0 ? gClip[MIN(channel, (unsigned)gClip.count - 1)].bytes : NULL;
+        for (long i = 0; i < kBlock; ++i) {
+            const long at = gClipAt + i;
+            float sample = 0;
+            if (source && (loop || at < gClipFrames))
+                sample = source[at % gClipFrames];
+            gInput[channel][i] = sample;
+            if (channel < inputs)
+                gInputPeak = fmaxf(gInputPeak, fabsf(sample));
+        }
+        memset(gOutput[channel], 0, sizeof gOutput[channel]);
+    }
+    gClipAt = loop && gClipFrames > 0 ? (gClipAt + kBlock) % gClipFrames : gClipAt + kBlock;
+
+    char storage[offsetof(AudioBufferList, mBuffers) + kMostChannels * sizeof(AudioBuffer)];
+    AudioBufferList* list = (AudioBufferList*)storage;
+    list->mNumberBuffers = outputs;
+    for (unsigned channel = 0; channel < outputs; ++channel) {
+        list->mBuffers[channel].mNumberChannels = 1;
+        list->mBuffers[channel].mDataByteSize = kBlock * sizeof(float);
+        list->mBuffers[channel].mData = gOutput[channel];
+    }
+    AudioTimeStamp stamp = {0};
+    stamp.mSampleTime = gSampleTime;
+    stamp.mFlags = kAudioTimeStampSampleTimeValid;
+    AudioUnitRenderActionFlags flags = 0;
+    const AUAudioUnitStatus status = gRender(
+        &flags, &stamp, kBlock, 0, list,
+        ^AUAudioUnitStatus(AudioUnitRenderActionFlags* pullFlags, const AudioTimeStamp* pullStamp,
+                           AUAudioFrameCount frames, NSInteger bus, AudioBufferList* data) {
+          (void)pullFlags;
+          (void)pullStamp;
+          (void)bus;
+          const AUAudioFrameCount count = MIN(frames, (AUAudioFrameCount)kBlock);
+          for (UInt32 channel = 0; channel < data->mNumberBuffers && channel < kMostChannels; ++channel) {
+              if (data->mBuffers[channel].mData == NULL)
+                  data->mBuffers[channel].mData = gInput[channel];
+              else
+                  memcpy(data->mBuffers[channel].mData, gInput[channel], count * sizeof(float));
+              data->mBuffers[channel].mDataByteSize = count * sizeof(float);
+          }
+          return noErr;
+        });
+    gSampleTime += kBlock;
+    ++gBlocks;
+    if (status != noErr) {
+        ++gRefused;
+        gLastRefusal = status;
+        return status;
+    }
+    for (unsigned channel = 0; channel < outputs; ++channel) {
+        // The unit may hand back a buffer of its own.
+        const float* out = list->mBuffers[channel].mData;
+        if (out && out != gOutput[channel])
+            memcpy(gOutput[channel], out, sizeof gOutput[channel]);
+        for (long i = 0; i < kBlock; ++i)
+            gOutputPeak = fmaxf(gOutputPeak, fabsf(gOutput[channel][i]));
+    }
+    return noErr;
+}
+
+static void play_on(void) {
+    @autoreleasepool {
+        uint64_t next = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+        while (atomic_load(&gPlaying)) {
+            double rate = 0;
+            [gSoundLock lock];
+            if (gRender && atomic_load(&gPlaying)) {
+                rate = unit_rate();
+                render_block(YES);
+            }
+            [gSoundLock unlock];
+            next += (uint64_t)(1e9 * kBlock / (rate > 0 ? rate : 48000.0));
+            const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+            if (next > now) {
+                const struct timespec wait = {(time_t)((next - now) / 1000000000ull), (long)((next - now) % 1000000000ull)};
+                nanosleep(&wait, NULL);
+            } else if (now - next > 500000000ull) {
+                next = now; // Fell behind (the machine slept): no burst to catch up.
+            }
+        }
+    }
+}
+
+static void stop_playing(void) {
+    if (!atomic_exchange(&gPlaying, false))
+        return;
+    // The thread leaves between blocks: once the lock is ours it renders no more.
+    [gSoundLock lock];
+    [gSoundLock unlock];
+    while (gPlayer && !gPlayer.finished)
+        usleep(1000);
+    gPlayer = nil;
+}
+
+static void start_playing(void) {
+    if (atomic_exchange(&gPlaying, true))
+        return;
+    gPlayer = [[NSThread alloc] initWithBlock:^{
+      play_on();
+    }];
+    gPlayer.name = @"trial_host playing";
+    gPlayer.qualityOfService = NSQualityOfServiceUserInteractive;
+    [gPlayer start];
+}
+
+static NSString* play(NSString* path) {
+    if (unit_channels(gUnit.inputBusses) > kMostChannels || unit_channels(gUnit.outputBusses) > kMostChannels)
+        return @"the unit has more channels than this host plays";
+    if (!gRender)
+        return @"the unit has not started";
+    stop_playing();
+    [gSoundLock lock];
+    NSString* problem = nil;
+    if (path)
+        problem = load_clip(path);
+    else
+        make_tone(unit_rate());
+    [gSoundLock unlock];
+    if (problem)
+        return problem;
+    say([NSString stringWithFormat:@"playing %@: %ld frames at %.0f Hz, %lu channel(s), in blocks of %d",
+                                   path ? path.lastPathComponent : @"its own tone", gClipFrames, unit_rate(),
+                                   (unsigned long)gClip.count, kBlock]);
+    start_playing();
+    return nil;
+}
+
+static NSString* decibels(float peak) {
+    return peak > 0 ? [NSString stringWithFormat:@"%.1f dBFS", 20.0 * log10((double)peak)] : @"silence";
+}
+
+static void say_levels(void) {
+    [gSoundLock lock];
+    NSString* text = [NSString
+        stringWithFormat:@"playing: %@; in: %@; out: %@; blocks: %ld; refused: %ld%@",
+                         atomic_load(&gPlaying) ? @"yes" : @"no", decibels(gInputPeak), decibels(gOutputPeak), gBlocks,
+                         gRefused,
+                         gRefused ? [NSString stringWithFormat:@" (the last with status %d)", (int)gLastRefusal] : @""];
+    gInputPeak = gOutputPeak = 0;
+    gBlocks = gRefused = 0;
+    [gSoundLock unlock];
+    say(text);
+}
+
+static NSString* render_to(NSString* path, double seconds) {
+    if (gClip.count == 0 || gClipRate == 0)
+        return @"render takes a clip from a file: play one first";
+    if (seconds <= 0 || seconds > 600)
+        return @"render takes a number of seconds, ten minutes at most";
+    const BOOL was = atomic_load(&gPlaying);
+    stop_playing();
+    NSString* problem = nil;
+    [gSoundLock lock];
+    @autoreleasepool {
+        [gUnit reset];
+        const double rate = unit_rate();
+        const unsigned outputs = MIN(unit_channels(gUnit.outputBusses), (unsigned)kMostChannels);
+        const long latency = lround(gUnit.latency * rate);
+        const long total = lround(seconds * rate);
+        NSError* error = nil;
+        AVAudioFile* file = [[AVAudioFile alloc] initForWriting:[NSURL fileURLWithPath:path]
+                                                       settings:@{
+                                                           AVFormatIDKey : @(kAudioFormatLinearPCM),
+                                                           AVSampleRateKey : @(rate),
+                                                           AVNumberOfChannelsKey : @(outputs),
+                                                           AVLinearPCMBitDepthKey : @32,
+                                                           AVLinearPCMIsFloatKey : @YES,
+                                                           AVLinearPCMIsBigEndianKey : @NO
+                                                       }
+                                                   commonFormat:AVAudioPCMFormatFloat32
+                                                    interleaved:NO
+                                                          error:&error];
+        AVAudioPCMBuffer* block = file ? [[AVAudioPCMBuffer alloc] initWithPCMFormat:file.processingFormat
+                                                                       frameCapacity:kBlock]
+                                       : nil;
+        if (!file || !block || !block.floatChannelData) {
+            problem = [NSString stringWithFormat:@"cannot write %@: %@", path, error.localizedDescription];
+        } else {
+            gClipAt = 0;
+            // `at` is where this block begins in the file; the unit's latency comes before 0.
+            for (long at = -latency; at < total && !problem; at += kBlock) {
+                const AUAudioUnitStatus status = render_block(NO);
+                if (status != noErr) {
+                    problem = [NSString stringWithFormat:@"the unit refused a block with status %d", (int)status];
+                    break;
+                }
+                const long skip = at < 0 ? MIN(-at, (long)kBlock) : 0;
+                const long keep = MIN((long)kBlock - skip, total - (at + skip));
+                if (keep <= 0)
+                    continue;
+                for (unsigned channel = 0; channel < outputs; ++channel)
+                    memcpy(block.floatChannelData[channel], gOutput[channel] + skip, (size_t)keep * sizeof(float));
+                block.frameLength = (AVAudioFrameCount)keep;
+                if (![file writeFromBuffer:block error:&error])
+                    problem = [NSString stringWithFormat:@"cannot write %@: %@", path, error.localizedDescription];
+            }
+            if (!problem)
+                say([NSString stringWithFormat:@"%@: %ld frames at %.0f Hz, %u channel(s); the unit's latency of "
+                                               @"%ld frame(s) left out",
+                                               path.lastPathComponent, total, rate, outputs, latency]);
+        }
+        file = nil; // Closed before anything reads it.
+    }
+    gClipAt = 0;
+    [gSoundLock unlock];
+    if (was)
+        start_playing();
+    return problem;
+}
+
 static NSString* set_rate(double rate) {
     if (rate < 8000 || rate > 768000)
         return @"that is not a sample rate";
+    const BOOL was = atomic_load(&gPlaying);
+    stop_playing();
+    [gSoundLock lock];
+    gRender = nil;
     [gUnit deallocateRenderResources];
     NSError* error = nil;
     BOOL done = YES;
@@ -408,10 +723,54 @@ static NSString* set_rate(double rate) {
     }
     if (done)
         done = [gUnit allocateRenderResourcesAndReturnError:&error];
-    if (!done)
+    if (!done) {
+        [gSoundLock unlock];
         return [NSString stringWithFormat:@"the unit did not start at %.0f Hz: %@", rate, error.localizedDescription];
+    }
+    gRender = gUnit.renderBlock;
     AVAudioFormat* now = [gUnit.outputBusses objectAtIndexedSubscript:0].format;
+    // Its own tone goes on at the new rate; a clip from a file is at the old one.
+    const BOOL tone = gClipRate == 0;
+    if (was && tone)
+        make_tone(now.sampleRate);
+    [gSoundLock unlock];
     say([NSString stringWithFormat:@"started: %.0f Hz, %u output channels", now.sampleRate, now.channelCount]);
+    if (was && tone)
+        start_playing();
+    else if (was)
+        say([NSString stringWithFormat:@"stopped playing: the clip is at %.0f Hz", gClipRate]);
+    return nil;
+}
+
+// The disclosure triangle nearest, in the window's order, to the text.
+static NSString* disclose(NSString* text) {
+    NSArray<NSView*>* views = all_views();
+    NSInteger at = NSNotFound;
+    for (NSUInteger i = 0; i < views.count && at == NSNotFound; ++i) {
+        NSView* view = views[i];
+        if (!view.hiddenOrHasHiddenAncestor && [view isKindOfClass:NSTextField.class] &&
+            [((NSTextField*)view).stringValue isEqualToString:text])
+            at = (NSInteger)i;
+    }
+    if (at == NSNotFound)
+        return [NSString stringWithFormat:@"the window shows no text %@", text];
+    NSButton* nearest = nil;
+    NSInteger distance = NSIntegerMax;
+    for (NSUInteger i = 0; i < views.count; ++i) {
+        NSView* view = views[i];
+        if (view.hiddenOrHasHiddenAncestor || ![view isKindOfClass:NSButton.class] ||
+            ((NSButton*)view).bezelStyle != NSBezelStyleDisclosure)
+            continue;
+        const NSInteger away = labs((NSInteger)i - at);
+        if (away < distance) {
+            distance = away;
+            nearest = (NSButton*)view;
+        }
+    }
+    if (!nearest || !nearest.enabled)
+        return [NSString stringWithFormat:@"no disclosure triangle is beside %@", text];
+    [nearest performClick:nil];
+    say([NSString stringWithFormat:@"%@ is now %@", text, nearest.state == NSControlStateValueOn ? @"open" : @"closed"]);
     return nil;
 }
 
@@ -508,6 +867,31 @@ static NSString* run_command(NSString* command, NSArray<NSString*>* arguments) {
         return first ? drop_file(first) : @"drop takes a file's path";
     if ([command isEqualToString:@"rate"])
         return first ? set_rate(first.doubleValue) : @"rate takes a sample rate";
+    if ([command isEqualToString:@"play"])
+        return play(first.length ? first : nil);
+    if ([command isEqualToString:@"stop"]) {
+        stop_playing();
+        return nil;
+    }
+    if ([command isEqualToString:@"levels"]) {
+        say_levels();
+        return nil;
+    }
+    if ([command isEqualToString:@"render"])
+        return arguments.count >= 2 ? render_to(first, arguments[1].doubleValue)
+                                    : @"render takes a file's path and a number of seconds";
+    if ([command isEqualToString:@"appearance"]) {
+        NSDictionary<NSString*, NSAppearanceName>* names =
+            @{@"dark" : NSAppearanceNameDarkAqua, @"light" : NSAppearanceNameAqua};
+        if (!first || (!names[first] && ![first isEqualToString:@"system"]))
+            return @"appearance takes dark, light or system";
+        NSApp.appearance = names[first] ? [NSAppearance appearanceNamed:names[first]] : nil;
+        [gWindow.contentView setNeedsDisplay:YES];
+        say([NSString stringWithFormat:@"the window's appearance is %@", gWindow.effectiveAppearance.name]);
+        return nil;
+    }
+    if ([command isEqualToString:@"disclose"])
+        return first ? disclose(first) : @"disclose takes the text beside the triangle";
     if ([command isEqualToString:@"picture"])
         return first ? take_picture(first) : @"picture takes a file's path";
     if ([command isEqualToString:@"resize"]) {
@@ -586,7 +970,10 @@ static void show(AUAudioUnit* unit, NSViewController* controller) {
     window.hidesOnDeactivate = NO;
     [window orderFrontRegardless];
     NSError* error = nil;
+    gSoundLock = [[NSLock alloc] init];
+    unit.maximumFramesToRender = kBlock;
     if ([unit allocateRenderResourcesAndReturnError:&error]) {
+        gRender = unit.renderBlock;
         AVAudioFormat* format = [unit.outputBusses objectAtIndexedSubscript:0].format;
         say([NSString stringWithFormat:@"started: %.0f Hz, %u output channels", format.sampleRate, format.channelCount]);
     } else {
@@ -598,6 +985,7 @@ static void show(AUAudioUnit* unit, NSViewController* controller) {
         const NSSize content = window.contentLayoutRect.size;
         say([NSString stringWithFormat:@"window: content %.0f x %.0f", content.width, content.height]);
         say([NSString stringWithFormat:@"in sight: %@", in_sight() ? @"yes" : @"no"]);
+        say([NSString stringWithFormat:@"this program in front: %@", NSApp.active ? @"yes" : @"no"]);
         say([NSString stringWithFormat:@"READY pid=%d", getpid()]);
     });
 }

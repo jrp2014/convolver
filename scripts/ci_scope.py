@@ -296,6 +296,7 @@ MANUAL = (
     'scripts/smoke_trial.sh',
     'scripts/smoke/trial.py',
     'scripts/smoke/reaper_part.py',
+    'scripts/smoke/window_part.py',
     'scripts/smoke/window_tool.swift',
     'scripts/smoke/trial_host.m',
     'tests/smoke_trial_tests.py',

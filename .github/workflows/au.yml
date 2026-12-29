@@ -98,6 +98,68 @@ jobs:
       - name: Explain a failure that may come from a new upstream release
         if: failure()
         run: python3 scripts/release/resolve.py explain-failure --suspect audiounitsdk
+  # TEMPORARY (HOST-31, step 3): the window's script on a Mac; removed before ready.
+  window-rehearsal:
+    needs: scope
+    if: needs.scope.outputs.build == 'true' && needs.scope.outputs.full == 'true'
+    runs-on: macos-26
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # main's candidates at 6f994072 (unsigned).
+      CANDIDATE_RUN: '52412285257'
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'workflow_dispatch'
+      - name: The candidate installed, the host compiled, no permission to control other programs
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          sw_vers
+          gh run download "$CANDIDATE_RUN" -R "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/run" -n candidate-macos-arm64
+          cd "$RUNNER_TEMP/run/candidate-macos-arm64"
+          ls
+          version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' \
+            macos-arm64-candidate.json)
+          echo "VERSION=$version" >>"$GITHUB_ENV"
+          installer -pkg Convolver-"$version"-macos-arm64*.pkg -target CurrentUserHomeDirectory
+          unzip -q Convolver-"$version"-macos-arm64.zip -d "$RUNNER_TEMP/package"
+          ls "$RUNNER_TEMP/package"
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 2
+          sudo tccutil reset Accessibility || echo "tccutil status $?"
+          tccutil reset Accessibility || echo "tccutil status $?"
+          xcrun clang -fobjc-arc -O -Wall -o "$RUNNER_TEMP/trial_host" scripts/smoke/trial_host.m \
+            -framework AppKit -framework AudioToolbox -framework CoreAudioKit -framework AVFoundation
+      - name: The window's script
+        if: github.event_name == 'workflow_dispatch'
+        timeout-minutes: 12
+        run: |
+          package=$(find "$RUNNER_TEMP/package" -maxdepth 2 -name bin -type d | head -n 1)
+          package=${package%/bin}
+          /usr/bin/python3 scripts/smoke/window_part.py --package "$package" --folder "$RUNNER_TEMP/look" \
+            --version "$VERSION" --host-tool "$RUNNER_TEMP/trial_host" </dev/null || echo "status $?"
+      - name: What it found
+        if: always() && github.event_name == 'workflow_dispatch'
+        run: |
+          cd "$RUNNER_TEMP/look"
+          echo "== results"; cut -c1-1500 results.tsv || true
+          echo "== the host's output"; cut -c1-300 window-output.txt | head -n 400 || true
+          echo "== the host's errors"; cut -c1-300 window-errors.txt | head -n 60 || true
+          for tree in trees/*.txt; do echo "== $tree"; cut -c1-260 "$tree"; done
+          echo "== pictures"; ls -l pictures || true
+          mkdir small
+          for name in no-filter light-response dark-response light-speakers dark-details light-technical-details \
+            dark-refusal size-small list-96000; do
+            sips -Z 1000 "pictures/window-$name.png" --out "small/$name.png" >/dev/null 2>&1 || true
+          done
+          echo "== pictures, smaller, as tar.xz in base64"
+          tar -cJf - small | base64 -b 120
+          echo "== end of pictures"
+          echo "== Convolver log"; grep -v ' in auval ' "$HOME/Library/Logs/Convolver/Convolver.log" |
+            cut -c1-500 | tail -n 80 || true
   au:
     # Skipped with the sdk job when the scope job finds nothing to build.
     needs: [scope, sdk]
