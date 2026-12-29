@@ -2314,9 +2314,9 @@ class HostProcessor {
     // stays on until that publication plays alone, as for set_outputs().
     // Control thread, serialized with set_outputs().
     void set_never_unfiltered(bool, std::uint64_t after = 0) noexcept;
-    // EDGE-4, control thread: whether the host may select a filter with no
-    // filtered sound (HostPlayback::guarded), once the user has turned Never
-    // play unfiltered sound on or off. A load brings its own, which
+    // EDGE-4, control thread: whether the host is refused No filter
+    // (HostPlayback::guarded), once the user has turned Never play unfiltered
+    // sound on or off. A load brings its own, which
     // counts only once it is accepted (HostPlayback::never_unfiltered).
     void withhold_unfiltered(bool) noexcept;
     // PLUG-38, control thread, serialized with replace() and publish(): for a
