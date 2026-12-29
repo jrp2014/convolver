@@ -660,6 +660,15 @@ void reveal_not_loaded() {
         require(!w->filter().comparison().blind && labels[A] == "A · revised.wav" &&
                     labels[B] == "B · Night",
                 labels[A] + ", " + labels[B]);
+        // Or the next file chosen.
+        w = two();
+        does(*w, Do::blind_start, 0, true);
+        w->filter().reveal({});
+        w->choose(state(level(.3f)), "/music/next.wav");
+        const auto plays = w->filter().slot().letter;
+        require(!w->filter().comparison().blind &&
+                    w->report().slot_labels[plays] == slot_letter(plays) + " · next.wav",
+                "a file chosen after it");
     }
 }
 void refused() {

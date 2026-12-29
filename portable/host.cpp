@@ -1266,6 +1266,7 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
     auto head = comparison_;
     if (blind_) // Which ends here.
         blind_->put_back(head);
+    head.blind.reset(); // As in bank().
     if (ends) {
         head.before.reset();
         head.before_chosen = false;
