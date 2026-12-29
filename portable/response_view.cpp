@@ -365,7 +365,11 @@ void interpret_difference(Finding& f, ResponseView v, const ComparedNames& names
             break;
         const double apart = difference->db[*difference->largest];
         if (std::abs(apart) <= 1) {
-            f.might_mean = "The two are within about 1 dB of each other, so any difference you "
+            // Further apart only where both are quiet, which counts less.
+            const bool elsewhere =
+                std::ranges::any_of(difference->db, [](double v) { return std::abs(v) > 1; });
+            f.might_mean = std::string(elsewhere ? "Where they are loudest the two" : "The two") +
+                           " are within about 1 dB of each other, so any difference you "
                            "hear is more likely in timing or space.";
             break;
         }

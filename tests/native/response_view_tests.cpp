@@ -988,6 +988,23 @@ void compared_frequency() {
                 swapped.panels[0].curves.back().dash == LineDash::solid,
             "Before now solid and on top");
 
+    // Two low-passes apart only at the top, where both are quiet.
+    const auto low_pass = [](float top) {
+        return analyse_response(mono(48000, {(1 + top) / 16, (1 - top) / 4, (1 + top) * 3 / 8,
+                                             (1 - top) / 4, (1 + top) / 16}));
+    };
+    const auto steep = low_pass(0), held = low_pass(.01f);
+    auto quiet = ready(steep);
+    quiet.compared = true;
+    quiet.other_response = &held;
+    const auto meaning = response_content(quiet, ch).finding.might_mean;
+    require(meaning.starts_with("Where they are loudest the two are within about 1 dB"), meaning);
+    quiet.other_response = &steep;
+    const auto same = response_content(quiet, ch).finding;
+    require(same.headline.ends_with(" at every frequency.") &&
+                same.might_mean.find("oudest") == std::string::npos,
+            same.headline + same.might_mean);
+
     // The cursor names both and the difference, and Copy Data has them.
     const auto cursor = cursor_text(c, 63);
     require(cursor.starts_with("Cursor at 63.0 Hz: Left, Now ") &&
