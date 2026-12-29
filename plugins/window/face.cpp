@@ -2,7 +2,6 @@
 #include "face.hpp"
 #include <algorithm>
 #include <charconv>
-#include <cstring>
 #include <fcntl.h>
 #include <string_view>
 

@@ -17,7 +17,15 @@
 namespace convolver {
 struct StreamChannel::Impl {
     explicit Impl(int number) : socket(static_cast<SOCKET>(number)) {}
+    ~Impl() {
+        for (const auto event : events)
+            if (event != WSA_INVALID_EVENT)
+                WSACloseEvent(event);
+        if (started)
+            WSACleanup();
+    }
     SOCKET socket;
+    bool started = false;
     // Set by the socket when it can be read or written or has closed, and by
     // stop(), for good.
     std::array<WSAEVENT, 2> events{WSA_INVALID_EVENT, WSA_INVALID_EVENT};
@@ -39,6 +47,7 @@ StreamChannel::StreamChannel(int number) : impl_(std::make_unique<Impl>(number))
     WSADATA started{};
     if (WSAStartup(MAKEWORD(2, 2), &started) != 0)
         throw std::runtime_error("Could not start Windows Sockets");
+    impl_->started = true;
     int type = 0, length = sizeof(type);
     if (getsockopt(impl_->socket, SOL_SOCKET, SO_TYPE, reinterpret_cast<char*>(&type), &length) !=
             0 ||
@@ -51,11 +60,7 @@ StreamChannel::StreamChannel(int number) : impl_(std::make_unique<Impl>(number))
         WSAEventSelect(impl_->socket, impl_->events[0], FD_READ | FD_WRITE | FD_CLOSE) != 0)
         throw std::runtime_error("Could not watch the control channel");
 }
-StreamChannel::~StreamChannel() {
-    for (const auto event : impl_->events)
-        WSACloseEvent(event);
-    WSACleanup();
-}
+StreamChannel::~StreamChannel() = default;
 std::size_t StreamChannel::read(std::span<char> into) {
     do {
         const int n = recv(impl_->socket, into.data(), static_cast<int>(into.size()), 0);

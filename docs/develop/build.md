@@ -377,7 +377,7 @@ x64:
 | `CONVOLVER_DISTRIBUTION_LICENSE_DIR` | empty | Dependency notices from `build_dependencies.py`, for packaging |
 | `CONVOLVER_DEBUG_SYMBOLS` | OFF | Compile Release code with debug information and keep the packaged binaries' symbols in `symbols/` in the build folder, outside everything installed; release candidates set it ([debugging symbols](releasing.md#debugging-symbols)) |
 | `CONVOLVER_BUILD_FUZZERS` | OFF | Clang libFuzzer targets; requires I/O |
-| `CONVOLVER_BUILD_BENCHMARKS` | OFF | Build `convolver_benchmark`, `convolver_kernel_benchmark`, `convolver_fft_order_benchmark` (FFT-10), `convolver_estimate_benchmark` (the noise estimate, PERF-23) and the PERF-2 experiment `convolver_long_reverb_benchmark`, and `convolver_callback_benchmark` when the I/O adapter is built; in a VST3 build with tests, also `convolver_vst3_restore_benchmark` (a host's playback start step by step, PERF-22) |
+| `CONVOLVER_BUILD_BENCHMARKS` | OFF | Build `convolver_benchmark`, `convolver_kernel_benchmark`, `convolver_fft_order_benchmark` (FFT-10), `convolver_estimate_benchmark` (the noise estimate, PERF-23), `convolver_callback_peaks_benchmark` (PERF-68) and the PERF-2 experiment `convolver_long_reverb_benchmark`, and `convolver_callback_benchmark` when the I/O adapter is built; in a VST3 build with tests, also `convolver_vst3_restore_benchmark` (a host's playback start step by step, PERF-22) |
 | `CONVOLVER_BENCHMARK_ZITA` | OFF | With `CONVOLVER_BUILD_BENCHMARKS` on, build [`convolver_zita_benchmark`](fft-measurements.md#comparing-with-zita-convolver) on Linux. Requires the zita-convolver 4 development package. zita-convolver is GPL-3.0-or-later, so this benchmark binary is too; it is never installed or packaged |
 | `CONVOLVER_FFTCONVOLVER_DIR` | empty | A checkout of FFTConvolver (KlangFalter's engine, MIT) to compare in `convolver_long_reverb_benchmark`; [`run_long_reverb.sh`](../../tests/native/benchmarks/run_long_reverb.sh) fetches a pinned copy |
 | `CONVOLVER_AVX2_KERNELS` | ON when targeting x86-64 | Also compile the multiply-accumulate kernels for AVX2 with FMA and use them on CPUs that have both; output then differs from the baseline kernels by float rounding only, below -120 dBFS ([measurements](fft-backends.md#compiler-flags-and-avx2-kernels)) |
@@ -404,6 +404,8 @@ off too, or use the `core-only` preset.
 | `convolver_cli` | The `convolver` executable |
 | `convolver_stream` | [Live PCM and local control](#live-pcm-and-local-control), built with the CLI, excluded from installation |
 | `convolver_preset_tool`, `convolver_equalizer_apo` | The `convolver-preset` and `convolver-equalizer-apo` tools; built with the CLI |
+| `convolver_doctor` | `convolver-doctor.exe` on Windows, staged in Windows packages' `bin/` |
+| `convolver_window_qt6`, `convolver_window_gtk4` | The Linux VST3 window programs, built with `CONVOLVER_BUILD_LINUX_WINDOW=ON` where Qt 6 / GTK 4 are installed |
 | `convolver_callback_peaks_benchmark` | [Compare callback schedules](fft-measurements.md#callback-peaks) (PERF-68) with `CONVOLVER_BUILD_BENCHMARKS=ON` |
 | `check` | The native tests, then runs CTest |
 
@@ -714,7 +716,7 @@ source ([identities](plugin-identities.md)). The library exports only
 `lv2_descriptor`, so it cannot clash with a VST3 build or another version in the
 same host.
 
-### The Linux window prototype
+### <a id="the-linux-window-prototype"></a>The Linux window
 
 `CONVOLVER_BUILD_LINUX_WINDOW` builds the Linux plug-in window (VST3-13,
 which began as the prototype PLUG-112; the
@@ -835,7 +837,7 @@ person at a desktop, is in the
 [record of 22 December 2026](../archive/test-results/2026-12-22-linux-window-ardour/README.md).
 On an Ubuntu desktop,
 [`tests/window/desktop_try.sh`](../../tests/window/desktop_try.sh) does all
-of this for a person trying the prototype: `prepare` installs the
+of this for a person trying the window: `prepare` installs the
 packages, fetches the SDK, builds, runs the `window` tests, puts the
 plug-in in `~/.vst3` and prints the steps to do by hand in Ardour;
 `run qt6 ardour` starts a host with a window program and the Convolver log
@@ -1226,13 +1228,14 @@ package without it stops with an error. Add `--formats vst3 au` to the
 `-DCONVOLVER_BUILD_AU=ON -DCONVOLVER_AU_SDK="$PWD/build/deps/sources/AudioUnitSDK"`
 to the `cmake --preset` command.
 
-On Linux the package holds the LV2 plug-in too (LV2-5). Add
-`--formats vst3 lv2` to the `build_dependencies.py` command, so that it
-unpacks the lv2 headers and their notice, and add
-`-DCONVOLVER_BUILD_LV2=ON -DCONVOLVER_LV2_SDK="$PWD/build/deps/sources/lv2"`
+On Linux the package holds the LV2 plug-in (LV2-5) and the Linux VST3 window
+programs (VST3-13) too. Add `--formats vst3 lv2` to the `build_dependencies.py`
+command, so that it unpacks the lv2 headers and their notice, and add
+`-DCONVOLVER_BUILD_LV2=ON -DCONVOLVER_LV2_SDK="$PWD/build/deps/sources/lv2" -DCONVOLVER_BUILD_LINUX_WINDOW=ON`
 to the `cmake --preset` command; the LV2 tests need `pkg-config` and lilv
-([LV2](#lv2)). A package configured without it has no `LV2/` folder, which a
-candidate refuses.
+([LV2](#lv2)) and the window programs need Qt 6 and GTK 4
+([The Linux window](#the-linux-window-prototype)). A package configured
+without them lacks `LV2/` or the window programs, which a candidate refuses.
 
 Use `$PWD` in PowerShell or
 absolute paths in cmd. `--latest` takes the newest release of each library

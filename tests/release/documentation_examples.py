@@ -11,6 +11,8 @@ import textwrap
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+from helpers import markdown_lines
 from scratch import temporary_directory
 
 TOOLS = ('convolver', 'convolver-preset', 'convolver-equalizer-apo')
@@ -21,23 +23,10 @@ EXAMPLE = re.compile(
 )
 
 
-FENCE_OPEN = re.compile(r'^\s*(?:(`{3,})[^`]*|(~{3,}).*)$')
-
-
 def _unquoted_lines(text):
-    fence = None
-    for line in text.splitlines():
-        if fence is None:
-            opened = FENCE_OPEN.match(line)
-            if opened:
-                marker = opened.group(1) or opened.group(2)
-                fence = (marker[0], len(marker))
-            else:
-                yield line
-        else:
-            stripped = line.strip()
-            if stripped and set(stripped) == {fence[0]} and len(stripped) >= fence[1]:
-                fence = None
+    for line, in_fence in markdown_lines(text):
+        if not in_fence:
+            yield line
 
 
 def check(package):

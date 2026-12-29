@@ -229,8 +229,11 @@ def check_symbol_versions(text, maximum, prefix='GLIBC'):
     whose versions the C++ runtime on the oldest supported system must have.
     """
     versions = re.findall(rf'\b{prefix}_(\d+(?:\.\d+)+)', text)
+    limit = tuple(map(int, maximum.split('.')))
     for version in versions:
-        if tuple(map(int, version.split('.'))) > tuple(map(int, maximum.split('.'))):
+        found = tuple(map(int, version.split('.')))
+        width = max(len(found), len(limit))
+        if found + (0,) * (width - len(found)) > limit + (0,) * (width - len(limit)):
             raise ValueError(f'{prefix}_{version} exceeds candidate baseline {prefix}_{maximum}')
     return sorted(set(versions))
 
@@ -436,7 +439,7 @@ def check_version_text(root, version, channel):
         raise ValueError(f'VERSION.txt does not suit the release channel {channel!r}: {lines[1:]!r}')
 
 
-def verify(root, manifest, policy, source_archive):
+def verify(root, manifest, policy, source_archive, *, binaries=None, files=None):
     candidate = platform_policy(policy, manifest['platform'])
     if (
         manifest.get('schema') != 1
@@ -461,9 +464,13 @@ def verify(root, manifest, policy, source_archive):
     if manifest['dependencies'] != dependencies:
         raise ValueError('artifact dependencies differ from the corresponding source archive')
     check_pffft_build(root, dependencies, manifest['build'])
-    verify_files(root, manifest['files'])
+    if files is None:
+        verify_files(root, manifest['files'])
+    elif files != manifest['files']:
+        raise ValueError('file inventory mismatch')
     check_version_text(root, manifest['version'], manifest['channel'])
-    if inspect(root, candidate, policy) != manifest['binaries']:
+    actual_binaries = inspect(root, candidate, policy) if binaries is None else binaries
+    if actual_binaries != manifest['binaries']:
         raise ValueError('runtime binary inventory mismatch')
 
 
@@ -603,9 +610,10 @@ def main():
             'files': inventory(root),
         }
         args.manifest.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+        verify(root, manifest, policy, args.source_archive, binaries=manifest['binaries'], files=manifest['files'])
     else:
         manifest = json.loads(args.manifest.read_text(encoding='utf-8'))
-    verify(root, manifest, policy, args.source_archive)
+        verify(root, manifest, policy, args.source_archive)
     print('Artifact inventory, source identity, architecture and runtime dependencies verified')
 
 

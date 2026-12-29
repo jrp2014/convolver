@@ -2,6 +2,7 @@
 // EDGE-2 step 7: see response_codec.hpp. One description of the fields,
 // fields(), serves both directions, so the two cannot drift apart.
 #include "response_codec.hpp"
+#include "bytes.hpp"
 #include <algorithm>
 #include <bit>
 #include <cstdint>
@@ -24,8 +25,7 @@ class Writer {
   public:
     std::string bytes;
     bool u64(std::uint64_t v) {
-        for (int i = 0; i < 8; ++i)
-            bytes.push_back(static_cast<char>((v >> (8 * i)) & 255));
+        detail::append_le64(bytes, v);
         return true;
     }
     bool size(const std::size_t& v, std::uint64_t) {
@@ -78,9 +78,7 @@ class Reader {
     bool u64(std::uint64_t& v) {
         if (bytes_.size() - at_ < 8)
             return false;
-        v = 0;
-        for (std::size_t i = 0; i < 8; ++i)
-            v |= std::uint64_t{static_cast<unsigned char>(bytes_[at_ + i])} << (8 * i);
+        v = detail::read_le64(bytes_.substr(at_));
         at_ += 8;
         return true;
     }

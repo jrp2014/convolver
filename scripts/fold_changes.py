@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from helpers import GitError, git
+from helpers import GitError, git, markdown_lines
 
 FRAGMENTS = 'changes'
 CHANGELOG = 'CHANGELOG.md'
@@ -163,10 +163,11 @@ def section_bounds(lines, heading, level, start=0, end=None):
     """(first line after the heading, end of the section) or None."""
     end = len(lines) if end is None else end
     marker = '#' * level + ' '
+    fenced = [in_fence for _, in_fence in markdown_lines('\n'.join(lines))]
     for index in range(start, end):
-        if lines[index].rstrip() == marker + heading:
+        if not fenced[index] and lines[index].rstrip() == marker + heading:
             stop = index + 1
-            while stop < end and not re.match(rf'^#{{1,{level}}} ', lines[stop]):
+            while stop < end and (fenced[stop] or not re.match(rf'^#{{1,{level}}} ', lines[stop])):
                 stop += 1
             return index + 1, stop
     return None
@@ -312,7 +313,7 @@ def added_time(root, path, line):
     a merged branch by its merge, not by the branch's own commit. A fragment
     not on that line yet (added on this branch) counts from this branch's
     history, and an uncommitted one comes last."""
-    name = str(path.relative_to(root))
+    name = path.relative_to(root).as_posix()
     for ref in dict.fromkeys((line, 'HEAD')):
         stamp = git_output(root, 'log', '--first-parent', '--diff-filter=A', '--format=%ct', '-1', ref, '--', name)
         if stamp:
@@ -362,6 +363,7 @@ def fold(root):
     line = main_line(root)
     parsed.sort(key=lambda item: (added_time(root, item[0], line), item[0].name))
     pages = {name: read_page(root, name) for name in (CHANGELOG, TODO, DECISIONS)}
+    originals = {name: list(lines) for name, lines in pages.items()}
     # Oldest first: newest-first lists insert at the top, so the newest ends up
     # there; oldest-first decision sections append.
     finished, advanced = [], []
@@ -373,14 +375,16 @@ def fold(root):
             elif section == DONE:
                 for entry in entries:
                     done = DONE_LINE.match(entry)
-                    if done and remove_open_item(pages[TODO], done.group(1)):
+                    if done:
+                        remove_open_item(pages[TODO], done.group(1))
                         finished.append(done.group(1))
                 fold_done(pages[TODO], rewrite_links(entries, TODO))
             else:
                 target = section[len(DECISION_PREFIX) :]
                 fold_decision(pages[DECISIONS], target, rewrite_links(entries, DECISIONS))
     for name, lines in pages.items():
-        (root / name).write_text('\n'.join(lines) + '\n', encoding='utf-8')
+        if lines != originals[name]:
+            (root / name).write_text('\n'.join(lines) + '\n', encoding='utf-8')
     for path, _ in parsed:
         path.unlink()
     return [path for path, _ in parsed], by_hand(pages[TODO], finished, advanced)

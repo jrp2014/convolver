@@ -95,7 +95,7 @@ is ticked, while checking the [routing](plugin-settings.md#bypass).
 | The project was saved after its first filter failed | Choose or load a matching filter |
 | Bypass is on, and the filter's input and output counts differ or it does not feed every output from its own input | Switch bypass off ([bypass](plugin-settings.md#bypass)) |
 | Bypass is on, or no filter is loaded, and **Never play unfiltered sound** is ticked | Switch bypass off or choose a filter ([that box](crossovers-and-bypass.md#never-play-unfiltered-sound)) |
-| Only some speakers are silent: one is muted, or another is soloed | In Convolver's window choose **Show: Speakers**, untick **Mute** or press **Clear Solo** ([line up speakers](line-up-speakers.md)). Where Convolver has no window, load the filter in a new instance |
+| Only some speakers are silent: one is muted, or another is soloed | In Convolver's window on macOS or Windows choose **Show: Speakers**, untick **Mute** or press **Clear Solo** ([line up speakers](line-up-speakers.md)). Its window on Linux says which: **Reset All Alignment…** there unmutes every speaker, and clears their trims, delays and polarities too. For a solo on Linux, or where Convolver has no window, load the filter in a new instance |
 | Bypass is on (or Mix below 100%) after a load failed and no earlier filter is kept, or with a kept filter that does not suit the host (Mismatch), such as a filter at the wrong rate | Fix the load as above, or set the host to the filter's rate and channels. Bypass passes nothing here on purpose: a crossover must never send full-range audio, and a mismatch should not hide behind Mix. The host's own effect bypass still passes the track ([bypass](plugin-settings.md#bypass)) |
 | The host runs at a rate that is not a whole number of hertz, such as a video project's pull-down rate of about 47952.048 Hz (VST3) | Set the project or audio device to a whole-number rate: filters are made for whole numbers of hertz ([rates that are not a whole number](plugin-filters.md#when-a-filter-does-not-fit)) |
 | The window says “The filter produces no sound” or Status says “The filter plays as silence” | Every tap of the filter's IRs is zero or too small to play (below about 1.2e-38). Check that the `.cfg` names the right IR files, and how they were exported or scaled |
@@ -157,7 +157,9 @@ The warning clears when you load a filter or the host restarts the plug-in.
 `convolver-preset` and `convolver-equalizer-apo` never replace an existing file
 or folder. Choose a new output name, or remove the old one. A failed run prints
 the cause and leaves nothing behind. [Preset messages](presets.md#messages)
-explains each `convolver-preset` message.
+explains each `convolver-preset` message. A render with `convolver` does
+replace an existing output file, without asking
+([output safety](command-line.md#output-safety)).
 
 ## Equalizer APO
 

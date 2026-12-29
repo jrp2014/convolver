@@ -1266,7 +1266,7 @@ yet folded in are in [`changes/`](changes/README.md).
   of the plot's height at 560 × 640. See
   [simpler first use](docs/project/plans/2026-12-26-simpler-first-use.md).
 - Plans (EDGE-20): the Outputs panel has
-  [a plan of its own](docs/project/plans/2026-12-26-outputs-panel.md):
+  [a plan of its own](docs/archive/plans/2026-12-26-outputs-panel.md):
   speaker safety for each control, the signal path, what a change of filter
   does, saving, Linux, tests and steps.
 - Plans (EDGE-4, VST3-2, EDGE-12): the

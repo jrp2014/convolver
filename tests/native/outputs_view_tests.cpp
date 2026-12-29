@@ -424,6 +424,15 @@ void aligned_copies() {
     facts.speaker_settings.settings.emplace(4, HostOutputSettings{"Left", 0, 0, false, true});
     require(aligned_copy_item(facts).help == "set a trim, delay or polarity in Speakers first",
             "a mute alone");
+    // Delay-only alignment stays enabled even before host playback sets sample_rate.
+    facts.sample_rate = 0;
+    (*facts.speaker_settings.settings)[0].delay_ms = 1.5;
+    require(aligned_copy_item(facts).enabled, "delay-only before playback");
+    // Non-period punctuation and empty problem text stay safe.
+    same(files_refused({"why?", "Cause.", "Fix."}).title, "Why?", "non-period kept");
+    same(files_refused({"", "Cause.", "Fix."}).title, "", "empty problem safe");
+    same(outputs_line({}, {}, std::nullopt, {"", "Cause.", "Fix."}).text, "Cause. Fix.",
+         "outputs_line empty problem safe");
 }
 
 void notices() {

@@ -317,9 +317,7 @@ std::string_view container_text(convolver::Container container) {
 // DIAG-14: the container an output's extension names, if it names one.
 std::optional<convolver::Container> named_container(const std::filesystem::path& path) {
     using convolver::Container;
-    auto extension = utf8_string(path.extension());
-    for (auto& c : extension)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const auto extension = convolver::detail::ascii_lower(utf8_string(path.extension()));
     constexpr std::pair<std::string_view, Container> extensions[]{
         {".wav", Container::wav},   {".wave", Container::wav}, {".rf64", Container::rf64},
         {".w64", Container::w64},   {".aif", Container::aiff}, {".aiff", Container::aiff},

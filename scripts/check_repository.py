@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from helpers import GitError, git, github
+from helpers import FENCE_OPEN, GitError, git, github
 
 # Dated records and preserved copies: never rewritten, so not held to these rules.
 RECORDS = ('historical/', 'docs/historical/', 'docs/archive/', 'docs/review-2026-10/')
@@ -686,7 +686,6 @@ def check_script_indexes(root, files, errors):
 CMAKE_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|#[^\n]*')
 CMAKE_CACHE_CALL = re.compile(r'\bset\(\s*(CONVOLVER_[A-Z0-9_]+)\s+((?:"(?:\\.|[^"\\])*"|[^)])*)\)')
 CPP_STRING_OR_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|/\*[\s\S]*?\*/|//[^\n]*')
-FENCE_OPEN = re.compile(r'^\s*(?:(`{3,})[^`]*|(~{3,}).*)$')
 
 
 def cmake_options(root, files):
