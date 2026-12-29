@@ -320,6 +320,59 @@ void choice_while_prepared() {
         }
 }
 
+// A load that changes which slots the host may choose asks again for what plays,
+// so that a choice in the same moment is ordered against it, and a filter the
+// host chose while it was prepared waits for its whole tail all the same.
+void asked_anew() {
+    const auto at_8khz = [](std::vector<float> taps) {
+        auto c = mono(std::move(taps));
+        c.sample_rate = 8000;
+        return c;
+    };
+    std::vector<float> five_seconds(40000);
+    five_seconds.front() = .5f;
+    five_seconds.back() = .25f;
+    const std::vector<Configuration> filters{at_8khz({.1f}), at_8khz(five_seconds), at_8khz({.3f})};
+    const std::vector<float> ones(640, 1.f);
+    HostProcessor host(bank_of(filters), 64);
+    play(host, ones, 64);
+    auto same = bank_of(filters);
+    auto partner = *same.partner;
+    same.held = 0;
+    partner.held = 1;
+    same.partner = std::make_shared<const HostPlayback>(std::move(partner));
+    same.idle[0].held = 2;
+    auto before = host.requests();
+    require(host.keep(same) && host.requests() == before, "nothing changed, and it was asked for");
+    same.idle[0].offered = false;
+    require(host.keep(same) && host.requests() > before && !host.host_select(2),
+            "a slot withdrawn from the host");
+    std::array<std::size_t, 2> waits{};
+    for (const bool added : {false, true}) {
+        HostProcessor two(bank_of({filters[0], filters[1]}), 64);
+        play(two, ones, 64);
+        auto again = five_seconds;
+        again.front() = .4f;
+        // The host chooses the slot that the load chooses too.
+        auto next = bank_of(added ? std::vector{at_8khz(again), filters[0], filters[2]}
+                                  : std::vector{at_8khz(again), filters[0]});
+        auto first = *next.partner;
+        next.slot = 1;
+        first.slot = 0;
+        next.partner = std::make_shared<const HostPlayback>(std::move(first));
+        next.asked = two.requests();
+        require(two.host_select(1), "the host's choice was refused");
+        before = two.requests();
+        two.publish(two.prepare(next));
+        require(!added || two.requests() > before, "a slot added unasked");
+        play(two, ones, 64);
+        waits[added] = two.waiting_frames().value_or(0);
+    }
+    require(waits[0] > 30000 && waits[0] == waits[1],
+            "the wait depends on the other slots: " + std::to_string(waits[0]) + " and " +
+                std::to_string(waits[1]));
+}
+
 HostBank bank_of_levels(std::initializer_list<float> gains, bool match = false) {
     HostBank b;
     b.playing = 0;
@@ -758,6 +811,7 @@ int main(int argc, char** argv) {
         {"nothing_keeps_a_filter", nothing_keeps_a_filter},
         {"input_kept", input_kept},
         {"choice_while_prepared", choice_while_prepared},
+        {"asked_anew", asked_anew},
         {"gain_of_a_project_opened", gain_of_a_project_opened},
         {"host_choices", host_choices},
         {"bank_restored", bank_restored},
