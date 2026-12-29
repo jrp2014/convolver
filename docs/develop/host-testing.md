@@ -780,7 +780,7 @@ To rehearse a branch that changes the smoke test or its scripts, start
 | rehearse_smoke | What runs |
 | --- | --- |
 | `window` (also each night) | The installers of parts B, C and H, with their version, architecture and signature checks and `auval` under Rosetta; the window by script (part W) with its findings and pictures; the look list fetched; every question asked and skipped; the restoration and the end of the session |
-| `reaper` (by hand only) | The same with REAPER installed on the runner, so also part D's renders and what a script answers in REAPER in parts B, E and H; and [the Linux and Windows packages in REAPER](#the-linux-and-windows-packages-in-reaper) |
+| `reaper` (by hand only, and not together with **overnight**) | The same with REAPER installed on the runner, so also part D's renders and what a script answers in REAPER in parts B, E and H; and [the Linux and Windows packages in REAPER](#the-linux-and-windows-packages-in-reaper) |
 
 The night's rehearsal is the one without REAPER. REAPER's evaluation
 copy is installed only in a run started by hand, on the Mac as on the
@@ -790,7 +790,9 @@ Mac and then, the same day, kept the night to the window alone
 [decisions](../project/decisions.md#licences-and-dependencies)). So the
 night does not rehearse what a script plays in REAPER: start a rehearsal
 by hand with `reaper` for a branch that changes those parts or the
-scripts in `scripts/reaper/`.
+scripts in `scripts/reaper/`. A run that sets **overnight** as well
+never installs REAPER: it rehearses the window alone and says so in a
+warning.
 
 What stands in for what a runner lacks, each made in the run's own folder:
 
@@ -829,12 +831,12 @@ window in REAPER and GarageBand, GarageBand itself, which a runner lacks,
 the installer's own window, and signed packages.
 
 The rehearsal leans on downloads the project does not serve: Rosetta
-from Apple, which the runner's image lacks, REAPER through Homebrew, the
-previous release's installer, and the smoke test's scripts and look list
-from GitHub. One
-that fails is a failed step of the project's, so the night reports it
-like any failure ([overnight full CI](ci.md#overnight-full-ci)); start
-the job again before looking further.
+from Apple, which the runner's image lacks, REAPER through Homebrew when
+it is started by hand with `reaper`, the previous release's installer,
+and the smoke test's scripts and look list from GitHub. One that fails
+is a failed step of the project's, so the night reports its own like any
+failure ([overnight full CI](ci.md#overnight-full-ci)); start the job
+again before looking further.
 
 The job keeps `smoke-results.tsv`, `smoke-log.txt`, the script's own
 `output.txt`, the Convolver log, `window-look.zip` and the note that

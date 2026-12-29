@@ -1769,9 +1769,10 @@ class ReaperPart(unittest.TestCase):
         folder = folder or self.base / 'installed' / 'Convolver.vst3' / 'Contents' / 'x86_64-linux'
         folder.mkdir(parents=True, exist_ok=True)
         program = folder / 'convolver-window-qt6'
-        # A copy of a shell, which runs under any name. Not of sleep: where
-        # the system's small tools are one program that looks at its own
-        # name (Ubuntu 26.04), a copy under another name ends at once.
+        # A copy of a shell, which runs under any name. Not of sleep: on
+        # Ubuntu 26.04 a copy of sleep under this name was not running
+        # when looked for; it seems the system's small tools are one
+        # program there, which looks at the name it is started under.
         shell = shutil.which('dash') or shutil.which('bash')
         if not shell:
             self.skipTest('neither dash nor bash stands in for the window program here')
@@ -3575,6 +3576,25 @@ class PackageUpgradeOnWindows(unittest.TestCase):
         results = (self.folder / 'results.tsv').read_text(encoding='utf-8')
         self.assertIn('upgrade\tN.pair\tpass', results)
         self.assertNotIn('script.window', results)
+
+    def test_a_part_out_of_time_is_ended_with_all_it_started(self):
+        # Windows has no request to stop that a program without a window
+        # hears, so the part and everything it started are ended at once.
+        process = subprocess.Popen(['sleep', '60'], stdout=subprocess.PIPE)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        asked = []
+
+        def taskkill(words, **_):
+            asked.append(words)
+            process.kill()
+            return subprocess.CompletedProcess(words, 0)
+
+        on_windows = mock.patch.object(package_upgrade, 'WINDOWS', new=True)
+        with on_windows, mock.patch.object(package_upgrade.subprocess, 'run', taskkill):
+            self.assertEqual(package_upgrade.stop(process), b'')
+        self.assertEqual(asked, [['taskkill', '/T', '/F', '/PID', str(process.pid)]])
+        self.assertIsNotNone(process.poll())
 
     def test_it_installs_for_everyone_so_it_runs_on_a_ci_machine_only(self):
         status, said = self.play_upgrade(GITHUB_ACTIONS='')

@@ -32,7 +32,8 @@ name: Plug-in distribution candidates
           Rehearse the Mac release smoke test on this run's own packages (HOST-31; every night
           as "window"): "window" installs them and works Convolver's window in the smoke test's
           own host, "reaper" also installs REAPER for the parts a script plays in it, and plays
-          the Linux and Windows packages' upgrade in REAPER
+          the Linux and Windows packages' upgrade in REAPER; not together with overnight, where
+          REAPER is never installed
         type: choice
         options: ['no', window, reaper]
         default: 'no'
@@ -567,6 +568,13 @@ jobs:
           sudo mkdir -p "/Library/Application Support/Propellerhead Software/ReWire"
           sudo chown -R "$(id -un)" "/Library/Application Support/Propellerhead Software"
           test -x /Applications/REAPER.app/Contents/MacOS/REAPER
+      # Said aloud, since the run would otherwise pass looking like one with REAPER.
+      - name: REAPER asked for in an overnight run
+        if: inputs.overnight && inputs.rehearse_smoke == 'reaper'
+        run: >-
+          echo "::warning::rehearse_smoke is reaper in a run with overnight set, where REAPER is never
+          installed: this rehearsal plays the window alone and the Linux and Windows packages are not
+          played. Start a run without overnight to rehearse with REAPER."
       # The token lists the published releases, for the one part B installs;
       # the script does not pass it on to the smoke test.
       - name: Rehearse the smoke test

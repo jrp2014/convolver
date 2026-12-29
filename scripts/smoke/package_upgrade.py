@@ -101,12 +101,15 @@ def say(text):
     print(text, flush=True)
 
 
+WINDOWS = os.name == 'nt'
+
+
 def stop(process):
     """Ends a program that ran out of time, and what it started. It is
     asked first, so that reaper_part.py stops the REAPER it started as it
     does for Control-C; Windows has no such request for a program without
     a window, so there the program and all it started are ended at once."""
-    if os.name == 'nt':
+    if WINDOWS:
         subprocess.run(['taskkill', '/T', '/F', '/PID', str(process.pid)], capture_output=True, check=False)
     else:
         process.terminate()
