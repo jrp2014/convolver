@@ -321,7 +321,10 @@ scripted() {
           SCRIPTED="$SCRIPTED$key "
           say "PASS  $key, by script"
         else
-          say "PASS  $key, by script (its question is asked as well)"
+          case "$key" in
+            script.*|N.pair) say "PASS  $key, by script" ;;
+            *) say "PASS  $key, by script (its question is asked as well)" ;;
+          esac
         fi
         ;;
       fail)
@@ -795,7 +798,7 @@ say ""
 say "== D. VST3 on Apple silicon: REAPER from one command, $RUNS run(s)"
 if [ -n "$CHECKER" ] && [ -x "$REAPER_APP" ]; then
   if scripted_answer B1; then
-    pause "Open REAPER once, choose this Mac's output at 48 kHz (Settings > Audio > Device) and quit it: the script's REAPER kept settings of its own."
+    pause "Open REAPER once, choose this Mac's output at 48 kHz (Preferences > Audio > Device) and quit it: the script's REAPER kept settings of its own."
   fi
   say "REAPER must be closed and its audio device at 48 kHz. Answer any dialog REAPER shows."
   say "The first run has auval working in another process, the load under which 1.0.0's"

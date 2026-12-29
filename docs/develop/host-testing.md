@@ -411,7 +411,8 @@ What it takes care of, and what you do:
     results then hold both, and the release evidence lists them side by
     side. That is how it runs today: its first run beside a person on
     jrp's Mac comes first, and letting its answers stand is a change to
-    `SCRIPT_STANDS` in `mac_smoke.sh` that jrp agrees.
+    `SCRIPT_STANDS` in `mac_smoke.sh` that jrp agrees. A rehearsal tries
+    the other way with `CONVOLVER_SMOKE_SCRIPT_STANDS=yes`.
   - **Once they stand,** a question whose finding passed is not asked. One
     whose finding failed, or that the script could not try (REAPER was
     open, a script could not be fetched, REAPER would not do a step by

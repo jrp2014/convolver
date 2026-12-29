@@ -214,11 +214,12 @@ asks them all and records both:
 | F | Nothing | The list is chosen with Choose File…, the one click in a real host that the plan keeps for a person, and only the window keeps a whole list |
 | H | H.intel (what REAPER says it runs as), H2 for the VST3, and H1 for the Audio Unit, whose filter goes in through the track's saved state | What REAPER would not do by script in that run |
 
-A finding is a check in `smoke-results.tsv` under the question's key, and
-`scripts/release/evidence.py` takes a passed one as the answer. A question
-is asked when its finding failed or the script could not try, and a
-failed finding stays failed whatever the person answers, so a difference
-between the two is looked at before a release.
+A finding is a check in `smoke-results.tsv` under the question's key.
+Once the script's answers stand, `scripts/release/evidence.py` takes a
+passed one as the answer, and a question is asked only when its finding
+failed or the script could not try. A failed finding is a failed check
+in either case, whatever the person answers, so a difference between the
+two is looked at before a release.
 
 Part N is the first look list, written by hand until step 4 makes it from
 the change fragments: one step for each feature merged since 1.5.0 that
@@ -268,7 +269,7 @@ smoke test is its first run there, and every question is asked beside it.
   version, load from the installed bundle, start at 48 kHz and render the
   echo as the command-line tool does; the VST3 says it is built for
   64-bit x86; and the Audio Unit bypassed gives the clip alone (by the
-  bypass check of that day, which the review below replaced). Before
+  bypass check of that day, which the independent review replaced). Before
   that, two runs had no Convolver among REAPER's Audio Units under
   Rosetta (52436546055, 52437353107), and `auval` under Rosetta did not
   find the component for a minute after the Intel installer: those

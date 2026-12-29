@@ -424,7 +424,9 @@ class EvidenceTests(Fixture):
 
     def test_an_answer_the_smoke_tests_script_gave_stands_for_the_persons(self):
         # HOST-31: mac_smoke.sh records what its script found in REAPER as a
-        # check under the question's key, and does not ask a question that passed.
+        # check under the question's key, and once its answers stand does not
+        # ask a question that passed.
+        self.session['script_answers'] = 'stand'
         for key in ('E1.version', 'E1', 'H2'):
             del self.session['answers'][key]
             self.session['automatic'][key] = {
@@ -461,6 +463,17 @@ class EvidenceTests(Fixture):
         self.session['answers']['H2']['result'] = 'fail'
         self.session['automatic']['H2']['result'] = 'pass'
         self.assertFalse(evidence.confirmed(evidence.smoke_facts(self.smoke_log), 'H2'))
+        # While the script only runs beside the person, its pass answers nothing by itself.
+        for mode in ('beside', None):
+            self.session.pop('script_answers')
+            if mode:
+                self.session['script_answers'] = mode
+            self.assertFalse(evidence.confirmed(evidence.smoke_facts(self.smoke_log), 'E1'), mode)
+            self.session['script_answers'] = 'stand'
+        self.assertTrue(evidence.confirmed(evidence.smoke_facts(self.smoke_log), 'E1'))
+        self.session['script_answers'] = 'perhaps'
+        with self.assertRaisesRegex(ValueError, "script_answers as 'perhaps'"):
+            evidence.smoke_facts(self.smoke_log)
 
     def test_a_failed_finding_of_the_script_against_the_persons_ok(self):
         # While the script only runs beside the person, the person's answer

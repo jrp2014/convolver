@@ -161,6 +161,8 @@ def smoke_results(text):
     for name in (*SMOKE_FACTS, 'REAPER', 'GarageBand'):
         if name not in facts:
             raise ValueError(f'the smoke results do not give {name}')
+    if facts.get('script_answers', 'beside') not in ('beside', 'stand'):
+        raise ValueError(f'the smoke results give script_answers as {facts["script_answers"]!r}')
     checks = found['check']
     return {
         **{name: facts[name] for name in SMOKE_FACTS},
@@ -222,9 +224,11 @@ def by_script(smoke, key):
 
 
 def scripted(smoke, key):
-    """Whether the smoke test's script answered this question, and passed:
-    the person is then not asked it."""
-    return key not in smoke['answers'] and by_script(smoke, key) == 'pass'
+    """Whether the smoke test's script answered this question in the
+    person's place: its answers stand, the person was not asked, and its
+    finding passed."""
+    stands = smoke.get('script_answers') == 'stand'
+    return stands and key not in smoke['answers'] and by_script(smoke, key) == 'pass'
 
 
 def confirmed(smoke, key):
