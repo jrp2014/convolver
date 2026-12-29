@@ -87,11 +87,6 @@ void report_sources(std::vector<std::string>* files,
         named.push_back(detail::utf8_string(source));
     *files = std::move(named);
 }
-// EDGE-1 (jrp, 6 December 2026): a configuration list is kept whole, each
-// entry a host could play read now, so that every host start chooses its
-// entry (HostFilter) with the original files gone. One entry kept is kept as
-// a filter read on its own would be, true stereo for a host with two
-// channels.
 void report_raw(std::vector<RawFilter>* all, const std::vector<std::filesystem::path>& files,
                 int sample_rate) {
     if (!all)
@@ -100,7 +95,11 @@ void report_raw(std::vector<RawFilter>* all, const std::vector<std::filesystem::
         if (const RawFilter raw{file, sample_rate}; std::ranges::find(*all, raw) == all->end())
             all->push_back(raw);
 }
-
+// EDGE-1 (jrp, 6 December 2026): a configuration list is kept whole, each
+// entry a host could play read now, so that every host start chooses its
+// entry (HostFilter) with the original files gone. One entry kept is kept as
+// a filter read on its own would be, true stereo for a host with two
+// channels.
 std::optional<HostState> read_list(const std::string& path, const std::optional<HostLayout>& known,
                                    const detail::SoundFiles& reader, FilterFileFailure& failure,
                                    std::vector<std::string>* files, std::size_t list_channels,
@@ -211,7 +210,8 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
                              : filter_file_state(
                                    detail::utf8_path(path), {}, reader,
                                    {.raw_filters = &raw, .chosen_paths = &sources, .plugin = true});
-            report_raw(raw_filters, raw, state.configuration->sample_rate);
+            if (state.configuration)
+                report_raw(raw_filters, raw, state.configuration->sample_rate);
             report_sources(files, sources);
             return state;
         } catch (const std::exception& e) {
