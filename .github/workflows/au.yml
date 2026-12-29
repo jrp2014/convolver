@@ -103,7 +103,12 @@ jobs:
     needs: scope
     if: needs.scope.outputs.build == 'true' && needs.scope.outputs.full == 'true'
     runs-on: macos-26
-    timeout-minutes: 75
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # "no": as it runs today, the script beside every question. "yes": its answers stand.
+        stands: ['no', 'yes']
     permissions:
       contents: read
       actions: read
@@ -174,44 +179,40 @@ jobs:
           # Mac has where REAPER under Rosetta was once given the password.
           sudo mkdir -p "/Library/Application Support/Propellerhead Software/ReWire"
           sudo chown -R "$(id -un)" "/Library/Application Support/Propellerhead Software"
-          cp -R "$RUNNER_TEMP/run" "$RUNNER_TEMP/run-stand"
-      # Its output goes to a file: the REAPER it leaves open for the person would otherwise
-      # hold the step's own output open after the smoke test has ended.
-      - name: The smoke test as it runs today, the script beside every question
+      # Answers come from a file and output goes to one: the REAPER the smoke test leaves open
+      # for the person inherits both, and a pipe it held open kept runs 52426853921 and
+      # 52444650182 from ending.
+      - name: The smoke test, every question skipped
         if: github.event_name == 'workflow_dispatch'
+        timeout-minutes: 45
+        env:
+          CONVOLVER_SMOKE_SCRIPT_STANDS: ${{ matrix.stands }}
         run: |
           export PATH="$RUNNER_TEMP/bin:$PATH"
-          yes skip | bash "$RUNNER_TEMP/mac_smoke.sh" "$RUNNER_TEMP/run" "" 1.5.0 \
-            >"$RUNNER_TEMP/out-beside.txt" 2>&1 || echo "the smoke test ended with status $?"
+          yes skip | head -n 3000 >"$RUNNER_TEMP/answers.txt"
+          date -u
+          bash "$RUNNER_TEMP/mac_smoke.sh" "$RUNNER_TEMP/run" "" 1.5.0 \
+            <"$RUNNER_TEMP/answers.txt" >"$RUNNER_TEMP/out.txt" 2>&1 ||
+            echo "the smoke test ended with status $?"
+          date -u
           pkill -x REAPER || true
-          tail -n 12 "$RUNNER_TEMP/out-beside.txt" | cut -c1-300
-      - name: The smoke test once the script's answers stand
+          tail -n 12 "$RUNNER_TEMP/out.txt" | cut -c1-300
+      - name: What it found
         if: always() && github.event_name == 'workflow_dispatch'
         run: |
-          export PATH="$RUNNER_TEMP/bin:$PATH"
-          export CONVOLVER_SMOKE_SCRIPT_STANDS=yes
-          yes skip | bash "$RUNNER_TEMP/mac_smoke.sh" "$RUNNER_TEMP/run-stand" "" 1.5.0 \
-            >"$RUNNER_TEMP/out-stand.txt" 2>&1 || echo "the smoke test ended with status $?"
           pkill -x REAPER || true
-          tail -n 12 "$RUNNER_TEMP/out-stand.txt" | cut -c1-300
-      - name: What they found
-        if: always() && github.event_name == 'workflow_dispatch'
-        run: |
-          for run in run run-stand; do
-            cd "$RUNNER_TEMP/$run" || continue
-            echo "==== $run"
-            echo "== results"; cut -c1-700 smoke-results.tsv || true
-            for part in previous upgrade intel; do
-              echo "== script-$part"; cut -c1-900 "work/script-$part/results.tsv" || true
-              echo "== script-$part: REAPER's output"; cut -c1-400 "work/script-$part/reaper-serve.log" || true
-              echo "== script-$part: start-up"; tail -n 5 "work/script-$part/reaper-serve-start.log" || true
-            done
-            echo "== the folder"; ls . work || true
-            echo "== the transcript"; cut -c1-500 smoke-log.txt || true
+          cd "$RUNNER_TEMP/run"
+          echo "== results"; cut -c1-700 smoke-results.tsv || true
+          for part in previous upgrade intel; do
+            echo "== script-$part"; cut -c1-900 "work/script-$part/results.tsv" || true
+            echo "== script-$part: REAPER's output"; cut -c1-400 "work/script-$part/reaper-serve.log" || true
+            echo "== script-$part: start-up"; tail -n 5 "work/script-$part/reaper-serve-start.log" || true
           done
+          echo "== the folder"; ls . work || true
           echo "== the sound devices afterwards"; "$RUNNER_TEMP/window_tool" sound || true
           echo "== Convolver log"; grep -v ' in auval ' "$HOME/Library/Logs/Convolver/Convolver.log" |
             cut -c1-400 | tail -n 120 || true
+          echo "== the transcript"; cut -c1-500 smoke-log.txt || cut -c1-500 "$RUNNER_TEMP/out.txt" || true
   au:
     # Skipped with the sdk job when the scope job finds nothing to build.
     needs: [scope, sdk]
