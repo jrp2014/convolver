@@ -13,18 +13,17 @@ add Convolver as a real-time effect, choose the filter in its window
 Audacity's own preset menu lists only presets in the VST® 3 folder for all
 users.
 
-**Status:** checked in Audacity 4.0.2 with the VST3 plug-in on macOS, on a build whose
-window had separate **Choose…** and **Recent** buttons in place of the
-**Choose Filter** menu
-([status](../project/status.md#checks-left-before-publication)): a filter
-chosen with Convolver's file chooser before playing is in the export
-and, after saving and reopening the project, in the next export; one
-chosen from the recent files is in the export; and, on an earlier build,
-Audacity's own preset menu. Not yet checked in Audacity: **Reload**, reloading when the
-file changes, a `.vstpreset` chosen in the window, a configuration list
-chosen before the first playback, and Audacity on Windows. If you load a
-filter in one of those ways, export a few seconds and check that the export
-has the filter you chose (for example with `convolver --compare`, as in
+**Status:** checked in Audacity 4.0.2 with the VST3 plug-in on macOS
+([status](../project/status.md#checks-left-before-publication)): a filter or
+configuration list chosen with Convolver's file chooser before playing is in
+the export and, after saving and reopening the project, in the next export;
+one chosen from the recent files is in the export; and Audacity's own preset
+menu passes. On Windows, Audacity 3.7.9 x64 opened the whole window and
+played the echo (no export check yet). Not yet checked in Audacity:
+**Reload**, reloading when the file changes, a `.vstpreset` chosen in the
+window, and exports in Audacity on Windows. If you load a filter in one of
+those ways, export a few seconds and check that the export has the filter
+you chose (for example with `convolver --compare`, as in
 [check a stereo filter in a host](check-a-stereo-filter.md)).
 
 1. Set *Audio setup › Audio settings › Default sample rate*, and the
@@ -35,9 +34,7 @@ has the filter you chose (for example with `convolver --compare`, as in
    Use vendor UI*) and choose the filter with **Choose Filter** >
    **Choose File…**, as in [your first sound in a host](first-sound-in-a-host.md).
    A filter chosen before Audacity first plays is kept and checked when it
-   plays; a configuration list then plays its entry for the project's rate
-   (checked by automated tests in Audacity's order of calls, not yet in
-   Audacity itself).
+   plays; a configuration list then plays its entry for the project's rate.
 3. Or use Audacity's preset menu. It does not import `.vstpreset` files; it
    lists those in the VST3 folder for all users,
    `/Library/Audio/Presets/Convolver/Convolver/` on macOS

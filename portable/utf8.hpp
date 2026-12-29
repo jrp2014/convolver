@@ -160,4 +160,21 @@ distinguishing_names(const std::vector<std::filesystem::path>& paths, std::size_
         names[i].resize(std::min(counts[i], names[i].size()));
     return names;
 }
+// Locale-independent ASCII lowercasing.
+inline std::string ascii_lower(std::string_view text) {
+    std::string out(text);
+    for (char& c : out)
+        if (c >= 'A' && c <= 'Z')
+            c = static_cast<char>(c - 'A' + 'a');
+    return out;
+}
+// Strips leading and trailing ASCII whitespace (space, tab, CR, LF).
+inline std::string_view trim_ascii(std::string_view text) noexcept {
+    constexpr std::string_view space = " \t\r\n";
+    const auto first = text.find_first_not_of(space);
+    if (first == std::string_view::npos)
+        return {};
+    const auto last = text.find_last_not_of(space);
+    return text.substr(first, last - first + 1);
+}
 } // namespace convolver::detail

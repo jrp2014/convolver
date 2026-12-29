@@ -227,10 +227,7 @@ ListChoices list_choices(const HostFilter& filter, const HostFailure& failure,
 }
 
 std::string either(const std::vector<std::string>& parts) {
-    std::string text;
-    for (std::size_t i = 0; i < parts.size(); ++i)
-        text += (i == 0 ? "" : i + 1 == parts.size() ? " or " : ", ") + parts[i];
-    return text;
+    return detail::join_words(parts, "or");
 }
 
 #ifdef __linux__
@@ -362,6 +359,25 @@ std::string comparison_words(const HostFilter& filter) {
     };
     if (!filter.filter())
         return {};
+    if (filter.versions()) {
+        // By what the window calls them, not by slots nothing else shows.
+        const auto names =
+            version_names(filter.version_before().changed, filter.version_now().changed);
+        const auto& mine = plays.letter == *head.before ? names.before : names.now;
+        const auto& others = plays.letter == *head.before ? names.now : names.before;
+        text = "two versions of " + filter_file_name(filter.version_now()) +
+               ", which was read again: " + mine + " plays, compared with " + others +
+               "; Match levels " + (head.match_levels ? "on" : "off") + ", Match timing " +
+               (head.match_timing ? "on" : "off");
+        for (const auto* s : {&plays, other})
+            if (s->offset_db != 0 || (s->delay_ms != 0 && head.match_timing))
+                text += "; " + (s == &plays ? mine : others) + " has a level of " +
+                        detail::signed_text(detail::fixed_text(s->offset_db, 1) + " dB") +
+                        " of its own and a delay of " + detail::fixed_text(s->delay_ms, 2) + " ms";
+        if (const auto& why = filter.partner_unsuited(); !why.empty())
+            text += "; " + others + " would be silent: " + detail::advice_line(why);
+        return text;
+    }
     if (!other) {
         figures(plays);
         return text.empty() && !plays.letter && plays.name.empty() && !plays.reference
@@ -396,7 +412,7 @@ std::string host_switching_words(const HostFilter& filter, const HostLayout& hos
 std::string slot_line(const HostFilter& filter) {
     const auto& refused = filter.refused_slot();
     return (refused ? slot_refusal(filter)
-                    : "Filter Slot chose " + slot_letter(filter.slot().letter) + ": " +
+                    : "Filter Slot chose " + slot_letter(filter.shown_number()) + ": " +
                           held_title(filter, filter.slot()) + " plays") +
            ".";
 }

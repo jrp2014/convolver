@@ -54,6 +54,10 @@ inline constexpr double value_box = 56;   // A setting's typed value.
 inline constexpr double unit_width = 40;  // Its unit after it.
 // PLUG-110: the top line's gaps, after Choose Filter and before Bypass.
 inline constexpr double after_choose = 10;
+// EDGE-19: Previous and Next, joined, between Choose Filter and the name.
+inline constexpr double before_steps = 8;
+inline constexpr double step_button = 26; // Each one's width.
+inline constexpr double least_name = 40;  // Beside them.
 inline constexpr double before_bypass = 14;
 // The body's, top to bottom: under the filter's description (one line,
 // its room kept while there is no filter, so the bar never moves), under
@@ -65,6 +69,8 @@ inline constexpr double under_bar = 10;
 inline constexpr double under_problem = 10;
 inline constexpr double problem_line = 1;
 inline constexpr double above_workspace = 12;
+// EDGE-2: between Response and Speakers beside it.
+inline constexpr double column_gap = 20;
 } // namespace layout
 
 // PLUG-73: how often each window reads the report while it is on screen,
@@ -90,7 +96,16 @@ enum class StatusSymbol { none, active, failed, waiting, fault, bypassed, empty 
 // so Return still goes to the host.
 // EDGE-20: the last two are what the user did in Speakers, and what a load did
 // to that (outputs_message(), outputs_view.hpp).
-enum class WindowAction { none, choose_filter, copy_diagnostics, clear_solo, show_speakers };
+// EDGE-19: step_through is for a folder of several filters, and stands beside
+// Choose File… (WindowContent::several_filters is the folder).
+enum class WindowAction {
+    none,
+    choose_filter,
+    copy_diagnostics,
+    clear_solo,
+    show_speakers,
+    step_through
+};
 
 // PLUG-45: what a window's Try an Example has: no such menu (the Linux
 // window, which takes no dropped file either), a menu whose examples are
@@ -184,10 +199,16 @@ double reading_width(double wide, double extra, double character);
 inline constexpr double opening_height =
     640;                                  // The first window's, with opening width layout::width.
 inline constexpr double least_plot = 110; // The plot gives up height down to this.
+// EDGE-4: more with the difference between two filters under it.
+inline constexpr double least_difference_plot = 160;
 // The workspace's visible height that the least window height leaves, and
 // the least below which everything under the top line scrolls instead.
 inline constexpr double least_workspace = 120;
 inline constexpr double shortest_workspace = 48;
+
+// PLUG-119: the cue over the workspace's edge that has more beyond it: a
+// fade to the window's colour this high, or in high contrast a line.
+inline constexpr double more_fade = 20;
 
 struct FrameLayout;
 struct FrameNeeds {
@@ -206,8 +227,17 @@ struct FrameNeeds {
     double explanation = 0;
     double keep = 0;
     double least_keep = 0;
-    double workspace = 0; // The shown workspace's whole height, its plot at `plot`.
-    double plot = 0;      // The plot's own height in it (0: no plot).
+    double workspace = 0;           // The shown workspace's whole height, its plot at `plot`.
+    double plot = 0;                // The plot's own height in it (0: no plot).
+    double plot_least = least_plot; // The height it gives up down to.
+    // PLUG-134, PLUG-136: what stands over the plot in the workspace, and the
+    // least height the plot can be drawn at (0: cut like the rest where the
+    // workspace scrolls). A plot that the workspace's edge would cut, or its
+    // cue fade (more_fade), gives up height down to this; with less room
+    // still, it starts under the edge, low enough to stand whole between the
+    // cues at both edges once scrolled to.
+    double above_plot = 0;
+    double plot_whole = 0; // Also while held, where the plot held is shorter.
     // EDGE-20: in Speakers, the list of outputs stands in the plot's place:
     // no taller than its rows, as it scrolls them itself. False for a plot,
     // which takes all the room there is.
@@ -229,6 +259,12 @@ struct FrameNeeds {
 struct FrameLayout {
     double explanation = 0; // Shorter than its text: the explanation scrolls.
     double plot = 0;
+    // PLUG-136: the room left over the plot, for words::plot_below, which puts
+    // all of the plot under the workspace's edge; 0 while it has room.
+    double before_plot = 0;
+    // The cues' height at the workspace's edges: lower where the plot, scrolled
+    // to, would leave no room for the whole of both beside it.
+    double fade = more_fade;
     double workspace = 0; // The workspace's visible height.
     double content = 0;   // Its whole height: taller than `workspace`, it scrolls.
     // Everything under the top line: taller than the window leaves it (a
@@ -277,15 +313,18 @@ double least_height(const LeastParts& parts);
 
 // What of the top line a window has room for, from the parts' measured
 // widths (0: not shown) and the room inside its margins: Bypass always,
-// at the end; the status (with the filter's name before it) gives way
-// first, then Choose Filter, each back as the window widens. A host that
+// at the end; Previous and Next (`steps`, their gap included, EDGE-19) give
+// way first, to leave the filter's name layout::least_name, then the status
+// (with the name before it), then Choose Filter, each back as the window
+// widens. A host that
 // keeps the window narrower than layout::width never has it widened.
 struct TopLineFit {
     bool choose = false;
+    bool steps = false;
     bool status = false;
     bool operator==(const TopLineFit&) const = default;
 };
-TopLineFit top_line_fit(double room, double choose, double status, double bypass);
+TopLineFit top_line_fit(double room, double choose, double steps, double status, double bypass);
 
 // PLUG-116 (jrp's review of 1.4.70, 23 December 2026): every word the top
 // line's status shows in ordinary use: the Status parameter's names and the
@@ -324,6 +363,7 @@ struct FrameKey {
     double top = 0;
     std::uint64_t message = 0;
     std::size_t workspace = 0;
+    bool beside = false; // EDGE-2: Speakers stands beside Response.
     bool filter = false; // PLUG-119: with none, Response has no View or Plot options.
     bool drawn = false;
     int view = 0;
@@ -401,6 +441,8 @@ extern const char* const clear_peaks_help;
 std::string log_help(std::string_view file_manager);
 extern const char* const reload_help;
 extern const char* const watch_help;
+extern const char* const folder_help; // EDGE-19: Choose Folder of Rates….
+extern const char* const step_through_help;
 // The file dialog's message on macOS, without a full stop, and the button
 // that loads the chosen file.
 extern const char* const choose_prompt;
@@ -411,10 +453,56 @@ extern const char* const choose_button;
 std::string reload_title(const std::string& path);
 // A path's file name ("room.cfg"), or the path itself when it has none.
 std::string file_name(const std::string& path);
+// EDGE-19: whether a path chosen as a filter is a left and a right file
+// together, or a folder, so that no one file has it.
+bool pair_or_folder(const std::string& path);
 
 // PLUG-52, PLUG-76: beside Choose Filter while Auto-Reload While Window Is Open
-// is on for a file: "Reloads when room.cfg changes."; empty otherwise.
-std::string watch_note(const std::string& path, bool watching);
+// is on for a file: "Reloads when room.cfg changes."; empty otherwise. `files`:
+// the ones watched (FileWatch::files()), without the path itself for a pair or
+// a folder of rates (EDGE-19), whose own files' changes count.
+std::string watch_note(const std::string& path, const std::vector<std::string>& files,
+                       bool watching);
+
+// EDGE-19: Previous and Next beside Choose Filter, and their menu items:
+// always there, and dimmed with the reason (HostWindowFacts::step_refused).
+struct StepControls {
+    bool enabled = false;
+    std::string previous_help, next_help;
+    std::string reason; // Why not, in few words, for a menu that shows no tooltips.
+    bool operator==(const StepControls&) const = default;
+};
+StepControls step_controls(const HostWindowFacts&);
+// In place of the watch note once a step has reached the filter that plays:
+// "5 of 24 in Reverbs · 2 skipped", with which were skipped and why as its
+// tooltip; empty otherwise.
+struct StepNote {
+    std::string text, help;
+    // PLUG-137: the file's or folder's name in `text`, from `name_at`, the only
+    // part a short line cuts; and the words where not even that fits.
+    std::string name;
+    std::size_t name_at = 0;
+    std::string brief;
+    bool operator==(const StepNote&) const = default;
+};
+StepNote step_note(const HostWindowFacts&);
+// The watch note as such a note.
+StepNote watched_note(const std::string& path, const std::vector<std::string>& files,
+                      bool watching);
+// PLUG-137: the note as its line shows it: whole where it `fits`, else with its
+// name cut in the middle, else its brief words. `help` still has all of it.
+std::string fitted_note(const StepNote&, const std::function<bool(const std::string&)>& fits);
+// The width the note is given at the end of the description's line, `full`
+// wide: all it needs, but over half the line only where the description leaves
+// it. The description has the rest, less note_gap.
+inline constexpr double note_gap = 10;
+double note_width(double full, double description, double note);
+// Under Details' table: what its tick means; empty while no entry plays.
+std::string list_note(const HostWindowFacts&);
+// The host's settings, for choose_filter_files(); none before it starts.
+std::optional<HostLayout> host_layout(const HostWindowFacts&);
+// The path to give remember_recent_step() for a step from `facts`.
+std::string last_step(const HostWindowFacts& facts);
 
 // A host parameter can reach the menu before the corresponding report.
 // Never pair one mode's figure or advice with another mode.
@@ -552,6 +640,17 @@ inline constexpr const char* speakers = "Speakers";
 inline constexpr const char* outputs = "Outputs";
 inline constexpr const char* choose_filter = "Choose Filter";
 inline constexpr const char* choose_file = "Choose File…";
+// EDGE-19.
+inline constexpr const char* choose_folder = "Choose Folder of Rates…";
+inline constexpr const char* choose_folder_title = "Choose Folder of Rates"; // Its dialog's.
+inline constexpr const char* choose_folder_prompt =
+    "Choose a folder that holds the same filter at several sample rates.";
+inline constexpr const char* previous_filter = "Previous Filter File";
+inline constexpr const char* next_filter = "Next Filter File";
+inline constexpr const char* step_through = "Step Through Them";
+inline constexpr const char* rates_in_list = "Rates in this list"; // Details' table.
+inline constexpr std::array<const char*, 4> list_columns{"File", "Sample rate", "Channels",
+                                                         "Length"};
 inline constexpr const char* auto_reload = "Auto-Reload While Window Is Open";
 inline constexpr const char* recent_filters = "Recent Filters";
 inline constexpr const char* no_recent_filters = "No Recent Filters";
@@ -600,10 +699,6 @@ std::vector<RecentEntry> recent_entries(const std::vector<std::string>& files);
 // nothing loaded.
 inline constexpr const char* example_help =
     "Plays one of the filters that come with Convolver. They are also in the Choose Filter menu.";
-// PLUG-119: the cue over the workspace's edge that has more beyond it: a
-// fade to the window's colour this high, or in high contrast a line.
-inline constexpr double more_fade = 20;
-
 // PLUG-45 (jrp, 11 December 2026): Choose Filter's Try an Example submenu.
 // Each example is a configuration list of generated FIR files
 // (examples/try/generate.py, whose examples.json holds the
@@ -744,6 +839,10 @@ struct OutputMeterContent {
     bool available = false;
     // "Peak −3.2 dBFS on Out 2 in 12 s; no samples over full scale".
     std::string summary;
+    // EDGE-20: input_words(), with its tooltip and whether a sample was over
+    // full scale, against which Clip-safe cannot guard.
+    std::string input, input_help;
+    bool input_over = false;
     // Samples went over full scale: the summary is shown as a problem (in
     // words too: it says how many) and clip_advice() says what to do.
     bool over = false;
@@ -764,8 +863,11 @@ inline constexpr int processing_time_ms = 2000;
 // The window can measure both before any meter is read.
 std::string meter_help();
 std::string clip_advice();
+std::string input_help();
 std::string meter_note();
 std::string clip_note();
+// In its place when the input was over full scale too.
+std::string input_clip_note();
 // EDGE-23: what Technical details list: the report's reference lines, with
 // the Processing time lines from the meters before the Software line (at
 // the end without one).
@@ -811,6 +913,32 @@ const char* workspace_name(Workspace workspace, bool speakers_named);
 // The workspace the user last chose, for this library's session (the UI
 // thread only), so every window it opens shows it (decision 21).
 Workspace& chosen_workspace();
+
+// EDGE-2 (decision 21): Speakers in a column of its own beside Response, where
+// the user asks for it (ResponsePreferences::beside) and both fit. The bar
+// then offers Response and Details. In a window too narrow for both, Speakers
+// is a workspace again, and the user stays in the one they chose.
+struct ShownWorkspaces {
+    Workspace workspace = Workspace::response; // The bar's button that is on.
+    bool beside = false;                       // Speakers stands beside it.
+    // Speakers has no button while it would only repeat Response's.
+    bool speakers_offered = true;
+    bool shows(Workspace w) const {
+        return w == workspace || (beside && w == Workspace::speakers);
+    }
+    bool operator==(const ShownWorkspaces&) const = default;
+};
+ShownWorkspaces shown_workspaces(Workspace chosen, bool wanted, bool fits);
+// Whether a workspace `wide` holds Response at its least width and a column of
+// `speakers`, its least width as the window's own controls measure it.
+bool speakers_fit_beside(double wide, double speakers);
+// The column's list of outputs: `rows` with every row in view, less where the
+// workspace's visible height, `room`, leaves less beside the column's other
+// parts (`rest`), down to the plot's least.
+double column_list_height(double room, double rest, double rows);
+// The box that asks for it, at the end of the bar where both fit.
+std::string beside_title(bool speakers_named);
+extern const char* const beside_help;
 
 // The problems area, under the top line: the report's one problem whole,
 // or with none, what the window has to say instead (no filter yet, a

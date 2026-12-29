@@ -1748,6 +1748,15 @@ void files() {
     const NSRect watch_frame = in_view(view.watchNoteField);
     NSString* expected_watch =
         @"Reloads when very-long-room-correction-filter-name-for-listening-room-44100.wav changes.";
+    // PLUG-137: in the line only the name is cut; the tooltip and VoiceOver,
+    // through the field's cell, have all of it.
+    const auto watch_shown = [&] {
+        NSString* words = view.watchNoteField.stringValue;
+        id heard = view.watchNoteField.cell.accessibilityValue;
+        return [words hasPrefix:@"Reloads when very"] && [words hasSuffix:@".wav changes."] &&
+               contains(words, "\u2026") && [heard isEqual:expected_watch] &&
+               [view.watchNoteField.toolTip isEqualToString:expected_watch];
+    };
     require(
         report(unit).status_name == "Active" &&
             std::abs(NSMidY(chooser_then) - NSMidY(name_then)) <= 4 &&
@@ -1756,9 +1765,7 @@ void files() {
             NSMinY(description_frame) >= NSMaxY(chooser_then) &&
             NSMinY(playback_then.front()) >= NSMaxY(description_frame) &&
             NSMinX(watch_frame) > NSMaxX(description_frame) &&
-            std::abs(NSMidY(watch_frame) - NSMidY(description_frame)) <= 4 &&
-            [view.watchNoteField.stringValue isEqualToString:expected_watch] &&
-            [view.watchNoteField.toolTip isEqualToString:expected_watch] &&
+            std::abs(NSMidY(watch_frame) - NSMidY(description_frame)) <= 4 && watch_shown() &&
             view.watchNoteField.accessibilityLabel.length == 0 &&
             // The long name is cut in its middle, whole in its tooltip.
             [view.filterNameField.toolTip isEqualToString:@(long_named.filename().c_str())] &&
@@ -1803,8 +1810,7 @@ void files() {
                 refused_height == active_height &&
                 std::abs(NSMinX(name_now) - NSMinX(name_then)) <= 1 &&
                 std::abs(NSMinY(name_now) - NSMinY(name_then)) <= 1 &&
-                NSEqualRects(in_view(view.chooseButton), chooser_then) &&
-                [view.watchNoteField.stringValue isEqualToString:expected_watch] &&
+                NSEqualRects(in_view(view.chooseButton), chooser_then) && watch_shown() &&
                 !view.problemsArea.hidden && NSMinY(area_frame) > NSMaxY(chooser_then),
             "refusal layout: height " + std::to_string(refused_height) + " vs " +
                 std::to_string(active_height) + ", name " + text(NSStringFromRect(name_now)) +
@@ -1852,9 +1858,7 @@ void files() {
                 NSEqualRects(in_view(view.chooseButton), chooser_then),
             "watch note while off: " + text(view.watchNoteField.stringValue));
     [NSApp sendAction:watch.action to:watch.target from:watch];
-    require([view.watchNoteField.stringValue isEqualToString:expected_watch] &&
-                NSHeight(view.frame) == active_height,
-            "watch note back on");
+    require(watch_shown() && NSHeight(view.frame) == active_height, "watch note back on");
     // Ordinary stereo bypass keeps the problems area closed and the height
     // steady, while copied diagnostics still say what plays. PLUG-116
     // (jrp's review of 1.4.70): Loaded, Bypassed and Loaded again move
@@ -2628,6 +2632,39 @@ void response_workspace() {
                 "resizing: at 420 points the name stays without the status");
         require(NSWidth(body.documentView.frame) >= 560 && body.hasHorizontalScroller,
                 "resizing: at 420 points, the body does not scroll sideways");
+        // EDGE-2: Speakers beside Response, across the width where both fit as
+        // the host goes through sizes of its own: the frame stays the host's,
+        // what is shown fits it, and the same size again lays nothing out.
+        CONVOLVER_OUTPUTS_WORKSPACE* speakers = view.speakersWorkspace;
+        const NSSize wide = NSMakeSize(1200, NSHeight(opened) + 100);
+        [view takeSize:wide user:NO];
+        require(!view.besideButton.hidden && speakers.hidden, "resizing: beside not offered");
+        [view.besideButton performClick:nil];
+        const NSUInteger besides = view.fitCount;
+        [view setFrameSize:wide];
+        require(NSEqualSizes(view.frame.size, wide) && view.fitCount == besides &&
+                    !response.hidden && !speakers.hidden,
+                "resizing: Speakers beside Response in " + text(NSStringFromRect(view.frame)));
+        for (const CGFloat width : {1100., 1000., 700., 560., 420., 900., 1040., 1200., 2400.}) {
+            [view setFrameSize:NSMakeSize(width, wide.height)];
+            [view layoutSubtreeIfNeeded];
+            const BOOL beside = !speakers.hidden;
+            NSScrollView* pane = response.enclosingScrollView;
+            const auto end = [&](NSView* v) {
+                return NSMaxX([pane.documentView convertRect:v.bounds fromView:v]);
+            };
+            require(NSWidth(view.frame) == width && NSHeight(view.frame) == wide.height &&
+                        !response.hidden && beside == !view.besideButton.hidden &&
+                        view.workspaceBar.segmentCount == (beside ? 2 : 3) &&
+                        (width >= 1200 ? beside : width > 900 || !beside) &&
+                        end(beside ? static_cast<NSView*>(speakers) : response) <=
+                            NSWidth(pane.documentView.frame) + 1,
+                    "resizing: through " + std::to_string(width) + " points: " +
+                        text(NSStringFromRect(view.frame)) + (beside ? ", beside" : ", alone"));
+        }
+        [view takeSize:wide user:NO];
+        [view.besideButton performClick:nil];
+        require(speakers.hidden && NSEqualSizes(view.frame.size, wide), "resizing: beside again");
         [view takeSize:opened.size user:NO];
     }
     [host close];

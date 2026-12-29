@@ -38,7 +38,8 @@ FileDialog::Chosen FileDialog::show(HWND owner, const std::wstring& title,
     chosen.opened = true;
     FILEOPENDIALOGOPTIONS options = 0;
     dialog->GetOptions(&options);
-    dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST);
+    dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST |
+                       FOS_ALLOWMULTISELECT);
     // DIAG-30: the title bar cut the whole prompt short, so it holds a short
     // title, and the file name box says which files will do.
     // A list can have any extension. Keep all files available by default.
@@ -50,6 +51,25 @@ FileDialog::Chosen FileDialog::show(HWND owner, const std::wstring& title,
     dialog->SetFileTypes(static_cast<UINT>(std::size(types)), types);
     dialog->SetTitle(title.c_str());
     dialog->SetFileNameLabel(L"IR file, .cfg, list or .vstpreset:");
+    dialog->SetOkButtonLabel(ok_label.c_str());
+    run(*dialog, owner, chosen);
+    return chosen;
+}
+
+FileDialog::Chosen FileDialog::folder(HWND owner, const std::wstring& title,
+                                      const std::wstring& ok_label) {
+    Chosen chosen;
+    resources::Com com;
+    IFileOpenDialog* dialog = nullptr;
+    chosen.result = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                     IID_IFileOpenDialog, reinterpret_cast<void**>(&dialog));
+    if (FAILED(chosen.result))
+        return chosen;
+    chosen.opened = true;
+    FILEOPENDIALOGOPTIONS options = 0;
+    dialog->GetOptions(&options);
+    dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_PICKFOLDERS);
+    dialog->SetTitle(title.c_str());
     dialog->SetOkButtonLabel(ok_label.c_str());
     run(*dialog, owner, chosen);
     return chosen;
@@ -88,25 +108,65 @@ FileDialog::Chosen FileDialog::save(HWND owner, const std::wstring& title,
 
 // Shows the dialog, puts what was chosen in `chosen` and releases it.
 void FileDialog::run(IFileDialog& dialog, HWND owner, Chosen& chosen) {
+    struct Release {
+        IUnknown* object = nullptr;
+        ~Release() {
+            if (object)
+                object->Release();
+        }
+    };
+    struct DialogGuard {
+        IFileDialog*& slot;
+        IFileDialog& dialog;
+        ~DialogGuard() {
+            // A dialog opened meanwhile, after close(), is that one's.
+            if (slot == &dialog)
+                slot = nullptr;
+            dialog.Release();
+        }
+    } guard{dialog_, dialog};
     dialog_ = &dialog;
     chosen.result = dialog.Show(GetAncestor(owner, GA_ROOT));
-    if (SUCCEEDED(chosen.result)) {
+    const auto take = [&](IShellItem* item) {
+        Release hold{item};
+        PWSTR path = nullptr;
+        chosen.result = item->GetDisplayName(SIGDN_FILESYSPATH, &path);
+        if (SUCCEEDED(chosen.result) && path) {
+            struct Free {
+                PWSTR text;
+                ~Free() {
+                    CoTaskMemFree(text);
+                }
+            } free_path{path};
+            chosen.paths.emplace_back(path);
+        }
+    };
+    IFileOpenDialog* open = nullptr;
+    if (SUCCEEDED(chosen.result) &&
+        SUCCEEDED(dialog.QueryInterface(IID_IFileOpenDialog, reinterpret_cast<void**>(&open)))) {
+        Release hold_open{open};
+        IShellItemArray* items = nullptr;
+        chosen.result = open->GetResults(&items);
+        if (SUCCEEDED(chosen.result) && items) {
+            Release hold_items{items};
+            DWORD count = 0;
+            items->GetCount(&count);
+            for (DWORD i = 0; i < count && SUCCEEDED(chosen.result); ++i) {
+                IShellItem* item = nullptr;
+                chosen.result = items->GetItemAt(i, &item);
+                if (SUCCEEDED(chosen.result) && item)
+                    take(item);
+            }
+        }
+        // Some of them alone would be another choice.
+        if (FAILED(chosen.result))
+            chosen.paths.clear();
+    } else if (SUCCEEDED(chosen.result)) {
         IShellItem* item = nullptr;
         chosen.result = dialog.GetResult(&item);
-        if (SUCCEEDED(chosen.result) && item) {
-            PWSTR path = nullptr;
-            chosen.result = item->GetDisplayName(SIGDN_FILESYSPATH, &path);
-            if (SUCCEEDED(chosen.result) && path) {
-                chosen.path = path;
-                CoTaskMemFree(path);
-            }
-            item->Release();
-        }
+        if (SUCCEEDED(chosen.result) && item)
+            take(item);
     }
-    // A dialog opened meanwhile, after close(), is that one's.
-    if (dialog_ == &dialog)
-        dialog_ = nullptr;
-    dialog.Release();
 }
 
 void FileDialog::close() {
@@ -179,32 +239,43 @@ enum TextDialogPart : WORD { question = 10, box, help };
 } // namespace
 
 INT_PTR CALLBACK TextDialog::proc(HWND window, UINT message, WPARAM w, LPARAM l) {
-    if (message == WM_INITDIALOG) {
-        SetWindowLongPtrW(window, DWLP_USER, l);
-        auto& dialog = *reinterpret_cast<TextDialog*>(l);
-        dialog.window_ = window;
-        const Words& words = *dialog.words_;
-        SetWindowTextW(window, words.title.c_str());
-        SetDlgItemTextW(window, question, words.question.c_str());
-        SetDlgItemTextW(window, box, words.text.c_str());
-        SetDlgItemTextW(window, help, words.help.c_str());
-        SetDlgItemTextW(window, IDOK, words.button.c_str());
-        SetDlgItemTextW(window, IDCANCEL, L"Cancel");
-        SendDlgItemMessageW(window, box, EM_SETSEL, 0, -1);
-        return TRUE; // The focus to the first control that takes it, the box.
+    try {
+        if (message == WM_INITDIALOG) {
+            SetWindowLongPtrW(window, DWLP_USER, l);
+            auto* dialog = reinterpret_cast<TextDialog*>(l);
+            if (!dialog || !dialog->words_) {
+                EndDialog(window, IDCANCEL);
+                return TRUE;
+            }
+            dialog->window_ = window;
+            const Words& words = *dialog->words_;
+            SetWindowTextW(window, words.title.c_str());
+            SetDlgItemTextW(window, question, words.question.c_str());
+            SetDlgItemTextW(window, box, words.text.c_str());
+            SetDlgItemTextW(window, help, words.help.c_str());
+            SetDlgItemTextW(window, IDOK, words.button.c_str());
+            SetDlgItemTextW(window, IDCANCEL, L"Cancel");
+            SendDlgItemMessageW(window, box, EM_SETSEL, 0, -1);
+            return TRUE; // The focus to the first control that takes it, the box.
+        }
+        if (message != WM_COMMAND || (LOWORD(w) != IDOK && LOWORD(w) != IDCANCEL))
+            return FALSE;
+        if (LOWORD(w) == IDOK) {
+            auto* dialog = reinterpret_cast<TextDialog*>(GetWindowLongPtrW(window, DWLP_USER));
+            if (dialog) {
+                const HWND edit = GetDlgItem(window, box);
+                std::wstring typed(static_cast<std::size_t>(GetWindowTextLengthW(edit)) + 1, L'\0');
+                typed.resize(static_cast<std::size_t>(
+                    GetWindowTextW(edit, typed.data(), static_cast<int>(typed.size()))));
+                dialog->typed_ = std::move(typed);
+            }
+        }
+        EndDialog(window, LOWORD(w));
+        return TRUE;
+    } catch (...) {
+        EndDialog(window, IDCANCEL);
+        return TRUE;
     }
-    if (message != WM_COMMAND || (LOWORD(w) != IDOK && LOWORD(w) != IDCANCEL))
-        return FALSE;
-    if (LOWORD(w) == IDOK) {
-        auto& dialog = *reinterpret_cast<TextDialog*>(GetWindowLongPtrW(window, DWLP_USER));
-        const HWND edit = GetDlgItem(window, box);
-        std::wstring typed(static_cast<std::size_t>(GetWindowTextLengthW(edit)) + 1, L'\0');
-        typed.resize(static_cast<std::size_t>(
-            GetWindowTextW(edit, typed.data(), static_cast<int>(typed.size()))));
-        dialog.typed_ = std::move(typed);
-    }
-    EndDialog(window, LOWORD(w));
-    return TRUE;
 }
 
 TextDialog::Answer TextDialog::show(HWND owner, const Words& words) {
@@ -278,14 +349,17 @@ bool show_in_explorer(HWND owner, const std::filesystem::path& file) {
                ShellExecuteW(owner, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
 }
 
-std::wstring dropped_file(HDROP drop) {
-    std::wstring path;
-    if (DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0) > 0) {
-        const UINT n = DragQueryFileW(drop, 0, nullptr, 0);
-        path.resize(n + 1);
-        path.resize(DragQueryFileW(drop, 0, path.data(), n + 1));
+std::vector<std::wstring> dropped_files(HDROP drop) {
+    std::vector<std::wstring> paths;
+    const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+    for (UINT i = 0; i < count; ++i) {
+        const UINT n = DragQueryFileW(drop, i, nullptr, 0);
+        std::wstring path(static_cast<std::size_t>(n) + 1, L'\0');
+        path.resize(DragQueryFileW(drop, i, path.data(), n + 1));
+        if (!path.empty())
+            paths.push_back(std::move(path));
     }
     DragFinish(drop);
-    return path;
+    return paths;
 }
 } // namespace convolver::vst3::win

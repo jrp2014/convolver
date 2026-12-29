@@ -89,7 +89,7 @@ HostInstance::HostInstance(int max_channels, std::string tag)
 
 void HostInstance::follow_host(const HostProcessor* processor) noexcept {
     followed_ = asked_.load(std::memory_order_acquire);
-    const auto asked = asked_slot();
+    const auto asked = shown_slot();
     const auto refused = filter.refused_slot();
     const bool moved = filter.follow(processor, settling.last_start(), asked);
     if (moved || (filter.refused_slot() && filter.refused_slot() != refused))
@@ -98,9 +98,11 @@ void HostInstance::follow_host(const HostProcessor* processor) noexcept {
 
 void HostInstance::ask_for_what_plays(const HostProcessor* processor) noexcept {
     auto asked = followed_;
-    if (!asked_.compare_exchange_strong(asked, next_request(asked, filter.slot().letter),
-                                        std::memory_order_acq_rel, std::memory_order_acquire))
-        while (!asked_.compare_exchange_weak(asked, next_request(asked, slot_of(asked)),
+    if (!asked_.compare_exchange_strong(
+            asked, next_request(asked, filter.playing_number(), filter.shown_number()),
+            std::memory_order_acq_rel, std::memory_order_acquire))
+        while (!asked_.compare_exchange_weak(asked,
+                                             next_request(asked, slot_of(asked), slot_of(asked)),
                                              std::memory_order_acq_rel, std::memory_order_acquire))
             ;
     follow_host(processor); // Nothing it asked for before is refused now.
@@ -278,7 +280,7 @@ void HostInstance::log_accepted(const Installed& installed, const HostLayout& no
         filter.failure().has_value() || !filter.notice().empty());
     // EDGE-4: the accepted line says it is loaded; this, when it is heard.
     if (const auto* p = host())
-        lines.add([&] { return waits_line(p->waiting_frames(), now.sample_rate); }, false);
+        lines.add([&] { return waits_line(p->waiting_frames(), p->sample_rate()); }, false);
     if (installed.too_loud_db)
         lines.add([&] { return too_loud_line(*installed.too_loud_db); }, false);
 }
@@ -361,8 +363,22 @@ HostInstance::Compared HostInstance::edit_comparison(const ComparisonEdit& edit,
     auto next = edited(filter, edit, chosen, channels);
     Compared done;
     done.refused = std::move(next.refused);
-    if (!next.state)
+    // Before anything is published, which then waits for the silence.
+    if (next.pause)
+        if (auto* p = host())
+            p->pause(static_cast<std::size_t>(p->sample_rate()) / 2);
+    // Nothing below names a filter while the user is not to know it.
+    const bool hides = filter.blind() && !next.revealed;
+    const auto blind = [&] {
+        if (next.blind)
+            filter.set_blind(*next.blind);
+        else if (next.revealed)
+            filter.reveal(std::move(*next.revealed));
+    };
+    if (!next.state) {
+        blind();
         return done;
+    }
     HostRequest request;
     request.kind = HostRequestKind::edited;
     request.before = chosen;
@@ -370,9 +386,14 @@ HostInstance::Compared HostInstance::edit_comparison(const ComparisonEdit& edit,
         done.installed = install(std::move(*next.state), request, now);
     } catch (const std::exception& e) {
         refuse(bypassed);
-        done.refused = detail::advice_of(e);
+        done.refused = hides ? blind_trouble(filter) : detail::advice_of(e);
+        if (!hides && filter.blind())
+            blind(); // Reveal always ends it.
         return done;
     }
+    blind();
+    if (next.pause) // A new round tells nothing of the change that began it.
+        filter.count_afresh(host());
     auto settings = done.installed->change.settings.value_or(chosen);
     log_accepted(*done.installed, now, HostRequestKind::edited, settings, bypassed);
     return done;

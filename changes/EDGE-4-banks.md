@@ -49,3 +49,11 @@
   for each instance and not for all its memory, how long a switch can wait,
   and that the 64 MiB limit on saved filters stands. See
   [switch from the host](../docs/use/compare-two-filters.md#switch-from-the-host-or-among-more-than-two).
+
+## Host look
+
+- EDGE-4: In REAPER, with the echo playing, choose Compare With Another Filter
+  in Convolver's Choose Filter menu and pick a second filter. Then press UI in
+  the plug-in's bar for REAPER's own controls, move Filter Slot from A to B and
+  back while listening, and press UI again. Did the sound change each time
+  without a gap, and does Convolver's window show the filter you hear?

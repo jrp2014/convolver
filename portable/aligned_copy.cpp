@@ -18,9 +18,6 @@
 
 namespace convolver {
 namespace {
-HostOutputPlay play_at(std::span<const HostOutputPlay> plays, std::size_t c) noexcept {
-    return c < plays.size() ? plays[c] : HostOutputPlay{};
-}
 [[noreturn]] void cannot_hold(std::size_t output, const std::string& what) {
     throw detail::AdvisedError<std::runtime_error>(
         {.problem = "a .cfg cannot hold the " + what + " of Out " + std::to_string(output + 1) +
@@ -147,7 +144,7 @@ Advice aligned_copy_source(const HostFilter& filter, std::size_t host_outputs,
         return no_cfg("The filter came with the project or preset, which does not say where its "
                       "file is.");
     // A .cfg is read with its IR files.
-    if (from.files.size() < 2)
+    if (from.files.size() < 2 || view::pair_or_folder(from.path))
         return no_cfg("“" + view::file_name(from.path) + "” is not a .cfg.");
     const auto outputs = plays->output_channels;
     const auto& set = filter.outputs().settings;
@@ -224,11 +221,18 @@ Advice save_aligned_copy(const AlignedCopySource& source, const std::string& pat
     if (path.empty())
         return {};
     const auto to = detail::utf8_path(path);
+    const auto folder_of = [](const std::filesystem::path& p) {
+        return p.has_parent_path() ? p.parent_path() : std::filesystem::path(".");
+    };
     std::error_code ec;
-    if (!std::filesystem::equivalent(to.parent_path(), original.parent_path(), ec))
+    if (!std::filesystem::equivalent(folder_of(to), folder_of(original), ec)) {
+        std::string fix = "Save it in ";
+        fix += detail::utf8_string(folder_of(original));
+        fix += '.';
         return {.problem = "the copy must be in the same folder as “" + name + "”",
                 .cause = "It names its IR files by where they are from its own folder.",
-                .fix = "Save it in " + detail::utf8_string(original.parent_path()) + "."};
+                .fix = std::move(fix)};
+    }
     detail::write_new_file(to, std::as_bytes(std::span(text)));
     return {};
 } catch (const std::exception& e) {

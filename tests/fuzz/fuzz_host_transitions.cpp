@@ -27,6 +27,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -139,22 +140,31 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             request.kind = kind;
             request.reloaded = kind == HostRequestKind::chosen_file && size % 2;
             request.beside = beside;
+            // Of one file, so that one read again can stay beside the one before.
+            if (kind == HostRequestKind::chosen_file) {
+                request.source = HostFilterSource::file;
+                request.path = "a.cfg";
+                request.followed = size % 4 == 3;
+            }
             if (kind == HostRequestKind::edited)
                 request.before = settings;
             accepted.load(std::move(state), host, install, request, &*processor);
         } catch (const std::exception&) {
             // Refused: the filter that played plays on.
-            return;
+            return false;
         }
         // What is accepted can be saved, and is saved the same once reopened.
         const auto saved = encode_host_state(accepted.snapshot().view());
         auto reopened = decode_host_state(saved);
         check(encode_host_state(reopened) == saved);
-        check(!accepted.partner() == (!reopened.bank || reopened.bank->slots.size() == 1));
+        // Two versions of a file are never saved together.
+        check((accepted.partner() && !accepted.versions()) ==
+              (reopened.bank && reopened.bank->slots.size() == 2));
         // What a host restores is what Convolver saved, with the figures it
         // worked out: the state as first given would have a pair's worked out
         // again at every restore (TEST-36).
         last = std::move(reopened);
+        return true;
     };
     // EDGE-4: a bank as a project holds one: each filter new, or one of those
     // held now, in any slots.
@@ -203,17 +213,44 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
     // EDGE-4: what a window does to the filters held, which is refused, or
     // changes nothing, or is loaded as a state is.
-    const auto edit = [&] {
+    // `blind`: a step of a blind comparison, or a side called 1 or 2.
+    const auto edit = [&](bool blind) {
         const auto what = b.next();
         ComparisonEdit e{static_cast<ComparisonEdit::Kind>(what % 9), 0, (what & 64) != 0,
                          what & 128 ? "Night" : "", accepted.filters_number()};
         e.letter = what & 32 ? 7 : accepted.slot().letter;
         if (const auto* other = accepted.partner(); other && what & 16)
             e.letter = other->letter;
+        if (blind) {
+            constexpr auto first = static_cast<unsigned>(ComparisonEdit::Kind::blind_start);
+            e.kind = what % 8 < 5 ? static_cast<ComparisonEdit::Kind>(first + what % 8)
+                                  : ComparisonEdit::Kind::play;
+            e.letter = what >> 4 & 1;
+        }
+        const auto matched = [&] {
+            const auto c = accepted.comparison();
+            return std::pair(c.match_levels, c.match_timing);
+        };
+        const auto test = accepted.blind();
         auto done = edited(accepted, e, settings, inputs);
-        check(done.refused.empty() || !done.state);
-        if (!done.state)
+        check(done.refused.empty() || (!done.state && !done.blind && !done.revealed));
+        if (done.pause)
+            processor->pause(24000);
+        const auto keeps_test = [&] {
+            if (done.blind)
+                accepted.set_blind(*done.blind);
+            else if (done.revealed)
+                accepted.reveal(*done.revealed);
+            // A test is of two filters, and Reveal ends it.
+            check(!accepted.blind() || accepted.partner());
+            check(!done.revealed || !accepted.blind());
+            check(!done.blind ||
+                  done.blind->preferred[0] + done.blind->preferred[1] <= done.blind->rounds);
+        };
+        if (!done.state) {
+            keeps_test();
             return;
+        }
         const auto next = done.state->settings.value_or(settings);
         check(next.gain_db >= min_gain_db && next.gain_db <= max_gain_db && next.mix >= 0 &&
               next.mix <= 1);
@@ -223,8 +260,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         const auto at = accepted.slot().letter == e.letter ? 1U : 0U;
         const auto level = accepted.levels(settings, inputs)[at].total_db();
         const auto number = accepted.filters_number();
-        load(std::move(*done.state), HostRequestKind::edited);
+        const bool loaded = load(std::move(*done.state), HostRequestKind::edited);
         check(accepted.filters_number() == number);
+        if (!loaded && !done.revealed)
+            return;
+        keeps_test(); // A new round is about other sides, so its number is new.
+        check(!loaded || !test || !done.revealed ||
+              matched() == std::pair(test->match_levels, test->match_timing));
         settings = next;
         if (ends && level && !accepted.partner() && accepted.filter())
             check(std::abs(accepted.levels(settings, inputs)[0].total_db().value_or(-999) -
@@ -361,7 +403,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             if (choice >= 128)
                 load_bank(choice >= 224 ? HostRequestKind::session : HostRequestKind::restore);
             else if (choice >= 64)
-                edit();
+                edit(choice >= 112);
             else if (choice >= 32)
                 host_choice(choice % max_bank_slots);
             else

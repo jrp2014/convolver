@@ -33,13 +33,13 @@ typedef std::optional<convolver::HostReport> (^ConvolverReportSource)(void);
 typedef NSString* _Nullable (^ConvolverDiagnosticsSource)(void);
 // Loads the filter file at `path` (a .cfg, a configuration list or a sound
 // file); returns whether the plug-in accepted it. Either way the report then
-// says what plays and why. `reloaded`: PLUG-119, Reload or Auto-Reload reads
-// the file again, which never changes Gain mode.
-typedef BOOL (^ConvolverFileLoader)(NSString* path, BOOL reloaded);
-// EDGE-4: loads the file at `path` beside the filter that plays, to compare
-// them; and does what the user did to the filters compared, answering why it
+// says what plays and why. `how`: whether the user chose it, to play or to
+// compare with (EDGE-4), or Reload or Auto-Reload reads it again; or the next
+// or previous filter in the folder of the one that plays, with an empty path,
+// or the first or last in the folder at `path` (EDGE-19).
+typedef BOOL (^ConvolverFileLoader)(NSString* path, convolver::FileLoad how);
+// EDGE-4: does what the user did to the filters compared, answering why it
 // did not, or empty.
-typedef BOOL (^ConvolverCompareLoader)(NSString* path);
 typedef convolver::Advice (^ConvolverComparisonEdit)(const convolver::ComparisonEdit& edit);
 // EDGE-20: writes the .cfg that plays to `path`, a new file, with the
 // alignment set in Speakers in it; for an empty one, only finds out whether it
@@ -52,7 +52,7 @@ typedef convolver::Advice (^ConvolverAlignedCopy)(NSString* path);
 typedef std::optional<convolver::HostMeters> (^ConvolverMeterSource)(void);
 typedef BOOL (^ConvolverMeterReset)(void);
 
-@interface CONVOLVER_DIAGNOSTIC_VIEW : NSView
+@interface CONVOLVER_DIAGNOSTIC_VIEW : NSView <NSTableViewDataSource, NSTableViewDelegate>
 // `settings` (Gain, Mix and Latency, described in setting_rows.h) appear
 // as rows of the form along the bottom of the window: a host that shows this window
 // shows it instead of its generic controls. `bypass`, when a format gives
@@ -81,9 +81,8 @@ typedef BOOL (^ConvolverMeterReset)(void);
 @property(copy, nonatomic, nullable) ConvolverOutputEdit outputEdit;
 // The Choose Filter menu's Save Aligned Copy…; a format sets it after init.
 @property(copy, nonatomic, nullable) ConvolverAlignedCopy alignedCopy;
-// EDGE-4: with both, the Choose Filter menu offers to compare the filter with
-// another, and the window shows the two; a format sets them after init.
-@property(copy, nonatomic, nullable) ConvolverCompareLoader compareLoader;
+// EDGE-4: with it and a loader, the Choose Filter menu offers to compare the
+// filter with another, and the window shows the two; a format sets it after init.
 @property(copy, nonatomic, nullable) ConvolverComparisonEdit comparisonEdit;
 // EDGE-2 step 7: where Response reads the analysis of the playing filter,
 // at each refresh while it is shown, and what stops an analysis once it is
@@ -108,6 +107,13 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // file was loaded.
 - (NSUInteger)startChoosing;
 - (BOOL)finishChoosing:(NSUInteger)request URL:(nullable NSURL*)url;
+// EDGE-19: the same for everything chosen together. What the files leave open
+// is asked first (choose_filter_files()), and NO is then returned.
+- (BOOL)finishChoosing:(NSUInteger)request URLs:(NSArray<NSURL*>*)urls;
+// What choosing or dropping `paths` does.
+- (BOOL)takeFiles:(NSArray<NSString*>*)paths;
+// The question asked about them, a sheet on the window while it is there.
+@property(readonly, nonatomic, nullable) NSAlert* filesQuestion;
 // The same for a file to compare with the filter that plays (EDGE-4).
 - (NSUInteger)startComparing;
 // EDGE-20: and for the aligned copy to save, which also asks whether to use
@@ -148,6 +154,9 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // name", cut short in the middle, whole in its tooltip), the status's
 // symbol and word, and Bypass.
 @property(readonly, nonatomic) NSTextField* filterNameField;
+// EDGE-19: Previous and Next, joined, after Choose Filter; dimmed, with the
+// reason as their tooltip, while there is no folder to step through.
+@property(readonly, nonatomic) NSSegmentedControl* stepButtons;
 @property(readonly, nonatomic) NSImageView* statusSymbol;
 @property(readonly, nonatomic) NSTextField* statusField;
 // Below the description and workspace bar, show the report's problem
@@ -161,6 +170,8 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // File…), both under the words: a pull-down of the examples in
 // examplesFolder, filled as it opens.
 @property(readonly, nonatomic) NSPopUpButton* exampleButton;
+// EDGE-19: Choose File…, beside Step Through Them.
+@property(readonly, nonatomic) NSButton* problemChooseButton;
 // PLUG-118: "Copied" or "Copy failed" under the fix's copy button for copied_ms.
 @property(readonly, nonatomic) NSTextField* problemFixCopiedField;
 // EDGE-4: the two filters compared, over the description; hidden otherwise.
@@ -175,7 +186,11 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // The window opens on Response; the workspace chosen is remembered for the
 // library's session. Speakers' segment carries a warning sign while
 // samples have gone over full scale, or a dot while an output is muted.
+// EDGE-2: where the window has room for both, a box at the end of the bar's
+// line puts Speakers in a column beside Response (shown_workspaces()); the bar
+// then has Response, with that sign, and Details.
 @property(readonly, nonatomic) NSSegmentedControl* workspaceBar;
+@property(readonly, nonatomic) NSButton* besideButton;
 @property(readonly, nonatomic) CONVOLVER_RESPONSE_WORKSPACE* responseWorkspace;
 // PLUG-119: whether the workspace has more above and below what it shows,
 // as the cues at its edges say; for the tests.
@@ -183,8 +198,8 @@ typedef BOOL (^ConvolverMeterReset)(void);
 @property(readonly, nonatomic) BOOL moreBelow;
 @property(readonly, nonatomic) CONVOLVER_OUTPUTS_WORKSPACE* speakersWorkspace;
 @property(readonly, nonatomic) NSView* detailsWorkspace;
-// Shows the bar's `segment`, as clicking it does.
-- (void)showWorkspace:(NSInteger)segment;
+// Shows the workspace at `index` of workspaces, as clicking its segment does.
+- (void)showWorkspace:(NSInteger)index;
 // EDGE-2, PLUG-110 (the stable frame): a size the host gave the view other
 // than its own: the user resized the window (`user`: remembered for the next
 // window), or the host gave it this size. The view takes it, whatever it
@@ -220,6 +235,10 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // With none, a disabled item names the folder if known (view::no_examples()).
 @property(readonly, nonatomic) NSPopUpButton* chooseButton;
 @property(readonly, nonatomic) NSMenuItem* tryItem;
+// EDGE-19: Choose Folder of Rates…, Previous and Next Filter File, over it.
+@property(readonly, nonatomic) NSMenuItem* folderItem;
+@property(readonly, nonatomic) NSMenuItem* previousItem;
+@property(readonly, nonatomic) NSMenuItem* nextItem;
 // The folder Try an Example lists, resolved from this view's bundle
 // (example_paths.hpp). Tests can override it. The menu reads it each time
 // it opens (updateFilterMenu).
@@ -236,6 +255,10 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // while Mix applies, in a slot of fixed height (PLUG-110). The Mix slider and its value are
 // disabled meanwhile.
 @property(readonly, nonatomic) NSTextField* mixNoteField;
+// EDGE-19: in Details, a list's entries, or a folder of rates', with the line
+// under them; hidden for a single filter.
+@property(readonly, nonatomic) NSTableView* listTable;
+@property(readonly, nonatomic) NSTextField* listNoteField;
 // In Details, Host and signal: one label and one value (value and note) per fact.
 @property(readonly, nonatomic) NSArray<NSTextField*>* audioLabels;
 @property(readonly, nonatomic) NSArray<NSTextField*>* audioValues;

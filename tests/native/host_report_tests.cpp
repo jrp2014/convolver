@@ -2207,6 +2207,14 @@ void encoding() {
     r.speaker_settings = {
         {{{"Left treble", -3.5, .25, true, false}, {}, {"", 0, 0, false, true}}}, {1, 2}, true};
     r.outputs_note = "The project or preset unmuted Out 1.";
+    r.step = {
+        5, 24, "Reverbs", {{"Six.wav", "has 6 inputs and 6 outputs"}, {"a\tb.wav", ""}}, true};
+    r.step_refused = "Choose a filter first.";
+    r.list = {{"48.wav", "48000 Hz", "2 in, 2 out", "5.3 ms", true}, {}};
+    r.list_rates = 2;
+    r.several_filters = "/filters/All";
+    r.host_inputs = 2;
+    r.host_outputs = 6;
     const auto bytes = encode_report(r);
     const auto back = decode_report(bytes);
     require(back && *back == r, "the report does not read back as written");
@@ -2824,6 +2832,39 @@ void meters_words() {
     require(decode_meters(encode_meters(m)) == m, "a wait through the encoding");
     m.waiting = 0;
     require(decode_meters(encode_meters(m)) == m, "the end of a wait through the encoding");
+    // EDGE-4: hidden during a blind comparison, whose filters levels tell apart.
+    HostMeters hidden;
+    hidden.hidden = true;
+    hidden.frames = 48000;
+    hidden.sample_rate = 48000;
+    require(decode_meters(encode_meters(hidden)) == hidden, "hidden levels through the encoding");
+    require(contains(meters_text(hidden), "Hidden during a blind comparison") &&
+                !contains(meters_text(hidden), "Peak: "),
+            meters_text(hidden));
+    // EDGE-20: what came in, in words and through the encoding.
+    require(input_words(m).empty(), "an input's words without one");
+    const auto received = [&](std::vector<HostInputMeter> inputs, const std::string& words) {
+        m.inputs = std::move(inputs);
+        require(input_words(m) == words && contains(meters_text(m), words + "\n") &&
+                    decode_meters(encode_meters(m)) == m,
+                "the input in words: " + input_words(m));
+    };
+    received({{}, {}}, "Input: no audio");
+    received({{.peak = .25f, .full = 0}, {.peak = .5f, .full = 0}},
+             "Input peak \u22126.0 dBFS on In 2");
+    received({{.peak = 1, .full = 9}, {.peak = 1, .full = 5}},
+             "Input peak 0.0 dBFS on In 1; 14 samples at full scale, so it may already be clipped");
+    received({{.peak = input_full_scale, .full = 1}},
+             "Input peak 0.0 dBFS on In 1; 1 sample at full scale, so it may already be clipped");
+    received({{.peak = 1, .full = 2}, {.peak = 2, .full = 1}},
+             "Input peak +6.0 dBFS on In 2; 3 samples at or over full scale");
+    {
+        auto wrong = m;
+        wrong.inputs[0].peak = std::numeric_limits<float>::quiet_NaN();
+        require(!decode_meters(encode_meters(wrong)), "an impossible input decoded");
+        wrong.inputs.assign(max_channel_count + 1, {});
+        require(!decode_meters(encode_meters(wrong)), "too many inputs decoded");
+    }
     // The Audio Unit's transport: whole or not at all.
     const auto bytes = encode_meters(m);
     require(decode_meters(bytes) == m, "meters through their encoding");

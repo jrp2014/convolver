@@ -1077,15 +1077,15 @@ tresult Controller::manual_from_window(double gain) try {
 } catch (...) {
     return kInternalError;
 }
-bool Controller::load_file(const std::string& path, bool reloaded, bool beside) {
-    if (path.empty())
+bool Controller::load_file(const std::string& path, FileLoad how) {
+    // EDGE-19: a step starts from the filter that plays.
+    if (path.empty() && how != FileLoad::next && how != FileLoad::previous)
         return false;
     // First what the processor changed before: VST3-17's edit keeps the
     // Latency the controller shows, which a host without setDirty hands
     // back to setParamNormalized; a stale one would be taken as a choice.
     refresh_if_changed();
-    const ChosenLoad chosen{path, reloaded, gain_db(EditController::getParamNormalized(gain_id)),
-                            beside};
+    const ChosenLoad chosen{path, how, gain_db(EditController::getParamNormalized(gain_id))};
     LoadAnswer answer;
     with_processor([&](ProcessorLink& p) { answer = p.load_chosen(chosen); });
     if (answer.accepted)

@@ -2,6 +2,7 @@
 #include "filter_file.hpp"
 #include "advice.hpp"
 #include "config_parse.hpp"
+#include "file_pair.hpp"
 #include "host_common.hpp"
 #include "utf8.hpp"
 #include <algorithm>
@@ -25,11 +26,14 @@ Advice refusal(const std::string& path, const std::exception& e) {
     return a;
 }
 // PLUG-27, EDGE-1: whether `path` is a configuration list, read as text
-// alone (no sound file is decoded). Anything that cannot be read or parsed
-// is not: the read that follows explains it.
-bool configuration_list(const std::string& path) noexcept {
+// alone (no sound file is decoded), or a folder read as one (EDGE-19).
+// Anything that cannot be read or parsed is not: the read that follows
+// explains it.
+bool configuration_list(const std::string& path, const detail::SoundFiles& reader) noexcept {
     try {
         const auto file = detail::utf8_path(path);
+        if (reader.entries && reader.entries(file))
+            return true;
         // PERF-46: a sound file is known for one at its first piece.
         const auto text = detail::read_configuration_text(file, true);
         return !detail::not_configuration_text(text) &&
@@ -56,11 +60,12 @@ namespace {
 // its folders as tell it from those, outermost first ("stereo/filter.cfg"),
 // or the file name alone where that would pass max_list_label_bytes.
 // Entries that name the same file keep the same label; their positions tell
-// them apart.
+// them apart. EDGE-19: a left and a right file have their name as a pair.
 std::vector<std::string> entry_labels(const std::vector<std::filesystem::path>& paths) {
     std::vector<std::string> labels;
     labels.reserve(paths.size());
-    for (const auto& names : detail::distinguishing_names(paths)) {
+    for (auto& names : detail::distinguishing_names(paths)) {
+        names[0] = detail::chosen_name(names[0]);
         std::string label;
         for (std::size_t k = names.size(); k-- > 0;)
             label += names[k] + (k ? "/" : "");
@@ -82,6 +87,14 @@ void report_sources(std::vector<std::string>* files,
         named.push_back(detail::utf8_string(source));
     *files = std::move(named);
 }
+void report_raw(std::vector<RawFilter>* all, const std::vector<std::filesystem::path>& files,
+                int sample_rate) {
+    if (!all)
+        return;
+    for (const auto& file : files)
+        if (const RawFilter raw{file, sample_rate}; std::ranges::find(*all, raw) == all->end())
+            all->push_back(raw);
+}
 // EDGE-1 (jrp, 6 December 2026): a configuration list is kept whole, each
 // entry a host could play read now, so that every host start chooses its
 // entry (HostFilter) with the original files gone. One entry kept is kept as
@@ -89,7 +102,8 @@ void report_sources(std::vector<std::string>* files,
 // channels.
 std::optional<HostState> read_list(const std::string& path, const std::optional<HostLayout>& known,
                                    const detail::SoundFiles& reader, FilterFileFailure& failure,
-                                   std::vector<std::string>* files, std::size_t list_channels) {
+                                   std::vector<std::string>* files, std::size_t list_channels,
+                                   std::vector<RawFilter>* raw_filters) {
     try {
         std::vector<std::filesystem::path> sources;
         auto entries = detail::import_configuration_list(detail::utf8_path(path), reader,
@@ -105,6 +119,8 @@ std::optional<HostState> read_list(const std::string& path, const std::optional<
                      std::to_string(max_list_entries) + " of them with the project.",
                  .fix = "Split the list into smaller lists, for fewer sample rates or channel "
                         "counts."});
+        for (const auto& e : entries)
+            report_raw(raw_filters, e.raw_filters, e.filter.sample_rate);
         HostState state;
         if (entries.size() == 1) {
             auto& e = entries.front();
@@ -151,19 +167,21 @@ std::optional<HostLayout> named_settings(const HostLayout& host, detail::NamedSe
 std::optional<HostState> read_for(const std::string& path, const std::optional<HostLayout>& known,
                                   const detail::SoundFiles& reader, FilterFileFailure& failure,
                                   std::vector<std::string>* files, bool settled,
-                                  std::size_t list_channels) {
+                                  std::size_t list_channels, std::vector<RawFilter>* raw_filters) {
     failure.kind = HostFailureKind::filter_file;
     failure.carried.reset();
     failure.host.reset();
     if (files)
         files->clear();
-    if (configuration_list(path))
-        return read_list(path, known, reader, failure, files, list_channels);
+    if (raw_filters)
+        raw_filters->clear();
+    if (configuration_list(path, reader))
+        return read_list(path, known, reader, failure, files, list_channels, raw_filters);
     // PLUG-27: while the host is not playing, a single filter is read as it
     // is, to be kept and checked when the host starts.
     if (!known || !settled) {
         try {
-            std::vector<std::filesystem::path> sources;
+            std::vector<std::filesystem::path> sources, raw;
             // EDGE-3: a four-channel IR file plays as true stereo only when
             // read for two channels, so with the channels the host last
             // started with, a file is read for them where they fit, the rate
@@ -187,9 +205,13 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
                     }
                     sources.clear();
                 }
-            auto state = fitted ? std::move(*fitted)
-                                : filter_file_state(detail::utf8_path(path), {}, reader,
-                                                    {.chosen_paths = &sources, .plugin = true});
+            auto state = fitted
+                             ? std::move(*fitted)
+                             : filter_file_state(
+                                   detail::utf8_path(path), {}, reader,
+                                   {.raw_filters = &raw, .chosen_paths = &sources, .plugin = true});
+            if (state.configuration)
+                report_raw(raw_filters, raw, state.configuration->sample_rate);
             report_sources(files, sources);
             return state;
         } catch (const std::exception& e) {
@@ -264,18 +286,17 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
 }
 } // namespace
 
-std::optional<HostState> read_filter_file(const std::string& path,
-                                          const std::optional<HostLayout>& known,
-                                          const detail::SoundFiles& reader,
-                                          FilterFileFailure& failure,
-                                          std::vector<std::string>* files, bool settled,
-                                          bool keep_unsuited, std::size_t list_channels) {
-    auto state = read_for(path, known, reader, failure, files, settled, list_channels);
+std::optional<HostState>
+read_filter_file(const std::string& path, const std::optional<HostLayout>& known,
+                 const detail::SoundFiles& reader, FilterFileFailure& failure,
+                 std::vector<std::string>* files, bool settled, bool keep_unsuited,
+                 std::size_t list_channels, std::vector<RawFilter>* raw_filters) {
+    auto state = read_for(path, known, reader, failure, files, settled, list_channels, raw_filters);
     // PLUG-42: a single filter refused only for the host's rate or channels
     // (`carried` holds its own) is read as it is, for HostFilter::load() to
     // keep until a start suits it.
     if (state || !keep_unsuited || !settled || !failure.carried)
         return state;
-    return read_for(path, known, reader, failure, files, false, list_channels);
+    return read_for(path, known, reader, failure, files, false, list_channels, raw_filters);
 }
 } // namespace convolver

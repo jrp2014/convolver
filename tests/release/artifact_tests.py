@@ -459,7 +459,9 @@ class ArtifactTests(unittest.TestCase):
     def test_old_libc_floor(self):
         with self.assertRaisesRegex(ValueError, 'GLIBC'):
             self.verifier.check_symbol_versions('GLIBC_2.36 GLIBC_2.2.5', '2.35')
-        self.verifier.check_symbol_versions('GLIBC_2.2.5 GLIBC_2.35', '2.35')
+        self.verifier.check_symbol_versions('GLIBC_2.2.5 GLIBC_2.35 GLIBC_2.35.0', '2.35')
+        with self.assertRaisesRegex(ValueError, 'GLIBC_2.35.1'):
+            self.verifier.check_symbol_versions('GLIBC_2.35.1', '2.35')
 
     def test_old_libstdcxx_floor(self):
         # readelf names libstdc++'s versions GLIBCXX_ and CXXABI_; GLIBC_ must

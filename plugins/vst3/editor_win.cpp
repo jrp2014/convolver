@@ -41,6 +41,7 @@
 #include "editor_win_plot.hpp"
 #include "editor_win_resources.hpp"
 #include "editor_win_shell.hpp"
+#include "filter_set.hpp"
 #include "host_log.hpp"
 #include "outputs_view.hpp"
 #include "pluginterfaces/base/keycodes.h"
@@ -49,6 +50,7 @@
 #include "public.sdk/source/vst/vsteditcontroller.h"
 #include "recent_files.hpp"
 #include "response_view.hpp"
+#include "sound_files.hpp"
 #include "utf8.hpp"
 #include "window_model.hpp"
 #include <windows.h>
@@ -123,6 +125,9 @@ constexpr double form_gap = layout::form_gap;
 constexpr double fact_label = layout::fact_label;
 constexpr double padding = layout::padding;
 constexpr double value_box = layout::value_box;
+constexpr double column_gap = layout::column_gap;
+constexpr double short_name = 104; // EDGE-2: Speakers' Name beside Response, 150 elsewhere.
+constexpr double delay_menu = 84;
 constexpr double unit_width = layout::unit_width;
 constexpr double button_height = 23;
 constexpr double box_height = 21; // A typed value's box.
@@ -134,6 +139,9 @@ constexpr double icon = 20; // The problems area's symbol.
 constexpr double quiet_inset = 4, quiet_arrow = 8;
 // PLUG-111: Plot options' button, its arrow saying it drops a menu (U+25BC,
 // which Segoe UI has).
+constexpr std::size_t bar_index(Workspace workspace) {
+    return static_cast<std::size_t>(std::ranges::find(workspaces, workspace) - workspaces.begin());
+}
 constexpr const wchar_t* options_title = L"Plot options \u25BC";
 constexpr const wchar_t* example_title = L"Try an Example \u25BC";
 
@@ -416,6 +424,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void add_tip(HWND control, const std::wstring& text);
     void set_tip(HWND control, const std::wstring& text);
     void drop_tip(HWND control);
+    void show_greyed_tips();
     void close_window();
     void forget_controls();
     int px(double units) const {
@@ -463,6 +472,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void reveal_start(HWND control);
     // PLUG-119: the cues over the workspace's edges, as it is scrolled now.
     void show_cues();
+    int cue_height() const;
     bool draw_cue(HWND cue, int wide, int high, bool above);
     // PLUG-119: Latency's menu, drawn without its border.
     bool is_quiet_menu(HWND control) const {
@@ -509,6 +519,10 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // Without `yes` it only says so, with OK.
     bool confirm(const std::string& title, const std::string& text, const std::string& yes,
                  const std::string& no = {});
+    // The system's dialog with `buttons`, whose Escape is `declines`: the one
+    // pressed, or 0 without an answer for this window. Held{} must be alive.
+    int question(const std::string& title, const std::string& text,
+                 std::span<const TASKDIALOG_BUTTON> buttons, int preset, bool declines);
     void stop_asking();
     bool output_command(int id, int code, HWND control);
     // EDGE-4: the two filters compared, from the report and, while one is
@@ -527,7 +541,20 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void send_comparison(const ComparisonEdit& edit);
     void choose_comparison(const ComparisonItem& item);
     bool comparison_command(int id);
+    void start_blind();
     void select_workspace(Workspace workspace);
+    // EDGE-2: the workspaces the bar, the box at its end and the window's
+    // width give now, and the change to them from those shown before.
+    ShownWorkspaces shown() const {
+        return shown_workspaces(workspace_, preferences_.beside, beside_fits());
+    }
+    bool beside_fits() const {
+        return speakers_fit_beside(workspace_width() / scale_, speakers_least_ / scale_);
+    }
+    // `clicked`: with the mouse on the bar, which gives the focus back.
+    void show_workspaces(bool clicked = false);
+    bool speakers_control(HWND control) const;
+    int measure_speakers() const;
     void rebuild_audio(const std::vector<convolver::HostFact>& facts);
     void show_meters(); // PLUG-10: Speakers' levels, read at every refresh.
     void show_time(const std::vector<HostReference>&); // EDGE-23.
@@ -540,8 +567,14 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // At the end of the description's line: while Bypass is on, that the
     // speakers' alignment still applies (EDGE-20), else what Auto-Reload
     // watches.
-    std::wstring line_note() const;
+    StepNote line_note() const; // EDGE-19: or where stepping has come to.
     void show_line_note();
+    void place_steps_tip();
+    void show_steps(); // EDGE-19: Previous and Next, and
+    void show_list();  // Details' table of a list's entries.
+    void size_list_columns();
+    int list_high() const;
+    LRESULT draw_list(NMLVCUSTOMDRAW& draw) const;
 
     // What the user does.
     void command(int id, int code, HWND control);
@@ -550,12 +583,19 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void reset_setting(std::size_t i);
     bool choose_manual();
     void apply_typed(std::size_t i);
-    bool load(const std::string& path, bool reloaded = false, bool beside = false);
+    bool load(const std::string& path, FileLoad how = FileLoad::chosen);
+    // EDGE-19: the next filter in its folder, or the one before; the first
+    // or last of `folder` where one is given.
+    void step(bool next, const std::string& folder = {});
+    // What was chosen or dropped, asked about first where the files leave it
+    // open (choose_filter_files()). Held{} must be alive.
+    void take(const std::vector<std::string>& paths, FileLoad how);
+    void choose_folder();
     void choose_filter(bool beside = false); // EDGE-4: one to compare with.
     // EDGE-20: Save Aligned Copy…, which then asks whether to use it.
     void save_aligned_copy();
-    // The path chosen in a dialog called `title`, which `show` runs, or none.
-    std::optional<std::string>
+    // The paths chosen in a dialog called `title`, which `show` runs, or none.
+    std::vector<std::string>
     ask_file(const std::string& title,
              const std::function<win::FileDialog::Chosen(const std::wstring&)>& show);
     void stop_choosing();
@@ -586,7 +626,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     HWND hwnd_ = nullptr;
     double scale_ = 1;
     HFONT body_ = nullptr, small_ = nullptr, heading_ = nullptr, strong_ = nullptr;
-    int status_slot_ = 0; // PLUG-116: the widest status_slot_words() word in strong_.
+    int status_slot_ = 0;    // PLUG-116: the widest status_slot_words() word in strong_.
+    int speakers_least_ = 0; // EDGE-2: Speakers' least width, its column's beside Response.
     HBRUSH tint_ = nullptr;
     COLORREF tint_colour_ = 0;
     COLORREF grey_ =
@@ -596,6 +637,12 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // The top line.
     HWND choose_ = nullptr; // PLUG-50: Choose Filter, a split button with the file actions.
     HWND name_ = nullptr, status_ = nullptr, bypass_ = nullptr;
+    // EDGE-19: joined, and dimmed with the reason while there is no folder to
+    // step through; a dimmed one leaves the mouse to the window, whose own
+    // tip there says it.
+    HWND previous_ = nullptr, next_ = nullptr;
+    RECT steps_box_{};
+    std::wstring steps_help_;
     std::string shown_bypass_help_; // DIAG-30: what screen readers last got for Bypass.
     // PLUG-102: the problems area, what it shows (set only when that
     // changes, so a selection in its text and the fix's "Copied" confirmation
@@ -604,6 +651,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     HWND headline_ = nullptr, message_ = nullptr, problem_fix_ = nullptr;
     HWND problem_fix_copied_ = nullptr; // PLUG-118: "Copied" under the fix's copy button.
     HWND problem_example_ = nullptr;    // PLUG-119: Try an Example, with nothing loaded.
+    HWND problem_choose_ = nullptr;     // EDGE-19: Choose File…, beside Step Through Them.
     std::optional<TopMessage> message_shown_;
     WindowAction fix_action_ = WindowAction::none;
     HICON problem_icon_ = nullptr;
@@ -611,13 +659,17 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     int icon_size_ = 0;
     HWND copied_ = nullptr; // The copy button whose confirmation label shows for copied_ms.
     HWND description_ = nullptr, watch_note_ = nullptr;
+    std::string noted_; // The whole of the watch note.
     // EDGE-4: the filters compared, and what they show (comparison_view.hpp).
     struct ComparisonControls {
         HWND question = nullptr, levels = nullptr, timing = nullptr;
-        std::array<HWND, 2> play{}, playing{}, detail{};
+        std::array<HWND, 2> play{}, playing{}, detail{}, keep{};
+        HWND start = nullptr;
+        std::array<HWND, 4> rounds{}; // During a blind comparison.
     };
     ComparisonControls c_;
     ComparisonContent comparison_;
+    int question_wide_ = 0; // The room for its question.
     ComparisonNote comparison_note_;
     win::TextDialog name_dialog_;
     RECT playing_box_{}; // The outline of the one that plays, painted.
@@ -625,11 +677,13 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // The bar: "Show:" and a button for each workspace, in workspaces' order.
     HWND show_label_ = nullptr;
     std::array<HWND, workspaces.size()> workspace_buttons_{};
-    Workspace workspace_ = chosen_workspace();
+    HWND beside_ = nullptr;
+    Workspace workspace_ = chosen_workspace(); // The one the user chose; showing_, what that gives.
+    ShownWorkspaces showing_;
     // Speakers (PLUG-10, EDGE-20): its controls and what they show, from the
     // shared model (outputs_view.hpp).
     struct OutputControls {
-        HWND summary = nullptr, clear_peaks = nullptr;
+        HWND summary = nullptr, clear_peaks = nullptr, input = nullptr;
         HWND never = nullptr, clear_solo = nullptr, reset_all = nullptr;
         HWND list = nullptr;
         HWND heading = nullptr, reset_one = nullptr;
@@ -641,9 +695,9 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     OutputControls o_;
     win::OutputsList outputs_;
     std::optional<OutputsContent> outputs_shown_;
-    std::optional<AdjustContent> adjust_; // None while the filter has no output.
-    std::size_t adjust_output_ = 0;       // Whose the Adjust box is.
-    SpeakersTab tab_shown_;
+    std::optional<AdjustContent> adjust_;   // None while the filter has no output.
+    std::size_t adjust_output_ = 0;         // Whose the Adjust box is.
+    std::array<SpeakersTab, 2> tabs_shown_; // Response's button and Speakers'.
     OutputsLine line_shown_;
     HWND outputs_typed_ = nullptr;   // Its box with something typed and not set.
     bool outputs_unwritten_ = false; // Its controls may show what was not set.
@@ -657,7 +711,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     struct ResponseControls {
         HWND view_label = nullptr, view = nullptr, input_label = nullptr, input = nullptr;
         HWND start = nullptr, whole = nullptr, bands = nullptr, plot = nullptr;
-        HWND routing = nullptr, cursor = nullptr;
+        HWND routing = nullptr, cursor = nullptr, plot_below = nullptr;
         HWND options = nullptr, copied = nullptr, caption = nullptr; // PLUG-111, PLUG-118.
         HWND headline = nullptr, try_line = nullptr, advisory = nullptr;
         HWND more_toggle = nullptr, more = nullptr, decay_toggle = nullptr, decay = nullptr;
@@ -707,8 +761,14 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     int body_content_ = 0, workspace_content_ = 0;
     // Each workspace's place and the control it had focused, kept while
     // another is shown; and whether the bar was last used with the mouse.
-    std::array<int, workspaces.size()> scrolled_{};
-    std::array<HWND, workspaces.size()> focused_{};
+    // The last place is for Response with Speakers beside it.
+    static constexpr auto unscrolled = [] {
+        std::array<int, workspaces.size() + 1> none{};
+        none.fill(-1);
+        return none;
+    }();
+    std::array<int, workspaces.size() + 1> scrolled_ = unscrolled; // -1: not shown yet.
+    std::array<HWND, workspaces.size() + 1> focused_{};
     bool bar_clicked_ = false;
     // The focus as the mouse went down on the bar, whose button then takes it.
     HWND before_bar_ = nullptr;
@@ -767,6 +827,10 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // The workspace's: as wide, less what its scroll bar takes from the
     // right margin, so it never changes as the bar comes and goes.
     int workspace_width() const;
+    // Response's: less the column Speakers takes beside it.
+    int response_width() const {
+        return workspace_width() - (shown().beside ? speakers_least_ + px(column_gap) : 0);
+    }
     // The output selected, in Response's legend and in Speakers alike.
     std::size_t response_input_ = 0, response_output_ = 0;
     bool more_open_ = false;                             // More about this filter, for this window.
@@ -784,12 +848,16 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void system_look_changed();
     void show_cursor_line();
     void response_chosen(bool remember);
+    void follow_response();
     bool response_command(int id, int code, HWND control);
     void copy_response_data();
     void plot_options_menu(); // PLUG-111.
     void plot_command(int id);
     // Details.
     HWND title_ = nullptr, audio_heading_ = nullptr;
+    // EDGE-19: Rates in this list, and what its table was made from.
+    HWND list_heading_ = nullptr, list_ = nullptr, list_line_ = nullptr;
+    std::vector<HostListRow> list_shown_;
     HWND reference_toggle_ = nullptr, diagnostics_ = nullptr, diagnostics_copied_ = nullptr;
     HWND log_ = nullptr, reference_ = nullptr;
     // DIAG-50: a hidden box like Technical details', which measures how
@@ -1133,7 +1201,8 @@ void Editor::forget_controls() {
     playing_box_ = {};
     outputs_shown_.reset();
     adjust_.reset();
-    tab_shown_ = {};
+    tabs_shown_ = {};
+    showing_ = {};
     line_shown_ = {};
     refused_ = {};
     refusal_kept_ = false;
@@ -1149,7 +1218,7 @@ void Editor::forget_controls() {
     laid_.reset();
     laid_key_.reset();
     body_scroll_ = workspace_scroll_ = body_hscroll_ = body_content_ = workspace_content_ = 0;
-    scrolled_ = {};
+    scrolled_ = unscrolled;
     focused_ = {};
     before_bar_ = nullptr;
     meters_.reset();
@@ -1170,13 +1239,19 @@ void Editor::forget_controls() {
     // the next attach (setContentScaleFactor()) would read or move. What
     // was typed in a box went with it, so the next window's box is not
     // taken for typed in.
-    choose_ = name_ = status_ = bypass_ = nullptr;
+    choose_ = previous_ = next_ = name_ = status_ = bypass_ = nullptr;
+    steps_help_.clear();
     headline_ = message_ = problem_fix_ = problem_fix_copied_ = problem_example_ = nullptr;
+    problem_choose_ = nullptr;
     description_ = watch_note_ = show_label_ = nullptr;
+    noted_.clear();
     workspace_buttons_ = {};
+    beside_ = nullptr;
     outputs_.detach();
     o_ = {};
     title_ = audio_heading_ = nullptr;
+    list_heading_ = list_ = list_line_ = nullptr;
+    list_shown_.clear();
     reference_toggle_ = diagnostics_ = diagnostics_copied_ = log_ = reference_ = measure_box_ =
         nullptr;
     measured_wide_ = -1;
@@ -1482,6 +1557,9 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
         if (reinterpret_cast<const NMHDR*>(l)->code == BCN_DROPDOWN &&
             reinterpret_cast<const NMHDR*>(l)->hwndFrom == choose_)
             filter_menu(); // May release this view: nothing after it.
+        else if (list_ && reinterpret_cast<const NMHDR*>(l)->code == NM_CUSTOMDRAW &&
+                 reinterpret_cast<const NMHDR*>(l)->hwndFrom == list_)
+            return draw_list(*reinterpret_cast<NMLVCUSTOMDRAW*>(l));
         return 0;
     case WM_HSCROLL:
         scrolled(reinterpret_cast<HWND>(l), LOWORD(w));
@@ -1531,10 +1609,10 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
         const auto found = colours_.find(control);
         SetTextColor(dc, found != colours_.end() && !contrast_ ? found->second
                                                                : GetSysColor(COLOR_WINDOWTEXT));
-        const bool boxed =
-            !contrast_ && message_shown_ && tint_ &&
-            (control == headline_ || control == message_ || control == problem_fix_ ||
-             control == problem_fix_copied_ || control == problem_example_);
+        const bool boxed = !contrast_ && message_shown_ && tint_ &&
+                           (control == headline_ || control == message_ ||
+                            control == problem_fix_ || control == problem_fix_copied_ ||
+                            control == problem_example_ || control == problem_choose_);
         SetBkColor(dc, boxed ? tint_colour_ : GetSysColor(COLOR_WINDOW));
         return reinterpret_cast<LRESULT>(boxed ? tint_ : GetSysColorBrush(COLOR_WINDOW));
     }
@@ -1897,6 +1975,10 @@ void Editor::create_controls() {
     choose_ = make(L"BUTTON", wide(words::choose_filter), shown | WS_TABSTOP | BS_SPLITBUTTON,
                    win::choose);
     screen_readers_.name(choose_, wide(words::choose_filter));
+    previous_ = make(L"BUTTON", L"\u2039", shown | WS_TABSTOP | BS_PUSHBUTTON, win::previous_step);
+    next_ = make(L"BUTTON", L"\u203A", shown | WS_TABSTOP | BS_PUSHBUTTON, win::next_step);
+    screen_readers_.name(previous_, wide(words::previous_filter));
+    screen_readers_.name(next_, wide(words::next_filter));
     name_ = make(L"STATIC", L"", shown | label | SS_PATHELLIPSIS | SS_NOTIFY, win::filter_name);
     status_ = make(L"STATIC", L"", shown | SS_LEFT | SS_NOPREFIX | SS_NOTIFY, win::status);
     bypass_ =
@@ -1930,11 +2012,14 @@ void Editor::create_controls() {
     problem_example_ =
         make(L"BUTTON", example_title, WS_TABSTOP | BS_PUSHBUTTON, win::problem_example);
     screen_readers_.menu_button(problem_example_, wide(words::try_an_example));
+    problem_choose_ =
+        make(L"BUTTON", wide(words::choose_file), WS_TABSTOP | BS_PUSHBUTTON, win::problem_choose);
     // EDGE-4: the filters compared, over the filter described.
     c_.question = make(L"STATIC", L"", label, win::compare_question);
     c_.levels = make(L"BUTTON", L"Match levels", WS_TABSTOP | BS_AUTOCHECKBOX, win::match_levels);
     screen_readers_.describe(c_.levels, wide(match_levels_help()));
     c_.timing = make(L"BUTTON", L"Match timing", WS_TABSTOP | BS_AUTOCHECKBOX, win::match_timing);
+    c_.start = make(L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON, win::compare_blind_start);
     for (int i = 0; i < 2; ++i) {
         const auto side = static_cast<std::size_t>(i);
         c_.play[side] =
@@ -1944,7 +2029,12 @@ void Editor::create_controls() {
         c_.detail[side] =
             make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::compare_detail_first + i);
         colours_[c_.detail[side]] = grey_;
+        c_.keep[side] =
+            make(L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON, win::compare_keep_first + i);
     }
+    for (std::size_t i = 0; i < c_.rounds.size(); ++i)
+        c_.rounds[i] = make(L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON,
+                            win::compare_blind_first + static_cast<int>(i));
     // The filter described, with the watch note (PLUG-76) at the end of the
     // same line, its whole text in its tooltip.
     description_ = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::description);
@@ -1959,6 +2049,10 @@ void Editor::create_controls() {
         workspace_buttons_[i] = make(L"BUTTON", wide(workspace_name(workspaces[i], true)),
                                      shown | WS_TABSTOP | BS_RADIOBUTTON | BS_PUSHLIKE,
                                      win::workspace_first + static_cast<int>(i));
+    beside_ = make(L"BUTTON", wide(beside_title(true)), WS_TABSTOP | BS_AUTOCHECKBOX,
+                   win::speakers_beside);
+    SendMessageW(beside_, BM_SETCHECK, preferences_.beside ? BST_CHECKED : BST_UNCHECKED, 0);
+    screen_readers_.describe(beside_, wide(beside_help));
     workspace_view_ = make_pane(body_sheet_, win::workspace_pane);
     workspace_sheet_ = workspace_view_ ? make_pane(workspace_view_, win::workspace_sheet) : nullptr;
     if (!workspace_sheet_) {
@@ -1999,6 +2093,8 @@ void Editor::create_controls() {
     colours_[r_.copied] = grey_;
     r_.options = make(L"BUTTON", options_title, WS_TABSTOP | BS_PUSHBUTTON, win::response_options);
     screen_readers_.menu_button(r_.options, wide(words::plot_options));
+    r_.plot_below = make(L"STATIC", L"", label, win::response_plot_below);
+    colours_[r_.plot_below] = grey_;
     r_.plot = make(win::plot_class, L"", WS_TABSTOP, win::response_plot);
     plot_.attach(r_.plot, {[this](std::size_t output) {
                                response_output_ = output;
@@ -2034,6 +2130,16 @@ void Editor::create_controls() {
     // with Copy Diagnostics and Show Log on their row.
     title_ = make(L"STATIC", L"", label | SS_ENDELLIPSIS, win::title);
     colours_[title_] = grey_;
+    list_heading_ = make(L"STATIC", wide(words::rates_in_list), label, win::list_heading);
+    list_ = make(WC_LISTVIEWW, L"",
+                 WS_TABSTOP | WS_BORDER | LVS_REPORT | LVS_NOSORTHEADER | LVS_SINGLESEL,
+                 win::list_table);
+    if (list_)
+        SendMessageW(list_, LVM_SETEXTENDEDLISTVIEWSTYLE, 0,
+                     LVS_EX_FULLROWSELECT | LVS_EX_LABELTIP | LVS_EX_DOUBLEBUFFER);
+    screen_readers_.name(list_, wide(words::rates_in_list));
+    list_line_ = make(L"STATIC", L"", label, win::list_line);
+    colours_[list_line_] = grey_;
     audio_heading_ = make(L"STATIC", wide(words::host_and_signal), label, win::audio_heading);
     reference_toggle_ = make(L"BUTTON", L"Show technical details", WS_TABSTOP | BS_AUTOCHECKBOX,
                              win::reference_toggle);
@@ -2113,8 +2219,9 @@ void Editor::create_controls() {
         colours_[mix_note_] = grey_;
     }
     making_ = nullptr;
+    showing_ = this->shown();
     for (std::size_t i = 0; i < workspaces.size(); ++i)
-        set_radio(workspace_buttons_[i], workspaces[i] == workspace_);
+        set_radio(workspace_buttons_[i], workspaces[i] == showing_.workspace);
 
     // Tooltips, as the macOS window has them, from the shared window model
     // (PLUG-73). The width tips wrap at is set in scale_to(), for each DPI.
@@ -2150,15 +2257,19 @@ void Editor::create_controls() {
     // tip, the name's, the description's (the taps), the watch note's, the
     // levels', the line's under the Adjust box and the Speakers button's
     // while it carries a mark; a tip with no text does not appear.
-    for (HWND control : {status_, name_, description_, watch_note_, o_.summary, o_.line})
+    for (HWND control : {status_, name_, description_, watch_note_, o_.summary, o_.input, o_.line})
         add_tip(control, L"");
+    add_tip(beside_, wide(beside_help));
     for (HWND button : workspace_buttons_)
         add_tip(button, L"");
     add_tip(c_.levels, wide(match_levels_help()));
     add_tip(c_.timing, L"");
     for (std::size_t i = 0; i < 2; ++i)
-        for (HWND control : {c_.play[i], c_.playing[i], c_.detail[i]})
+        for (HWND control : {c_.play[i], c_.playing[i], c_.detail[i], c_.keep[i]})
             add_tip(control, L"");
+    add_tip(c_.start, L"");
+    for (HWND control : c_.rounds)
+        add_tip(control, L"");
     // EDGE-2 step 7: Response's, as on macOS.
     add_tip(r_.view, L"What the plot shows: the impulse, the frequency response, the phase, "
                      L"the decay or the routing.");
@@ -2169,19 +2280,31 @@ void Editor::create_controls() {
     add_tip(r_.plot, wide(plot_help));
     add_tip(r_.options, wide(plot_options_help));
     add_tip(problem_example_, wide(example_help));
+    for (HWND control : {previous_, next_, problem_fix_})
+        add_tip(control, L"");
+    if (tips_) { // The window's own, over Previous and Next, for while they are dimmed.
+        TOOLINFOW info{};
+        info.cbSize = sizeof info;
+        info.uFlags = TTF_SUBCLASS;
+        info.hwnd = hwnd_;
+        info.uId = win::previous_step;
+        info.lpszText = const_cast<wchar_t*>(L"");
+        SendMessageW(tips_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
+    }
     for (HWND control : {r_.cursor, r_.caption, r_.headline, r_.try_line, r_.more, r_.decay})
         add_tip(control, L"");
 }
 
 // Speakers (PLUG-10, EDGE-20), in reading order: the summary with Clear
-// Peaks at its end; the box for unfiltered sound, Clear Solo and Reset All
-// Alignment…, always in their places; the list of outputs, which scrolls;
-// the Adjust box; and the line under it.
+// Peaks at its end and the input's peak under it; the box for unfiltered sound,
+// Clear Solo and Reset All Alignment…, always in their places; the list of
+// outputs, which scrolls; the Adjust box; and the line under it.
 void Editor::make_outputs() {
     const DWORD label = SS_LEFT | SS_NOPREFIX, button = WS_TABSTOP | BS_PUSHBUTTON;
     const DWORD box = WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL;
     o_.summary = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::output_summary);
     o_.clear_peaks = make(L"BUTTON", wide(words::clear_peaks), button, win::clear_peaks);
+    o_.input = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::output_input);
     o_.never = make(L"BUTTON", wide(words::never_unfiltered), WS_TABSTOP | BS_AUTOCHECKBOX,
                     win::never_unfiltered);
     screen_readers_.describe(o_.never, wide(never_unfiltered_help));
@@ -2215,9 +2338,13 @@ void Editor::make_outputs() {
                      .select =
                          [this](std::size_t output) {
                              response_output_ = output;
+                             response_input_ =
+                                 input_reaching(response_source_, response_input_, output);
                              if (adjust_output_ == output)
                                  forget_refusal();
                              show_outputs();
+                             if (shown().beside)
+                                 response_chosen(false);
                          },
                      .mute =
                          [this](std::size_t output, bool on) {
@@ -2258,7 +2385,7 @@ void Editor::make_outputs() {
     o_.delay_unit = list(win::adjust_delay_unit, {words::milliseconds, words::samples});
     o_.delay_other = make(L"STATIC", L"", label | SS_ENDELLIPSIS, win::adjust_delay_other);
     o_.line = make(L"STATIC", L"", label | SS_NOTIFY, win::output_line);
-    for (HWND control : {o_.trim_unit, o_.delay_other, o_.line})
+    for (HWND control : {o_.input, o_.trim_unit, o_.delay_other, o_.line})
         colours_[control] = grey_;
 }
 
@@ -2284,6 +2411,37 @@ void Editor::add_tip(HWND control, const std::wstring& text) {
 
 void Editor::set_tip(HWND control, const std::wstring& text) {
     tooltip(control, TTM_UPDATETIPTEXTW, text.c_str());
+}
+
+// Windows gives a greyed control's mouse messages to its parent, so its own tip
+// never shows. Start Blind Test and Match timing say why they are greyed: an
+// area of the parent, empty while they are not, carries the same words.
+void Editor::show_greyed_tips() {
+    if (!tips_)
+        return;
+    for (const auto& [control, words] : {std::pair(c_.start, crlf(wide(comparison_.start.help))),
+                                         std::pair(c_.timing, wide(comparison_.timing_help))}) {
+        if (!control)
+            continue;
+        TOOLINFOW info{};
+        info.cbSize = sizeof info;
+        info.uFlags = TTF_SUBCLASS;
+        info.hwnd = GetParent(control);
+        info.uId = static_cast<UINT_PTR>(GetDlgCtrlID(control));
+        const LONG_PTR style = GetWindowLongPtrW(control, GWL_STYLE);
+        if ((style & WS_VISIBLE) && (style & WS_DISABLED)) {
+            GetWindowRect(control, &info.rect);
+            MapWindowPoints(nullptr, info.hwnd, reinterpret_cast<POINT*>(&info.rect), 2);
+        }
+        auto text = words;
+        info.lpszText = text.data();
+        TOOLINFOW held = info;
+        held.lpszText = nullptr;
+        if (!SendMessageW(tips_, TTM_GETTOOLINFOW, 0, reinterpret_cast<LPARAM>(&held)))
+            SendMessageW(tips_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
+        SendMessageW(tips_, TTM_NEWTOOLRECTW, 0, reinterpret_cast<LPARAM>(&info));
+        SendMessageW(tips_, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&info));
+    }
 }
 
 // Remove the tip before the handle can be reused.
@@ -2344,20 +2502,27 @@ void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
             if (control)
                 SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(f), FALSE);
         };
-        font(name_, heading_);
+        for (HWND control : {name_, previous_, next_})
+            font(control, heading_);
         font(status_, strong_);
         font(headline_, strong_);
         font(audio_heading_, strong_);
+        font(list_heading_, strong_);
+        font(list_, body_);
         font(c_.question, strong_);
         font(c_.levels, body_);
         font(c_.timing, body_);
+        font(c_.start, body_);
+        for (HWND control : c_.rounds)
+            font(control, body_);
         for (std::size_t i = 0; i < 2; ++i) {
             font(c_.play[i], body_);
             font(c_.playing[i], strong_);
             font(c_.detail[i], small_);
+            font(c_.keep[i], body_);
         }
-        for (HWND control : {choose_, bypass_, message_, problem_fix_, description_, show_label_,
-                             reference_toggle_, diagnostics_, log_})
+        for (HWND control : {choose_, bypass_, message_, problem_fix_, problem_choose_,
+                             description_, show_label_, reference_toggle_, diagnostics_, log_})
             font(control, body_);
         // EDGE-20: Speakers'.
         for (HWND control :
@@ -2368,8 +2533,10 @@ void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
         font(o_.heading, strong_);
         for (HWND button : workspace_buttons_)
             font(button, body_);
-        for (HWND control : {watch_note_, o_.delay_other, o_.line, title_, mix_note_, reference_,
-                             measure_box_, problem_fix_copied_, diagnostics_copied_})
+        font(beside_, body_);
+        for (HWND control :
+             {watch_note_, o_.input, o_.delay_other, o_.line, title_, list_line_, mix_note_,
+              reference_, measure_box_, problem_fix_copied_, diagnostics_copied_})
             font(control, small_);
         measured_wide_ = -1;
         // EDGE-2 step 7: Response's controls; its figures and secondary
@@ -2378,7 +2545,7 @@ void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
                              r_.try_line, r_.advisory, problem_example_})
             font(control, body_);
         for (HWND control : {r_.start, r_.whole, r_.cursor, r_.options, r_.copied, r_.caption,
-                             r_.more_toggle, r_.more, r_.decay_toggle, r_.decay})
+                             r_.plot_below, r_.more_toggle, r_.more, r_.decay_toggle, r_.decay})
             font(control, small_);
         font(r_.headline, strong_);
         for (HWND button : r_.legend)
@@ -2420,6 +2587,7 @@ void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
         if (object)
             DeleteObject(object);
     make_icon(); // The symbol at this DPI.
+    speakers_least_ = measure_speakers();
     if (!hwnd_) {
         open_at_size(monitor); // What getSize() gives the host.
         return;
@@ -2451,7 +2619,7 @@ void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
         size_routing_columns();
     SetWindowPos(hwnd_, nullptr, 0, 0, rect.getWidth(), rect.getHeight(),
                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    relayout();
+    show_workspaces();
 }
 
 // PLUG-110: the size the window opens at, which getSize() gives the host
@@ -2542,8 +2710,14 @@ struct Editor::Measures {
     std::optional<TopMessage> top;
     int inset = 0, symbol = 0, fix_wide = 0, words_left = 0, words_wide = 0;
     int headline_h = 0, explanation_needs = 0;
+    bool under = false; // The problem's two buttons stand under its words.
     // What of the explanation stays in view however short the window.
     int keep_needs = 0, least_keep = 0;
+    // Response and Speakers: the workspace's width, or, side by side, each its
+    // own (EDGE-2).
+    bool beside = false;
+    int response_full = 0, response_prose = 0;
+    int speakers_left = 0, speakers_full = 0, speakers_prose = 0;
     // Speakers' list with every row in view, and the line under its box.
     int rows_h = 0, slot = 0;
     bool details_shown = false;
@@ -2561,12 +2735,17 @@ struct Editor::Pass {
     // DeferWindowPos moves only siblings together: a batch for each parent.
     std::vector<std::pair<HWND, HDWP>> batches;
     bool batch_failed = false;
-    int explanation_h = 0, plot_h = 0;
+    int explanation_h = 0, plot_h = 0, list_h = 0;
+    int before_plot = 0;  // PLUG-136: the room kept over the plot.
+    double fade = 0;      // The cues' height (FrameLayout::fade).
     int playback_top = 0; // In the body.
     // Where each part ends: the top line in the window; the top of the
     // body (the description, the bar, the problem), the workspace's content
     // and playback, each from its own top.
     int top_line_end = 0, top_end = 0, content_end = 0, playback_end = 0;
+    // The workspace's own height, and Speakers' beside it, in content_end.
+    int main_end = 0, column_end = 0;
+    int plot_top = 0; // Response's plot, in the workspace.
 
     void move(HWND control, int x, int y, int w, int h, UINT flags) {
         if (!control)
@@ -2660,8 +2839,10 @@ int Editor::arrange(bool place_controls, bool defer) {
     // The explanation's and the plot's (or the Routing table's) heights,
     // which frame_layout() sets.
     p.explanation_h = m.keep_needs;
-    // EDGE-20: Speakers' list takes the plot's place.
+    // EDGE-20: Speakers' list takes the plot's place, but not beside it.
+    const bool list = m.on_speakers && !m.beside;
     p.plot_h = m.on_response ? px(plot_height) : m.rows_h;
+    p.list_h = m.rows_h;
 
     // The parts' heights with the explanation at what it keeps and the plot
     // at its own height.
@@ -2690,12 +2871,15 @@ int Editor::arrange(bool place_controls, bool defer) {
     const int height_given = m.client_h - (sideways ? m.bar_high : 0);
     // PLUG-117: what changed since the last layout decides whether it is
     // kept.
+    const double shortest_plot =
+        m.on_response ? shortest_plot_height(response_, m.small_line / scale_) : 0;
     const FrameKey key{.width = static_cast<double>(m.client_w),
                        .height = static_cast<double>(m.client_h),
                        .scale = scale_,
                        .top = static_cast<double>(p.top_end - m.keep_needs),
                        .message = message_count_,
-                       .workspace = static_cast<std::size_t>(workspace_),
+                       .workspace = static_cast<std::size_t>(shown().workspace),
+                       .beside = m.beside,
                        .filter = m.on_response && !response_.nothing,
                        .drawn = m.on_response && response_.message.empty(),
                        .view = static_cast<int>(response_.view),
@@ -2705,18 +2889,22 @@ int Editor::arrange(bool place_controls, bool defer) {
     const FrameChange change = frame_change(laid_key_, key);
     const bool held = laid_ && keeps_layout(change);
     const bool refill = held && change == FrameChange::choice;
-    const auto f = frame_layout({.height = height_given / scale_,
-                                 .top_line = p.top_line_end / scale_,
-                                 .top = (p.top_end - m.keep_needs) / scale_,
-                                 .explanation = m.explanation_needs / scale_,
-                                 .keep = m.keep_needs / scale_,
-                                 .least_keep = m.least_keep / scale_,
-                                 .workspace = p.content_end / scale_,
-                                 .plot = p.plot_h / scale_,
-                                 .list = m.on_speakers,
-                                 .playback = playback_h / scale_,
-                                 .held = held ? &*laid_ : nullptr,
-                                 .refill = refill});
+    const auto f =
+        frame_layout({.height = height_given / scale_,
+                      .top_line = p.top_line_end / scale_,
+                      .top = (p.top_end - m.keep_needs) / scale_,
+                      .explanation = m.explanation_needs / scale_,
+                      .keep = m.keep_needs / scale_,
+                      .least_keep = m.least_keep / scale_,
+                      .workspace = p.main_end / scale_,
+                      .plot = p.plot_h / scale_,
+                      .plot_least = m.on_response ? least_plot_height(response_) : least_plot,
+                      .above_plot = p.plot_top / scale_,
+                      .plot_whole = shortest_plot,
+                      .list = list,
+                      .playback = playback_h / scale_,
+                      .held = held ? &*laid_ : nullptr,
+                      .refill = refill});
     // In whole pixels, rounded down, so the parts never take more room
     // than the window has.
     const auto down = [&](double units) {
@@ -2724,26 +2912,42 @@ int Editor::arrange(bool place_controls, bool defer) {
     };
     if (m.keep_needs > 0)
         p.explanation_h = std::clamp(down(f.explanation), m.least_keep, m.explanation_needs);
-    if (m.on_speakers)
+    if (list)
+        p.plot_h = p.list_h = down(f.plot);
+    else if (p.plot_h > 0) {
         p.plot_h = down(f.plot);
-    else if (p.plot_h > 0)
-        p.plot_h = std::max(down(f.plot), down(least_plot));
+        p.before_plot = static_cast<int>(std::ceil(f.before_plot * scale_ - 1e-6));
+        p.fade = f.fade;
+    }
     lay(p, m);
     const int body_h = std::max(height_given - p.top_line_end, 0);
     int workspace_h = 0;
+    // The list beside Response has its own height, from the room alone: what
+    // Response opens or closes moves nothing in Speakers.
+    const auto list_beside = [&](int room) {
+        if (!m.beside || p.list_h == 0)
+            return;
+        p.list_h = down(column_list_height(room / scale_, (p.column_end - p.list_h) / scale_,
+                                           m.rows_h / scale_));
+        lay(p, m);
+    };
     if (!f.forced) {
         // Playback keeps the bottom edge; what rounding left goes to the
         // plot while the workspace does not scroll.
         p.playback_top = body_h - playback_h;
         workspace_h = std::max(p.playback_top - p.top_end, 0);
-        const int grown = p.plot_h + workspace_h - p.content_end;
-        const int most = m.on_speakers ? std::min(grown, m.rows_h) : grown;
+        const int grown = p.plot_h + workspace_h - p.main_end;
+        const int most = list ? std::min(grown, m.rows_h) : grown;
         if (p.plot_h > 0 && (!held || refill) && most > p.plot_h) {
             p.plot_h = most;
+            if (list)
+                p.list_h = most;
             lay(p, m);
         }
         body_content_ = body_h;
+        list_beside(workspace_h);
     } else {
+        list_beside(0);
         // Below the least height: the workspace whole, the body scrolling.
         workspace_h = p.content_end;
         p.playback_top = p.top_end + workspace_h;
@@ -2762,6 +2966,7 @@ int Editor::arrange(bool place_controls, bool defer) {
     laid_ = f;
     laid_->explanation = p.explanation_h / scale_;
     laid_->plot = p.plot_h / scale_;
+    laid_->before_plot = p.before_plot / scale_;
     laid_key_ = key;
     // The panes: the body under the top line, the workspace in its sheet;
     // each sheet as tall as what it holds, where its pane is scrolled to.
@@ -2797,6 +3002,7 @@ int Editor::arrange(bool place_controls, bool defer) {
     bar(body_view_, SB_VERT, body_content_, body_h, body_scroll_);
     bar(body_view_, SB_HORZ, wide_content, client_w, body_hscroll_);
     show_cues();
+    place_steps_tip();
     return least;
 }
 
@@ -2811,8 +3017,12 @@ void Editor::lay(Pass& p, const Measures& m) {
     p.top_end = lay_body_top(p, m);
     // The workspace, in its sheet, from its top.
     int y = lay_response(p, m, 0);
-    y = lay_speakers(p, m, y);
-    p.content_end = lay_details(p, m, y);
+    if (const int end = lay_speakers(p, m, m.beside ? 0 : y); m.beside)
+        p.column_end = end;
+    else
+        y = end;
+    p.main_end = lay_details(p, m, y);
+    p.content_end = std::max(p.main_end, p.column_end);
     p.playback_end = lay_playback(p, m);
 }
 
@@ -2862,9 +3072,16 @@ Editor::Measures Editor::measure_layout() {
     m.content_wide = body_prose - m.form - m.gap;
     const auto dpi = static_cast<UINT>(px(96));
     m.bar_high = GetSystemMetricsForDpi(SM_CYHSCROLL, dpi);
-    m.on_speakers = workspace_ == Workspace::speakers;
-    m.on_details = workspace_ == Workspace::details;
-    m.on_response = workspace_ == Workspace::response;
+    const ShownWorkspaces now = shown();
+    m.on_speakers = now.shows(Workspace::speakers);
+    m.on_details = now.shows(Workspace::details);
+    m.on_response = now.shows(Workspace::response);
+    m.beside = now.beside;
+    m.response_full = response_width();
+    m.speakers_left = left + (now.beside ? m.response_full + px(column_gap) : 0);
+    m.speakers_full = now.beside ? speakers_least_ : m.workspace_full;
+    m.response_prose = std::min(prose, m.response_full);
+    m.speakers_prose = std::min(prose, m.speakers_full);
 
     // What each part needs. The problems area: the symbol, the words and
     // the widest fix, inside the box's border.
@@ -2877,9 +3094,11 @@ Editor::Measures Editor::measure_layout() {
     m.words_left = left + 1 + m.inset + m.symbol + px(8);
     // The box, its words and its fix keep to the readable width together.
     // PLUG-119: with nothing loaded the two buttons stand under the words,
-    // which take the whole width.
-    const int words_wide = body_prose - 2 - 2 * m.inset - m.symbol - px(8) -
-                           (top && top->start ? 0 : m.fix_wide + px(8));
+    // which take the whole width, as with a folder of several filters
+    // (EDGE-19).
+    m.under = top && (top->start || top->action == WindowAction::step_through);
+    const int words_wide =
+        body_prose - 2 - 2 * m.inset - m.symbol - px(8) - (m.under ? 0 : m.fix_wide + px(8));
     m.words_wide = words_wide;
     const std::wstring headline = top ? crlf(wide(top->headline)) : std::wstring();
     const std::wstring explanation = top ? message_text(*top) : std::wstring();
@@ -2903,7 +3122,8 @@ Editor::Measures Editor::measure_layout() {
     m.rows_h = m.on_speakers ? outputs_.natural_height(output_rows()) : 0;
     if (m.on_speakers)
         for (const auto& text : outputs_line_texts())
-            m.slot = std::max(m.slot, wrapped_height(small_, L"\u26A0 " + wide(text), prose));
+            m.slot =
+                std::max(m.slot, wrapped_height(small_, L"\u26A0 " + wide(text), m.speakers_prose));
     // Technical details, when shown, whole, measured by a box like theirs.
     m.details_shown = m.on_details && reference_shown_;
     m.details_h = m.details_shown ? box_text_height(details_text(), prose) + px(4) : 0;
@@ -2915,8 +3135,9 @@ Editor::Measures Editor::measure_layout() {
     // PLUG-119: while they show, they keep the room their longest words
     // need, so that moving Mix moves nothing.
     if (m.on_response && !response_.heard.empty())
-        m.caption_h = std::max(wrapped_height(small_, crlf(wide(response_.heard)), prose),
-                               wrapped_height(small_, crlf(wide(response_.heard_room)), prose));
+        m.caption_h =
+            std::max(wrapped_height(small_, crlf(wide(response_.heard)), m.response_prose),
+                     wrapped_height(small_, crlf(wide(response_.heard_room)), m.response_prose));
     return m;
 }
 
@@ -2951,21 +3172,35 @@ int Editor::lay_top_line(Pass& p, const Measures& m) {
     const int status_wide = std::max(status_slot_, extent(strong_, wide(c.status_name)).cx) + px(2);
     const int status_left = before_bypass - status_wide;
     const int dot_size = px(dot);
+    const int step_wide = px(layout::step_button);
+    const int steps_wide = px(layout::before_steps) + 2 * step_wide;
     // What of it the room has (top_line_fit()), in units.
-    const auto fits =
-        top_line_fit(full / scale_, choose_wide / scale_, (dot_size + px(5) + status_wide) / scale_,
-                     bypassable ? bypass_wide / scale_ : 0);
+    const auto fits = top_line_fit(full / scale_, choose_wide / scale_, steps_wide / scale_,
+                                   (dot_size + px(5) + status_wide) / scale_,
+                                   bypassable ? bypass_wide / scale_ : 0);
     const bool status_fits = fits.status;
     const bool choose_fits = fits.choose;
     p.put(choose_, left, y + (top_line - button) / 2, choose_wide, button, choose_fits);
+    const int steps_left = left + choose_wide + px(layout::before_steps);
+    const int steps_top = y + (top_line - button) / 2;
+    p.put(previous_, steps_left, steps_top, step_wide, button, fits.steps);
+    p.put(next_, steps_left + step_wide, steps_top, step_wide, button, fits.steps);
+    if (p.placing)
+        steps_box_ =
+            fits.steps ? RECT{steps_left, steps_top, steps_left + 2 * step_wide, steps_top + button}
+                       : RECT{};
     p.put(status_, status_left, y + (top_line - line) / 2, status_wide, line, status_fits);
     const int dot_top = y + (top_line - dot_size) / 2;
     if (p.placing && status_fits && c.symbol != StatusSymbol::none)
         dot_ =
             RECT{status_left - dot_size - px(5), dot_top, status_left - px(5), dot_top + dot_size};
-    const int name_left = left + choose_wide + px(layout::after_choose);
-    p.put(name_, name_left, y + (top_line - heading_line) / 2,
-          std::max(status_left - dot_size - px(16) - name_left, 0), heading_line, status_fits);
+    const int name_left =
+        left + choose_wide + (fits.steps ? steps_wide : 0) + px(layout::after_choose);
+    // Not in a room of a few pixels, as a window narrower than the least can
+    // leave, where not even its "..." would be whole.
+    const int name_wide = std::max(status_left - dot_size - px(16) - name_left, 0);
+    p.put(name_, name_left, y + (top_line - heading_line) / 2, name_wide, heading_line,
+          status_fits && name_wide >= px(24));
     y += top_line + px(8);
     return y;
 }
@@ -2992,10 +3227,16 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
     // EDGE-4: the filters compared: the question with its boxes at the end,
     // then a side for each, its button or its status with a line under it.
     if (comparison_.shown) {
-        const int box = px(check_height), high = std::max(line, box);
+        // As high during a blind comparison, whose sides take the others' place.
+        const bool blind = comparison_.blind;
+        const int box = px(check_height), high = std::max(line, button);
         int end = left + full;
+        const int start = button_wide(wide(comparison_.start.title));
+        p.put(c_.start, end - start, y + (high - button) / 2, start, button, !blind);
+        if (!blind)
+            end -= start + px(12);
         for (const auto& [control, shown] :
-             {std::pair{c_.timing, comparison_.timing_shown}, {c_.levels, true}}) {
+             {std::pair{c_.timing, comparison_.timing_shown}, {c_.levels, !blind}}) {
             const int needs = check_wide(window_text(control));
             p.put(control, end - needs, y + (high - box) / 2, needs, box, shown);
             if (shown)
@@ -3012,16 +3253,32 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
             if (p.placing && plays)
                 playing_box_ = RECT{x, y, x + across, y + button};
             p.put(c_.detail[i], x, y + button + px(2), across, small_line);
+            // In the middle of its side, away from the button that only plays.
+            const int keep = button_wide(wide(comparison_.keep[i].title));
+            p.put(c_.keep[i], x + (across - keep) / 2, y + button + px(2) + small_line + px(6),
+                  keep, button, comparison_.versions);
+        }
+        question_wide_ = end - left;
+        int x = left;
+        for (std::size_t i = 0; i < c_.rounds.size(); ++i) {
+            const int needs = button_wide(wide(comparison_.rounds[i].title));
+            p.put(c_.rounds[i], x, y + button + px(2) + small_line + px(6), needs, button, blind);
+            x += needs + px(8);
         }
         if (p.placing)
             write_comparison(); // Cut to the width they now have.
+        if (comparison_.versions || blind)
+            y += px(6) + button;
         y += button + px(2) + small_line + px(layout::under_description);
     } else {
         p.put(c_.question, 0, 0, 0, 0, false);
         p.put(c_.levels, 0, 0, 0, 0, false);
         p.put(c_.timing, 0, 0, 0, 0, false);
+        p.put(c_.start, 0, 0, 0, 0, false);
+        for (HWND control : c_.rounds)
+            p.put(control, 0, 0, 0, 0, false);
         for (std::size_t i = 0; i < 2; ++i)
-            for (HWND control : {c_.play[i], c_.playing[i], c_.detail[i]})
+            for (HWND control : {c_.play[i], c_.playing[i], c_.detail[i], c_.keep[i]})
                 p.put(control, 0, 0, 0, 0, false);
     }
 
@@ -3030,15 +3287,31 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
     // under it never moves.
     {
         const std::wstring description = description_text();
-        const std::wstring watched = line_note();
-        const int watch_needs = watched.empty() ? 0 : extent(small_, watched).cx + px(2);
-        const int keep = watched.empty() ? 0 : std::min(watch_needs, full / 2) + px(10);
-        const int description_wide = std::min(extent(body_, description).cx + px(2), full - keep);
-        const int watch_wide =
-            watched.empty() ? 0 : std::min(watch_needs, full - description_wide - px(10));
+        const auto note = line_note();
+        const auto needs = [&](const std::string& text) {
+            return extent(small_, wide(text)).cx + px(2);
+        };
+        const int described = extent(body_, description).cx + px(2);
+        const bool watched = !note.text.empty();
+        const int room = !watched ? 0
+                                  : static_cast<int>(note_width(full / scale_, described / scale_,
+                                                                needs(note.text) / scale_) *
+                                                         scale_ +
+                                                     1e-6);
+        // PLUG-137: cut to the width it now has, its name alone in the
+        // middle; a screen reader and the tooltip have all of it.
+        const auto fitted =
+            fitted_note(note, [&](const std::string& text) { return needs(text) <= room; });
+        const int watch_wide = watched ? std::min(needs(fitted), room) : 0;
+        const int description_wide = watched ? std::min(described, full - watch_wide - px(note_gap))
+                                             : std::min(described, full);
+        if (p.placing) {
+            set_text(watch_note_, wide(fitted));
+            screen_readers_.name(watch_note_, wide(note.text));
+        }
         p.put(description_, left, y, description_wide, line, !description.empty());
         p.put(watch_note_, left + full - watch_wide, y + line - small_line, watch_wide, small_line,
-              !watched.empty());
+              watched);
         y += line + px(layout::under_description);
     }
 
@@ -3054,14 +3327,24 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
                 segment = std::max(
                     segment, extent(body_, L"\u26A0 " + wide(workspace_name(workspace, named))).cx);
         segment += px(24);
-        const int bar = show_wide + px(8) + segment * static_cast<int>(workspace_buttons_.size());
+        // EDGE-2: no Speakers while it stands beside Response. The box that puts
+        // it there keeps the end of the line, so that ticking it moves nothing
+        // under the pointer.
+        const ShownWorkspaces now = shown();
+        const int bar = show_wide + px(8) +
+                        segment * (static_cast<int>(workspaces.size()) - !now.speakers_offered);
         int x = left + (full - bar) / 2;
         p.put(show_label_, x, y + (button - line) / 2, show_wide, line);
         x += show_wide + px(8);
-        for (HWND b : workspace_buttons_) {
-            p.put(b, x, y, segment, button);
-            x += segment;
+        for (std::size_t i = 0; i < workspaces.size(); ++i) {
+            const bool offered = now.speakers_offered || workspaces[i] != Workspace::speakers;
+            p.put(workspace_buttons_[i], x, y, segment, button, offered);
+            x += offered ? segment : 0;
         }
+        const int box =
+            std::max(check_wide(wide(beside_title(true))), check_wide(wide(beside_title(false))));
+        p.put(beside_, left + full - box, y + (button - px(check_height)) / 2, box,
+              px(check_height), beside_fits());
         y += button;
     }
 
@@ -3081,21 +3364,28 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
         } else {
             p.put(message_, 0, 0, 0, 0, false);
         }
-        if (top->start) {
-            // Choose File… and Try an Example, side by side under the words.
-            words_end += px(10);
-            const int choose = button_wide(wide(words::choose_file));
-            p.put(problem_fix_, words_left, words_end, choose, button);
-            p.put(problem_example_, words_left + choose + px(10), words_end,
-                  button_wide(example_title), button);
-            words_end += button;
-        } else {
+        // Each control is put once: the moves of a pass are carried out together.
+        if (!m.under || !top->start)
             p.put(problem_example_, 0, 0, 0, 0, false);
+        if (!m.under || top->start)
+            p.put(problem_choose_, 0, 0, 0, 0, false);
+        if (m.under) {
+            // Choose File… and Try an Example, or Step Through Them and Choose
+            // File…, side by side under the words.
+            words_end += px(10);
+            const int first = button_wide(
+                wide(top->start ? words::choose_file : fix_title(WindowAction::step_through)));
+            const std::wstring second =
+                top->start ? std::wstring(example_title) : wide(words::choose_file);
+            p.put(problem_fix_, words_left, words_end, first, button);
+            p.put(top->start ? problem_example_ : problem_choose_, words_left + first + px(10),
+                  words_end, button_wide(second), button);
+            words_end += button;
         }
-        const bool fixable = top->action != WindowAction::none && !top->start;
+        const bool fixable = top->action != WindowAction::none && !m.under;
         const bool copy_fix = fixable && top->action == WindowAction::copy_diagnostics;
         const bool fix_copied = copy_fix && !window_text(problem_fix_copied_).empty();
-        if (!top->start)
+        if (!m.under)
             p.put(problem_fix_, left + body_prose - 1 - inset - fix_wide, inside, fix_wide, button,
                   fixable);
         p.put(problem_fix_copied_, left + body_prose - 1 - inset - fix_wide,
@@ -3113,8 +3403,8 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
             separators_.push_back(y);
         y += std::max(px(layout::problem_line), 1);
     } else {
-        for (HWND control :
-             {headline_, message_, problem_fix_, problem_fix_copied_, problem_example_})
+        for (HWND control : {headline_, message_, problem_fix_, problem_fix_copied_,
+                             problem_example_, problem_choose_})
             p.put(control, 0, 0, 0, 0, false);
     }
     return y + px(layout::above_workspace);
@@ -3124,12 +3414,12 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
 // its controls show.
 int Editor::lay_response(Pass& p, const Measures& m, int y) {
     const int left = m.left;
-    const int prose = m.prose;
+    const int prose = m.response_prose;
     const int line = m.line;
     const int small_line = m.small_line;
     const int button = m.button;
     const bool on_response = m.on_response;
-    const int full = m.workspace_full;
+    const int full = m.response_full;
     const bool on = on_response;
     const auto& rc = response_;
     const bool drawn = rc.message.empty();
@@ -3219,6 +3509,15 @@ int Editor::lay_response(Pass& p, const Measures& m, int y) {
     }
     if (legend)
         y += row_h + px(6);
+    if (on)
+        p.plot_top = y;
+    // PLUG-136: where to find a plot that stands under the workspace's edge,
+    // where there is room for the words.
+    const auto below = plot_below(rc, p.before_plot / scale_, small_line / scale_, p.fade);
+    if (p.placing && !below.empty())
+        set_text(r_.plot_below, wide(below));
+    p.put(r_.plot_below, left, y, full, small_line, on && !below.empty());
+    y += p.before_plot;
     // The plot, or the Routing table in its place.
     p.put(r_.plot, left, y, full, p.plot_h, on && !routing);
     p.put(r_.routing, left, y, full, p.plot_h, on && routing);
@@ -3270,7 +3569,7 @@ int Editor::lay_response(Pass& p, const Measures& m, int y) {
     const std::wstring decay = response_decay(rc);
     const bool decay_toggle = on && drawn && !decay.empty();
     // The two disclosures side by side, then what is open of them.
-    const int more_wide = small_check(wide(words::more_about_filter));
+    const int more_wide = small_check(wide(rc.finding.more_title));
     const int decay_wide = small_check(wide(words::decay_times_by_band));
     const int decay_x = left + more_wide + px(24);
     const bool one_row = decay_x + decay_wide <= left + full;
@@ -3286,12 +3585,29 @@ int Editor::lay_response(Pass& p, const Measures& m, int y) {
     return y;
 }
 
-// Speakers, in the workspace's sheet from `y`.
+// EDGE-2: the least width Speakers needs, in pixels, from the same words and
+// gaps as lay_speakers(): the row of what it can undo, or the Adjust box with
+// a short Name.
+int Editor::measure_speakers() const {
+    const auto label = [&](const char* text) { return extent(body_, wide(text) + L":").cx; };
+    const int gap = px(8);
+    const int undo = check_wide(wide(words::never_unfiltered)) +
+                     button_wide(wide(words::clear_solo)) +
+                     button_wide(wide(words::reset_all_alignment)) + 2 * gap;
+    const int adjust =
+        2 * (1 + px(padding)) + std::max(label(words::name), label(words::trim)) + px(6) +
+        px(short_name) + px(16) + std::max(label(words::polarity), label(words::delay)) + px(6) +
+        px(value_box) + px(4) + px(delay_menu) + gap + extent(small_, L"99999 samples").cx;
+    return std::max(undo, adjust);
+}
+
+// Speakers, in the workspace's sheet from `y`, or in its column beside
+// Response.
 int Editor::lay_speakers(Pass& p, const Measures& m, int y) {
-    const int left = m.left;
+    const int left = m.speakers_left;
     const int line = m.line;
     const int button = m.button;
-    const int full = m.workspace_full;
+    const int full = m.speakers_full;
     const bool on = m.on_speakers;
     const int gap = px(8);
     const auto words_wide = [&](HWND control) { return extent(body_, window_text(control)).cx; };
@@ -3299,8 +3615,10 @@ int Editor::lay_speakers(Pass& p, const Measures& m, int y) {
     const int peaks_wide = button_wide(wide(words::clear_peaks));
     p.put(o_.summary, left, y + (button - line) / 2, full - peaks_wide - gap, line, on);
     p.put(o_.clear_peaks, left + full - peaks_wide, y, peaks_wide, button, on);
+    // The input's peak under them.
+    p.put(o_.input, left, y + button + px(2), full, m.small_line, on);
     if (on)
-        y += button + px(6);
+        y += button + px(2) + m.small_line + px(6);
     // The box, then at the end what undoes: a control with nothing to undo
     // is greyed in its place.
     const int all_wide = button_wide(wide(words::reset_all_alignment));
@@ -3315,9 +3633,9 @@ int Editor::lay_speakers(Pass& p, const Measures& m, int y) {
         y += button + gap;
     // The list, then the Adjust box, which stays while the list scrolls.
     const bool rows = on && m.rows_h > 0;
-    p.put(o_.list, left, y, full, p.plot_h, rows);
+    p.put(o_.list, left, y, full, p.list_h, rows);
     if (rows)
-        y += p.plot_h + gap;
+        y += p.list_h + gap;
     const int box_top = y, inset = px(padding), inside = left + 1 + inset;
     const int right = left + full - 1 - inset;
     const int one_wide = button_wide(wide(words::reset_alignment));
@@ -3328,9 +3646,9 @@ int Editor::lay_speakers(Pass& p, const Measures& m, int y) {
     // Two rows of two: Name and Polarity, Trim and Delay, in columns.
     const int first = std::max(words_wide(o_.name_label), words_wide(o_.trim_label)) + px(6);
     const int second = std::max(words_wide(o_.polarity_label), words_wide(o_.delay_label)) + px(6);
-    const int number = px(value_box), menu = px(84), box_high = px(box_height);
+    const int number = px(value_box), menu = px(delay_menu), box_high = px(box_height);
     const int label_down = (button - line) / 2, box_down = (button - box_high) / 2;
-    const int name_wide = px(150), control = inside + first;
+    const int name_wide = px(m.beside ? short_name : 150), control = inside + first;
     const int beside = control + name_wide + px(16);
     p.put(o_.name_label, inside, y + label_down, first, line, rows);
     p.put(o_.name, control, y + box_down, name_wide, box_high, rows);
@@ -3351,7 +3669,7 @@ int Editor::lay_speakers(Pass& p, const Measures& m, int y) {
     if (p.placing)
         adjust_box_ = rows ? RECT{left, box_top, left + full, y} : RECT{};
     y = rows ? y + gap : box_top;
-    p.put(o_.line, left, y, m.prose, m.slot, on);
+    p.put(o_.line, left, y, m.speakers_prose, m.slot, on);
     return on ? y + m.slot : y;
 }
 
@@ -3373,6 +3691,19 @@ int Editor::lay_details(Pass& p, const Measures& m, int y) {
     p.put(title_, left, y, full, small_line, d);
     if (d)
         y += small_line + px(8);
+    // EDGE-19: a list's entries, or a folder's.
+    const bool listed = d && !c.list.empty();
+    p.put(list_heading_, left, y, full, line, listed);
+    if (listed)
+        y += line + px(4);
+    const int list_h = listed ? list_high() : 0;
+    p.put(list_, left, y, full, list_h, listed);
+    if (p.placing && listed)
+        size_list_columns();
+    const std::string list_words = listed ? list_note(c) : std::string();
+    p.put(list_line_, left, y + list_h + px(5), full, small_line, !list_words.empty());
+    if (listed)
+        y += list_h + (list_words.empty() ? 0 : px(5) + small_line) + px(12);
     p.put(audio_heading_, left, y, full, line, d);
     if (d)
         y += line + px(4);
@@ -3527,6 +3858,7 @@ void Editor::relayout() {
     if (!hwnd_)
         return;
     arrange(true);
+    show_greyed_tips();
     repaint();
 }
 
@@ -3587,6 +3919,11 @@ void Editor::reveal_start(HWND control) {
     reveal_area(control, r);
 }
 
+// Rounded down, as the plot between the two is.
+int Editor::cue_height() const {
+    return std::max(static_cast<int>((laid_ ? laid_->fade : more_fade) * scale_), 1);
+}
+
 // Over the workspace's edges, under its scroll bar's side: each while there
 // is more beyond that edge.
 void Editor::show_cues() {
@@ -3605,7 +3942,7 @@ void Editor::show_cues() {
             continue;
         }
         const int id = above ? win::more_above : win::more_below;
-        const int high = std::min<int>(px(more_fade), room.bottom / 3);
+        const int high = std::min<int>(cue_height(), room.bottom / 3);
         const auto place = [&](int h) {
             SetWindowPos(cue, HWND_TOP, at.left, above ? at.top : at.bottom - h, wide, h,
                          SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -3725,10 +4062,13 @@ void Editor::reveal_area(HWND control, RECT area) {
         MapWindowPoints(nullptr, view, reinterpret_cast<POINT*>(&r), 2);
         GetClientRect(view, &room);
         const int at = view == workspace_view_ ? workspace_scroll_ : body_scroll_;
-        if (r.top < 0)
-            scroll_pane(view, at + r.top - px(4));
-        else if (r.bottom > room.bottom)
-            scroll_pane(view, at + std::min<int>(r.bottom - room.bottom + px(4), r.top - px(4)));
+        // The plot stands clear of the cues at the edges, not only of the edges.
+        const bool plot = control == r_.plot && view == workspace_view_;
+        const int clear = plot ? cue_height() : px(4), edge = plot && at > 0 ? clear : 0;
+        if (r.top < edge)
+            scroll_pane(view, at + r.top - clear);
+        else if (r.bottom > room.bottom - edge)
+            scroll_pane(view, at + std::min<int>(r.bottom - room.bottom + clear, r.top - clear));
     }
 }
 
@@ -3840,7 +4180,7 @@ tresult PLUGIN_API Editor::onSize(ViewRect* size) try {
         size_routing_columns(); // EDGE-2: the outputs' columns share the width.
     SetWindowPos(hwnd_, nullptr, 0, 0, size->getWidth(), size->getHeight(),
                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    relayout();
+    show_workspaces();
     return result;
 } catch (...) { // ROBUST-21: out of memory laying the window out.
     return kInternalError;
@@ -3905,7 +4245,7 @@ void Editor::refresh() {
     // Enable first: a disabled watch drops the loader's stamps, and every
     // attach starts disabled (forget_controls).
     watch_.enable(hwnd_ && watching_);
-    watch_.follow(c.filter_path, c.filter_files, c.filter_request, c.filter_stamps, examples_);
+    watch_.follow(c.filter_path, c.filter_files, c.filter_watched, c.filter_stamps, examples_);
     EnableWindow(log_, !c.log_path.empty());
     // The settings once a refresh (PLUG-73): show() reads them for new
     // content, once content_ holds it (the Latency row's note uses the rate).
@@ -3922,11 +4262,15 @@ void Editor::refresh() {
 // its filter with the report and the settings. The window is laid out again
 // only when what Response shows has changed.
 void Editor::show_response() {
-    if (!hwnd_ || workspace_ != Workspace::response)
+    if (!hwnd_ || !shown().shows(Workspace::response))
         return;
     answer_ = controller ? owner().response() : ResponseAnalysis::Answer{};
     response_source_ = response_source(answer_, read_ ? &*read_ : nullptr, plain(gain_id),
                                        plain(gain_mode_id), plain(mix_id));
+    // EDGE-2: with Speakers beside it, a new filter shows the row selected
+    // there, from an Input that reaches it.
+    if (shown().beside)
+        response_input_ = input_reaching(response_source_, response_input_, response_output_);
     if (apply_response() && !arrange_held_)
         relayout();
 }
@@ -3997,6 +4341,7 @@ bool Editor::apply_response() {
     set_text(r_.advisory,
              c.finding.advisory.empty() ? std::wstring() : L"\u26A0 " + wide(c.finding.advisory));
     set_text(r_.more, response_more(c));
+    set_text(r_.more_toggle, wide(c.finding.more_title));
     SendMessageW(r_.more_toggle, BM_SETCHECK, more_open_ ? BST_CHECKED : BST_UNCHECKED, 0);
     set_text(r_.decay, response_decay(c));
     SendMessageW(r_.decay_toggle, BM_SETCHECK,
@@ -4052,7 +4397,7 @@ constexpr int routing_input_wide = 50;
 // shared out, so a resized window widens or narrows them.
 int Editor::routing_column_wide() const {
     const auto columns = std::max(1, static_cast<int>(response_.routing.columns.size()));
-    return std::max(px(90), (workspace_width() - px(60)) / columns);
+    return std::max(px(90), (response_width() - px(60)) / columns);
 }
 
 void Editor::size_routing_columns() {
@@ -4104,6 +4449,132 @@ void Editor::show_routing() {
     screen_readers_.describe(r_.routing, wide(response_.summary));
 }
 
+// EDGE-19.
+void Editor::show_steps() {
+    const auto steps = step_controls(content_);
+    for (const auto& [button, help] :
+         {std::pair{previous_, &steps.previous_help}, {next_, &steps.next_help}}) {
+        enable(button, steps.enabled);
+        set_tip(button, wide(*help));
+        screen_readers_.describe(button, wide(*help));
+    }
+    steps_help_ = steps.enabled ? std::wstring() : wide(steps.next_help);
+}
+
+void Editor::place_steps_tip() {
+    if (!tips_)
+        return;
+    TOOLINFOW info{};
+    info.cbSize = sizeof info;
+    info.hwnd = hwnd_;
+    info.uId = win::previous_step;
+    info.rect = steps_help_.empty() ? RECT{} : steps_box_;
+    info.lpszText = steps_help_.data();
+    SendMessageW(tips_, TTM_NEWTOOLRECTW, 0, reinterpret_cast<LPARAM>(&info));
+    SendMessageW(tips_, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&info));
+}
+
+// Its tick has a column of its own, drawn first though it is the last, so
+// that a row's name is its file's.
+void Editor::show_list() {
+    if (!list_)
+        return;
+    set_text(list_line_, wide(list_note(content_)));
+    if (content_.list == list_shown_)
+        return;
+    list_shown_ = content_.list;
+    if (!SendMessageW(list_, LVM_GETCOLUMNWIDTH, 0, 0)) {
+        for (int i = 0; i <= static_cast<int>(words::list_columns.size()); ++i) {
+            const auto n = static_cast<std::size_t>(i);
+            std::wstring title =
+                n < words::list_columns.size() ? wide(words::list_columns[n]) : std::wstring();
+            LVCOLUMNW column{};
+            column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
+            column.pszText = title.data();
+            column.cx = px(60);
+            column.iSubItem = i;
+            SendMessageW(list_, LVM_INSERTCOLUMNW, n, reinterpret_cast<LPARAM>(&column));
+        }
+        std::array<int, 5> order{4, 0, 1, 2, 3};
+        SendMessageW(list_, LVM_SETCOLUMNORDERARRAY, order.size(),
+                     reinterpret_cast<LPARAM>(order.data()));
+    }
+    SendMessageW(list_, WM_SETREDRAW, FALSE, 0);
+    SendMessageW(list_, LVM_DELETEALLITEMS, 0, 0);
+    std::string spoken;
+    for (std::size_t r = 0; r < list_shown_.size(); ++r) {
+        const auto& row = list_shown_[r];
+        std::array<std::wstring, 5> cells{wide(row.file), wide(row.rate), wide(row.channels),
+                                          wide(row.length), row.plays ? L"\u2713" : L""};
+        LVITEMW item{};
+        item.mask = LVIF_TEXT;
+        item.iItem = static_cast<int>(r);
+        item.pszText = cells[0].data();
+        SendMessageW(list_, LVM_INSERTITEMW, 0, reinterpret_cast<LPARAM>(&item));
+        for (std::size_t i = 1; i < cells.size(); ++i) {
+            LVITEMW sub{};
+            sub.iSubItem = static_cast<int>(i);
+            sub.pszText = cells[i].data();
+            SendMessageW(list_, LVM_SETITEMTEXTW, r, reinterpret_cast<LPARAM>(&sub));
+        }
+        if (row.plays)
+            spoken = row.file + " plays now.";
+    }
+    SendMessageW(list_, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(list_, nullptr, TRUE);
+    screen_readers_.describe(list_, wide(spoken));
+}
+
+// The columns after the file's as wide as what they hold, and the file's the
+// rest.
+void Editor::size_list_columns() {
+    RECT inside;
+    GetClientRect(list_, &inside);
+    int rest = inside.right;
+    const auto set = [&](std::size_t column, int width) {
+        if (SendMessageW(list_, LVM_GETCOLUMNWIDTH, column, 0) != width)
+            SendMessageW(list_, LVM_SETCOLUMNWIDTH, column, MAKELPARAM(width, 0));
+        rest -= width;
+    };
+    for (std::size_t i = 1; i < words::list_columns.size(); ++i) {
+        int width = extent(body_, wide(words::list_columns[i])).cx;
+        for (const auto& row : list_shown_)
+            width = std::max(width, extent(strong_, wide(i == 1   ? row.rate
+                                                         : i == 2 ? row.channels
+                                                                  : row.length))
+                                        .cx);
+        set(i, width + px(20));
+    }
+    set(words::list_columns.size(), extent(strong_, L"\u2713").cx + px(12));
+    set(0, std::max(rest, px(80)));
+}
+
+// All its rows, as the workspace scrolls.
+int Editor::list_high() const {
+    const auto header = reinterpret_cast<HWND>(SendMessageW(list_, LVM_GETHEADER, 0, 0));
+    RECT inside{0, 0, px(1000), px(1000)};
+    WINDOWPOS place{};
+    HDLAYOUT layout{&inside, &place};
+    SendMessageW(header, HDM_LAYOUT, 0, reinterpret_cast<LPARAM>(&layout));
+    RECT row{LVIR_BOUNDS, 0, 0, 0};
+    SendMessageW(list_, LVM_GETITEMRECT, 0, reinterpret_cast<LPARAM>(&row));
+    return place.cy + static_cast<int>(list_shown_.size()) * (row.bottom - row.top) +
+           2 * GetSystemMetrics(SM_CYBORDER);
+}
+
+// The entry that plays, in bold on a faint highlight; the tick says it too.
+LRESULT Editor::draw_list(NMLVCUSTOMDRAW& draw) const {
+    if (draw.nmcd.dwDrawStage == CDDS_PREPAINT)
+        return CDRF_NOTIFYITEMDRAW;
+    if (draw.nmcd.dwDrawStage != CDDS_ITEMPREPAINT || draw.nmcd.dwItemSpec >= list_shown_.size() ||
+        !list_shown_[draw.nmcd.dwItemSpec].plays)
+        return CDRF_DODEFAULT;
+    SelectObject(draw.nmcd.hdc, strong_);
+    if (!contrast_)
+        draw.clrTextBk = blend(GetSysColor(COLOR_HIGHLIGHT), GetSysColor(COLOR_WINDOW), 0.12);
+    return CDRF_NEWFONT;
+}
+
 // The cursor's line under the plot, and the plot's value for screen
 // readers: the summary, after the cursor's line while the cursor shows.
 // Said as it changes while the plot has the focus (the keyboard).
@@ -4131,12 +4602,23 @@ void Editor::response_chosen(bool remember) {
         if (const auto file = response_preferences_path(); !file.empty())
             write_response_preferences(file, with_remembered_size(file, preferences_));
     apply_response();
+    if (shown().beside)
+        show_outputs();
     relayout();
+}
+
+// EDGE-2: beside Response, Speakers shows the speaker Response does. An Input
+// chosen that does not reach the one selected shows another.
+void Editor::follow_response() {
+    if (response_.legend.empty() || response_.output == response_output_)
+        return;
+    response_output_ = response_.output;
+    show_outputs();
 }
 
 // What the user does in Response; false for another control's command.
 bool Editor::response_command(int id, int code, HWND control) {
-    if (id >= win::plot_smoothing_first && id <= win::plot_filter_only) {
+    if (id >= win::plot_smoothing_first && id <= win::plot_difference) {
         if (code == BN_CLICKED)
             plot_command(id);
         return true;
@@ -4168,6 +4650,8 @@ bool Editor::response_command(int id, int code, HWND control) {
             static_cast<std::size_t>(chosen()) < response_.input_numbers.size()) {
             response_input_ = response_.input_numbers[static_cast<std::size_t>(chosen())];
             response_chosen(false);
+            if (shown().beside)
+                follow_response();
         }
         return true;
     default:
@@ -4248,6 +4732,10 @@ void Editor::plot_options_menu() {
         case PlotOption::cursor:
             AppendMenuW(menu.handle, MF_STRING | state, win::plot_cursor, wide(item.title).c_str());
             break;
+        case PlotOption::difference:
+            AppendMenuW(menu.handle, MF_STRING | state, win::plot_difference,
+                        wide(item.title).c_str());
+            break;
         case PlotOption::paths:
             AppendMenuW(menu.handle, MF_STRING | state, win::plot_paths, wide(item.title).c_str());
             break;
@@ -4290,6 +4778,8 @@ void Editor::plot_command(int id) {
         preferences_.filter_only = id == win::plot_filter_only;
     } else if (id == win::plot_cursor && applies(PlotOption::cursor)) {
         preferences_.cursor = !preferences_.cursor;
+    } else if (id == win::plot_difference && applies(PlotOption::difference)) {
+        preferences_.difference = !preferences_.difference;
     } else if (id == win::plot_paths && applies(PlotOption::paths)) {
         preferences_.paths = !preferences_.paths;
     } else {
@@ -4369,7 +4859,7 @@ void Editor::show_meters() {
 
 std::optional<TopMessage> Editor::message_now() {
     if (auto message =
-            outputs_message(top_message(content_), content_, workspace_ == Workspace::speakers))
+            outputs_message(top_message(content_), content_, shown().shows(Workspace::speakers)))
         return message;
     const bool larger =
         latency_ != SIZE_MAX &&
@@ -4387,7 +4877,7 @@ void Editor::show_outputs() {
     const auto u = outputs_update(outputs_shown_, c);
     const bool same = outputs_shown_ == c;
     outputs_shown_ = c;
-    const bool open = workspace_ == Workspace::speakers;
+    const bool open = shown().shows(Workspace::speakers);
     const std::size_t row = selected_row(c, response_output_);
     if (open || u.lay_out)
         outputs_.show(c, row);
@@ -4404,6 +4894,11 @@ void Editor::show_outputs() {
             colours_.erase(o_.summary);
         set_tip(o_.summary, wide(meters.help));
         InvalidateRect(o_.summary, nullptr, TRUE);
+        set_text(o_.input, (c.input_over ? L"\u26A0 " : L"") + wide(c.input));
+        colours_[o_.input] = c.input_over ? warning_colour : grey_;
+        set_tip(o_.input, c.input.empty() ? L"" : wide(c.input + "\n" + c.input_help));
+        InvalidateRect(o_.input, nullptr, TRUE);
+        set_text(beside_, wide(beside_title(c.named)));
         enable(o_.clear_solo, c.soloed);
         enable(o_.reset_all, c.adjusted);
     }
@@ -4413,15 +4908,21 @@ void Editor::show_outputs() {
         static_cast<WPARAM>(SendMessageW(o_.never, BM_GETCHECK, 0, 0)) != ticked)
         SendMessageW(o_.never, BM_SETCHECK, ticked, 0);
     enable(o_.clear_peaks, meters.available);
-    // The bar's button. Its width allows for every name and mark, so
-    // nothing moves.
-    const auto at = static_cast<std::size_t>(std::ranges::find(workspaces, Workspace::speakers) -
-                                             workspaces.begin());
-    if (const auto tab = speakers_tab(content_, c); tab != tab_shown_) {
-        tab_shown_ = tab;
-        set_text(workspace_buttons_[at], wide(tab.title));
-        set_tip(workspace_buttons_[at], wide(tab.help));
-        screen_readers_.describe(workspace_buttons_[at], wide(tab.help));
+    // The bar's buttons: Speakers', and Response's while it has none. Their
+    // width allows for every name and mark, so nothing moves.
+    const bool offered = shown().speakers_offered;
+    const std::array tabs{offered ? SpeakersTab{workspace_name(Workspace::response, c.named), {}}
+                                  : speakers_tab(content_, c, true),
+                          speakers_tab(content_, c)};
+    for (std::size_t i = 0; i < tabs.size(); ++i) {
+        if (tabs[i] == tabs_shown_[i])
+            continue;
+        tabs_shown_[i] = tabs[i];
+        const HWND button =
+            workspace_buttons_[bar_index(i == 0 ? Workspace::response : Workspace::speakers)];
+        set_text(button, wide(tabs[i].title));
+        set_tip(button, wide(tabs[i].help));
+        screen_readers_.describe(button, wide(tabs[i].help));
     }
     if (u.lay_out && !arrange_held_)
         relayout();
@@ -4582,24 +5083,31 @@ void Editor::ask(const OutputQuestion& question) {
 
 bool Editor::confirm(const std::string& heading, const std::string& words,
                      const std::string& answer, const std::string& no) {
-    if (!hwnd_)
-        return false;
-    const std::wstring title = wide(heading), text = wide(words), yes = wide(answer),
-                       declines = wide(answer.empty() ? words::ok : no);
+    const std::wstring yes = wide(answer), declines = wide(answer.empty() ? words::ok : no);
     const TASKDIALOG_BUTTON buttons[] = {{IDYES, yes.c_str()}, {IDCANCEL, declines.c_str()}};
     const bool own = !declines.empty();
+    const std::span<const TASKDIALOG_BUTTON> all(buttons);
+    return question(heading, words, all.subspan(yes.empty() ? 1 : 0, own && !yes.empty() ? 2 : 1),
+                    own && !yes.empty() ? IDYES : IDCANCEL, own) == IDYES;
+}
+
+int Editor::question(const std::string& heading, const std::string& words,
+                     std::span<const TASKDIALOG_BUTTON> buttons, int preset, bool declines) {
+    if (!hwnd_)
+        return 0;
+    const std::wstring title = wide(heading), text = wide(words);
     TASKDIALOGCONFIG dialog{};
     dialog.cbSize = sizeof dialog;
     dialog.hwndParent = GetAncestor(hwnd_, GA_ROOT);
     dialog.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
-    if (!own)
+    if (!declines)
         dialog.dwCommonButtons = TDCBF_CANCEL_BUTTON;
     dialog.pszWindowTitle = L"Convolver";
     dialog.pszMainInstruction = title.c_str();
     dialog.pszContent = text.c_str();
-    dialog.pButtons = yes.empty() ? buttons + 1 : buttons;
-    dialog.cButtons = own && !yes.empty() ? 2 : 1;
-    dialog.nDefaultButton = own && !yes.empty() ? IDYES : IDCANCEL;
+    dialog.pButtons = buttons.data();
+    dialog.cButtons = static_cast<UINT>(buttons.size());
+    dialog.nDefaultButton = preset;
     dialog.lpCallbackData = reinterpret_cast<LONG_PTR>(this);
     dialog.pfCallback = [](HWND window, UINT what, WPARAM, LPARAM, LONG_PTR data) -> HRESULT {
         auto& editor = *reinterpret_cast<Editor*>(data);
@@ -4624,9 +5132,9 @@ bool Editor::confirm(const std::string& heading, const std::string& words,
     if (FAILED(result)) {
         log("Cannot ask \"" + heading + "\". Windows error " + hresult_text(result));
         MessageBeep(MB_OK);
-        return false;
+        return 0;
     }
-    return chosen == IDYES && hwnd_ == asked;
+    return hwnd_ == asked ? chosen : 0;
 }
 
 void Editor::stop_asking() {
@@ -4667,14 +5175,27 @@ void Editor::show_comparison() {
     const auto before = std::exchange(comparison_, std::move(now));
     const auto& c = comparison_;
     const auto placed = [](const ComparisonContent& of) {
-        return std::tuple(of.shown, of.timing_shown, of.sides[0].plays, of.sides[1].plays);
+        return std::tuple(of.shown, of.timing_shown, of.sides[0].plays, of.sides[1].plays,
+                          of.versions, of.blind);
     };
+    const bool began = c.blind && !before.blind, ended = before.blind && !c.blind;
     // A side whose filter now plays loses its button: the focus goes to the
     // other's, so a key pressed again switches back.
     std::optional<std::size_t> focus;
     for (std::size_t i = 0; i < 2; ++i)
         if (c.shown && c.sides[i].plays && GetFocus() == c_.play[i])
             focus = 1 - i;
+    // A button that goes, or has nothing more to do in this round, gives it to
+    // the next step.
+    HWND next = nullptr;
+    if (began && (GetFocus() == c_.start || GetFocus() == c_.levels || GetFocus() == c_.timing))
+        next = c_.play[c.sides[0].plays ? 1 : 0];
+    else if (ended && std::ranges::count(c_.rounds, GetFocus()))
+        next = c.shown ? c_.start : choose_;
+    else if (c.blind && !began)
+        for (std::size_t i = 0; i < c_.rounds.size(); ++i)
+            if (GetFocus() == c_.rounds[i] && !c.rounds[i].enabled)
+                next = c_.rounds[i < 2 ? 2 : 0]; // An answer, then Again.
     write_comparison();
     if (placed(before) != placed(c) && !arrange_held_)
         relayout();
@@ -4682,6 +5203,12 @@ void Editor::show_comparison() {
         ShowWindow(c_.play[*focus], SW_SHOWNA); // Before show()'s own layout.
         SetFocus(c_.play[*focus]);
     }
+    if (next) {
+        ShowWindow(next, SW_SHOWNA);
+        SetFocus(next);
+    }
+    if (began || ended)
+        return; // send_comparison() says it.
     for (std::size_t i = 0; i < 2; ++i)
         if (before.shown && c.shown && c.sides[i].plays && !before.sides[i].plays)
             screen_readers_.announce(c_.playing[i], wide(c.sides[i].spoken));
@@ -4692,7 +5219,18 @@ void Editor::write_comparison() {
     const auto& c = comparison_;
     if (!c.shown)
         return;
-    set_text(c_.question, wide(c.question));
+    const auto question = wide(c.question);
+    set_text(c_.question,
+             extent(strong_, question).cx <= question_wide_ ? question : wide(c.short_question));
+    const auto blind = [&](HWND control, const BlindButton& b) {
+        set_text(control, wide(b.title));
+        set_tip(control, crlf(wide(b.help)));
+        screen_readers_.describe(control, wide(b.help));
+        enable(control, b.enabled);
+    };
+    blind(c_.start, c.start);
+    for (std::size_t i = 0; i < c_.rounds.size(); ++i)
+        blind(c_.rounds[i], c.rounds[i]);
     SendMessageW(c_.levels, BM_SETCHECK, c.match_levels ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(c_.timing, BM_SETCHECK, c.match_timing ? BST_CHECKED : BST_UNCHECKED, 0);
     enable(c_.timing, c.timing_enabled);
@@ -4717,7 +5255,15 @@ void Editor::write_comparison() {
         set_text(c_.detail[i], wide(side.detail));
         for (HWND control : {c_.play[i], c_.playing[i], c_.detail[i]})
             set_tip(control, crlf(wide(side.help)));
+        if (c.versions) {
+            set_text(c_.keep[i], wide(c.keep[i].title));
+            screen_readers_.name(c_.keep[i], wide(c.keep[i].spoken));
+            screen_readers_.describe(c_.keep[i], wide(c.keep[i].help));
+            enable(c_.keep[i], c.keep[i].enabled);
+            set_tip(c_.keep[i], crlf(wide(c.keep[i].help)));
+        }
     }
+    show_greyed_tips();
 }
 
 // The line under it: what to know about the comparison, or the filter
@@ -4725,7 +5271,8 @@ void Editor::write_comparison() {
 void Editor::show_description() {
     const auto words = description_text();
     set_text(description_, words);
-    set_tip(description_, comparison_note_.text().empty() ? wide(content_.filter_taps) : words);
+    set_tip(description_, wide(comparison_note_.text().empty() ? content_.filter_taps
+                                                               : comparison_note_.whole()));
     show_line_note();
 }
 
@@ -4734,6 +5281,9 @@ void Editor::send_comparison(const ComparisonEdit& edit) {
     using Kind = ComparisonEdit::Kind;
     const Held held{*this};
     edits_.close();
+    // One of two versions is kept, by a button that then goes.
+    const bool keeps = edit.kind == Kind::remove && comparison_.versions;
+    const bool focused = keeps && std::ranges::count(c_.keep, GetFocus());
     if (edit.kind == Kind::remove || edit.kind == Kind::clear_matching)
         manual_note_.ending();
     const auto refused = controller ? owner().edit_comparison(edit) : Advice{};
@@ -4744,10 +5294,12 @@ void Editor::send_comparison(const ComparisonEdit& edit) {
     write_comparison(); // A box that was clicked and changed nothing.
     show_description();
     relayout(); // For its width.
-    if (!refused.empty()) {
+    if (focused && !comparison_.shown)
+        SetFocus(choose_); // Where Put Back and Reload are.
+    if (!refused.empty())
         MessageBeep(MB_OK);
-        screen_readers_.announce(description_, window_text(description_), true);
-    }
+    if (const auto said = said_after(edit, refused, keeps, comparison_note_.whole()); !said.empty())
+        screen_readers_.announce(description_, wide(said), true);
 }
 
 // What an item of the Choose Filter menu does (comparison_items()).
@@ -4797,6 +5349,27 @@ void Editor::choose_comparison(const ComparisonItem& item) {
     }
 }
 
+// Start Blind Test, which first offers to match the levels.
+void Editor::start_blind() {
+    if (!comparison_.shown || comparison_.blind || !comparison_.start.enabled)
+        return;
+    const Held held{*this};
+    ComparisonEdit edit{
+        .kind = ComparisonEdit::Kind::blind_start, .on = true, .filters = comparison_.filters};
+    if (const auto question = blind_question(content_)) {
+        const HWND asked = hwnd_;
+        const std::wstring match = wide(question->match), leave = wide(question->leave),
+                           cancel = L"Cancel";
+        const TASKDIALOG_BUTTON buttons[] = {
+            {IDYES, match.c_str()}, {IDNO, leave.c_str()}, {IDCANCEL, cancel.c_str()}};
+        const int answer = this->question(question->title, question->text, buttons, IDYES, true);
+        if (hwnd_ != asked || !hwnd_ || (answer != IDYES && answer != IDNO))
+            return;
+        edit.on = answer == IDYES;
+    }
+    send_comparison(edit);
+}
+
 // The comparison's own controls; false for another's command.
 bool Editor::comparison_command(int id) {
     using Kind = ComparisonEdit::Kind;
@@ -4805,6 +5378,24 @@ bool Editor::comparison_command(int id) {
         send_comparison({.kind = id == win::match_levels ? Kind::match_levels : Kind::match_timing,
                          .on = SendMessageW(box, BM_GETCHECK, 0, 0) == BST_CHECKED,
                          .filters = comparison_.filters});
+        return true;
+    }
+    if ((id == win::compare_keep_first || id == win::compare_keep_first + 1) &&
+        comparison_.versions) {
+        send_comparison(
+            comparison_.keeping(static_cast<std::size_t>(id - win::compare_keep_first)));
+        return true;
+    }
+    if (id == win::compare_blind_start) {
+        start_blind();
+        return true;
+    }
+    if (id >= win::compare_blind_first &&
+        id < win::compare_blind_first + static_cast<int>(c_.rounds.size())) {
+        const auto& pressed =
+            comparison_.rounds[static_cast<std::size_t>(id - win::compare_blind_first)];
+        if (comparison_.blind && pressed.enabled)
+            send_comparison({.kind = pressed.kind, .filters = comparison_.filters});
         return true;
     }
     if (id < win::compare_play_first || id > win::compare_play_first + 1)
@@ -4891,6 +5482,7 @@ bool Editor::output_command(int id, int code, HWND control) {
 void Editor::show(const WindowContent& c) {
     const bool opened = opening_; // What a window opens with is not announced.
     opening_ = false;
+    const bool versions = content_.comparison.versions;
     content_ = c;
     shown_ = c;
     // One layout for all the parts a new report changes.
@@ -4905,7 +5497,8 @@ void Editor::show(const WindowContent& c) {
     }
     set_text(name_, wide(c.filter_name));
     set_tip(name_, wide(c.filter_name)); // PLUG-73: all of a long name, as on macOS.
-    comparison_note_.read(c);
+    show_steps();
+    comparison_note_.read(c, watching_);
     show_description();
     show_message(message_now(), !opened);
     // PLUG-23: Mix has no effect without a dry signal: its controls dim and
@@ -4922,12 +5515,16 @@ void Editor::show(const WindowContent& c) {
             colours_[mix.label] = grey_;
     }
     set_text(reference_, details_text());
+    show_list();
     rebuild_audio(c.audio);
     show_outputs();    // From the report,
     show_comparison(); // as the filters compared are.
     read_settings();   // The Latency row's note uses the rate.
     arrange_held_ = false;
     relayout();
+    // Auto-Reload brings them while the user is elsewhere, so they are said.
+    if (c.comparison.versions && !versions && !opened)
+        screen_readers_.announce(description_, window_text(description_), true);
 }
 
 // PLUG-102: the problems area, from the report alone (top_message()), set
@@ -4956,6 +5553,9 @@ void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) 
     if (!before || before->action != m->action || before->button != m->button) {
         fix_action_ = m->action;
         set_text(problem_fix_, wide(m->button.empty() ? fix_title(m->action) : m->button));
+        const bool steps = m->action == WindowAction::step_through;
+        set_tip(problem_fix_, steps ? wide(step_through_help) : std::wstring());
+        screen_readers_.describe(problem_fix_, steps ? wide(step_through_help) : std::wstring());
         if (copied_ == problem_fix_)
             copied_ = nullptr;
         clear_copied(problem_fix_copied_);
@@ -4974,46 +5574,86 @@ void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) 
 // focus to the bar, and a click on the bar gives it back to the control the
 // workspace shown had focused (from the keyboard, it stays on the bar).
 void Editor::select_workspace(Workspace workspace) {
-    const auto index = [](Workspace w) {
-        return static_cast<std::size_t>(std::ranges::find(workspaces, w) - workspaces.begin());
+    workspace_ = workspace;
+    chosen_workspace() = workspace;
+    show_workspaces(bar_clicked_);
+}
+
+bool Editor::speakers_control(HWND control) const {
+    if (!control)
+        return false;
+    for (HWND own : {o_.summary,   o_.clear_peaks,    o_.input,    o_.never,      o_.clear_solo,
+                     o_.reset_all, o_.list,           o_.heading,  o_.reset_one,  o_.name_label,
+                     o_.name,      o_.polarity_label, o_.polarity, o_.trim_label, o_.trim,
+                     o_.trim_unit, o_.delay_label,    o_.delay,    o_.delay_unit, o_.delay_other,
+                     o_.line})
+        if (own && (own == control || IsChild(own, control)))
+            return true;
+    return false;
+}
+
+// From the workspaces shown to those the bar, the box beside it (EDGE-2) and
+// the window's width give now, laid out for them.
+void Editor::show_workspaces(bool clicked) {
+    const ShownWorkspaces was = std::exchange(showing_, shown());
+    const ShownWorkspaces now = showing_;
+    const auto place = [](const ShownWorkspaces& w) {
+        return w.beside ? workspaces.size() : bar_index(w.workspace);
     };
-    const std::size_t leaving = index(workspace_), coming = index(workspace);
+    const std::size_t leaving = place(was), coming = place(now);
     const bool changed = leaving != coming;
-    if (changed && leaving < workspaces.size()) {
-        scrolled_[leaving] = workspace_scroll_;
-        const HWND now = GetFocus();
-        const HWND focus = before_bar_ ? before_bar_ : now;
+    HWND back = nullptr; // The control that gets its focus back.
+    if (was != now) {
+        const HWND focused = GetFocus();
+        const HWND focus = before_bar_ ? before_bar_ : focused;
         const auto inside = [&](HWND control) {
             return control && workspace_view_ && IsChild(workspace_view_, control);
         };
-        focused_[leaving] = inside(focus) ? focus : nullptr;
-        if (inside(now) && coming < workspaces.size())
-            SetFocus(workspace_buttons_[coming]);
+        const auto stays = [&](HWND control) {
+            return now.shows(speakers_control(control) ? Workspace::speakers : was.workspace);
+        };
+        const HWND bar = workspace_buttons_[bar_index(now.workspace)];
+        const HWND speakers = workspace_buttons_[bar_index(Workspace::speakers)];
+        if (changed) {
+            scrolled_[leaving] = workspace_scroll_;
+            if (scrolled_[coming] >= 0)
+                workspace_scroll_ = scrolled_[coming];
+            else if (was.workspace != now.workspace)
+                workspace_scroll_ = 0;
+            focused_[leaving] = inside(focus) ? focus : nullptr;
+            // From the bar with the mouse, or, as the window widens, from
+            // the button Speakers had while it was narrow.
+            if (clicked || (focused == speakers && !now.speakers_offered))
+                back = focused_[coming];
+        }
+        if (inside(focused) && !stays(focused))
+            SetFocus(was.beside && now.speakers_offered && speakers_control(focused) ? speakers
+                                                                                     : bar);
+        else if (focused && ((focused == speakers && !now.speakers_offered) ||
+                             (focused == beside_ && !beside_fits())))
+            SetFocus(bar);
+        // EDGE-2: leaving Response stops an analysis it started.
+        if (was.shows(Workspace::response) && !now.shows(Workspace::response) && controller)
+            owner().stop_response();
+        // EDGE-2: Speakers comes beside what Response shows.
+        if (now.beside && !was.beside && was.workspace != Workspace::speakers)
+            response_output_ = output_reached(response_source_, response_input_, response_output_);
+        size_routing_columns();
+        show_response();
+        show_outputs();
+        if (shown_) // A solo is said there in Speakers itself (EDGE-20).
+            show_message(message_now(), false);
     }
-    // EDGE-2: leaving Response stops an analysis it started.
-    if (workspace_ == Workspace::response && workspace != Workspace::response && controller)
-        owner().stop_response();
-    workspace_ = workspace;
-    chosen_workspace() = workspace;
-    if (changed && coming < workspaces.size())
-        workspace_scroll_ = scrolled_[coming];
-    show_response();
-    show_outputs();
-    if (shown_) // A solo is said there in Speakers itself (EDGE-20).
-        show_message(message_now(), false);
     for (std::size_t i = 0; i < workspaces.size(); ++i)
-        set_radio(workspace_buttons_[i], workspaces[i] == workspace);
+        set_radio(workspace_buttons_[i], workspaces[i] == now.workspace);
     relayout();
-    if (changed)
+    if (!was.shows(Workspace::speakers) && now.shows(Workspace::speakers))
         outputs_.reveal_selected();
     before_bar_ = nullptr;
-    if (changed && bar_clicked_ && coming < workspaces.size()) {
-        const HWND back = focused_[coming];
-        if (back && IsWindow(back) && IsWindowVisible(back) && IsChild(workspace_view_, back)) {
-            restoring_ = true; // At the place kept, not scrolled to it.
-            SetFocus(back);
-            restoring_ = false;
-        }
+    if (back && IsWindow(back) && IsWindowVisible(back) && IsChild(workspace_view_, back)) {
+        restoring_ = true; // At the place kept, not scrolled to it.
+        SetFocus(back);
+        restoring_ = false;
     }
 }
 
@@ -5127,20 +5767,27 @@ double Editor::value_at(const Setting& s, LRESULT at) const {
 
 // PLUG-76: while Auto-Reload While Window Is Open is on, the file it watches
 // ("Reloads when room.cfg changes.").
-std::wstring Editor::line_note() const {
+StepNote Editor::line_note() const {
     if (!comparison_note_.text().empty()) // EDGE-4: which needs the line.
         return {};
     const bool bypassed = controller && controller->getParamNormalized(bypass_id) >= 0.5;
     const auto aligned = bypass_note(content_, bypassed);
-    return wide(aligned.empty() ? watch_note(watch_.path(), watching_) : aligned);
+    if (!aligned.empty() || content_.comparison.newer) {
+        const auto note = aligned.empty() ? newer_note(content_) : aligned;
+        return {.text = note, .help = note};
+    }
+    if (auto stepped = step_note(content_); !stepped.text.empty())
+        return stepped;
+    return watched_note(watch_.path(), watch_.files(), watching_);
 }
 
 void Editor::show_line_note() {
-    const std::wstring note = line_note();
-    if (window_text(watch_note_) == note)
+    auto now = line_note();
+    set_tip(watch_note_, crlf(wide(now.help)));
+    if (now.text == noted_)
         return;
-    set_text(watch_note_, note);
-    set_tip(watch_note_, note);
+    noted_ = std::move(now.text);
+    // relayout() writes it, cut to the width it has (PLUG-137).
     if (!arrange_held_)
         relayout();
 }
@@ -5360,7 +6007,10 @@ void Editor::command(int id, int code, HWND control) {
             copy_diagnostics(problem_fix_);
         else if (fix_action_ == WindowAction::choose_filter)
             choose_filter(); // May release this view: nothing after it.
-        else if (const auto notice = outputs_notice(content_)) { // EDGE-20.
+        else if (fix_action_ == WindowAction::step_through) {
+            if (const std::string folder = content_.several_filters; !folder.empty())
+                step(true, folder);
+        } else if (const auto notice = outputs_notice(content_)) { // EDGE-20.
             if (notice->shows_outputs)
                 select_workspace(Workspace::speakers);
             send_output(notice->edit);
@@ -5368,6 +6018,13 @@ void Editor::command(int id, int code, HWND control) {
         break;
     case win::problem_example:
         examples_menu(); // May release this view: nothing after it.
+        break;
+    case win::problem_choose:
+        choose_filter(); // May release this view: nothing after it.
+        break;
+    case win::previous_step:
+    case win::next_step:
+        step(id == win::next_step);
         break;
     case win::reference_toggle:
         reference_shown_ = SendMessageW(reference_toggle_, BM_GETCHECK, 0, 0) == BST_CHECKED;
@@ -5385,6 +6042,15 @@ void Editor::command(int id, int code, HWND control) {
         show_log();
         break;
     default:
+        if (id == win::speakers_beside && control) {
+            if (code == BN_CLICKED) {
+                preferences_.beside = SendMessageW(beside_, BM_GETCHECK, 0, 0) == BST_CHECKED;
+                if (const auto file = response_preferences_path(); !file.empty())
+                    write_response_preferences(file, with_remembered_size(file, preferences_));
+                show_workspaces();
+            }
+            break;
+        }
         // PLUG-102: the bar's buttons.
         if (id >= win::workspace_first &&
             id < win::workspace_first + static_cast<int>(workspaces.size()) && control) {
@@ -5403,8 +6069,9 @@ void Editor::command(int id, int code, HWND control) {
     }
 }
 
-bool Editor::load(const std::string& path, bool reloaded, bool beside) {
-    const bool accepted = controller && !path.empty() && owner().load_file(path, reloaded, beside);
+bool Editor::load(const std::string& path, FileLoad how) {
+    const Held held{*this}; // A host told of the new filter may close the window.
+    const bool accepted = controller && !path.empty() && owner().load_file(path, how);
     // PLUG-45: not the examples, which Try an Example always lists.
     if (accepted && !is_try_example(path, examples_))
         remember_recent_file(path);
@@ -5413,15 +6080,67 @@ bool Editor::load(const std::string& path, bool reloaded, bool beside) {
     return accepted;
 }
 
+void Editor::step(bool next, const std::string& folder) {
+    const Held held{*this}; // As load().
+    const std::string last = last_step(content_);
+    const bool stepped =
+        controller && owner().load_file(folder, next ? FileLoad::next : FileLoad::previous);
+    if (stepped)
+        if (const auto now = owner().report(); now && !is_try_example(now->filter_path, examples_))
+            remember_recent_step(now->filter_path, last);
+    shown_.reset();
+    refresh();
+    if (!stepped) {
+        MessageBeep(MB_OK); // The window says why, and the next press goes past it.
+        return;
+    }
+    if (!hwnd_)
+        return;
+    screen_readers_.announce(name_, wide(content_.filter_name + ", " + step_note(content_).text),
+                             true);
+}
+
+void Editor::take(const std::vector<std::string>& paths, FileLoad how) {
+    const auto choice =
+        choose_filter_files(paths, host_layout(content_), detail::libsndfile_files());
+    if (!choice.refusal.empty()) {
+        const auto message = files_refused(choice.refusal);
+        confirm(message.title, message.text, {});
+        return;
+    }
+    std::string path = choice.path;
+    if (!choice.answers.empty()) {
+        constexpr int first = 100; // Past the system's own buttons' numbers.
+        std::vector<std::wstring> titles;
+        titles.reserve(choice.answers.size());
+        for (const auto& answer : choice.answers)
+            titles.push_back(wide(answer.label));
+        const std::wstring cancel = wide(words::cancel);
+        std::vector<TASKDIALOG_BUTTON> buttons;
+        for (std::size_t i = 0; i < titles.size(); ++i)
+            buttons.push_back({first + static_cast<int>(i), titles[i].c_str()});
+        buttons.push_back({IDCANCEL, cancel.c_str()});
+        // Windows has a default button always: Cancel, where no answer is
+        // more likely than another.
+        const int chosen =
+            question(choice.title, choice.text, buttons, choice.preset ? first : IDCANCEL, true);
+        if (chosen < first || static_cast<std::size_t>(chosen - first) >= titles.size())
+            return;
+        path = choice.answers[static_cast<std::size_t>(chosen - first)].path;
+    }
+    if (!load(path, how))
+        MessageBeep(MB_OK); // The window says why.
+}
+
 // The system's file dialog, owned by the host's window. Show runs a modal
 // loop in which the host may remove and release this view: the caller holds a
 // reference meanwhile, removing it closes the dialog, and a file chosen for
 // a window that has gone is not used.
-std::optional<std::string>
+std::vector<std::string>
 Editor::ask_file(const std::string& title,
                  const std::function<win::FileDialog::Chosen(const std::wstring&)>& show) {
     if (!hwnd_)
-        return std::nullopt;
+        return {};
     stop_choosing();
     const auto request = choose_requests_.start();
     win::FileDialog::Chosen chosen;
@@ -5440,28 +6159,40 @@ Editor::ask_file(const std::string& title,
     if (!chosen.opened) {
         log("Cannot open " + title + ". Windows error " + hresult_text(chosen.result));
         MessageBeep(MB_OK);
-        return std::nullopt;
+        return {};
     }
     // Forgotten: the window closed, or a newer request replaced it.
     if (!choose_requests_.finish(request) || !hwnd_ ||
         chosen.result == HRESULT_FROM_WIN32(ERROR_CANCELLED))
-        return std::nullopt;
-    if (chosen.path.empty()) {
+        return {};
+    if (chosen.paths.empty()) {
         log(title + " returned no file. Windows result " + hresult_text(chosen.result));
         MessageBeep(MB_OK);
-        return std::nullopt;
+        return {};
     }
-    return utf8(chosen.path);
+    std::vector<std::string> paths;
+    for (const auto& path : chosen.paths)
+        paths.push_back(utf8(path));
+    return paths;
 }
 
 void Editor::choose_filter(bool beside) {
     const Held held{*this};
-    const auto path =
+    const auto paths =
         ask_file(beside ? compare_title : words::choose_filter, [&](const auto& title) {
             return dialog_.show(hwnd_, title, wide(choose_button));
         });
-    if (path && !load(*path, false, beside))
-        MessageBeep(MB_OK);
+    if (!paths.empty())
+        take(paths, beside ? FileLoad::beside : FileLoad::chosen);
+}
+
+void Editor::choose_folder() {
+    const Held held{*this};
+    const auto paths = ask_file(words::choose_folder_title, [&](const auto& title) {
+        return dialog_.folder(hwnd_, title, wide(choose_button));
+    });
+    if (!paths.empty())
+        take(paths, FileLoad::chosen);
 }
 
 // Whether it can be done comes before the file dialog, and whether to use the
@@ -5484,9 +6215,9 @@ void Editor::save_aligned_copy() {
     const auto chosen = ask_file(words::save_aligned_title, [&](const auto& title) {
         return dialog_.save(hwnd_, title, wide(words::save_button), offered);
     });
-    if (!chosen)
+    if (chosen.empty())
         return;
-    const auto path = named_cfg(*chosen);
+    const auto path = named_cfg(chosen.front());
     if (refused(owner().save_aligned_copy(path)) || !hwnd_)
         return;
     refresh();
@@ -5500,7 +6231,8 @@ void Editor::stop_choosing() {
     dialog_.close();
 }
 
-// PLUG-50: the Choose Filter menu, under its button: Choose File…, Try an
+// PLUG-50: the Choose Filter menu, under its button: Choose File…, Choose
+// Folder of Rates…, Previous and Next Filter File (EDGE-19), Try an
 // Example (PLUG-45), Reload (named for the file, as "Reload room.cfg"),
 // Auto-Reload While Window Is Open, then the recent files ("room.cfg —
 // Filters") and Clear Recent Filters.
@@ -5513,6 +6245,12 @@ void Editor::filter_menu() {
     const std::wstring reload = wide(reload_title(path));
     AppendMenuW(menu.handle, MF_STRING, win::menu_choose,
                 wide(choose_file_title(content_)).c_str());
+    AppendMenuW(menu.handle, MF_STRING, win::menu_folder, wide(words::choose_folder).c_str());
+    const auto steps = step_controls(content_);
+    for (const auto& [id, title] : {std::pair{win::menu_previous, words::previous_filter},
+                                    {win::menu_next, words::next_filter}})
+        AppendMenuW(menu.handle, MF_STRING | (steps.enabled ? 0u : MF_GRAYED), id,
+                    wide(steps.enabled ? title : title + (" \u2014 " + steps.reason)).c_str());
     // PLUG-45: Try an Example, a submenu of the examples in this bundle;
     // greyed, naming the folder checked, without them (PLUG-119).
     const auto examples = try_entries(examples_);
@@ -5577,14 +6315,15 @@ void Editor::filter_menu() {
     int chosen = 0;
     {
         struct ModalGuard {
-            int& count;
-            explicit ModalGuard(int& c) : count(c) {
-                ++count;
+            Editor& editor;
+            explicit ModalGuard(Editor& e) : editor(e) {
+                ++editor.modal_;
             }
             ~ModalGuard() {
-                --count;
+                editor.screen_readers_.menu_closed();
+                --editor.modal_;
             }
-        } modal{modal_};
+        } modal{*this};
         chosen = TrackPopupMenu(menu.handle, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN,
                                 button.left, button.bottom, 0, hwnd_, nullptr);
     }
@@ -5657,6 +6396,7 @@ int Editor::drop_menu(HMENU menu, HWND button) {
         }
         ~ModalGuard() {
             editor.screen_readers_.menu_open(button, false);
+            editor.screen_readers_.menu_closed();
             --editor.modal_;
         }
     } modal{*this, button};
@@ -5670,6 +6410,14 @@ void Editor::menu_command(int id) {
     switch (id) {
     case win::menu_choose:
         choose_filter(); // May release this view: nothing after it.
+        return;
+    case win::menu_folder:
+        choose_folder(); // May release this view: nothing after it.
+        return;
+    case win::menu_previous:
+    case win::menu_next:
+        if (step_controls(content_).enabled)
+            step(id == win::menu_next);
         return;
     case win::menu_reload:
         reload();
@@ -5716,7 +6464,7 @@ void Editor::menu_command(int id) {
 
 void Editor::reload() {
     const std::string path = watch_.path();
-    if (path.empty() || !load(path, true))
+    if (path.empty() || !load(path, FileLoad::reload))
         MessageBeep(MB_OK);
 }
 
@@ -5729,7 +6477,7 @@ void Editor::check_files() {
     // window was not reading the report: reload_due() reads it again and
     // gives only the file that still plays.
     if (const auto path = watch_.reload_due([this] { refresh(); }))
-        load(*path, true);
+        load(*path, FileLoad::follow);
 }
 
 // PLUG-118: Copy Diagnostics, from its own button or the problem's fix
@@ -5783,11 +6531,20 @@ void Editor::show_log() {
         MessageBeep(MB_OK);
 }
 
-// The first file dropped on the window, as if chosen.
+// The files dropped on the window, as if chosen. Not under a dialog or a
+// menu of its own, which may be asking about others.
 void Editor::dropped(HDROP drop) {
-    const std::wstring path = win::dropped_file(drop);
-    if (!path.empty() && !load(utf8(path)))
-        MessageBeep(MB_OK); // Taken, even if refused: the window says why.
+    std::vector<std::string> paths;
+    for (const auto& path : win::dropped_files(drop))
+        paths.push_back(utf8(path));
+    if (paths.empty())
+        return;
+    if (modal_) {
+        MessageBeep(MB_OK);
+        return;
+    }
+    const Held held{*this};
+    take(paths, FileLoad::chosen);
 }
 } // namespace
 

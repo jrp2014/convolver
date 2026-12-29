@@ -21,6 +21,9 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from helpers import markdown_lines
+
 EXCLUDED = {'archive', 'historical', 'review-2026-10'}
 DESTINATION = r'(<[^>\n]+>|(?:[^\s()]|\([^()]*\))+)'  # Includes one level of URL parentheses.
 INLINE = re.compile(r'\[[^\]\n]*\]\(\s*' + DESTINATION + r'(?:\s+["\'][^\n]*["\'])?\s*\)')
@@ -29,17 +32,8 @@ REFERENCE = re.compile(r'^\s{0,3}\[[^\]\n]+\]:\s*' + DESTINATION)
 
 def prose_lines(text):
     """Yield physical line numbers outside fenced code blocks."""
-    fence = None
-    for number, line in enumerate(text.splitlines(), 1):
-        marker = re.match(r'^\s{0,3}(`{3,}|~{3,})(.*)', line)
-        if marker:
-            run, rest = marker.groups()
-            if fence is None:
-                fence = run
-            elif run[0] == fence[0] and len(run) >= len(fence) and not rest.strip():
-                fence = None  # Only a bare marker closes a fence.
-            continue
-        if fence is None:
+    for number, (line, in_fence) in enumerate(markdown_lines(text), 1):
+        if not in_fence:
             yield number, line
 
 

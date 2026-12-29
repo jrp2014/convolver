@@ -30,10 +30,11 @@ host's controls.
    file stops changing, once the new filter has heard enough of the music
    to take over without a gap
    ([Convolver's window](plugin-window.md#what-the-window-shows)).
-   To choose between two versions, load both and switch between them,
-   equally loud ([compare two filters by ear](compare-two-filters.md)). A
-   preset can hold up to eight, which the host switches with its own controls
-   or automation.
+   The version before stays beside it, so you can switch between the two,
+   equally loud, and see how they differ
+   ([compare a file before and after an edit](compare-two-filters.md#compare-a-file-before-and-after-an-edit)).
+   A preset can hold up to eight filters, which the host switches with its own
+   controls or automation ([compare two filters by ear](compare-two-filters.md)).
    The design program stays the place where you shape the filter;
    Convolver plays it, saves the version you settle on in the project and,
    with `convolver --compare`, checks a host's render against the
@@ -133,9 +134,9 @@ one choice plays them at every rate, and how to check the package first.
   ([replacing a filter](plugin-filters.md#replacing-a-filter)). The host
   is told the exact latency, and Mix delays the dry signal to line up with
   the filtered one ([settings](plugin-settings.md#settings)). In VST3 and
-  the Audio Unit, a Status parameter and the Convolver log say why audio is
-  silent and what to do
-  ([status and log](plugin-status.md)).
+  the Audio Unit, a Status parameter and the Convolver log — and in LV2,
+  its `status` output port and the host's log — say why audio is silent and
+  what to do ([status and log](plugin-status.md)).
 
 Also:
 

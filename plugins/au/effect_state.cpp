@@ -7,6 +7,8 @@
 #include "chosen_file.hpp"
 #include "core_foundation.hpp"
 #include "effect.hpp"
+#include "file_pair.hpp"
+#include "filter_set.hpp"
 #include "host_log.hpp"
 #include "presets.hpp"
 #include "utf8.hpp"
@@ -16,7 +18,6 @@
 #include <bit>
 #include <cmath>
 #include <exception>
-#include <filesystem>
 #include <new>
 #include <optional>
 #include <span>
@@ -172,7 +173,7 @@ OSStatus Effect::SaveState(CFPropertyListRef* out) {
                 update_status();
             // PERF-26: the filter shared, not copied; the preset's own name
             // (PLUG-53) and the filter file's from the same moment.
-            state = core_.filter.snapshot();
+            state = core_.filter.snapshot(settings(), layout_.inputs);
             if (state.configuration || state.list || state.bank)
                 filter_name = filter_file_name(core_.filter.accepted());
             if (host())
@@ -414,7 +415,7 @@ Advice Effect::copy_refused() {
 // brings them, and one without them (from convolver-preset) leaves them. The file is read before
 // the control lock is taken; preparing the filter runs under it, on the host's thread that set the
 // property, as a state restore does.
-OSStatus Effect::load_file(const std::string& path, bool reloaded, bool beside) {
+OSStatus Effect::load_file(const std::string& path, FileLoad how) {
     // PLUG-27: a file that does not suit the unit's formats is refused only
     // while the host renders audio through it; otherwise a single filter is
     // read as it is and kept until an initialization checks it, and a list
@@ -422,23 +423,44 @@ OSStatus Effect::load_file(const std::string& path, bool reloaded, bool beside) 
     // them (read_filter_file()), as in VST3. PLUG-42: settled, with nothing
     // suiting playing, a single filter that does not suit is kept as a
     // preset would be, not refused. PLUG-71: read as VST3 reads it.
+    // EDGE-19: or the filter after or before the one that plays in its folder.
+    const bool step = how == FileLoad::next || how == FileLoad::previous;
+    StepStart from;
     ChosenFileCheck check;
     {
         const Locked lock(*this);
+        if (step) {
+            from = step_start(core_.filter, path);
+            if (!from.allowed)
+                return kAudioUnitErr_InvalidPropertyValue; // As the window's buttons say.
+        }
         check = chosen_file_check(core_.filter, core_.settling.check(HostRequestKind::chosen_file),
                                   known_layout());
-        beside = beside && core_.filter.filter(); // As HostFilter::load() has it.
+        if (how == FileLoad::beside && !core_.filter.filter())
+            how = FileLoad::chosen; // As HostFilter::load() has it.
     }
     // PLUG-53: a chosen .vstpreset's filter file name, shown beside the
     // preset's own name (HostState::preset_name).
-    auto chosen = read_chosen_request(path, check, sound_files());
+    auto chosen = step ? read_step(from, how == FileLoad::next, check, sound_files())
+                       : read_chosen_request(path, check, sound_files());
     auto& request = chosen.request;
-    request.reloaded = reloaded;
-    request.beside = beside;
+    request.loaded_as(how);
+    const bool beside = request.beside;
+    const std::string chosen_path = request.path;
     auto& next = chosen.state;
     const auto& why = chosen.failure;
     std::string preset_name;
     bool accepted = false;
+    if (!next && step && why.message.empty()) {
+        // No other filter to step to: the window says so, and nothing changed.
+        {
+            const Locked lock(*this);
+            core_.filter.stepped(std::move(request));
+            update_status();
+        }
+        notify_status();
+        return kAudioUnitErr_InvalidPropertyValue;
+    }
     if (!next) {
         reject(why.kind, why.message, request, why.filter(), why.host);
     } else {
@@ -470,10 +492,8 @@ OSStatus Effect::load_file(const std::string& path, bool reloaded, bool beside) 
     if (accepted && beside) {
         notices |= notice_present_preset;
     } else if (accepted) {
-        const auto name = preset_name.empty()
-                              ? detail::utf8_string(detail::utf8_path(path).filename())
-                              : preset_name;
-        if (const auto present = cf_string(name.empty() ? path : name)) {
+        const auto name = preset_name.empty() ? detail::chosen_name(chosen_path) : preset_name;
+        if (const auto present = cf_string(name.empty() ? chosen_path : name)) {
             static_cast<void>(NewCustomPresetSet(AUPreset{-1, present.get()}));
             notices |= notice_present_preset;
         }

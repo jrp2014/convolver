@@ -550,9 +550,14 @@ std::size_t version_7_words(const HostStateView& state, bool longest) noexcept {
         slot(plain_slot(state.list != nullptr), state.configuration, state.list);
     if (words)
         words = add(words, 4); // The bank's own.
-    if (longest)
-        return add(words, 1 + std::max(widest, state.outputs ? state.outputs->size() : 0) *
-                                  output_words(max_output_name_bytes));
+    if (longest) {
+        const auto count = std::max(widest, state.outputs ? state.outputs->size() : 0);
+        const auto each = output_words(max_output_name_bytes);
+        const auto room = each && count > std::numeric_limits<std::size_t>::max() / each
+                              ? std::numeric_limits<std::size_t>::max()
+                              : count * each;
+        return add(words, add(1, room));
+    }
     if (state.outputs) {
         words = add(words, 1);
         for (const auto& o : *state.outputs)
@@ -662,7 +667,8 @@ Advice host_state_size_error(const HostStateView& state) {
         if (largest <= max_host_state_bytes)
             return {};
         const bool several = state.bank && state.bank->slots.size() > 1;
-        const bool list = !several && (state.bank ? state.bank->slots.front().list != nullptr
+        const bool list = !several && (state.bank ? !state.bank->slots.empty() &&
+                                                        state.bank->slots.front().list != nullptr
                                                   : state.list != nullptr);
         return {.problem = std::string(several ? "the filters are too large to save together: they "
                                                  "and their names and output settings"

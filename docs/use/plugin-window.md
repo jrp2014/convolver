@@ -66,14 +66,20 @@ controls and values together, so a wider window is never harder to read.
 Buttons keep their size. A taller window gives the room to the plot. A shorter window takes height
 from a problem's explanation first, which keeps what still plays and the
 fix in view (a reason too long for the window keeps three lines, and you
-scroll the explanation for the rest), then from the plot. In a VST3 host the window cannot
+scroll the explanation for the rest), then from the plot, which is never cut
+at the edge: where the whole of it would not fit under a long problem,
+**Scroll down for the plot, or make the window taller.** stands in its place.
+At close to the least height, a long problem can leave less room than the
+plot needs, and you scroll to see it a part at a time.
+In a VST3 host the window cannot
 be made narrower than 560 or shorter than its least height, which depends
 on the system's text size, not on what the window shows. A host that keeps
 the window smaller than that still lets you reach everything: the window
 scrolls under the top line, and sideways when it is narrower, with Bypass
-always in view. In a very narrow window the filter's name, then the status
-(which the problems area also gives), then Choose Filter make way for
-Bypass, and come back as the window widens. A size the host or the screen limits the window to is not
+always in view. REAPER on Windows does otherwise: it puts
+[scroll bars of its own](plugin-hosts.md#reaper) around the window. In a very narrow window the filter's name, the **Previous**
+and **Next** arrows (the menu has them too), then the status (which the
+problems area also gives), then Choose Filter make way for Bypass, and come back as the window widens. A size the host or the screen limits the window to is not
 remembered for the next one.
 
 ## What the window shows
@@ -140,12 +146,14 @@ otherwise it has the current layout. From the top, the window has:
   its main part is Choose File…, and its arrow opens the menu.) While
   **Auto-Reload While Window Is Open** is ticked for a loaded file, a single-line
   note at the end of the filter's description (below) names the file it
-  watches (`Reloads when room.cfg changes.`, with the full filename on hover
-  and for screen readers).
+  watches (`Reloads when room.cfg changes.`). Only a long file name is
+  shortened there; the full one is on hover and for screen readers.
   **Choose File…** opens the file dialog for an IR file, a `.cfg`, a
   configuration list or a Convolver `.vstpreset`
   ([a preset in the window](plugin-filters.md#a-preset-in-the-window)); dropping the file anywhere on the
-  window does the same. The Audio Unit reads sound files with macOS's own reader, so
+  window does the same. Select or drop
+  [a left and a right file](plugin-filters.md#a-left-and-a-right-file) together to load them as
+  one filter. The Audio Unit reads sound files with macOS's own reader, so
   it needs nothing installed beside it: WAV, AIFF, CAF, W64, RF64, FLAC and
   the other formats macOS reads, and headerless `.pcm` or `.raw` filters
   named in a `.cfg`, as the command-line tool reads them. (A `.pcm` or
@@ -184,6 +192,11 @@ otherwise it has the current layout. From the top, the window has:
 
   The rest of the menu:
 
+  - **Choose Folder of Rates…** loads a folder that holds one filter at
+    several sample rates, as dropping the folder does
+    ([a folder of sample rates](plugin-filters.md#a-folder-of-sample-rates)).
+  - **Previous Filter File** and **Next Filter File** do what the two arrows
+    beside Choose Filter do.
   - **Try an Example**, a submenu of nine examples: Echo, Ping-pong, Small room, Concert hall, Cathedral,
     Reservoir (stereo only), Reverse swell, Telephone and Identity, each with what it does to the sound
     ([try an example](first-sound-in-a-host.md#try-an-example)). Each is a
@@ -239,6 +252,10 @@ otherwise it has the current layout. From the top, the window has:
     it allowed through the file dialog; the explanation then gives the
     system's reason, and Choose File… works.
 
+  With Auto-Reload on, the version before an edit is kept, so that you can
+  switch between the two
+  ([compare a file before and after an edit](compare-two-filters.md#compare-a-file-before-and-after-an-edit)).
+
   **Auto-Reload While Window Is Open** works even behind other windows.
   Convolver records each file’s size, modification time and identity
   before reading it, so the first background check can detect an edit
@@ -273,15 +290,26 @@ otherwise it has the current layout. From the top, the window has:
   the project and plays once the host's sample rate and channels call for
   it, and an entry that plays and has not changed plays on, its tail
   unbroken.
+- **Previous and Next**, two small arrows after Choose Filter, load the
+  previous or the next filter in the folder of the one that plays. After a
+  step, the end of the line under the name says where you are
+  (`5 of 24 in Reverbs · 2 skipped`), and for the skipped ones, which and why
+  when you hold the pointer over it. They stay in place, dimmed when
+  there is nothing to step through: hold the pointer over them for the reason
+  ([stepping through a folder](plugin-filters.md#stepping-through-a-folder)).
 - **The filters compared**, only while you compare two: a question, the
   **Match levels** box, and for each filter a button that plays it, or
   **✓ Playing** on the one you hear, with a line under each that says how it is
   matched ([compare two filters by ear](compare-two-filters.md)). The line
   below it then also says what to do first, or why something could not be done.
+  On macOS and Windows, **Start Blind Test** hides which is which
+  ([choose without knowing](compare-two-filters.md#3-choose-without-knowing-which-is-which)):
+  the names, the levels and Response stay hidden until **Reveal**.
 - **The filter in one line**, under the top line (blank with no filter):
   `2 in → 2 out · 48000 Hz · 1.37 s long`, then the speakers its outputs
   are labelled for, when the filter names them. Hold the pointer over it
-  for the length in taps. These are the filter's values; Host and signal
+  for the length in taps. For a list with several sample rates it also says how
+  many (`48000 Hz, 1 of 4 rates`). These are the filter's values; Host and signal
   (in Details) gives the host's, which need not be the same: a filter made
   for 2 inputs on a host track with 6, say. On **Mismatch**, the line starts
   with **Filter**. When the sample rate rules out every entry in a list,
@@ -289,7 +317,8 @@ otherwise it has the current layout. From the top, the window has:
   before listing the entries. Convolver keeps the list and tries it again
   when the host next starts the plug-in. The watch note, while
   Auto-Reload is on, sits at the end of the same line, so turning it on or
-  off moves nothing. While Bypass is on and a speaker is adjusted, the
+  off moves nothing; after a step through a folder, your place in the folder
+  is there instead. While Bypass is on and a speaker is adjusted, the
   note there says that the alignment still applies.
 - **Show: Response · Speakers · Details**, a bar under the
   filter's line that chooses what the lower part of the window shows; a
@@ -298,6 +327,17 @@ otherwise it has the current layout. From the top, the window has:
   host has open. While samples have gone over full scale, Speakers'
   button carries a warning sign, and while a speaker is muted a dot, so both
   show from the others too; its tooltip says which.
+
+  <a id="speakers-beside-response"></a>**Speakers beside Response**, a check
+  box at the end of the bar, puts Speakers in a column to the right of the
+  plot, so that you can watch the curves and the levels while you adjust a
+  speaker. It is there once the window is wide enough for both, about 1,070
+  points, and is called **Outputs beside Response** while no output has a name.
+  The bar then offers Response and Details, and Speakers' sign is on Response's
+  button. The speaker you choose in one is chosen in the other, except one
+  that no input reaches, which has no curve. When the window gets too narrow,
+  Speakers is a view of its own again and comes back beside the plot when you
+  widen it. The next window remembers the box.
 - **The problems area**, under the Show bar, with a line below it to set it
   apart from Response, Speakers or Details, shown only when there is
   something to say and gone again once resolved, so normal playback leaves
@@ -333,7 +373,9 @@ otherwise it has the current layout. From the top, the window has:
 
   When a button carries out the fix, it is in the box and
   highlighted: **Choose File…** when a different filter puts it right,
-  **Copy Diagnostics** for a fault in Convolver itself. A screen reader
+  **Copy Diagnostics** for a fault in Convolver itself, or **Step Through
+  Them**, with **Choose File…** beside it, for a folder that holds several
+  filters. A screen reader
   announces a new problem once, as it appears.
 
   **Could not load** names the file or preset you chose. **Still playing**
@@ -427,6 +469,13 @@ otherwise it has the current layout. From the top, the window has:
     colour after a short sample of the curve's line, so the plot reads
     without colour. The selected speaker's curve is drawn on top and the
     others fainter.
+  - Frequency marks where two speakers cross over, and the selected speaker's
+    largest boost and cut. A plot wider than about 700 points also marks those
+    of the other speakers (up to four, the largest first; in a comparison,
+    where the two filters differ most) and, under
+    **Effective response**, lists in a corner what is set for each speaker,
+    such as `Left treble: trim −3.0 dB, inverted`. A mark with no free place is
+    left out.
   - **Plot options**, at the end of the first row, opens a menu
     (with the keyboard, press Space or Return on it). An item that
     does not apply to the view is greyed.
@@ -439,13 +488,16 @@ otherwise it has the current layout. From the top, the window has:
       [`--inspect --response`](command-line-checks.md#what-a-filter-does).
     - **Smoothing** (Frequency only) is 1/6 octave unless you choose
       otherwise; the finding under the plot names it.
-    - **Show Cursor** is described below, and **Show Paths** (Frequency)
-      draws each path when the filter has several to a speaker.
+    - **Show Cursor** is described below, **Show Difference** (Frequency)
+      belongs to [two filters](#two-filters-in-response), and **Show Paths**
+      (Frequency) draws each path when the filter has several to a speaker.
     - **Copy Data** copies the curves shown as tab-separated values with
       their units, for a spreadsheet, with the caption that says what they
       are. **Copied** (or **Copy failed**) then appears for two seconds, at
       the end of the cursor's line or, in Routing, beside **Plot options**,
-      and VoiceOver or Narrator announces the result.
+      and VoiceOver announces the result. Narrator reads **Plot options**
+      again but not the result: it drops what is said just after a menu
+      closes.
   - Words appear directly under the plot only while what you hear differs
     from it: when the plot shows **Filter only**, while Bypass is on, and while Mix lets
     the dry signal through, with the level of each. They also say when some
@@ -500,6 +552,12 @@ otherwise it has the current layout. From the top, the window has:
     setting. Use it after a change, such as a lower Gain, to see whether any
     new samples go over. Before audio plays, the line says the levels appear
     then.
+  - <a id="input-peak"></a>Under it, the peak of what the host sends into the
+    plug-in, before the filter and Gain: `Input peak −4.1 dBFS on In 1`. If the
+    input itself goes over full scale, the line is orange after a warning
+    sign. When it only reaches full scale, it says `at full scale, so it may
+    already be clipped`: a recording clipped when it was made has such samples,
+    and no setting here repairs them.
   - **Never play unfiltered sound**
     ([what it does](crossovers-and-bypass.md#never-play-unfiltered-sound)),
     **Clear Solo**, grey while nothing is soloed, and **Reset All
@@ -521,7 +579,8 @@ otherwise it has the current layout. From the top, the window has:
     over full scale clip where the audio becomes fixed point (a sound card, a
     16- or 24-bit file), and Gain does not reach the unfiltered input that
     Bypass or a Mix below 100% plays, so if that input is over full scale,
-    lower the level coming into the plug-in.
+    lower the level coming into the plug-in. When the input is over full scale
+    as well as an output, the line itself says so.
 
   The levels are measured on the samples the host receives, after everything
   Convolver does (Theoretical peak, above, is the most the filter could
@@ -543,6 +602,9 @@ otherwise it has the current layout. From the top, the window has:
     as in the log) and the program that runs the plug-in, except when the host
     runs plug-ins in Apple's separate service, as GarageBand does (the Software
     line names that process).
+  - **Rates in this list**, only for a configuration list or a folder of
+    sample rates: a line for each file, with its sample rate, channels and
+    length, and a tick at the one that plays.
   - **Host and signal**: the host's values and what plays, each a short value. The
     filter's own rate, channels, length and speakers are in its description, so
     these lines say what the host gives, which need not be the same. Hold the
@@ -680,6 +742,37 @@ window updates twice a second while it is on screen. While the host restores
 a project or preset on another thread, it shows what plays until the
 filter is ready.
 
+### Two filters in Response
+
+While you [compare two filters](compare-two-filters.md), every view shows both,
+so you can see what you are listening for:
+
+| View | What is added |
+| --- | --- |
+| **Frequency** | The other filter's curve, dashed, and a strip under the plot with the difference between the two at the selected speaker. The strip reaches 6 dB either way, or 12 or 24 dB when it needs to. **Show Difference** in **Plot options** gives its room to the plot |
+| **Impulse**, **Phase**, **Decay** | The other filter's curve, dashed. With **Show Bands**, the bands are those of the filter that plays, beside the other's whole decay |
+| **Routing** | `≠` in each cell where the two differ, by their impulse response, gain or delay; the lines under the table say how |
+
+- Each speaker keeps its colour, and names at the ends of the curves say which
+  filter is which: `Left, Now` and `Left, Before`, or `Left, A` and `Left, B`.
+  The curves of speakers that are not selected are faint, and only the filter
+  that plays is named there.
+- Both are drawn as you would hear them: at their own gains, with what **Match
+  levels** and **Match timing** do to each. With **Plot shows: Filter only**, both
+  are drawn as designed.
+- The finding says how the two differ: in level, in when they arrive, in group
+  delay, or in how long they take to fade. **More about this difference** gives
+  each filter's own figures, the other views' differences and the other
+  speakers'.
+- The difference is always the same way round, whichever plays: Now less Before,
+  the filter less **No filter** or the one you marked as the uncorrected
+  reference, and otherwise A less B. Levels more than 40 dB below the highest
+  are left out, because neither filter is heard there.
+- The cursor's line and **Copy Data** give both filters and the difference.
+
+The other filter is analysed after the one that plays, so its curve can come a
+moment later. A switch then draws at once.
+
 ## In VST3
 
 On macOS and Windows, the VST3 plug-in's window behaves as
@@ -743,8 +836,10 @@ as the VST3 window above, except:
   Text in the problems area and the technical details
   can be selected and copied; other labels cannot.
 - Where Convolver asks before a change (**Reset Alignment…**, or unticking
-  **Never play unfiltered sound**), Return cancels; on macOS Return does
-  nothing. Escape cancels on both.
+  **Never play unfiltered sound**) or which of two files is the left side,
+  Return cancels; on macOS Return does nothing. Escape cancels on both.
+- A dimmed item of the Choose Filter menu says why in the item itself, as
+  Windows' menus show no tooltips.
 - The technical details fold away under a **Show technical details**
   checkbox. Scroll down to read a long report.
 - Tab and Shift+Tab move between the window's controls, unless the host
@@ -753,7 +848,8 @@ as the VST3 window above, except:
 - The window gives screen readers control names and slider values through
   UI Automation: the Gain slider reads its setting, such as "−12 dB", and
   Mix its share of wet sound, such as "100% wet", and a file that fails to
-  load is announced once as it appears. With Convolver 1.4.53, in
+  load is announced once as it appears, though Narrator can miss that just
+  after a menu closes. With Convolver 1.4.53, in
   [REAPER on Windows](../project/host-compatibility.md#windows-hosts),
   Narrator reported Gain as a percentage of the slider's travel (48% at
   −12 dB) and skipped the warning; there, Tab to the Gain box to read the
@@ -773,7 +869,9 @@ The VST3 plug-in's window on Linux is a smaller one: the top line, the
 filter's description, any problem, two filters to compare, the four settings
 and what is set for each speaker, in words. It has no **Show** bar, so it lacks Response,
 Details and the controls of Speakers, and also Recent Filters, Reload,
-Try an Example and Copy Diagnostics. The
+Previous and Next, Try an Example and Copy Diagnostics. It loads one file at a
+time: a left and a right file, or a folder of sample rates, need a `.cfg` or a
+[configuration list](configuration.md#paths-and-configuration-lists). The
 [Convolver log](plugin-status.md#the-convolver-log) has what Details
 shows, and [`convolver --inspect FILTER --response`](command-line-checks.md#what-a-filter-does)
 says what a filter does. The LV2 plug-in has no window.

@@ -2,6 +2,7 @@
 // EDGE-2 step 7: see response_codec.hpp. One description of the fields,
 // fields(), serves both directions, so the two cannot drift apart.
 #include "response_codec.hpp"
+#include "bytes.hpp"
 #include <algorithm>
 #include <bit>
 #include <cstdint>
@@ -13,7 +14,7 @@
 namespace convolver {
 namespace {
 constexpr std::uint64_t magic = 0x5352564e43ULL; // "CNVRS", then the encoding.
-constexpr std::uint64_t encoding = 2;            // 2: the filter's identity at the end.
+constexpr std::uint64_t encoding = 3;            // 3: EDGE-4, the compared filter's state.
 // Generous bounds that no analysis reaches, so a corrupt count never
 // allocates much: cells to 768 kHz, the Start window at 768 kHz, pairs of
 // 256 channels each way, paths of a full matrix.
@@ -24,8 +25,7 @@ class Writer {
   public:
     std::string bytes;
     bool u64(std::uint64_t v) {
-        for (int i = 0; i < 8; ++i)
-            bytes.push_back(static_cast<char>((v >> (8 * i)) & 255));
+        detail::append_le64(bytes, v);
         return true;
     }
     bool size(const std::size_t& v, std::uint64_t) {
@@ -78,9 +78,7 @@ class Reader {
     bool u64(std::uint64_t& v) {
         if (bytes_.size() - at_ < 8)
             return false;
-        v = 0;
-        for (std::size_t i = 0; i < 8; ++i)
-            v |= std::uint64_t{static_cast<unsigned char>(bytes_[at_ + i])} << (8 * i);
+        v = detail::read_le64(bytes_.substr(at_));
         at_ += 8;
         return true;
     }
@@ -136,6 +134,14 @@ class Reader {
         if (!flag(has) || (has && !size(x, std::numeric_limits<std::uint64_t>::max())))
             return false;
         v = has ? std::optional<std::size_t>(x) : std::nullopt;
+        return true;
+    }
+    bool text(std::string& v) {
+        std::size_t n = 0;
+        if (!size(n, most_values) || bytes_.size() - at_ < n)
+            return false;
+        v = std::string(bytes_.substr(at_, n));
+        at_ += n;
         return true;
     }
     template <class T> bool values(std::vector<T>& v) {
@@ -236,23 +242,66 @@ std::string encode_response_state(const ResponseAnalysis::Answer& a) {
     Writer w;
     w.u64(magic);
     w.u64(encoding + 100); // The state's own encoding.
-    w.u64(static_cast<std::uint64_t>(a.state));
-    w.u64(a.identity);
-    w.u64(a.failure.size());
-    w.bytes += a.failure;
+    for (const ResponseAnalysis::Result* r :
+         {static_cast<const ResponseAnalysis::Result*>(&a), &a.other}) {
+        w.u64(static_cast<std::uint64_t>(r->state));
+        w.u64(r->identity);
+        w.u64(r->failure.size());
+        w.bytes += r->failure;
+    }
     return std::move(w.bytes);
 }
 
 std::optional<ResponseAnalysis::Answer> decode_response_state(std::string_view bytes) {
     Reader reader(bytes);
-    std::uint64_t m = 0, e = 0, length = 0;
+    std::uint64_t m = 0, e = 0;
     ResponseAnalysis::Answer a;
-    if (!reader.u64(m) || m != magic || !reader.u64(e) || e != encoding + 100 ||
-        !reader.enumeration(a.state, ResponseAnalysis::State::failed) || !reader.u64(a.identity) ||
-        !reader.u64(length) || length != bytes.size() - 5 * 8)
+    if (!reader.u64(m) || m != magic || !reader.u64(e) || e != encoding + 100)
         return std::nullopt;
-    a.failure = std::string(bytes.substr(5 * 8));
+    for (ResponseAnalysis::Result* r : {static_cast<ResponseAnalysis::Result*>(&a), &a.other})
+        if (!reader.enumeration(r->state, ResponseAnalysis::State::failed) ||
+            !reader.u64(r->identity) || !reader.text(r->failure))
+            return std::nullopt;
+    if (!reader.done())
+        return std::nullopt;
     return a;
+}
+
+ResponseAnalysis::Answer read_answer(const ResponseAnalysis::Answer& kept, std::string_view state,
+                                     const std::function<std::string(bool other)>& read) {
+    using State = ResponseAnalysis::State;
+    auto now = decode_response_state(state);
+    if (!now)
+        return kept;
+    for (const bool other : {false, true}) {
+        auto& r = other ? now->other : static_cast<ResponseAnalysis::Result&>(*now);
+        if (r.state != State::ready)
+            continue;
+        // A switch between the two swaps what is held.
+        if (kept.response && kept.identity == r.identity)
+            r.response = kept.response;
+        else if (kept.other.response && kept.other.identity == r.identity)
+            r.response = kept.other.response;
+        if (r.response)
+            continue;
+        const auto bytes = read(other);
+        std::uint64_t identity = 0;
+        auto response = bytes.empty() ? std::nullopt : decode_response(bytes, &identity);
+        if (bytes.empty() || (response && identity != r.identity)) {
+            // Not to be had now, or another filter's: it changed between the
+            // reads. The next look reads it again.
+            if (!other)
+                return kept;
+            r.state = State::analysing;
+        } else if (response) {
+            r.response = std::make_shared<const FilterResponse>(std::move(*response));
+        } else {
+            r.state = State::failed;
+            r.failure = "Convolver could not read this filter's analysis from the plug-in. It "
+                        "still plays.";
+        }
+    }
+    return std::move(*now);
 }
 
 std::string encode_response(const FilterResponse& r, std::uint64_t identity) {

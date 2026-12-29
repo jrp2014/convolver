@@ -263,7 +263,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
                                Steinberg::Vst::SpeakerArrangement*, Steinberg::int32);
     // EDGE-4: the slot Filter Slot shows. Under the control lock.
     std::uint32_t shown_slot() const noexcept {
-        return core_.asked_slot().value_or(core_.filter.slot().letter);
+        return core_.shown_slot().value_or(core_.filter.shown_number());
     }
     HostStatusLine status_locked() const;
     Steinberg::tresult load_state(Steinberg::IBStream*);
@@ -633,8 +633,7 @@ class Controller final : public Steinberg::Vst::EditController,
     // component state without a parameter change, so the host is told the
     // project changed (IComponentHandler2::setDirty); a host without setDirty
     // is shown an edit of Latency that keeps its value instead (VST3-17).
-    // `reloaded`: ChosenLoad::reloaded.
-    bool load_file(const std::string& path, bool reloaded = false, bool beside = false);
+    bool load_file(const std::string& path, FileLoad how = FileLoad::chosen);
     // EDGE-20: what the user did to the outputs in the window. Why it changed
     // nothing, for the window to say; empty when it was carried out. The host
     // is told that the project changed, but for solo, which is never saved.

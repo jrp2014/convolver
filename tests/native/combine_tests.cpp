@@ -260,6 +260,14 @@ void refusals() {
     spread.outputs.resize(64);
     spread.impulse = noise(20000, 41);
     refused({filter(64, 1, {gather}), filter(1, 64, {spread})}, "4096 paths of up to 20000 taps");
+    // A path without taps, which no reader gives, is refused as an engine does.
+    refused({mono({}), one}, "impulse length must be between 1 and");
+    // A last filter that gives no output delays has none.
+    auto no_delays = one;
+    no_delays.output_delays.clear();
+    require(detail::combine(std::vector{one, no_delays}).output_delays ==
+                std::vector<std::size_t>{0},
+            "no output delays");
 }
 } // namespace
 int main(int argc, char** argv) {

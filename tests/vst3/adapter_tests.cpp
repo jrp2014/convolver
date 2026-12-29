@@ -4301,8 +4301,18 @@ void report_and_files() {
         play_block(p, 1, 1, 0); // A call with no frames (parameters only): not timed.
         require(c.meters()->processing.calls == 3, "a call with no frames was timed");
     }
+    // EDGE-20: the input as it came in, before the filter's 0.5.
+    {
+        Block loud(1, 1, 64);
+        loud.in[0][5] = -1.25f;
+        require(p.process(loud.data) == kResultOk, "a loud block");
+        const auto inputs = c.meters()->inputs;
+        require(inputs.size() == 1 && inputs[0].peak == 1.25f && inputs[0].full == 1,
+                "the input's peak");
+    }
     c.reset_meters();
-    require(c.meters()->frames == 0, "Clear Peaks through the controller");
+    require(c.meters()->frames == 0 && c.meters()->inputs.at(0).peak == 0,
+            "Clear Peaks through the controller");
     // EDGE-23: Clear Peaks starts the processing time afresh too; an offline
     // render's call is noted, not timed.
     require(c.meters()->processing.calls == 0, "processing time after Clear Peaks");
@@ -5751,10 +5761,10 @@ void window_comparison_edits(bool offers_dirty) {
     require(!send({.kind = Kind::remove}).empty(), "an edit without a filter");
     require(c.load_file(one.string()) && told(), "the first filter");
     require(!now().active && now().can_compare, "one filter");
-    require(!c.load_file(other.string(), false, true) && !now().active,
+    require(!c.load_file(other.string(), convolver::FileLoad::beside) && !now().active,
             "one for another rate beside it");
     told();
-    require(c.load_file(two.string(), false, true) && told() && now().active &&
+    require(c.load_file(two.string(), convolver::FileLoad::beside) && told() && now().active &&
                 now().sides[0].plays && now().sides[1].title == "two.wav",
             "the second filter");
     require(send({.kind = Kind::play, .letter = 1}).empty() && told() && now().sides[1].plays,
@@ -5789,10 +5799,117 @@ void window_comparison_edits(bool offers_dirty) {
             "Gain did not take the level over: " + std::to_string(gain()));
     require(send({.kind = Kind::put_back}).empty() && now().active && std::abs(gain()) < 1e-3,
             "Put Back: Gain " + std::to_string(gain()));
+    // A blind comparison: each step reaches the processor, the report names
+    // neither filter and the project, which holds both, says nothing of it.
+    require(send({.kind = Kind::blind_start, .on = true}).empty() && now().blind &&
+                now().sides[0].plays && now().sides[0].title == "1" && now().sides[1].title == "2",
+            "a blind comparison");
+    require(p.process(block.data) == kResultOk, "comparison edits render in the silence");
+    require(!send({.kind = Kind::rename, .letter = 1, .name = "Day"}).empty(),
+            "a name during a blind comparison");
+    require(!c.load_file({}, convolver::FileLoad::next) && now().blind,
+            "a step through the folder during a blind comparison");
+    require(send({.kind = Kind::play, .letter = 1}).empty() && now().sides[1].plays, "2");
+    const auto during = saved_state(p, "save a blind comparison");
+    require(during.bank && during.bank->slots.size() == 2 && during.bank->slots[1].name == "Night",
+            "a blind comparison lost what the project holds");
+    require(send({.kind = Kind::blind_prefer}).empty() && now().rounds == 1 && now().answered,
+            "an answer");
+    require(send({.kind = Kind::blind_reveal}).empty() && !now().blind &&
+                now().revealed.starts_with("You preferred ") &&
+                now().sides[0].was + now().sides[1].was == 3,
+            "Reveal: " + now().revealed);
     p.setActive(false);
     disconnect_and_terminate(p, c);
     require(!c.edit_comparison({.kind = Kind::remove, .letter = 0}).empty(),
             "an edit with no plug-in to reach");
+    std::filesystem::remove_all(folder);
+}
+// EDGE-4: a file that Auto-Reload read again (FileLoad::follow) keeps the
+// version before beside it. The host is told of each and is given only the one
+// that plays, as loud as it is heard, which a new instance opens as one filter
+// and this one takes back without losing the comparison.
+void file_versions() {
+    using Kind = convolver::ComparisonEdit::Kind;
+    HostApplication context;
+    Handler handler;
+    Processor p;
+    Controller c;
+    prepare_connected(context, handler, p, c, SpeakerArr::kStereo, "file versions");
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    activate_processing(p, setup, "file versions activate");
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-versions");
+    const auto file = folder / "room.wav";
+    write_impulse_wav(file, 48000, 2, 8);
+    std::array<float, 512> in{}, left{}, right{};
+    in.fill(.25f);
+    FloatBlock<2> block({in.data(), in.data()}, {left.data(), right.data()}, 512);
+    const auto heard = [&] {
+        for (int i = 0; i < 40; ++i)
+            require(p.process(block.data) == kResultOk, "file versions render");
+        return left.back();
+    };
+    const auto now = [&] { return shown(c.report()).comparison; };
+    require(c.load_file(file.string()), "the file");
+    const auto alone = heard();
+    write_impulse_wav(file, 48000, 2, 8, 4); // 12 dB louder.
+    require(c.load_file(file.string(), convolver::FileLoad::reload) && !now().active, "Reload");
+    write_impulse_wav(file, 48000, 2, 8);
+    handler.dirty = 0;
+    require(c.load_file(file.string(), convolver::FileLoad::follow) && handler.dirty > 0 &&
+                now().versions && now().sides[1].plays,
+            "Auto-Reload");
+    require(std::abs(heard() - alone) < 1e-4f, "the version now");
+    const auto after = saved_state(p, "save the version now");
+    require(after.configuration && !after.bank, "the version now, which is as it was read");
+    require(c.edit_comparison({.kind = Kind::play,
+                               .letter = static_cast<std::uint32_t>(now().sides[0].letter),
+                               .filters = now().filters})
+                .empty(),
+            "the version before");
+    const auto matched = heard();
+    require(matched > .1f && matched < .5f, "not matched: " + std::to_string(matched));
+    MemoryStream state;
+    require(p.getState(&state) == kResultOk, "save the version before");
+    const auto before = saved_state(p, "save the version before");
+    require(before.bank && before.bank->slots.size() == 1 && before.bank->slots[0].offset_db < -6 &&
+                before.bank->playing == 0,
+            "the version before, without its level");
+    // Restored as a host undoes something else, while the other plays.
+    require(c.edit_comparison({.kind = Kind::play,
+                               .letter = static_cast<std::uint32_t>(now().sides[1].letter),
+                               .filters = now().filters})
+                .empty(),
+            "the version now again");
+    state.seek(0, IBStream::kIBSeekSet, nullptr);
+    require(p.setState(&state) == kResultOk && now().versions && now().sides[0].plays &&
+                std::abs(heard() - matched) < 1e-4f,
+            "a restore of the version before");
+    // A save that cannot be read is still told after a change to the comparison.
+    std::ofstream(file, std::ios::binary | std::ios::trunc) << "not a sound file";
+    require(!c.load_file(file.string(), convolver::FileLoad::follow) && p.failure(),
+            "a damaged save");
+    require(c.edit_comparison({.kind = Kind::play,
+                               .letter = static_cast<std::uint32_t>(now().sides[1].letter),
+                               .filters = now().filters})
+                    .empty() &&
+                now().versions && now().sides[1].plays && p.failure(),
+            "a damaged save forgotten at the next edit");
+    p.setActive(false);
+    // And a project opened again.
+    Processor again;
+    Controller window;
+    prepare_connected(context, handler, again, window, SpeakerArr::kStereo, "versions again");
+    state.seek(0, IBStream::kIBSeekSet, nullptr);
+    require(again.setState(&state) == kResultOk, "open the version before");
+    activate_processing(again, setup, "versions again activate");
+    for (int i = 0; i < 40; ++i)
+        require(again.process(block.data) == kResultOk, "file versions render again");
+    require(std::abs(left.back() - matched) < 1e-4f && !shown(window.report()).comparison.active,
+            "opened again at " + std::to_string(left.back()));
+    again.setActive(false);
+    disconnect_and_terminate(again, window);
+    disconnect_and_terminate(p, c);
     std::filesystem::remove_all(folder);
 }
 // VST3-17: a host without IComponentHandler2 (Audacity 4.0.2) stores the
@@ -8208,6 +8325,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"window_aligned_copy", window_aligned_copy},
         {"window_comparison_edits", [] { window_comparison_edits(true); }},
         {"window_comparison_edits_without_set_dirty", [] { window_comparison_edits(false); }},
+        {"file_versions", file_versions},
         {"load_without_set_dirty", [] { load_without_set_dirty(false); }},
         {"load_with_failing_set_dirty", [] { load_without_set_dirty(true); }},
         {"bypass_handoff", bypass_handoff},

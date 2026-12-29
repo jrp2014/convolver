@@ -50,13 +50,18 @@ struct ResponseAnalysis::Shared {
     std::optional<std::uint64_t> working; // The identity being analysed, nullopt for none.
     std::atomic<bool> cancel{false};
     bool running = false, stopping = false;
-    std::array<Kept, kept> results; // Newest first.
+    std::array<Kept, kept> results; // The one asked for last first.
     std::uint64_t finished = 0;
 
-    const Kept* find(std::uint64_t identity) const {
+    // What is kept of `identity`, moved to the front: the one asked for
+    // longest ago is the one replaced.
+    const Kept* find(std::uint64_t identity) {
         const auto at = std::ranges::find_if(
             results, [identity](const Kept& k) { return k.occupied && k.identity == identity; });
-        return at == results.end() ? nullptr : &*at;
+        if (at == results.end())
+            return nullptr;
+        std::rotate(results.begin(), at, at + 1);
+        return &results.front();
     }
     void keep(Kept k) {
         k.occupied = true;
@@ -91,7 +96,7 @@ ResponseAnalysis::Registry& ResponseAnalysis::registry() noexcept {
     return r.get();
 }
 
-ResponseAnalysis::ResponseAnalysis() : shared_(std::make_unique<Shared>()) {
+ResponseAnalysis::ResponseAnalysis() : shared_(std::make_shared<Shared>()) {
     auto& r = registry();
     const std::lock_guard lock(r.mutex);
     next_ = r.head;
@@ -159,12 +164,22 @@ ResponseAnalysis::~ResponseAnalysis() {
 
 ResponseAnalysis::Answer
 ResponseAnalysis::request(const std::shared_ptr<const Configuration>& filter,
-                          std::uint64_t identity) {
+                          std::uint64_t identity, const std::shared_ptr<const Configuration>& other,
+                          std::uint64_t other_identity) {
     Answer answer;
+    const std::lock_guard lock(shared_->mutex);
+    static_cast<Result&>(answer) = ask(filter, identity, true);
+    if (filter)
+        answer.other = ask(other, other_identity, answer.state == State::ready);
+    return answer;
+}
+
+ResponseAnalysis::Result ResponseAnalysis::ask(const std::shared_ptr<const Configuration>& filter,
+                                               std::uint64_t identity, bool start) {
+    Result answer;
     answer.identity = identity;
     if (!filter)
         return answer;
-    std::unique_lock lock(shared_->mutex);
     if (const auto* k = shared_->find(identity)) {
         answer.state = k->response ? State::ready : State::failed;
         answer.response = k->response;
@@ -180,7 +195,7 @@ ResponseAnalysis::request(const std::shared_ptr<const Configuration>& filter,
         return answer;
     }
     answer.state = State::analysing;
-    if (shared_->stopping)
+    if (!start || shared_->stopping)
         return answer;
     if (shared_->working == identity && !shared_->cancel)
         return answer;
@@ -196,7 +211,7 @@ ResponseAnalysis::request(const std::shared_ptr<const Configuration>& filter,
         thread_.join();
     try {
         shared_->running = true;
-        thread_ = std::thread([this] { run(); });
+        thread_ = std::thread([shared = shared_] { run(shared); });
     } catch (const std::exception&) { // No thread: say so rather than wait for ever.
         shared_->running = false;
         shared_->pending.reset();
@@ -223,13 +238,15 @@ std::uint64_t ResponseAnalysis::finished() const {
     return shared_->finished;
 }
 
-void ResponseAnalysis::run() {
+void ResponseAnalysis::run(std::shared_ptr<Shared> shared) {
     lower_priority();
-    auto& s = *shared_;
+    auto& s = *shared;
     std::unique_lock lock(s.mutex);
     while (s.pending && !s.stopping) {
         const auto filter = std::exchange(s.pending, nullptr);
         const auto identity = s.pending_identity;
+        if (s.find(identity)) // Finished just as another request cancelled it.
+            continue;
         s.working = identity;
         s.cancel = false;
         lock.unlock();

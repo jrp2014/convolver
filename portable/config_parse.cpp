@@ -46,7 +46,8 @@ void ConfigurationError::format() {
     const auto newline = std::min(a.problem.find('\n'), a.problem.size());
     std::string lists;
     for (auto it = chain_.rbegin(); it != chain_.rend(); ++it)
-        lists += "; included from " + utf8_string(it->file) + ':' + std::to_string(it->line);
+        lists += "; included from " + utf8_string(it->file) +
+                 (it->line ? ':' + std::to_string(it->line) : std::string()); // 0: a folder's.
     a.problem = where + a.problem.substr(0, newline) + lists + a.problem.substr(newline);
     message_ = advice_text(a);
     advise(std::move(a));
@@ -214,9 +215,7 @@ bool binary_byte(unsigned char c) noexcept {
 // starts "VST3", as a .vstpreset does. The name chooses the words, and lets
 // a cut-short .aupreset (no </plist>) be named as one.
 std::optional<Advice> plugin_preset(std::string_view text, const std::filesystem::path& source) {
-    auto extension = utf8_string(source.extension());
-    std::ranges::transform(extension, extension.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const auto extension = ascii_lower(utf8_string(source.extension()));
     auto start = text;
     if (start.starts_with("\xef\xbb\xbf"))
         start.remove_prefix(3);

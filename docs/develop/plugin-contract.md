@@ -25,7 +25,7 @@ and are maintained here.
   sample rate and channels as soon as the host has settled them.
 - Every failure keeps a structured reason on the control side, for the host's
   log, LV2's status port, and the Status parameter in VST3 and the Audio
-  Unit and their window on macOS and Windows
+  Unit and their window on macOS, Windows and Linux
   ([plug-in diagnostics](plugin-diagnostics.md)).
 - A filter plays on exactly its outputs and at least its inputs: on a wider
   input bus it reads the first inputs and ignores the rest, and says so.
@@ -82,10 +82,10 @@ sections and the tests' expected answers follow it. Three rules shape it:
   counts, corrupt state) plays silence, never a silent fallback to identity:
   a room correction or crossover that quietly plays unfiltered audio is worse
   than an obvious failure. In VST3 and the Audio Unit, whose host may still
-  change its rate or channels, a first filter whose only fault is that it
-  does not suit the host's rate or channel counts is kept instead: it plays
-  silence, with no dry share and silent in bypass too, until a start that
-  suits it (PLUG-27, PLUG-42, PLUG-84, below).
+  change its rate or channels — and on restore in LV2 (LV2-12) — a first
+  filter whose only fault is that it does not suit the host's rate or channel
+  counts is kept instead: it plays silence, with no dry share and silent in
+  bypass too, until a start that suits it (PLUG-27, PLUG-42, PLUG-84, below).
 - **A rejected replacement** leaves the working filter playing, unchanged,
   and saved.
 
@@ -436,6 +436,69 @@ format changes without being chosen again.
   `vst3.adapter` and `au.editor` `list_follows_host`; `lv2.adapter`
   `restored_list`; `native.presets` (no LV2 preset from a list).
 
+### Pairs and folders
+
+EDGE-19 (jrp, 28 December 2026): a window can load a left and a right IR file
+as one filter, and a folder of sample rates as one list. Both are read
+through the loader every file takes, so what is kept, played and saved is
+what the same channels in one file, or a list of the same files, gives, and
+the state format has nothing new. LV2 and the command line take one file.
+
+- **One path each.** A pair's path is the left file's, ` + ` and the right
+  file's name (`/irs/Hall L.wav + Hall R.wav`; its whole path where the two
+  are in different folders), and a folder's is its own. The request, the
+  log, Reload and Recent Filters carry it as any file's. A file that really
+  has a pair's path is that file. Versions before this one leave such an
+  entry out of Recent Filters, as they do any file that is not there.
+- **A pair** (`chosen_reader()`): the left file's channels, then the right
+  file's, with silence after the shorter one. Two mono files are a stereo IR.
+  Two stereo files are a four-channel one in the order of true stereo: what
+  the left input sends to left and right, then what the right input sends.
+  Different sample rates or channel counts, more than two channels each, or
+  a file with no samples are refused. A `.cfg` or a list cannot name a pair.
+- **A folder**: its configuration list where it has one, otherwise its
+  `.cfg` files, otherwise its IR files, pairs included, in order of sample
+  rate, which is read from the files. A `.txt` or `.cfg` file is a list or a
+  configuration by its text, as when it is chosen. Folders inside the folder,
+  hidden files and a `.txt` file that is no list are passed over: one that
+  names no file that is there, or that cannot be read as a list or a
+  configuration. The names must be alike but for the sample rate in them (a sample's
+  size, such as `32bit`, is not one). Different names, two files for
+  the same rate and channels, a file that cannot be read and a mono side
+  without its other side each refuse the folder, naming the files.
+- **Reloading.** `HostRequest::files` has the files themselves, both of a
+  pair, and never the folder, so Auto-Reload watches the files already
+  taken; Reload reads the folder again and finds a new one.
+- **Stepping** (`step_in_folder()`) goes through the files of the same kind
+  in the order of their names, and round at the end; a pair is one. For a
+  host whose settings are known it passes over the files that do not suit
+  them, and a mono side without its other side on a track with more channels,
+  and says which and why. It never passes over a file that cannot be read, so
+  that its load says what is wrong.
+- **Asking first** (`choose_filter_files()`): whether to use both files when
+  one side was chosen and the other matches it on a stereo track, which of two
+  files is the left one when their names do not say, and before one mono
+  side plays on every channel, only when its name says that it is a side.
+- **In the windows.** Previous and Next are `FileLoad::previous` and
+  `FileLoad::next`, sent the way a chosen file is: in VST3 through the
+  controller's `load_file()`, in the Audio Unit through properties 64017 and
+  64016. Both adapters read the step with `read_step()` and refuse it by
+  `step_refusal()`, the same words that dim the buttons
+  (`HostReport::step_refused`), so a window and its adapter never disagree.
+  A step with nowhere to go changes nothing; the note under the name
+  (`HostReport::step`) says what was passed over. A run of steps keeps one
+  Recent Filters entry. What a folder of several filters offers,
+  `WindowAction::step_through`, is a step into that folder's path.
+- **The table of rates** (`HostReport::list`) is the kept list's entries, for a
+  hand-written list too.
+- **Questions** are the window's own sheet or dialog. "Which file is the left
+  side?" has no likely answer (`FilterChoice::preset`), so Return takes
+  neither: on macOS no button is the default; Windows' task dialogs always
+  have one, so there it is Cancel.
+- Tests: `native.filter_set`; `bringing_filters_in` in `vst3.editor` goes
+  through both windows as a user does, and `window_steps` in `au.adapter`
+  through the Audio Unit's properties.
+
 ### States and transitions
 
 PLUG-36 (20 November 2026) defines the four states and what each request
@@ -452,7 +515,7 @@ rules it follows.
 | --- | --- | --- | --- |
 | **Empty:** nothing accepted, or an empty state accepted | Equal host counts: identity, at the level Gain and Mix give it. Unequal: silence | No filter | No filter |
 | **Active:** an accepted filter that suits the host | The filter at Gain, with Mix's dry share when the filter has a [dry signal](#bypass) | The filter (VST3: with the settings and bypass) | Active; Waiting for host while the host's configuration is not known, as the filter is not checked yet; Silent when its outputs are silent and no dry share plays (DIAG-40) |
-| **Kept, unsuited:** an accepted filter that does not suit the host's rate or counts: found at activation, restored into VST3 or the Audio Unit (PLUG-84), chosen in VST3 or the Audio Unit while the host was not playing audio through the plug-in (PLUG-27), or chosen while the host played but with no filter that suits it playing (PLUG-42) | Silence, with no dry share whatever Mix and the counts (PLUG-84, jrp, 6 December 2026: "make Mismatch play pure silence (same as Load failed)") | The filter, so correcting the host brings it back | Mismatch (DIAG-28) with what it waits for: "Silent, waiting for 44100 Hz: the host runs at 48000 Hz.", or "Silent, bypass too, waiting for …" while bypassed (PLUG-44, `HostFilter::waits_for_settings()`); while a refused request is still shown, Load failed with the same reason ("Silent: …") |
+| **Kept, unsuited:** an accepted filter that does not suit the host's rate or counts: found at activation, restored into VST3, the Audio Unit or LV2 (PLUG-84, LV2-12), chosen in VST3 or the Audio Unit while the host was not playing audio through the plug-in (PLUG-27), or chosen while the host played but with no filter that suits it playing (PLUG-42) | Silence, with no dry share whatever Mix and the counts (PLUG-84, jrp, 6 December 2026: "make Mismatch play pure silence (same as Load failed)") | The filter, so correcting the host brings it back | Mismatch (DIAG-28) with what it waits for: "Silent, waiting for 44100 Hz: the host runs at 48000 Hz.", or "Silent, bypass too, waiting for …" while bypassed (PLUG-44, `HostFilter::waits_for_settings()`); while a refused request is still shown, Load failed with the same reason ("Silent: …") |
 | **Failed:** a first load failed, or a saved failure was restored | Silence, with no dry signal whatever the counts or Mix | The failure (flag 4), no filter | Load failed: "Silent:" with the reason, or "an earlier load failed" |
 
 The events are in three tables, each of one kind: requests, which change
@@ -767,8 +830,8 @@ host controls, automation and host presets without a window. The defaults
 sample exactly as a processor built without settings at that latency plays it, which `native.host_settings` checks
 bit for bit. The first version had Gain and Mix only (jrp asked to keep it
 simple, 25 October 2026); Latency followed (PLUG-10, 31 October 2026), then
-the plan's Gain modes (12 November 2026); its meters follow later
-([TODO PLUG-10](../../TODO.md)).
+the plan's Gain modes (12 November 2026), output meters (PLUG-10) and
+Processing time figures (EDGE-23).
 
 - **The shared code.** `HostSettings` in
   [`host.hpp`](../../include/convolver/host.hpp), and `settings_words()` for
@@ -855,8 +918,8 @@ the plan's Gain modes (12 November 2026); its meters follow later
   signal ([bypass](#bypass): unequal counts, an output its own input does not
   feed, a load failed and no filter
   is kept, or a kept filter does not suit the host) the mix is always 1, and
-  the window report's `mix_note` field says why; the macOS window shows it
-  under Mix and dims the Mix slider (PLUG-22).
+  the window report's `mix_note` field says why; the macOS and Windows windows
+  show it under Mix and dim the Mix slider (PLUG-22).
 - **Latency** is the latency `HostProcessor` and its engine are built with
   (the CLI's `--block-size`): one of `host_latencies`, 0 or 64 to 4096 frames
   in powers of two (jrp, 25 October 2026), with 0 first and the default (jrp,
@@ -882,13 +945,13 @@ the plan's Gain modes (12 November 2026); its meters follow later
   position: long for a linear-phase filter), and the audio still inside the
   old processor, including a sounding tail, is dropped.
   The host is told the new latency when the new processor is handed over.
-  Not automatable. The load meter the archived
-  [editor plan](../archive/plans/2026-10-24-plugin-editor.md#settings) puts
-  beside it is for a later preview (PLUG-10).
+  Not automatable. Processing time figures beside it are shown in Details
+  (EDGE-23).
 - **Saved form:** each format's own way. The Audio Unit's parameters are
   saved by `AUBase::SaveState` in `ClassInfo` ("data"); VST3 saves them in
-  host state version 3, defaults included since PLUG-35 (VST3-4,
-  [host state](plugin-state-format.md#host-state)), or version 4 when the Gain mode is not Manual;
+  host state versions 3 to 7, defaults included since PLUG-35 (VST3-4,
+  [host state](plugin-state-format.md#host-state)), using the oldest version
+  that holds everything recorded;
   LV2 has control ports, which the host saves (LV2-7). A preset
   `convolver-preset` makes from a filter carries the filter only (one it
   converts from a host's `.vstpreset` keeps that preset's settings), and a
@@ -1125,7 +1188,7 @@ and words its notes alike.
 
 ## Output settings
 
-EDGE-20 ([design](../project/plans/2026-12-26-outputs-panel.md)). Each instance
+EDGE-20 ([design](../archive/plans/2026-12-26-outputs-panel.md)). Each instance
 holds its outputs' settings (name, trim, delay, polarity, mute), the outputs
 soloed and **Never play unfiltered sound** in `HostFilter` (`HostOutputs`,
 `outputs()`), because LV2 has no `HostInstance`. They arrive with a project or a preset;
@@ -1462,9 +1525,24 @@ filters come and go.
 - **LV2's `filter_slot`** has 0, **As saved**, as its default, because a host
   hands over every port's value whether or not anyone chose it. Any other
   value is a level: it holds as long as the port has it, after a restore too.
+- **The slot the host knows is not always the filter's letter.** `slot_number()`
+  turns one into the other, and the processor holds the host's.
+  - The [two versions](#comparing-from-the-window) that Auto-Reload keeps are one
+    slot to the host, the one the file was chosen for (`shown_slot()`,
+    `shown_number()`). Repeating it chooses neither version over the other, and
+    choosing it from elsewhere plays the version now.
+  - In a blind comparison the filter called 1 has the first of the two slots,
+    and the names say `Blind 1` and `Blind 2`, so the host's control tells no more
+    than the window. No other slot may be chosen until Reveal
+    (`host_may_choose()`), which gives the letters back.
+  - Slots that change places while the host asks for one: a choice is looked up in
+    one word that holds the places and which of them the host may choose, looks
+    again after it is made, and follows; and the load that moved them makes a
+    request of its own (`Impl::select()`, `keep()`).
 - A switch by the host keeps the meters and the count of faults.
 
-Tests: `native.bank`, `filter_slot*` in `vst3.adapter`, `lv2.adapter` and
+Tests: `native.bank`, `in_a_bank` in `native.blind_comparison`,
+`one_filter_slot` in `native.file_versions`, `filter_slot*` in `vst3.adapter`, `lv2.adapter` and
 `au.adapter`, and `fuzz_host_transitions`.
 
 ### Restoring and saving a pair
@@ -1513,6 +1591,16 @@ state from a project, preset or `convolver-preset` brings both, and
   of it is accepted: a file that fits alone may be refused beside a large
   partner.
 
+- **Two versions of one file are never saved** (jrp, 26 December 2026).
+  `snapshot()` writes the version that plays, alone, in the slot both stand
+  for, with what Match levels takes off it as its own offset, so an adapter
+  gives it the settings and the host's inputs. A host that restores either of
+  them while they are compared, as an undo of something else does, gets the
+  comparison back with that one playing (`restored_version()`), unless the state
+  has a level that Match levels never gave it, such as one from before the save:
+  it then plays alone, and Match levels is not turned off to fit. Each version
+  must fit in the state by itself (`size_error()`).
+
 `snapshot()` writes a bank only for a pair, or for a filter alone whose slot
 says something. The log and Copy Diagnostics say which slot plays, what it is
 compared with and what is matched (`comparison_words()`).
@@ -1524,7 +1612,8 @@ EDGE-4. What a window shows and what an action there means are shared
 draws it.
 
 - **A window sends what the user did** (`ComparisonEdit`: play, match, rename,
-  mark, remove, compare with No filter, put back), as it does for
+  mark, remove, compare with No filter, put back, and the steps of a blind
+  comparison), as it does for
   [the outputs](#output-settings), and `HostInstance::edit_comparison()` works
   the new state out from the filters held when it arrives (`edited()`). It goes
   through `Controller::edit_comparison()` in VST3 and
@@ -1547,6 +1636,27 @@ draws it.
   after a comparison ended holds a bank of one, which
   [is taken as its filter](#restoring-and-saving-a-pair); one of two filters is
   refused.
+- **Auto-Reload keeps the version before** (`HostRequest::followed`,
+  `FileLoad::follow`, `follow_property` in the Audio Unit). The accepted filter
+  becomes the partner, `HostBankHead::before` names its slot, and the new
+  version plays. Each later save or Reload replaces the version now, silently
+  when the one before plays. `keeps_versions()` holds the conditions: the same
+  path, a filter whose taps or routes have changed, one filter held, and
+  nothing in the request but the filter. Otherwise the file is reloaded as
+  before.
+  - The window follows the version now, whichever plays
+    (`HostReport::filter_watched`), so listening to Before does not hide a
+    save. A switch, Match levels or a Keep reads nothing again
+    (`HostRequest::read_as`), and leaves the reason a save was refused in place.
+    Another file refused after it gives its own reason instead.
+  - **Keep Now** and **Keep Before** are the removal of the other. The one kept
+    takes the slot both stood for. After Keep Before the file holds a version
+    that was set aside: `HostRequest::newer` keeps its time and
+    `HostRequest::stamps` its files' state, so Auto-Reload takes it as seen, and
+    Reload compares it again.
+  - The two are named by when their files were changed (`version_names()`), and
+    carry no letters. A third filter to compare with is refused while there
+    are two versions, and the menu offers no name or reference mark.
 - **An edit is a load too,** of a state with the kind
   `HostRequestKind::edited`, so it reaches the processor, the project, the log
   and the host's undo as any other does. A switch alone publishes no filter.
@@ -1575,13 +1685,54 @@ draws it.
   takes the difference into its own offset, so none gets louder.
 - **Put Back** restores the filters, Gain and Gain mode from before the last
   removal, until any other filter is accepted. It is never saved.
-- **Response** draws the filter with what matches it, in level and time
-  (`ResponseSource::matched_db`, `matched_ms`).
+- **A blind comparison** (`portable/blind_comparison.cpp`) is kept with the
+  filters held (`HostFilter::blind()`) and is in no saved state. The two slots
+  are called 1 and 2 by a draw for each round, independent of the last.
+  - **The report hides, not the window.** `host_report()` puts neutral words in
+    every field that a window shows, so the two reports differ in nothing that
+    names a filter. `filter_identity` and `filter_saved_name` stay true, because
+    the saved state needs them, and no window shows them. The report also names
+    no file to watch, so a file saved again is read after Reveal.
+  - **Response is always hidden** until Reveal (`ResponseSource::hidden`), and so
+    are the levels: `HostInstance::meters()` gives none (`HostMeters::hidden`).
+  - **Every round begins alike.** Again loads the pair whether or not the side
+    changes, so the host is told each time, and the meters, the processing time
+    and the faults start afresh (`HostFilter::count_afresh()`).
+  - `HostProcessor::pause()` fades to half a second of silence at the start of
+    each round, whether or not the side changes behind it.
+  - Every other edit is refused with "Click Reveal first.", and so is a step
+    through the folder (`step_refusal()`). Loading another filter ends the test. A file refused before or during it stops nothing
+    (`blind_stopped()`), and its reason waits for Reveal. The Convolver log keeps
+    the truth.
+  - Match timing is on during it, and Match levels if the user chose so. Reveal,
+    or a filter in place of one of the two, puts both back
+    (`HostBlind::put_back()`), and a state saved meanwhile holds them as they
+    were.
+  - Reveal keeps its words (`HostRevealed`) until the next edit or load that is
+    not a file read again; a version read again carries no "was 1". The line fits the least window's width; the whole
+    answer is its tooltip and what a screen reader is told.
+- **Response** draws both filters, each with what matches it, in level and
+  time (`ResponseSource::playing`, `other`), and says how they differ
+  (`portable/response_comparison.*`).
+  - `ResponseAnalysis` analyses the one that plays first and the other only once
+    that is ready, and keeps both results, so a switch analyses nothing. The
+    Audio Unit's window reads the second with `other_response_property`, and
+    `read_answer()` swaps the two it holds.
+  - The words and the sign of the difference never depend on which filter plays
+    (`ResponseSource::about_playing`). Whether curves are solid and the
+    difference strip has its place depends on the comparison alone, so nothing
+    moves when the second analysis arrives.
+  - With the strip, the plot keeps at least `least_difference_plot`, 160
+    points.
 
 Tests: `native.comparison_edit` (each edit through `HostInstance`, by the
-sound it leaves), `native.comparison_view` (the words, the menu and when the
-note goes), `native.response_view` (the plot), and `comparison()` in the macOS
-and Windows windows' tests. On Linux the `compared` cases of `vst3.editor`
+sound it leaves), `native.file_versions` (a file saved again: keeping, undo,
+saving and the refusals), `native.blind_comparison` (that nothing reported
+tells the two apart, the draws, the silence and what ends a test), `native.comparison_view` (the words, the menu and when
+the note goes), `native.response_view` (the plot) and `native.response_worker`
+(the order of the analyses and what the Audio Unit's window reads), and
+`comparison()`, `file_versions()` and `blind_comparison()` in the macOS and Windows windows' tests and
+the Audio Unit's and VST3's own. On Linux the `compared` cases of `vst3.editor`
 check what the plug-in tells its window programs of the two filters and does
 with their answers, and `window.face.*` works the rows and the menu in each
 program.
@@ -1747,6 +1898,12 @@ How each adapter meets the contract where its format differs:
   marked silent only once the tail has decayed. Rejections are returned to the
   host as errors, shown by the Status parameter and written to the Convolver
   log and the unified log.
+- **Accessibility names on macOS (PLUG-138, PLUG-139).** AppKit's
+  accessibility tree holds a control's cell. A program outside, such as
+  VoiceOver, is given the view's label too, but the tree the window's own process
+  reads is not, and a view left out of the tree leaves its cell in it. So
+  `name_control()` and `leave_out_picture()` in
+  `plugins/editor/mac/view_layout.h` tell both.
 - **VST3 window on macOS (VST3-11).** Reached as the SDK documents an
   editor without VSTGUI: `Controller::createView(ViewType::kEditor)` returns
   the SDK's `EditorView` for `kPlatformTypeNSView` only, sized to the
@@ -1775,7 +1932,13 @@ How each adapter meets the contract where its format differs:
   down to what it keeps (what still plays, why, the Fix, at least three
   lines; a reason too long to leave the shortest workspace keeps only
   the three lines, so content never forces the window), then the plot down to its least, then the workspace scrolls as
-  one, with no scroll view inside it and its scroller in sight (PLUG-109);
+  one; a plot that the workspace's edge or its fade would then cut gives up
+  more height, down to `shortest_plot_height()`, or starts under the edge with
+  `words::plot_below` over it (`FrameNeeds::plot_whole`, PLUG-134, PLUG-136),
+  low enough to stand whole between the fades at both edges once scrolled to
+  (they are lower where there is no room for both, `FrameLayout::fade`),
+  and its level labels are thinned where they would touch (`level_labels()`);
+  there is no scroll view inside the workspace, and its scroller is in sight (PLUG-109);
   the height is shared out so when the size, the problem or the workspace
   shown changes, or Response gets its first filter or first draws an
   analysis, and any other change
@@ -1783,21 +1946,26 @@ How each adapter meets the contract where its format differs:
   (`FrameNeeds::held`; `frame_change()` names the kind of change,
   PLUG-117), so a disclosure never moves, except that another
   View or Input, chosen above the plot, or the words under the plot coming
-  or going (PLUG-119), lets the plot fill its room again;
+  or going (PLUG-119), lets the plot fill its room again, as does Show
+  Difference where the plot has too little height for it or stands under the
+  workspace's edge (PLUG-134);
   the cursor's readout keeps its line under the plot while it is hidden, so
   neither Show Cursor nor the focus on the plot moves anything;
   below the least height the body under the top line scrolls, and
   narrower than the least width it scrolls sideways, a control the keyboard
   moves the focus to scrolling into view (AppKit does not do it, so the view
   follows its window's `firstResponder`; a click scrolls nothing), the top line keeping
-  Bypass in the window (the name gives way first, then the status, then
-  Choose Filter: never widening the window the host set). Each workspace keeps its scroll position and the
+  Bypass in the window (the name gives way first, then Previous and Next, then the
+  status, then Choose Filter: never widening the window the host set). Each workspace keeps its scroll position and the
   control it had focused. EDGE-2: the user can resize it where the host
   allows (`canResize` is true): `checkSizeConstraint` keeps a size to 560
   points wide or more (no widest, jrp's rule of 21 December 2026; the plot,
   tables and file names take the width while prose and the settings' rows
   keep to `reading_width()`) and at least the least height, which comes from the
   controls' measured sizes, never from what they show (`least_height()`);
+  REAPER 7.86 on Windows gives the view that least size when its FX window is
+  dragged smaller, and scrolls the view in it, so the window's own scrolling
+  below the least size never runs there (PLUG-133);
   a size `onSize` gives after that check is the user's, which the view
   remembers for the next window (`ResponsePreferences` in
   `portable/response_view.hpp`); any other size is the host's, taken but
@@ -1951,7 +2119,13 @@ How each adapter meets the contract where its format differs:
   pull-down button's own role, on Windows an element of its own
   (`ScreenReaders::menu_button()`), which also says whether the menu is
   open and lets a screen reader open and close it, since a push button's
-  says neither. Copy Data's answer is announced on both.
+  says neither. Copy Data's answer is announced on both. On Windows a
+  closed menu gives the focus back without an event from an element of our
+  own, so `ScreenReaders::menu_closed()` raises one after every menu
+  (VST3-53). Narrator still drops Copy Data's answer, and can drop a refusal
+  of a file chosen from the menu, in the second or so after a menu closes, as
+  it did in a program without Convolver's code: recorded as its limitation,
+  without a delay to work round it (jrp, [measured](../archive/reviews/2026-12-28-reaper-size-and-narrator-after-menus.md)).
 - **Audio Unit window in a host** (the evidence is in TODO AU-6); the VST3
   window (VST3-11) follows these too:
   - The host may run the plug-in in a process of its own (GarageBand:

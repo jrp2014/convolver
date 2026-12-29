@@ -37,6 +37,9 @@ DECISIONS = SPDX_MD + (
     '# Decisions\n\n## Direction\n\n- **1 November 2026.** Old direction.\n  Continued.\n\n'
     '## Releases\n\n- **1 November 2026.** Old release.\n\n## Documentation\n\n- **2 November 2026.** Old docs.\n'
 )
+LOOK = SPDX_MD + (
+    '# What to look at in a host\n\nFor the tester.\n\n## To look at\n\nEach entry ends with a question.\n'
+)
 
 
 def fragment(title, body):
@@ -52,6 +55,7 @@ class FoldChanges(unittest.TestCase):
             ('CHANGELOG.md', CHANGELOG),
             ('TODO.md', TODO),
             ('docs/project/decisions.md', DECISIONS),
+            ('docs/project/host-look.md', LOOK),
             ('changes/README.md', SPDX_MD + '# Change fragments\n'),
         ):
             path = template / name
@@ -281,6 +285,38 @@ class FoldChanges(unittest.TestCase):
                 'is a TODO line under "Changed"',
             ),
             'changes/PLUG-10.md': (SPDX_MD + '## Changed\n\n- Entry.\n', 'start with a "# " title'),
+            'changes/PLUG-15.md': (
+                fragment('PLUG-15', '## Host look\n\n- In REAPER, open the window. Is it there?\n'),
+                'must start with its TODO ID and a colon',
+            ),
+            'changes/PLUG-16.md': (
+                fragment('PLUG-16', '## Host look\n\n- PLUG-16: In REAPER, open the window and look.\n'),
+                'must end with the question',
+            ),
+            'changes/PLUG-17.md': (
+                fragment('PLUG-17', '## Host look\n\n- PLUG-17: Open [the window](../docs/use/plugins.md). There?\n'),
+                'use plain text',
+            ),
+            'changes/PLUG-18.md': (
+                fragment('PLUG-18', '## Host look\n\n- PLUG-18: Choose `filter.cfg`. Does it load?\n'),
+                'use plain text',
+            ),
+            'changes/PLUG-20.md': (
+                fragment('PLUG-20', '## Host look\n\n- PLUG-20: Press **Space**. Does the other filter play?\n'),
+                'use plain text',
+            ),
+            'changes/PLUG-21.md': (
+                fragment('PLUG-21', '## Host look\n\n- PLUG-21: Press *Space*. Does the other filter play?\n'),
+                'use plain text',
+            ),
+            'changes/PLUG-22.md': (
+                fragment('PLUG-22', '## Host look\n\n- PLUG-22: Press <b>Space</b>. Does the other filter play?\n'),
+                'use plain text',
+            ),
+            'changes/PLUG-19.md': (
+                fragment('PLUG-19', '## Host look\n\n- PLUG-19: ' + 'Look again. ' * 60 + 'Is it so?\n'),
+                'characters long',
+            ),
             'changes/PLUG-11.md': (
                 fragment('PLUG-11', '## Decisions: Licences\n\n- **1 November 2026.** Entry.\n'),
                 'names no "## Licences" section',
@@ -360,12 +396,151 @@ class FoldChanges(unittest.TestCase):
         self.assertTrue((clone / 'changes/PLUG-4.md').exists())
         self.assertEqual(self.read('CHANGELOG.md'), CHANGELOG)
 
+    def test_host_look_entries_gather_in_merge_order_as_they_were_written(self):
+        first = '- PLUG-3: In REAPER, drop a filter for another rate on the window.\n  Does the echo play on?\n'
+        second = '- CI-2, PLUG-4: Reopen the project. Is the window the size you left it?\n'
+        self.write(
+            'changes/PLUG-3.md', fragment('PLUG-3', '## Changed\n\n- A change (PLUG-3).\n\n## Host look\n\n' + first)
+        )
+        self.commit('PLUG-3', '2026-11-20T00:00:00Z')
+        self.write('changes/CI-2.md', fragment('CI-2', '## Host look\n\n' + second))
+        self.commit('CI-2', '2026-11-21T00:00:00Z')
+        self.assertIn('2 change fragment(s) are well formed', self.run_fold('--check').stdout)
+        result = self.run_fold()
+        self.assertEqual(self.read('docs/project/host-look.md'), LOOK + '\n' + first + second)
+        self.assertIn('docs/project/host-look.md', result.stdout)
+        self.assertNotIn('more than the 10', result.stdout)
+        self.assertNotIn('Host look', self.read('CHANGELOG.md'))
+        # A second fold adds below what is there.
+        third = '- PLUG-5: Press Space in the window. Does the other filter play?\n'
+        self.write('changes/PLUG-5.md', fragment('PLUG-5', '## Host look\n\n' + third))
+        self.run_fold()
+        self.assertEqual(self.read('docs/project/host-look.md'), LOOK + '\n' + first + second + third)
+
+    def test_a_fold_without_host_look_leaves_the_page_alone_even_when_it_is_missing(self):
+        (self.root / 'docs/project/host-look.md').unlink()
+        self.write('changes/PLUG-3.md', fragment('PLUG-3', '## Changed\n\n- A change (PLUG-3).\n'))
+        self.run_fold()
+        self.assertFalse((self.root / 'docs/project/host-look.md').exists())
+
+    def test_host_look_needs_its_page_and_section(self):
+        self.write('changes/PLUG-3.md', fragment('PLUG-3', '## Host look\n\n- PLUG-3: Open the window. Is it there?\n'))
+        self.write('docs/project/host-look.md', SPDX_MD + '# What to look at in a host\n\n## Something else\n')
+        for mode in (('--check',), ()):
+            self.assertIn('no "## To look at" section', self.run_fold(*mode, ok=False).stderr)
+        # The smoke test reads that section, so the page needs it with no fragment about too.
+        (self.root / 'changes/PLUG-3.md').rename(self.root / 'kept.md')
+        self.assertIn('no "## To look at" section', self.run_fold('--check', ok=False).stderr)
+        (self.root / 'kept.md').rename(self.root / 'changes/PLUG-3.md')
+        (self.root / 'docs/project/host-look.md').unlink()
+        self.assertIn('docs/project/host-look.md: missing', self.run_fold('--check', ok=False).stderr)
+        self.assertTrue((self.root / 'changes/PLUG-3.md').exists())
+
+    def test_a_list_longer_than_a_release_asks_is_left_to_shorten_by_hand(self):
+        entries = ''.join(f'- PLUG-{number}: Open view {number}. Is it drawn?\n' for number in range(20, 31))
+        self.write('changes/PLUG-3.md', fragment('PLUG-3', '## Host look\n\n' + entries))
+        result = self.run_fold()
+        self.assertIn('now has 11 entries; the release-notes pull request brings it to 10 at most', result.stdout)
+        # Ten are a release's list as it is, and the fold moves entries as they were written.
+        self.assertEqual(self.read('docs/project/host-look.md'), LOOK + '\n' + entries)
+        self.setUp()
+        self.write('changes/PLUG-3.md', fragment('PLUG-3', '## Host look\n\n' + entries[: entries.rindex('- PLUG-30')]))
+        result = self.run_fold()
+        self.assertNotIn('release-notes pull request', result.stdout)
+        self.assertIn('and docs/project/host-look.md', result.stdout)
+
+    def test_an_entry_may_be_as_long_as_the_form_says_and_no_longer(self):
+        start = 'PLUG-3: '
+        for length, ok in ((600, True), (601, False)):
+            with self.subTest(length=length):
+                text = start + 'x' * (length - len(start) - 1) + '?'
+                self.write('changes/PLUG-3.md', fragment('PLUG-3', f'## Host look\n\n- {text}\n'))
+                result = self.run_fold('--check', ok=ok)
+                self.assertEqual('601 characters long' in result.stderr, not ok)
+
+    def test_the_page_is_checked_where_it_stands_as_the_smoke_test_reads_it(self):
+        # The release-notes pull request edits the list by hand: what the
+        # tester is then asked is checked too, with no fragment about.
+        good = (
+            '- PLUG-3: Close the window and open it again.\n'
+            '    Is it the size you left it?\n'
+            'Prose after the list is no part of an entry.\n'
+        )
+        self.write('docs/project/host-look.md', LOOK + '\n' + good)
+        self.assertIn('0 change fragment(s) are well formed', self.run_fold('--check').stdout)
+        for bad, message in (
+            ('- PLUG-3: Close the window and open it again.\n\n  Is it the size you left it?\n', 'must end with'),
+            ('- Close the window and open it again. Is it the size you left it?\n', 'must start with its TODO ID'),
+        ):
+            with self.subTest(bad=bad):
+                self.write('docs/project/host-look.md', LOOK + '\n' + bad)
+                result = self.run_fold('--check', ok=False)
+                self.assertIn('docs/project/host-look.md: "', result.stderr)
+                self.assertIn(message, result.stderr)
+
+    def test_the_smoke_test_reads_the_page_as_this_check_does(self):
+        # Two programs read the page: this check, which says an entry can be
+        # asked, and scripts/mac_smoke.sh, which asks it. Lines indented more
+        # deeply, a blank line and prose after the list must mean the same to both.
+        page = (
+            '# What to look at\n\n## To look at\n\nProse before.\n\n'
+            '- PLUG-140: Close the window and open it again.\n'
+            '    Is it the size you left it?\n'
+            '- PLUG-141: Press Space.\n  Does the other filter play,\n   at once?\n'
+            'Prose straight after an entry ends it.\n'
+            '  So this indented line is no part of it.\n'
+            '- PLUG-142: Open the menu.\n\n  A line after a blank one is no part of it.\n'
+            '- PLUG-145: Open the other menu.\n One space is not a continuation.\n'
+            '- PLUG-143: The last one. Is it asked?\n\n## Elsewhere\n\n- PLUG-144: Not this?\n'
+        )
+        self.write('page.md', page)
+        smoke = SCRIPT.parent / 'mac_smoke.sh'
+        read = subprocess.run(
+            ['bash', '-c', 'source "$1"; look_entries "$2"', 'bash', str(smoke), str(self.root / 'page.md')],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.splitlines()
+        self.assertEqual(
+            read,
+            [
+                'PLUG-140: Close the window and open it again. Is it the size you left it?',
+                'PLUG-141: Press Space. Does the other filter play, at once?',
+                'PLUG-142: Open the menu.',
+                'PLUG-145: Open the other menu.',
+                'PLUG-143: The last one. Is it asked?',
+            ],
+        )
+        checked = fold_changes.page_look_entries(page.splitlines())
+        self.assertEqual([entry[2:] for entry in checked], read)
+
+    def test_a_fold_without_host_look_does_not_name_the_page(self):
+        self.write('changes/PLUG-3.md', fragment('PLUG-3', '## Changed\n\n- A change (PLUG-3).\n'))
+        result = self.run_fold()
+        self.assertIn('into CHANGELOG.md, TODO.md and docs/project/decisions.md;', result.stdout)
+
     def test_missing_group_is_created_in_order(self):
         self.write('changes/PLUG-3.md', fragment('PLUG-3', '## Added\n\n- New feature (PLUG-3).\n'))
         self.run_fold()
         self.assertIn(
             '## [Unreleased]\n\n### Added\n\n- New feature (PLUG-3).\n\n### Changed\n', self.read('CHANGELOG.md')
         )
+
+    def test_fenced_heading_does_not_end_section_and_absent_done_id_still_flags_mentions(self):
+        self.write(
+            'TODO.md',
+            SPDX_MD + '# TODO\n\n## Order\n\n- Follows PLUG-9.\n\n## Open\n\n'
+            '- [ ] **PLUG-3 — Open.** Example:\n  ```md\n  ## Done\n  ```\n\n'
+            '## Done\n\n- [x] **PLUG-1 — First.** 1 November 2026.\n',
+        )
+        self.commit('TODO with fence', '2026-11-19T00:00:00Z')
+        self.write('changes/PLUG-9.md', fragment('PLUG-9', '## Done\n\n- [x] **PLUG-9 — Already gone.** 20 Nov.\n'))
+        self.commit('PLUG-9', '2026-11-20T00:00:00Z')
+        result = self.run_fold()
+        self.assertIn('still names PLUG-9', result.stdout)
+        todo = self.read('TODO.md')
+        self.assertIn('## Done\n\n- [x] **PLUG-9 — Already gone.**', todo)
+        self.assertIn('  ```md\n  ## Done\n  ```', todo)
 
 
 if __name__ == '__main__':

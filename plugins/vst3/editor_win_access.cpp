@@ -400,6 +400,13 @@ void ScreenReaders::menu_open(HWND control, bool open) {
         own->open(open);
 }
 
+void ScreenReaders::menu_closed() {
+    if (!window_)
+        return; // The window closed under the menu.
+    if (auto* own = element(GetFocus()))
+        UiaRaiseAutomationEvent(own, UIA_AutomationFocusChangedEventId);
+}
+
 void ScreenReaders::name(HWND control, const std::wstring& words) {
     if (!control)
         return;

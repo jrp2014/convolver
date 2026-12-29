@@ -219,6 +219,25 @@ inline std::string joined(const std::vector<std::string>& parts, std::string_vie
     }
     return text;
 }
+// `parts` joined as "A, B and C" (or with another conjunction such as "or").
+inline std::string join_words(const std::vector<std::string>& parts,
+                              std::string_view conjunction = "and") {
+    std::string text;
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        if (i) {
+            // Appended piece by piece: GCC 12 warns wrongly on " " + a temporary (CI-118).
+            if (i + 1 == parts.size()) {
+                text += ' ';
+                text += conjunction;
+                text += ' ';
+            } else {
+                text += ", ";
+            }
+        }
+        text += parts[i];
+    }
+    return text;
+}
 // Adds `sentence`, if any, to a part, after a space when the part holds one.
 inline void append(std::string& part, std::string_view sentence) {
     if (sentence.empty())
