@@ -1469,7 +1469,9 @@ are given no input until one is asked for.
   wait is a number of frames that the filter, the Latency and the input heard
   so far decide, never the callback size or the machine. A bank loaded while
   music plays has kept no input from before it: a filter asked for then waits
-  until everything it missed has left its tail.
+  until everything it missed has left its tail. A load is taken at the start of
+  a callback, after any crossfade or catching up, so the waits just after one
+  can depend on the callback size.
 - **The input kept goes** when fewer than three filters that can play are left.
 - **The one that played becomes the partner,** so going back is immediate.
   A request during a wait replaces the one waiting, and the wait starts

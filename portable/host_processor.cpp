@@ -498,7 +498,8 @@ struct HostProcessor::Impl {
     std::atomic<std::uint64_t> dropped{0}, retirements{0};
     // Whether nothing more will be retired and what was retired has been
     // freed. `dropped` before `published`, which publish() counts first, so
-    // a publication in progress only makes it later.
+    // a publication in progress only makes it later. A history just being
+    // handed back may be missed: the next publication frees it.
     bool settled() const noexcept {
         const auto lost = dropped.load(std::memory_order_acquire);
         const auto made = published.load(std::memory_order_acquire);
@@ -1356,8 +1357,12 @@ struct HostProcessor::Impl {
     // Control side: what take() has `p` wait when it is to play: its whole
     // tail unless it replaces the filter that plays.
     std::size_t wait_beside(const Prepared& p) const noexcept {
-        return p.replaces || p.place == playing_place.load(std::memory_order_relaxed) ? p.wait
-                                                                                      : p.tail;
+        return replaces(p, playing_place.load(std::memory_order_relaxed)) ? p.wait : p.tail;
+    }
+    // Whether `p` replaces the filter of the place `plays`. A request that
+    // comes with it may be for another place: it is then only added.
+    static bool replaces(const Prepared& p, std::size_t plays) noexcept {
+        return p.replaces || p.place == plays || (p.chooses && place_of(p.chooses) == p.place);
     }
     // Control side: what is published for the filter to be heard, or null.
     const Prepared* heard_from(const Prepared* p) const noexcept {
@@ -1409,8 +1414,7 @@ struct HostProcessor::Impl {
         const auto* const plays = heard_from(chain);
         const bool heard_new = plays && (given_to >> plays->place & 1);
         if (heard_new)
-            published_wait.store(first->chooses ? plays->wait : wait_beside(*plays),
-                                 std::memory_order_relaxed);
+            published_wait.store(wait_beside(*plays), std::memory_order_relaxed);
         if (heard_new || !kept)
             published_plays.store(heard_new, std::memory_order_relaxed);
         if (first->settings || first->unknown_settings)
@@ -1589,8 +1593,8 @@ struct HostProcessor::Impl {
     // EDGE-4, audio thread: an idle filter runs from here on. Rather than wait
     // for its whole tail, it hears the last of the input, as far as it was
     // kept, faster than it goes on (catch_up_of()): a number of frames that
-    // depends on the stream alone, never on the callback or the machine. From
-    // the end of that wait it plays as if it had always run.
+    // depends on the stream and on when a filter was loaded, never on how fast
+    // the machine is. From the end of that wait it plays as if it had always run.
     void start(Prepared& p) noexcept {
         p.engine->reset(); // In a time that does not depend on its length.
         p.runs = true;
@@ -1836,10 +1840,10 @@ struct HostProcessor::Impl {
             // Latency alone while nothing plays that could go on. Only what
             // replaces the filter that plays, or a restored pair, may be
             // heard before its whole tail; a comparison waits for all of it.
-            const bool replaces = p->place == heard_place || p->chooses || p->replaces;
-            p->left = !started ? 0
-                               : wait_for(p == target && replaces ? p->wait : p->tail,
-                                          p == target ? saved_wait() : silent_input);
+            p->left = !started
+                          ? 0
+                          : wait_for(p == target && replaces(*p, heard_place) ? p->wait : p->tail,
+                                     p == target ? saved_wait() : silent_input);
             p->runs = p->engine.has_value();
             if (p == target)
                 arrives = p;

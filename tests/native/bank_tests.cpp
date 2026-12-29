@@ -170,6 +170,28 @@ void longest_tail() {
     close(output, joined(before, after, 3000 + 200), "the longest tail");
 }
 
+// A filter added beside what plays and chosen at once hears its whole tail, as it
+// does when it is chosen later.
+void added_and_chosen() {
+    const std::vector<float> ones(256, 1.f);
+    const auto late = decay(5 * longest / 3, 6);
+    std::array<std::size_t, 2> waits{};
+    for (const bool later : {false, true}) {
+        HostProcessor host(filter_playback(mono({.1f})), 64);
+        play(host, ones, 64);
+        auto next = bank_of({mono({.1f}), late});
+        next.held = 0;
+        host.play(next);
+        if (later)
+            play(host, ones, 64);
+        require(host.select(1), "the filter added was refused");
+        play(host, ones, 64);
+        waits[later] = host.waiting_frames().value_or(0) + (later ? ones.size() : 0);
+    }
+    require(waits[0] > longest && waits[0] == waits[1],
+            "the wait: " + std::to_string(waits[0]) + " and " + std::to_string(waits[1]));
+}
+
 // A bank loaded while music plays has kept only what came since: a filter chosen
 // then waits until all it did not hear has left its tail.
 void loaded_in_the_music() {
@@ -1041,6 +1063,7 @@ int main(int argc, char** argv) {
         {"longest_tail", longest_tail},
         {"rapid_requests", rapid_requests},
         {"loaded_in_the_music", loaded_in_the_music},
+        {"added_and_chosen", added_and_chosen},
         {"longer_than_kept", longer_than_kept},
         {"bank_shrinks", bank_shrinks},
         {"restored_while_stopped", restored_while_stopped},
