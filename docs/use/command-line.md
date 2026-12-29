@@ -544,8 +544,8 @@ any `--fft-plan` other than `estimate`, and say why.
 `--help` (or `-h`) and `--version` print and exit with status 0. The other
 two tools in a package have options of their own:
 [`convolver-preset`](presets.md#make-a-preset) takes `--sample-rate`,
-`--input-channels` and `--output-channels` to choose a list entry, and
-`--name`; [`convolver-equalizer-apo`](equalizer-apo.md#make-the-export)
+`--input-channels` and `--output-channels` to choose a list entry,
+`--whole-list` to keep them all, and `--name`; [`convolver-equalizer-apo`](equalizer-apo.md#make-the-export)
 takes none.
 
 ## Exit status

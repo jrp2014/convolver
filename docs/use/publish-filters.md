@@ -131,22 +131,29 @@ Most users choose the list itself, and need no preset. A user whose
 plug-in shows no window loads a preset instead
 ([plug-in presets](presets.md)): the LV2 plug-in has none, some LV2 hosts
 have no file chooser either, and on Linux the window needs Qt 6 or GTK 4
-on the computer. A preset holds one entry, so make one for each rate:
+on the computer. For every format but LV2, one preset can hold the whole
+list:
+
+```sh
+convolver-preset --whole-list --name "Example Hall" hall.txt hall.vstpreset hall.aupreset
+```
+
+An LV2 preset holds one entry, so make one for each rate:
 
 ```sh
 mkdir presets
-for rate in 44100 48000 96000; do convolver-preset --sample-rate "$rate" --input-channels 2 --name "Example Hall $rate" hall.txt "presets/hall-$rate.vstpreset" "presets/hall-$rate.aupreset" "presets/hall-$rate.preset.lv2"; done
+for rate in 44100 48000 96000; do convolver-preset --sample-rate "$rate" --input-channels 2 --name "Example Hall $rate" hall.txt "presets/hall-$rate.preset.lv2"; done
 ```
 
 In PowerShell:
 
 ```powershell
 mkdir presets
-foreach ($rate in 44100, 48000, 96000) { convolver-preset.exe --sample-rate $rate --input-channels 2 --name "Example Hall $rate" hall.txt "presets/hall-$rate.vstpreset" "presets/hall-$rate.aupreset" "presets/hall-$rate.preset.lv2" }
+foreach ($rate in 44100, 48000, 96000) { convolver-preset.exe --sample-rate $rate --input-channels 2 --name "Example Hall $rate" hall.txt "presets/hall-$rate.preset.lv2" }
 ```
 
 Each line of output names a preset it wrote. Every output must be a new
-path: delete `presets/` first to make them again.
+path: delete the presets first to make them again.
 
 ## Add a check for your users
 

@@ -56,8 +56,8 @@ def run(*args, ok=True, status=None):
 
 def decode_state(data):
     """Host state as convolver-preset writes it (portable/state.cpp), as a
-    dictionary: version 1, or version 5 with the preset's own name (PLUG-53)
-    after the flags."""
+    dictionary: version 1, version 5 with the preset's own name (PLUG-53)
+    after the flags, or version 6 with a list in the filter's place (EDGE-1)."""
     words = struct.unpack(f'<{len(data) // 4}I', data)
     position = 0
 
@@ -71,18 +71,19 @@ def decode_state(data):
 
     assert word() == int.from_bytes(REGISTRY['host_state']['magic'].encode(), 'little')
     version = word()
-    assert version in (1, 5), f'version 1 or 5, not {version}'
+    assert version in (1, 5, 6), f'version 1, 5 or 6, not {version}'
     flags = word()
     assert not flags & 8, 'convolver-preset writes no settings'
     state = {'bypass': bool(flags & 2), 'configuration': None, 'preset_name': ''}
-    if version == 5:
+
+    def text():
         size = word()
         padded = (size + 3) // 4
         raw = struct.pack(f'<{padded}I', *(word() for _ in range(padded)))
         assert raw[size:] == b'\0' * (len(raw) - size), 'zero padding'
-        state['preset_name'] = raw[:size].decode('utf-8')
-        assert state['preset_name'], 'version 5 holds a name'
-    if flags & 1:
+        return raw[:size].decode('utf-8')
+
+    def configuration():
         c = {'rate': word(), 'inputs': word(), 'outputs': word(), 'mask': word()}
         c['input_delays'] = [word() for _ in range(word())]
         c['output_delays'] = [word() for _ in range(word())]
@@ -91,7 +92,16 @@ def decode_state(data):
             impulse = [sample() for _ in range(word())]
             routes = [[(word(), sample()) for _ in range(word())] for _ in range(2)]
             c['paths'].append({'impulse': impulse, 'inputs': routes[0], 'outputs': routes[1]})
-        state['configuration'] = c
+        return c
+
+    if version >= 5:
+        state['preset_name'] = text()
+        assert state['preset_name'], 'versions 5 and 6 hold a name'
+    assert bool(flags & 16) == (version == 6), 'a list in version 6 alone'
+    if flags & 1:
+        state['configuration'] = configuration()
+    if flags & 16:
+        state['list'] = [(word(), word(), text(), configuration()) for _ in range(word())]
     assert position == len(words), 'no trailing words'
     return state
 
@@ -475,6 +485,7 @@ def main():
         run(root / 'three.cfg', root / 'three.vstpreset', root / 'three.aupreset')
         default_name_tests(root)
         bank_tests(root)
+        whole_list_tests(root)
         print('Refusals: LV2 layouts, existing paths, unknown formats, names, other plug-ins')
 
 
@@ -539,6 +550,51 @@ def bank_tests(root):
     assert sorted(p.name for p in work.iterdir()) == before, 'refusals wrote nothing'
     shutil.rmtree(work)
     print('Two filters in one preset: the same state in every format, converted, and refusals')
+
+
+def whole_list_tests(root):
+    """PLUG-135: --whole-list keeps every entry, so the preset follows the host."""
+    formats = CROSSOVER.parent / 'formats/formats.txt'
+    names = [root / n for n in ('Formats.vstpreset', 'Formats.aupreset')]
+    run('--whole-list', formats, *names)
+    state = read_vstpreset(names[0])
+    assert vstpreset_filter_name(names[0]) == 'formats.txt'
+    assert read_aupreset(names[1], 'Formats', 'formats.txt') == state
+    whole = decode_state(state)
+    assert whole['configuration'] is None and whole['preset_name'] == 'Formats'
+    kept = [(at, kind, label, c['rate'], c['inputs'], c['outputs']) for at, kind, label, c in whole['list']]
+    assert kept == [
+        (1, 0, 'stereo-96000.cfg', 96000, 2, 2),
+        (2, 0, 'stereo/filter.cfg', 48000, 2, 2),
+        (3, 0, 'crossover/filter.cfg', 48000, 2, 6),
+    ], kept
+    # Each entry is the filter its own preset holds; without the option the
+    # preset holds the first.
+    for i, options in enumerate(((), ('--sample-rate', 48000), ('--output-channels', 6))):
+        one = root / f'entry{i}.vstpreset'
+        run(*options, formats, one)
+        assert decode_state(read_vstpreset(one))['configuration'] == whole['list'][i][3], options
+        one.unlink()
+    # A filter that is no list is the same with it as without.
+    for options in ((), ('--whole-list',)):
+        run(*options, '--name', 'Same', CROSSOVER / 'filter.cfg', root / f'same{len(options)}.vstpreset')
+    assert (root / 'same0.vstpreset').read_bytes() == (root / 'same1.vstpreset').read_bytes()
+    before = sorted(p.name for p in root.iterdir())
+    for args, status, text in (
+        (
+            ('--whole-list', '--sample-rate', 48000, formats, root / 'n.vstpreset'),
+            2,
+            '--whole-list cannot be used with',
+        ),
+        (('--whole-list', formats, root / 'n.vstpreset', root / 'whole.preset.lv2'), 1, 'cannot become an LV2 preset'),
+        (('--whole-list', root / 'none.txt', root / 'n.vstpreset'), 1, 'none.txt'),
+    ):
+        message = run(*args, ok=False, status=status).stderr
+        assert text in message, (args, text, message)
+    assert sorted(p.name for p in root.iterdir()) == before, 'refusals wrote nothing'
+    for name in ('same0.vstpreset', 'same1.vstpreset', *names):
+        (root / name).unlink()
+    print('A list kept whole: every entry, in both formats, and refusals')
 
 
 def default_name_tests(root):
