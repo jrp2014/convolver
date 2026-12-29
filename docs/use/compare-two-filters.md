@@ -223,7 +223,9 @@ save.
   filters.
 - The project saves both filters, the one that plays, their names, the mark and
   the two boxes. Convolver 1.5.0 and earlier cannot open such a project's
-  filters. The two together must fit in the
+  filters. Nor can they open one saved after you removed A and kept B, even if
+  you have chosen another file since: update Convolver on every computer that
+  opens it. The two together must fit in the
   [64 MiB a project can hold](plugin-filters.md#when-a-filter-does-not-fit).
 - To make such a pair without a window, use
   [`convolver-preset --bank`](presets.md#two-filters-in-one-preset).

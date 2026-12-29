@@ -23,3 +23,8 @@ Each entry starts with its TODO ID and ends with the question the tester
 answers ok, fail or skip. It is plain text, as a terminal shows it. Until a
 change says otherwise, the smoke test's part N holds the steps for what
 merged before this page existed.
+
+- PLUG-136: In REAPER, with the echo playing, drop a filter for another
+  sample rate on Convolver's window, then make the window lower until it
+  says to scroll down for the plot. Can you scroll to the whole plot, with
+  its title and all its labels clear of the fades at the edges?
