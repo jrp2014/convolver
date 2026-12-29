@@ -779,13 +779,18 @@ To rehearse a branch that changes the smoke test or its scripts, start
 
 | rehearse_smoke | What runs |
 | --- | --- |
-| `window` | The installers of parts B, C and H, with their version, architecture and signature checks and `auval` under Rosetta; the window by script (part W) with its findings and pictures; the look list fetched; every question asked and skipped; the restoration and the end of the session |
-| `reaper` (also each night) | The same with REAPER installed on the runner, so also part D's renders and what a script answers in REAPER in parts B, E and H. Started by hand, it also plays [the Linux and Windows packages in REAPER](#the-linux-and-windows-packages-in-reaper) |
+| `window` (also each night) | The installers of parts B, C and H, with their version, architecture and signature checks and `auval` under Rosetta; the window by script (part W) with its findings and pictures; the look list fetched; every question asked and skipped; the restoration and the end of the session |
+| `reaper` (by hand only) | The same with REAPER installed on the runner, so also part D's renders and what a script answers in REAPER in parts B, E and H; and [the Linux and Windows packages in REAPER](#the-linux-and-windows-packages-in-reaper) |
 
-The night installs REAPER, as jrp decided on 29 December 2026
-([decisions](../project/decisions.md#licences-and-dependencies)), so each
-night rehearses every part a script works. `window` is the quicker choice
-for a branch that touches nothing REAPER runs.
+The night's rehearsal is the one without REAPER. REAPER's evaluation
+copy is installed only in a run started by hand, on the Mac as on the
+Linux and Windows machines: jrp first chose REAPER every night for the
+Mac and then, the same day, kept the night to the window alone
+(29 December 2026,
+[decisions](../project/decisions.md#licences-and-dependencies)). So the
+night does not rehearse what a script plays in REAPER: start a rehearsal
+by hand with `reaper` for a branch that changes those parts or the
+scripts in `scripts/reaper/`.
 
 What stands in for what a runner lacks, each made in the run's own folder:
 
@@ -806,7 +811,7 @@ release until a merge moves the version on; the rehearsal gives it the
 newest published release older than the packages, which also suits a
 branch that is behind `main`. The job
 first takes away the runner's permission to control other programs, so
-each night also shows that the smoke test needs none.
+each rehearsal also shows that the smoke test needs none.
 
 The verdict is the rehearsal's own: the results must be readable by
 [`evidence.py`](../../scripts/release/evidence.py), the session must have
@@ -854,9 +859,10 @@ HOST-31). The candidates workflow runs it on that run's own Linux x86-64
 and Windows x64 packages only when the workflow is started by hand with
 **rehearse_smoke** set to `reaper`, which also runs the
 [rehearsal](#rehearsal-on-a-ci-mac) on a Mac: not at night, and not on a
-release tag. jrp chose by hand only for REAPER on these machines
-(29 December 2026), to be looked at again once the runs have shown
-themselves reliable and REAPER's licence for them is settled. It is a
+release tag. jrp chose by hand only for REAPER on these machines, and
+then for the Mac too (29 December 2026), to be looked at again once the
+runs have shown themselves reliable and REAPER's licence for them is
+settled. It is a
 check by script and not a test in a named host as
 [status](../project/status.md) counts one, which a person runs, so what
 the release notes list as not verified for Linux and Windows stays as it

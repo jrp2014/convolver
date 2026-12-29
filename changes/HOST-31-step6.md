@@ -19,6 +19,13 @@
   is kept. No person smoke-tests these packages, and this is a check by
   script, not a test in a named host. See
   [the Linux and Windows packages in REAPER](../docs/develop/host-testing.md#the-linux-and-windows-packages-in-reaper).
+- Releasing (HOST-31): the nightly rehearsal of the Mac release smoke
+  test now runs without REAPER, as jrp decided: the installers and
+  Convolver's window by script. The parts a script plays in REAPER are
+  rehearsed when the candidates workflow is started by hand with
+  `rehearse_smoke` set to `reaper`, so do that for a branch that changes
+  them. See
+  [rehearsal on a CI Mac](../docs/develop/host-testing.md#rehearsal-on-a-ci-mac).
 - Tests (HOST-31): the smoke scripts no longer report "REAPER had to be
   stopped" for a REAPER that quit when asked. REAPER answers the quit
   and is gone, and on a busy machine both could happen between the
@@ -39,6 +46,14 @@
   over not at all: "Start with manual rehearsals on Linux and Windows",
   avoiding "nightly evaluation-copy downloads and potential licensing
   concerns", and "Revisit nightly runs once reliability and licensing
-  are established." The Mac's nightly rehearsal with REAPER stays as he
-  chose it. See
+  are established." See
   [the Linux and Windows packages in REAPER](../docs/develop/host-testing.md#the-linux-and-windows-packages-in-reaper).
+- **29 December 2026.** The nightly rehearsal of the Mac release smoke
+  test no longer installs REAPER: it plays the installers and
+  Convolver's window alone, and REAPER's evaluation copy runs on the CI
+  Mac only in a rehearsal started by hand. This replaces jrp's "REAPER
+  every night" of earlier the same day: asked whether the Mac's
+  rehearsal should be by hand too, since it uses the same evaluation
+  copy, he answered "retain nightly window-only rehearsals on the Mac".
+  See
+  [rehearsal on a CI Mac](../docs/develop/host-testing.md#rehearsal-on-a-ci-mac).

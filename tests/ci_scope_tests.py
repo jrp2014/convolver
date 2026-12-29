@@ -828,6 +828,16 @@ class Workflows(unittest.TestCase):
                         condition,
                     )
                     self.assertIn("        options: ['no', window, reaper]\n        default: 'no'\n", text)
+                    # REAPER's evaluation copy only when a run started by
+                    # hand asks for it, never in the night (jrp, 29 December
+                    # 2026): the night's rehearsal is the window alone.
+                    by_hand = "inputs.rehearse_smoke == 'reaper' && !inputs.overnight"
+                    installs = re.search(r'      - name: REAPER, [^\n]*\n        if: ([^\n]*)\n', body)
+                    self.assertIsNotNone(installs)
+                    self.assertEqual(installs.group(1), by_hand)
+                    self.assertIn(f"REAPER_FLAG: ${{{{ {by_hand} && '--reaper' || '' }}}}\n", body)
+                    self.assertEqual(body.count('--reaper'), 1, 'REAPER is named to the rehearsal in one place')
+                    self.assertEqual(len(re.findall(r'brew install[^\n]*reaper', body)), 1)
                 else:
                     self.assertIn("github.event_name == 'workflow_dispatch' && inputs.overnight", condition)
                 declared = text.split('  workflow_dispatch:\n', 1)[1].split('\n\n', 1)[0]
@@ -838,7 +848,8 @@ class Workflows(unittest.TestCase):
         """HOST-31, step 6: the Linux and Windows packages' upgrade in REAPER
         runs only when a rehearsal with REAPER is started by hand, and not
         in the overnight full CI or on a release tag (jrp, 29 December
-        2026: REAPER's evaluation copy on those machines by hand only)."""
+        2026: REAPER's evaluation copy on those machines by hand only).
+        The night's own request must not ask for REAPER either."""
         text = (WORKFLOWS / 'release.yml').read_text(encoding='utf-8')
         body = jobs(text)['package-in-reaper']
         guard = re.search(r'^    if: >-\n      (.*(?:\n      .*)*)$', body, re.MULTILINE)
@@ -849,6 +860,9 @@ class Workflows(unittest.TestCase):
             "!startsWith(github.ref, 'refs/tags/') && needs.candidates.result == 'success' && !cancelled()",
         )
         self.assertIn('    needs: [scope, candidates]\n', body)
+        nightly = (ROOT / 'scripts' / 'nightly.py').read_text(encoding='utf-8')
+        self.assertIn("    'release': {'overnight': 'true'},\n", nightly)
+        self.assertNotIn('rehearse_smoke', nightly)
 
     def test_scope_jobs_carry_and_limit_drafts(self):
         """Every gated workflow's scope job can read earlier runs, marks a full

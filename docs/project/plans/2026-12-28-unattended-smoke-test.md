@@ -453,8 +453,9 @@ yet.
   `mac_smoke.sh` itself, unchanged, on a CI run's unsigned Mac packages
   with stand-ins for the tester and for signing, and judges what it
   recorded. The candidates workflow runs it every night that tests
-  `main`, with REAPER installed on the runner as jrp decided, and when
-  started by hand with `rehearse_smoke`
+  `main`, without REAPER since step 6 (jrp first chose REAPER every
+  night, then kept the night to the window alone), and when started by
+  hand with `rehearse_smoke`, where `reaper` installs REAPER
   ([rehearsal on a CI Mac](../../develop/host-testing.md#rehearsal-on-a-ci-mac)).
   A release-notes pull request names the rehearsal that passed on what
   the tag will hold.
@@ -590,5 +591,9 @@ when the script that replaces them has passed on jrp's Mac.
   rehearsals on Linux and Windows", which avoids "nightly
   evaluation-copy downloads and potential licensing concerns", and
   "Revisit nightly runs once reliability and licensing are
-  established." The Mac's nightly rehearsal with REAPER stays as he
-  chose it earlier that day.
+  established." Asked then whether the Mac's rehearsal, which uses the
+  same evaluation copy, should be by hand too, he answered "retain
+  nightly window-only rehearsals on the Mac": the night's rehearsal
+  stays and plays the window alone, and REAPER runs on the Mac, as on
+  the other machines, only in a rehearsal started by hand. This
+  replaces his "REAPER every night" of earlier that day.
