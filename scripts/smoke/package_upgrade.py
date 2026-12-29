@@ -90,6 +90,8 @@ NEEDED = {
 PART_LIMIT = 15 * 60
 # Seconds for an installer that asks nothing.
 INSTALL_LIMIT = 5 * 60
+# Seconds a program that ran out of time gets to stop what it started.
+STOP_LIMIT = 30
 # What lets this ask GitHub for the published releases on a CI machine:
 # not passed on to REAPER, the plug-in or the package's tools.
 TOKENS = ('GH_TOKEN', 'GITHUB_TOKEN')
@@ -99,17 +101,39 @@ def say(text):
     print(text, flush=True)
 
 
-def command(*words, **options):
-    """(exit status, output) of a program; 127 with the reason when it cannot be started."""
+def stop(process):
+    """Ends a program that ran out of time, and what it started. It is
+    asked first, so that reaper_part.py stops the REAPER it started as it
+    does for Control-C; Windows has no such request for a program without
+    a window, so there the program and all it started are ended at once."""
+    if os.name == 'nt':
+        subprocess.run(['taskkill', '/T', '/F', '/PID', str(process.pid)], capture_output=True, check=False)
+    else:
+        process.terminate()
     try:
-        finished = subprocess.run(
-            list(map(str, words)), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False, **options
-        )
+        return process.communicate(timeout=STOP_LIMIT)[0]
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+        return b''
+
+
+def command(*words, timeout, **options):
+    """(exit status, output) of a program: 127 with the reason when it
+    cannot be started, and 124 when it did not finish in `timeout` seconds
+    and was stopped."""
+    try:
+        process = subprocess.Popen(list(map(str, words)), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **options)
     except OSError as error:
         return 127, f'{words[0]} did not start: {error}'
+    try:
+        output, status = process.communicate(timeout=timeout)[0], process.returncode
     except subprocess.TimeoutExpired:
-        return 124, f'{words[0]} did not finish within {options.get("timeout")} s'
-    return finished.returncode, finished.stdout.decode('utf-8', errors='replace').strip()
+        output, status = stop(process), 124
+    text = output.decode('utf-8', errors='replace').strip()
+    if status == 124:
+        text = f'{text}\n{words[0]} did not finish within {timeout} s and was stopped'.strip()
+    return status, text
 
 
 class CannotStartError(Exception):
@@ -129,6 +153,10 @@ def version_in(folder, source):
     if not (folder / BUNDLE).is_dir():
         raise CannotStartError(f'{source} has no {BUNDLE}')
     return found.group(1), ' '.join(lines[1:]).strip()
+
+
+def number(version):
+    return tuple(map(int, version.split('.')))
 
 
 def one_file(folder, pattern):
@@ -385,6 +413,12 @@ def main(argv=None):
         old_version, old = system.previous(given, asked, work)
         if given and args.previous and old_version != args.previous:
             raise CannotStartError(f'{given.name} is Convolver {old_version}, not the {args.previous} asked for')
+        if number(old_version) >= number(version):
+            # The version each part reads could then not tell the package from what it replaced.
+            raise CannotStartError(
+                f'the release to upgrade from is Convolver {old_version}, which is not older than '
+                f'the package, {version}'
+            )
     except CannotStartError as error:
         say(f'package_upgrade: {error}')
         return 2
@@ -413,8 +447,8 @@ def main(argv=None):
         found = judge(part, status, findings)
         problems += found
         if found and part == 'previous':
-            # Without the saved project the upgrade has nothing to open.
-            problems.append('the package: not played, since the published release did not save its project')
+            # The package is judged against what the release before it saved and played.
+            problems.append("the package: not played, since the published release's own part did not pass")
             break
     system.finish()
     name = f'{"Windows" if kind is Windows else "Linux"} package in REAPER'

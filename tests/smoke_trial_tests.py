@@ -748,6 +748,33 @@ class Exchange(unittest.TestCase):
             self.assertIn(f'\n{key}={scanned}\n', text)
         self.assertIn('\nverchk=0\n', text)
         self.assertIn('\nvstfullstate=41797\n', text)
+        # Windows: REAPER is told that its own VST3 folders are in the path
+        # already. Where no symbolic link may be made a junction is, and
+        # where neither can be, REAPER is shown the installed folder itself.
+        refused = mock.patch.object(pathlib.Path, 'symlink_to', side_effect=OSError('not allowed'))
+        asked = []
+
+        def junction(words, **_):
+            asked.append(list(map(str, words)))
+            pathlib.Path(words[-2]).mkdir()
+            return 0, 'Junction created'
+
+        installed = mock.patch.object(trial, 'BUNDLES', (bundle,))
+        on_windows = (mock.patch.object(trial, 'WINDOWS', new=True), mock.patch.object(trial, 'VST_SETTINGS', 58181))
+        with installed, on_windows[0], on_windows[1], refused, mock.patch.object(trial, 'run', junction):
+            made, shown = trial.private_profile(self.base / 'junction')
+        linked = self.base / 'junction' / 'reaper-profile' / 'vst3'
+        self.assertEqual(asked, [['cmd', '/c', 'mklink', '/J', str(linked / 'Convolver.vst3'), str(bundle)]])
+        settings = made.read_text(encoding='utf-8')
+        self.assertIn(f'\nvstpath64={linked}\n', settings)
+        self.assertIn('\nvstfullstate=58181\n', settings)
+        self.assertEqual(shown, bundle)
+        with installed, on_windows[0], on_windows[1], refused, mock.patch.object(trial, 'run', return_value=(1, 'no')):
+            made, shown = trial.private_profile(self.base / 'neither')
+        self.assertIn(f'\nvstpath64={bundle.parent}\n', made.read_text(encoding='utf-8'))
+        self.assertEqual(shown, bundle)
+        with installed, refused, self.assertRaisesRegex(OSError, 'no link to .* could be made at .*: not allowed'):
+            trial.private_profile(self.base / 'elsewhere')
         _, _ = trial.private_profile(self.base / 'more', ('linux_audio_mode=2',))
         more = (self.base / 'more' / 'reaper-profile' / 'reaper.ini').read_text(encoding='utf-8')
         self.assertTrue(more.startswith('[REAPER]\n'))
@@ -3165,7 +3192,19 @@ for key in needed:
     if result != 'none':
         lines.append(f'{key}\t{result}\tthe detail of {key}')
 (folder / 'results.tsv').write_text('\n'.join(lines) + '\n', encoding='utf-8')
-print(f'the part {part} was played')
+print(f'the part {part} was played', flush=True)
+if os.environ.get('FAKE_UPGRADE_SLOW') == part:
+    # As reaper_part.py does: a REAPER of its own, stopped when the part is asked to end.
+    import signal, subprocess
+    reaper = subprocess.Popen(['sleep', '60'])
+    def asked(*_):
+        reaper.kill()
+        reaper.wait()
+        with open(os.environ['FAKE_UPGRADE_NOTES'], 'a', encoding='utf-8') as file:
+            file.write(f'stopped its REAPER {reaper.pid}\n')
+        sys.exit(1)
+    signal.signal(signal.SIGTERM, asked)
+    signal.pause()
 sys.exit(int(os.environ.get('FAKE_UPGRADE_STATUS', '0')))
 """
 
@@ -3312,6 +3351,24 @@ class PackageUpgrade(unittest.TestCase):
         self.assertIn('::error::Linux package in REAPER: previous: B1 failed', said)
         self.assertIn('the package: not played', said)
 
+    def test_a_part_out_of_time_is_asked_to_stop_and_takes_its_reaper_with_it(self):
+        limits = (
+            mock.patch.object(package_upgrade, 'PART_LIMIT', 2),
+            mock.patch.object(package_upgrade, 'STOP_LIMIT', 20),
+        )
+        with limits[0], limits[1]:
+            status, said = self.play_upgrade(FAKE_UPGRADE_SLOW='previous')
+        self.assertEqual(status, 1, said)
+        self.assertIn('the part previous was played', said)
+        self.assertIn('did not finish within 2 s and was stopped', said)
+        self.assertIn('previous: reaper_part.py ended with status 124', said)
+        self.assertIn('the package: not played', said)
+        stopped = [line for line in self.notes.read_text(encoding='utf-8').splitlines() if line.startswith('stopped')]
+        self.assertEqual(len(stopped), 1, stopped)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(stopped[0].split()[-1]), 0)
+        self.assertEqual([entry['part'] for entry in self.parts()], ['previous'])
+
     def test_what_stops_the_run_before_it_starts(self):
         self.folder.mkdir()
         status, said = self.play_upgrade()
@@ -3325,6 +3382,13 @@ class PackageUpgrade(unittest.TestCase):
         status, said = self.play_upgrade('--previous', '1.4.99')
         self.assertEqual(status, 2)
         self.assertIn('is Convolver 1.5.0, not the 1.4.99 asked for', said)
+        # An upgrade is from an older release: the version each part reads
+        # could not tell the package from itself.
+        for name, older in (('itself', self.candidate), ('newer', self.package('1.6.2', folder=self.tmp / 'newer'))):
+            self.folder, self.previous = self.tmp / f'from-{name}', older
+            status, said = self.play_upgrade()
+            self.assertEqual(status, 2, said)
+            self.assertIn('which is not older than the package, 1.6.0', said)
         self.candidate = self.package('1.6.1', first_line='Convolver preview')
         self.folder = self.tmp / 'no-version'
         status, said = self.play_upgrade()

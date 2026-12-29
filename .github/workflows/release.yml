@@ -611,9 +611,10 @@ jobs:
   # No person smoke-tests these packages, so this is where the published
   # release, a REAPER project saved with it and this run's package in its
   # place meet a named host; on Linux also Convolver's window from the
-  # installed bundle. It runs when the Mac rehearsal runs with REAPER
-  # (jrp's decision of 29 December 2026 on REAPER in CI): in the overnight
-  # full CI, and in a run started by hand with rehearse_smoke "reaper".
+  # installed bundle. It runs on the occasions the Mac rehearsal has
+  # REAPER, as jrp decided for that rehearsal on 29 December 2026: in the
+  # overnight full CI, and in a run started by hand with rehearse_smoke
+  # "reaper".
   # Never for a pull request, a push or the weekly run, and not on a
   # release tag.
   package-in-reaper:
@@ -667,7 +668,7 @@ jobs:
           FILE: ${{ runner.os == 'Linux' && '_linux_x86_64\.tar\.xz' || '_x64-install\.exe' }}
         run: |
           page=$(curl -fsSL --retry 3 https://www.reaper.fm/download.php)
-          file=$(grep -o "files/[0-9.x]*/reaper[0-9]*$FILE" <<<"$page" | sort -u | tail -n 1)
+          file=$(grep -o "files/[0-9.x]*/reaper[0-9]*$FILE" <<<"$page" | sort -u | tail -n 1 || true)
           test -n "$file" || { echo "::error::REAPER's download page names no file like reaperNNN$FILE"; exit 1; }
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/${file##*/}" "https://www.reaper.fm/$file"
           sum=$(sha256sum "$RUNNER_TEMP/${file##*/}" | cut -d' ' -f1)

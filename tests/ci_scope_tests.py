@@ -831,8 +831,8 @@ class Workflows(unittest.TestCase):
                     )
                     self.assertIn("        options: ['no', window, reaper]\n        default: 'no'\n", text)
                 elif (workflow_name, job) == ('release.yml', 'package-in-reaper'):
-                    # HOST-31, step 6: whenever the rehearsal runs with REAPER,
-                    # and never on a release tag.
+                    # HOST-31, step 6: on the occasions the rehearsal has
+                    # REAPER, and never on a release tag.
                     self.assertIn(
                         "github.event_name == 'workflow_dispatch' && "
                         "(inputs.overnight || inputs.rehearse_smoke == 'reaper') && "

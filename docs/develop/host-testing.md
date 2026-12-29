@@ -893,7 +893,7 @@ the Mac smoke test uses
 Sound is compared with the render of the package's own command-line
 tool. A finding that fails, a needed one that is skipped or missing, and
 a part that ends with a status of its own all fail the run; when the
-published release does not save its project, the package is not played.
+published release's own part does not pass, the package is not played.
 Each system's job writes the findings into its summary and keeps
 `results.tsv`, each part's output, the Convolver log, the saved project,
 REAPER's own logs and, on Linux, `window/window.png` as its
@@ -909,16 +909,18 @@ choices the installer offers when a person runs it (the candidates'
 [own checks of each Windows package](releasing.md#what-a-package-holds)
 install and remove it). It leans on two downloads the project does not serve:
 the newest REAPER for each system from REAPER's own download page, as an
-evaluation copy (jrp, 29 December 2026), and the published release from
-GitHub. REAPER is unpacked into the run's folder and not installed, and
-is given settings of its own with no sound device.
+evaluation copy on the terms jrp chose for the Mac rehearsal
+(29 December 2026), and the published release from GitHub. REAPER is
+unpacked into the run's folder and not installed, and is given settings
+of its own with no sound device.
 
 To run it on a Linux desktop, give it the package's ZIP, a folder that
 does not exist yet and the REAPER program. It installs nothing in your
 account: the plug-in, the Convolver log and REAPER's settings are all in
-that folder, and REAPER runs without a sound device. It needs `unzip`,
-`curl` and, to choose the published release itself, `gh`; `--previous`
-names the release instead. On Windows the script runs only in GitHub
+that folder, and REAPER runs without a sound device. The picture it
+keeps is of the whole screen, with whatever else is on it. It needs
+`unzip`, `curl` and, to choose the published release itself, `gh`;
+`--previous` names the release instead. On Windows the script runs only in GitHub
 Actions, because there it installs Convolver for every user of the
 machine, over whatever version is installed.
 

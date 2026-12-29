@@ -305,8 +305,9 @@ MANUAL = (
     # The smoke test's rehearsal on a CI Mac, which the candidates workflow
     # runs overnight and when started by hand, never for a pull request.
     'scripts/smoke/rehearsal.py',
-    # The Linux package's upgrade in REAPER, which the candidates workflow
-    # plays on the same occasions.
+    # The Linux and Windows packages' upgrade in REAPER, which the
+    # candidates workflow plays overnight and when started by hand with
+    # REAPER, never for a pull request.
     'scripts/smoke/package_upgrade.py',
     'tests/smoke_trial_tests.py',
     'scripts/maintenance/delete_merged_branches.py',

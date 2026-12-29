@@ -538,7 +538,10 @@ none, so there the scripts stand alone and nothing is asked of anyone.
   two filters was skipped for the same reason. Convolver's installers
   were not run there (Wine in that session could not run them), so
   stand-ins copied each published bundle into place; the installers'
-  own step first runs on a Windows runner.
+  own step first runs on a Windows runner. Wine made no link either, so
+  REAPER was shown the folder the bundle is installed in; REAPER finding
+  the plug-in through a link, as on a Mac and on Linux, is also first
+  tried on a Windows runner.
 
 ## Steps
 

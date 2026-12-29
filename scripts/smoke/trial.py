@@ -76,7 +76,8 @@ ECHO_44 = Path('examples/echo-44100-stereo')
 REPEAT = Path('examples/repeat-96000-stereo')
 CROSSOVER = Path('examples/first-use/crossover')
 # A program's file ends ".exe" on Windows.
-EXE = '.exe' if os.name == 'nt' else ''
+WINDOWS = os.name == 'nt'
+EXE = '.exe' if WINDOWS else ''
 CLI = Path(f'bin/convolver{EXE}')
 FX_NAMES = ('VST3:Convolver', 'VST3: Convolver')
 AU_CODES = 'aufx,Conv,CONV'
@@ -104,7 +105,7 @@ BUNDLES = (
 # 7.86) and the values REAPER adds once it has put its usual plug-in
 # folders in the path: 8192 (seen on Linux), 32768 (on macOS) and, on
 # Windows, 16384 as well (58181 after its first start there).
-VST_SETTINGS = 837 | 8192 | 32768 | (16384 if os.name == 'nt' else 0)
+VST_SETTINGS = 837 | 8192 | 32768 | (16384 if WINDOWS else 0)
 # The files Convolver's window keeps for every host: the Recent Filters list
 # and the Response view's choices and size.
 WINDOW_SETTINGS = ('recent-filters.txt', 'response-view.txt')
@@ -332,7 +333,7 @@ def link_folder(link, target):
         link.symlink_to(target, target_is_directory=True)
     except OSError as error:
         said = str(error)
-    if not link.is_dir() and os.name == 'nt':
+    if not link.is_dir() and WINDOWS:
         said = f'{said}; mklink /J: {run(["cmd", "/c", "mklink", "/J", link, target])[1]}'
     if not link.is_dir():
         raise OSError(f'no link to {target} could be made at {link}: {said or "nothing is there"}')
@@ -357,7 +358,7 @@ def private_profile(folder, settings=()):
         try:
             link_folder(plug_ins / bundle.name, bundle)
         except OSError:
-            if os.name != 'nt':
+            if not WINDOWS:
                 raise
             scanned = bundle.parent
     # REAPER names the setting by processor; the others are ignored.
