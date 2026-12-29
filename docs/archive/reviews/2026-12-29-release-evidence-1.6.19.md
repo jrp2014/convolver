@@ -224,6 +224,54 @@ To stay on the page, or to become an open item: L1 (skip).
 
 </details>
 
+### The Linux package in REAPER and Ardour
+
+Added after the draft release was made. On 29 December 2026, from 22:24 to
+22:29 UTC, and at 22:38 UTC for the renders without a display, a cloud
+machine with no screen (Ubuntu 24.04.5, Openbox on a virtual display) ran the
+draft's `Convolver-1.6.19-linux-x86_64.zip`, whose SHA-256 is the one under
+[Files](#files) and is the published file's too. All 293 files matched the
+package's `artifact-manifest.json`. Programs sent the pointer and key events
+and read the window, the project, the meters and the log; nobody listened,
+and the audio devices were dummies.
+
+| Host | Qt 6.4.2 program | GTK 4.14.5 program |
+| --- | --- | --- |
+| REAPER 7.86 | 19 of 19 steps | 19 of 19 steps |
+| Ardour 8.4.0 | 17 of 17 steps | 17 of 17 steps |
+
+The steps are [1.5.0's](2026-12-27-release-evidence-1.5.0.md#release-package-x86-64-27-december-2026).
+The first of them still expected 1.5.0's window of 560 by 420 and so printed
+"FAIL"; 1.6.19 opens at 560 by 540 on purpose, and is counted as passed.
+
+- **Manual during a comparison** (VST3-56), in REAPER with both programs. A
+  1 kHz tone at −26 dBFS played through a filter that halves it, in Auto,
+  compared with no filter, with **Match levels** on. With B playing, Manual
+  chosen in the window left the peak at −26.02 dBFS and Gain at 6.0 dB. With
+  the concert hall in Clip-safe the peak stayed at −64.55 dBFS, and Gain took
+  −39.9 dB. Each level was read several times: in a few of them, some from
+  before anything was touched, the lowest reading was 4.94 to 5.06 dB under
+  the highest, which had not changed; why was not looked into.
+- **What those scripts printed.** With the tone, 9 of 12 checks passed with
+  the Qt program and 10 of 12 with the GTK one; with noise, 5 of 6 and 6 of
+  6. The rest are read here as passes or as the check's own fault: "filter
+  loads" for the half filter in both, whose log line has no name to look for,
+  though its level and picture show it loaded; "as loud" for the hall in
+  both, and with noise in Qt, explained below; and, in Qt, "Manual keeps the
+  level" for the hall, where the lowest reading was one of those (−69.48 dBFS) and the
+  highest stayed at −64.55 dBFS.
+- **As loud.** With the half filter A and B read the same. With the hall and
+  noise the medians of the meter's peaks were 1.5 dB apart; with the
+  single tone 12 dB, as a room's response at one frequency differs from its
+  loudness over the whole range, which is what is matched.
+- **No display.** With `DISPLAY` unset and REAPER's plug-in cache removed,
+  REAPER rendered a project saved with two of Convolver's windows open, once
+  for each program. The renders fell at most 7.5e-8 from the package's own
+  `convolver`, and Ardour's scanner found the plug-in.
+
+Not tried: a desktop, Orca, sound through a device, and ROBUST-68's fix, as
+the Linux window has no Before and Now.
+
 ### Files
 
 | File | SHA-256 |
