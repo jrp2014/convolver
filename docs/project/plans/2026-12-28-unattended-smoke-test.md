@@ -199,14 +199,123 @@ What the steps take from it:
   (`convolver-preset` writes one entry; only a list given to the window
   is kept whole; PLUG-135).
 
+## What step 2 hands to a script
+
+`scripts/smoke/reaper_part.py` runs REAPER as the trial did, once for each
+of three parts of `scripts/mac_smoke.sh`. Once its answers stand for a
+person's, the smoke test asks only the questions it leaves; until then it
+asks them all and records both:
+
+| Part | A script answers | Left for the person, and why |
+| --- | --- | --- |
+| B | B1 and B1.window: the previous release loads the echo preset, takes Gain −3 dB, renders as the command-line tool does and saves the project | Nothing |
+| C | Nothing | The installer's pages: jrp's word is needed before they are looked at only when they change |
+| E | E1's three questions (the version from the Convolver log, the render, Gain) and E2 (Auto (Estimated) against `--gain-db auto`; Convolver's Bypass parameter on against the clip itself, and off again against the filtered render) | E3 and its Undo: only Manual chosen in Convolver's window takes over Auto's gain, and Undo of a choice made there is the host's own |
+| F | Nothing | The list is chosen with Choose File…, the one click in a real host that the plan keeps for a person, and only the window keeps a whole list |
+| H | H.intel (what REAPER says it runs as), H2 for the VST3, and H1 for the Audio Unit, whose filter goes in through the track's saved state | What REAPER would not do by script in that run |
+
+A finding is a check in `smoke-results.tsv` under the question's key.
+Once the script's answers stand, `scripts/release/evidence.py` takes a
+passed one as the answer, and a question is asked only when its finding
+failed or the script could not try. A failed finding is a failed check
+in either case, whatever the person answers, so a difference between the
+two is looked at before a release.
+
+Part N is the first look list, written by hand until step 4 makes it from
+the change fragments: one step for each feature merged since 1.5.0 that
+nobody had tried in a real host. Of those, a script checks one today: a
+preset of two filters to compare, which REAPER loads, plays and keeps
+through a save and a reopening (N.pair). The others are worked in
+Convolver's window, so they move to the run's own host in step 3.
+
+### What the rehearsals of step 2 showed
+
+On macOS 26 runners with REAPER 7.86 (29 December 2026), from the
+published 1.5.0 to main's 1.6.6 candidates, with no permission to control
+other programs. None of it has run on jrp's Mac yet: the next release's
+smoke test is its first run there, and every question is asked beside it.
+
+- **The whole smoke test, every question skipped** (run 52426853921). The
+  script's findings for parts B and E all passed: the project saved with
+  1.5.0, the version, echo and gain after the upgrade, Auto (Estimated)
+  and Bypass, and the preset of two filters through a save and a
+  reopening. The smoke test asked the questions the script leaves and
+  none it had answered. The sound output, set to 96 kHz beforehand, was
+  put back after the part that found it there.
+- **REAPER's Intel build asks for an administrator when it first starts
+  on a Mac.** Observed: under Rosetta neither `reaper_check.py` nor the
+  script got an answer, and REAPER's start-up log ended at "Initializing
+  ReWire". Shown by `sample` in run 52432964584: its main thread waited
+  in `doRewireDeviceInstall`, inside `AuthorizationCopyRights`. REAPER
+  7.86's Intel build links its ReWire device into
+  `/Library/Application Support/Propellerhead Software/ReWire` at start
+  and asks for an administrator when it cannot write there. With that
+  folder writable (run 52435581851) it ran the script. A Mac where REAPER
+  has run under Rosetta before, as jrp's has in two smoke tests, has the
+  link. Where it stalls, the script stops REAPER after 90 seconds and the
+  smoke test asks part H's questions.
+- **The Audio Unit by script.** REAPER adds `AU: Convolver` by name once
+  its list of effects has been shown, which the script does. It takes no
+  `.aupreset` by `TrackFX_SetPreset` (run 52432964584: false, and Status
+  stayed No filter), so the script puts the preset's property list into
+  the track's saved state and has REAPER take that back, as a reopened
+  project would. REAPER keeps an Audio Unit's state there as base64: 48
+  bytes of its own, the list's length in four bytes, the list as XML, and
+  a little more. Status then reads Active, the Audio Unit's word where
+  the VST3 writes a sentence. A state of another shape, or one that loads
+  no filter, leaves the Audio Unit's questions for the person.
+- **Part H under Rosetta** (run 52438346360, twice in the run): REAPER
+  says it runs as `OSX64`; the VST3 and the Audio Unit each give the
+  version, load from the installed bundle, start at 48 kHz and render the
+  echo as the command-line tool does; the VST3 says it is built for
+  64-bit x86; and the Audio Unit bypassed gives the clip alone (by the
+  bypass check of that day, which the independent review replaced). Before
+  that, two runs had no Convolver among REAPER's Audio Units under
+  Rosetta (52436546055, 52437353107), and `auval` under Rosetta did not
+  find the component for a minute after the Intel installer: those
+  rehearsals had left out the restart of `AudioComponentRegistrar` that
+  `mac_smoke.sh` does after each installer.
+- **What the independent review changed.** The Audio Unit has no Bypass
+  parameter of its own, so the first bypass check had compared REAPER's
+  switch with itself and could not fail. Bypass is now judged against
+  the clip itself, a file from outside REAPER: by Convolver's Bypass
+  parameter for the VST3 and by REAPER's bypass of the effect for the
+  Audio Unit. The review also asked that the first run on jrp's Mac be
+  beside his answers and not in place of them, which is what
+  `SCRIPT_STANDS` is for.
+- **The whole smoke test in both modes, after the review** (run
+  52448851759, one runner for each mode, every question skipped). All 17
+  findings of the three parts passed in each, part H's nine inside
+  `mac_smoke.sh` under Rosetta with the ReWire folder writable. The
+  bypassed renders of the VST3 and of the Audio Unit differed from the
+  clip by 0, and the filtered ones differed from it. Beside the person,
+  all 67 questions were asked and the script kept a project of its own;
+  with its answers standing, 53 were asked, the 14 left out being B1,
+  B1.window, E1 and its version and window, E2, H.intel and H1's and
+  H2's. The only failed checks were Gatekeeper's two, on candidates that
+  are not signed. The sound output, at 96 kHz beforehand, was put back
+  after part B, and stood at 48 kHz again when part E began. The cause
+  was not shown; the REAPER check of part D, which runs with REAPER's
+  ordinary settings at 48 kHz, is the likely one, and it is not new.
+- **A rehearsal must feed its answers from a file.** The REAPER that the
+  smoke test leaves open for the person inherits the script's input and
+  output, and a pipe it holds open kept two runs from ending
+  (52426853921, 52444650182) after the smoke test itself had finished.
+
 ## Steps
 
 Each is its own pull request, and the questions leave `mac_smoke.sh` only
 when the script that replaces them has passed on jrp's Mac.
 
 1. The trial, and its results (done, 28 December 2026).
-2. The REAPER scenarios in `mac_smoke.sh` in place of parts D to F and H's
-   questions that a script can answer.
+2. The REAPER scenarios in `mac_smoke.sh` for the questions of parts B,
+   E and H that a script can answer (built and rehearsed on Mac
+   runners, 29 December 2026). Until the script has run once on jrp's
+   Mac and agreed with his answers, every question is asked and the
+   results hold both (`SCRIPT_STANDS=no`); that run is the next
+   release's smoke test. Letting its answers stand is then a change jrp
+   agrees: a question whose finding passed is no longer asked, and one
+   that failed or could not run falls back to the person.
 3. The window in the run's own host and the pictures, with the review of
    them described in the releasing guide.
 4. "Host look" lines in change fragments and the look list.

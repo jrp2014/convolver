@@ -324,7 +324,8 @@ instead ([while working](workflow.md#while-working)).
 and its macOS files are signed, run
 [`scripts/mac_smoke.sh`](../../scripts/mac_smoke.sh) on an Apple silicon Mac
 that has REAPER, GarageBand and Rosetta. It does the automatic checks
-itself, pauses at each step in a host and asks what you saw, and leaves
+itself, has a script work REAPER where a script can answer, pauses at
+each step left for you in a host and asks what you saw, and leaves
 `smoke-results.tsv`, `smoke-log.txt` and the session's Convolver log to send
 back. The script writes each message directly to the terminal and log.
 If either write fails, it withholds the completion record and still
@@ -391,6 +392,42 @@ What it takes care of, and what you do:
   **Copy Diagnostics**. A host can bypass the Audio Unit without sending
   `kAudioUnitProperty_BypassEffect`. In that case expect Loaded and check
   bypass by ear and at the host's power button.
+- **What a script answers.** In parts B, E and H REAPER starts by itself,
+  works for about a minute and quits: leave it alone, and have REAPER
+  closed before each of them. It runs with settings of its own, so yours
+  are not touched, and the script sends it no key and presses nothing in
+  it, so macOS is asked for no permission
+  ([`scripts/smoke/reaper_part.py`](../../scripts/smoke/reaper_part.py),
+  HOST-31). It saves a project with the previous release (B1), opens it
+  in the new one and reads the version, the echo and the gain (E1), plays
+  Auto (Estimated) and bypasses it (E2), and under Rosetta loads the
+  Intel VST3 and Audio Unit (H1, H2). Sound is compared with the
+  command-line tool's render of the same clip, and bypassed sound with the
+  clip itself; the version, the sample rate and the processor are read
+  from what the plug-in wrote in the Convolver log for that REAPER. Each
+  finding is a check in `smoke-results.tsv` under the question's key.
+  - **Until its answers stand,** every question is asked as well, and
+    the script keeps a project of its own beside the one you save. The
+    results then hold both, and the release evidence lists them side by
+    side. That is how it runs today: its first run beside a person on
+    jrp's Mac comes first, and letting its answers stand is a change to
+    `SCRIPT_STANDS` in `mac_smoke.sh` that jrp agrees. A rehearsal tries
+    the other way with `CONVOLVER_SMOKE_SCRIPT_STANDS=yes`.
+  - **Once they stand,** a question whose finding passed is not asked. One
+    whose finding failed, or that the script could not try (REAPER was
+    open, a script could not be fetched, REAPER would not do a step by
+    script), is asked as before, and a failed finding then leaves its
+    host test out of the evidence whatever you answer.
+  - **A failed finding is a failed check** either way, so the smoke test
+    ends with a failure and the difference is looked at. Two findings are
+    about the run and not the candidate, and fail all the same:
+    `script.PART.stopped`, when REAPER gave no answer part-way and was
+    stopped, and `script.PART.sound-restored`, when a sound device's
+    sample rate could not be put back (set it in Audio MIDI Setup).
+- **What is new (part N).** In the window run, part N has one step for
+  each feature merged since the previous release that nobody has tried in
+  a real host, the common journeys first. A step leaves the list once a
+  script checks its feature or a release has passed with it.
 - **Audio fault.** If the window or Status ever shows Audio fault (orange),
   note when; the script asks at the end, and checks the hosts' lines in
   the Convolver log for it, leaving out `auval`'s, which come from calls
@@ -404,7 +441,7 @@ Choose the run using [the release guide](releasing.md#production-gates).
 
 - With no window changes or outstanding window checks,
   `CONVOLVER_SMOKE=core bash mac_smoke.sh . RUN_ID` leaves out E3,
-  Q1–Q9, M1–M2 and three of the pictures. It still checks the previous project,
+  Q1–Q9, M1–M2, part N and three of the pictures. It still checks the previous project,
   both installers, both formats, the audible list switch and Downloads.
 - For changes to lists, routing, project storage or window preferences,
   or a suspect reopened render, use
@@ -1358,6 +1395,10 @@ cases; no measured DAW deadline envelope is advertised.
    and record the rates and channel counts covered, failures and any
    untested case in the report. REAPER can also be started under Rosetta
    from Terminal (`arch -x86_64 /Applications/REAPER.app/Contents/MacOS/REAPER`).
+   The first time REAPER's Intel build starts on a Mac it asks for an
+   administrator's password, to link its ReWire device into `/Library`,
+   and runs no script until that is answered (REAPER 7.86 on a CI Mac,
+   29 December 2026).
 4. Attach the [host evidence](releasing.md#production-gates) for each tested
    file and format, giving `host_execution` as `rosetta`. A run on an Intel Mac
    instead records `native-intel`. Native Intel CI continues to check AVX2
@@ -1386,7 +1427,8 @@ It leaves out what is settled:
 - The [1.4.53 checks](../archive/reviews/2026-12-21-window-check-1.4.53.md)
   covered the first-use message, one undo entry for a Gain drag, clicks on
   the Windows sliders and most tooltips. Their numbers (W1 to W9, N1 to N8)
-  belong to the steps of that date.
+  belong to the steps of that date; the smoke test's part N uses N1 to N8
+  for its own steps.
 
 Use the same candidate on both systems. **On Mac follow the script
 once.** The steps below give the detail behind its questions and can also

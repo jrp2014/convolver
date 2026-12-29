@@ -42,7 +42,7 @@ not run it to try it out.
 | Script | What it does | Test |
 | --- | --- | --- |
 | [`reaper_check.py`](reaper_check.py) | Runs the REAPER checks on a Mac against an unzipped package ([host testing](../docs/develop/host-testing.md)), with the ReaScripts in [`reaper/`](reaper/), which must stay beside it | `tests/reaper_check_tests.py` |
-| [`mac_smoke.sh`](mac_smoke.sh) | Guides the Mac smoke test of a signed release candidate: installers, REAPER, GarageBand and the Intel package under Rosetta ([smoke test for a release](../docs/develop/host-testing.md#smoke-test-for-a-release)) | `tests/mac_smoke_tests.py` |
+| [`mac_smoke.sh`](mac_smoke.sh) | Guides the Mac smoke test of a signed release candidate: installers, REAPER, GarageBand and the Intel package under Rosetta; [`smoke/reaper_part.py`](smoke/reaper_part.py) answers in REAPER the questions a script can ([smoke test for a release](../docs/develop/host-testing.md#smoke-test-for-a-release)) | `tests/mac_smoke_tests.py`, `tests/smoke_trial_tests.py` |
 | [`smoke_trial.sh`](smoke_trial.sh) | Runs the trial of an unattended smoke test once on a Mac, asking nothing, with [`smoke/`](smoke/) (the trial and its two small tools) and [`reaper/serve.lua`](reaper/serve.lua) ([trial of an unattended run](../docs/develop/host-testing.md#trial-of-an-unattended-run)) | `tests/smoke_trial_tests.py` |
 
 ## Tools

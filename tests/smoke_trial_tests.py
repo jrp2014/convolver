@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Tests for scripts/smoke/trial.py (HOST-31) without REAPER or a Mac.
+"""Tests for scripts/smoke/trial.py and reaper_part.py (HOST-31) without REAPER or a Mac.
 
 The trial runs once on jrp's Mac, so these check anywhere what can be: the
 WAV reading, the command exchange with scripts/reaper/serve.lua, and a whole
 run against stand-ins for REAPER, the command-line tool, the window tool,
-the trial's own host and macOS's screencapture.
+the trial's own host and macOS's screencapture. The parts of the release
+smoke test that a script answers (reaper_part.py) run against a stand-in
+REAPER that keeps its settings through a save and a reopening.
 """
 
+import base64
 import importlib.util
+import json
 import os
 import pathlib
+import plistlib
 import re
 import shutil
 import signal
@@ -31,6 +36,12 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 SPEC = importlib.util.spec_from_file_location('smoke_trial', ROOT / 'scripts' / 'smoke' / 'trial.py')
 trial = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(trial)
+# reaper_part.py takes its helpers from a "trial" module of its own.
+sys.path.insert(0, str(ROOT / 'scripts' / 'smoke'))
+PART_SPEC = importlib.util.spec_from_file_location('smoke_reaper_part', ROOT / 'scripts' / 'smoke' / 'reaper_part.py')
+reaper_part = importlib.util.module_from_spec(PART_SPEC)
+PART_SPEC.loader.exec_module(reaper_part)
+part_trial = sys.modules['trial']
 
 # A stand-in REAPER for serve.lua's commands: reads CONFIG from the script it
 # is given, answers "ready" and then each command as REAPER would. A render
@@ -1144,6 +1155,7 @@ class Run(unittest.TestCase):
             'smoke/window_tool.swift',
             'smoke/trial_host.m',
             'smoke/trial.py',
+            'smoke/reaper_part.py',
             'smoke_trial.sh',
             'reaper/serve.lua',
         ):
@@ -1220,6 +1232,509 @@ class Run(unittest.TestCase):
                 arguments[3] = str(self.base / 'out')
                 self.assertEqual(trial.main(arguments), 2)
         self.assertFalse((self.base / 'out').exists())
+
+
+# A stand-in REAPER for reaper_part.py: it keeps the plug-in's settings, the
+# loaded preset included, through "save" and "open", renders a level that
+# follows them (6000 at -3 dB, 7000 for the estimate, 5000 for two filters
+# to compare, 8000 for the clip alone), and writes the lines the plug-in
+# would to the Convolver log, under its own process number. FAKE_PART_VERSION
+# and FAKE_PART_BUILD are what the plug-in calls itself, FAKE_PART_OS what
+# REAPER runs as; FAKE_PART_GAIN_STUCK ignores a new Gain, FAKE_PART_DEAF_SWITCH
+# REAPER's own bypass of the effect, FAKE_PART_PAIR_LOST reopens a project of
+# two filters with the first alone (which sounds the same), FAKE_PART_DEAF_BYPASS
+# a Bypass, FAKE_PART_NO_AU has no Audio Unit by name, FAKE_PART_AU_STATE is
+# what a track's saved state holds in place of the Audio Unit's property
+# list, FAKE_PART_AU_DEAF takes a saved state and loads nothing from it, and
+# FAKE_REAPER_HANGS names a command it gives no answer to.
+FAKE_PART_REAPER = textwrap.dedent(
+    r"""
+    #!/usr/bin/env python3
+    import base64, json, os, plistlib, re, struct, sys, time
+    text = open(sys.argv[-1], encoding='utf-8').read()
+    config = dict(re.findall(r'^  (\w+) = "(.*)",$', text, re.MULTILINE))
+    ini = sys.argv[sys.argv.index('-cfgfile') + 1]
+    scanned = re.search(r'^vstpath64=(.*)$', open(ini, encoding='utf-8').read(), re.MULTILINE).group(1)
+    version = os.environ.get('FAKE_PART_VERSION', '1.3.0')
+    build = os.environ.get('FAKE_PART_BUILD', '64-bit Arm')
+    instances = 0
+
+    def answer(number, state, *values):
+        with open(config['answer'] + '.partial', 'w', encoding='utf-8') as file:
+            file.write('\t'.join([str(number), state, *values]) + '\n')
+        os.replace(config['answer'] + '.partial', config['answer'])
+
+    def log(kind, message):
+        with open(os.environ['CONVOLVER_LOG'], 'a', encoding='utf-8') as file:
+            file.write(f'2026-12-29 01:00:00 Convolver {version} {kind} #{instances} in REAPER '
+                       f'(process {os.getpid()}): {message}\n')
+
+    def wav(path, level):
+        data = struct.pack('<hh', level, level)
+        header = struct.pack('<4sI4s4sIHHIIHH4sI', b'RIFF', 36 + len(data), b'WAVE', b'fmt ', 16, 1, 2, 48000,
+                             192000, 4, 16, b'data', len(data))
+        open(path, 'wb').write(header + data)
+
+    new = {'kind': '', 'preset': '', 'gain': 0.0, 'mode': 0, 'bypass': False, 'enabled': True}
+    state = dict(new)
+
+    def loaded():
+        pair = '; Comparison: Slot A (filter.cfg) plays, compared with slot B (filter.cfg); Match levels on'
+        log(state['kind'], 'Request 1: Loaded a filter for 48000 Hz, 2 in, 2 out. Restored settings: gain 0 dB'
+            + (pair if 'pair' in state['preset'] else '') + '.')
+        log(state['kind'], 'Started at 48000 Hz, 2 in, 2 out, blocks of up to 512 frames.')
+
+    def started(kind):
+        global instances
+        instances += 1
+        state['kind'] = kind
+        where = scanned + '/Convolver.vst3' if kind == 'VST3' else os.environ['FAKE_PART_AU']
+        log(kind, f'Session: Convolver {version} ({build}), FFT backend stand-in, process {os.getpid()}, '
+            f'host program REAPER, loaded from {where}/Contents/MacOS/Convolver.')
+
+    answer(0, 'ok', 'ready')
+    while True:
+        try:
+            line = open(config['command'], encoding='utf-8').read().rstrip('\n')
+        except FileNotFoundError:
+            time.sleep(0.01)
+            continue
+        os.remove(config['command'])
+        number, verb, *arguments = line.split('\t')
+        if verb == os.environ.get('FAKE_REAPER_HANGS'):
+            time.sleep(600)
+        if verb == 'info':
+            answer(number, 'ok', 'reaper=7.0/fake', 'os=' + os.environ.get('FAKE_PART_OS', 'macOS-arm64'))
+        elif verb == 'new':
+            state = dict(new)
+            answer(number, 'ok', '48000')
+        elif verb == 'track':
+            answer(number, 'ok', '0', '20.000000')
+        elif verb == 'fx':
+            kind = 'Audio Unit' if arguments[1].startswith('AU') else 'VST3'
+            if kind == 'Audio Unit' and 'FAKE_PART_NO_AU' in os.environ:
+                answer(number, 'error', 'REAPER has no plug-in named ' + ' or '.join(arguments[1:]))
+                continue
+            started(kind)
+            answer(number, 'ok', arguments[1] + ' (Convolver)', kind, '9')
+        elif verb == 'list_effects':
+            answer(number, 'ok', 'false')
+        elif verb == 'state_to':
+            # An Audio Unit's state as REAPER 7.86 keeps it (seen on a Mac): twelve
+            # numbers of its own, the property list's length, the list, and a
+            # little more.
+            held = plistlib.dumps({'data': b'none'}, fmt=plistlib.FMT_BINARY)
+            if 'FAKE_PART_AU_STATE' in os.environ:
+                held = os.environ['FAKE_PART_AU_STATE'].encode()
+            data = struct.pack('<13I', 1001, 0, 2, 1, 0, 2, 0, 2, 1, 0, 2, 0, len(held)) + held + bytes(9)
+            text = base64.b64encode(data).decode()
+            lines = ['<TRACK', '  <FXCHAIN', '    <AU "AU: Convolver (Convolver)" "Convolver: Convolver" "" 1 2 3']
+            lines += ['      ' + text[at:at + 40] for at in range(0, len(text), 40)]
+            open(arguments[1], 'w', encoding='utf-8').write('\n'.join([*lines, '    >', '  >', '>', '']))
+            answer(number, 'ok', '100')
+        elif verb == 'state_from':
+            lines = open(arguments[1], encoding='utf-8').read().split('\n')
+            data = b''.join(base64.b64decode(line.strip()) for line in lines[3:lines.index('    >')])
+            length, = struct.unpack_from('<I', data, 48)
+            taken = plistlib.loads(data[52:52 + length])
+            if len(data) == 52 + length + 9 and 'FAKE_PART_AU_DEAF' not in os.environ:
+                state['preset'] = taken['name']
+                loaded()
+            answer(number, 'ok', 'true')
+        elif verb == 'preset':
+            state['preset'] = os.path.basename(arguments[1])
+            loaded()
+            answer(number, 'ok', 'true')
+        elif verb == 'status':
+            if state['kind'] == 'Audio Unit':
+                # The Audio Unit's Status is a parameter with a word for each state.
+                answer(number, 'ok', 'Active' if state['preset'] else 'No filter')
+            else:
+                answer(number, 'ok', 'Filter loaded: 48000 Hz, 2 in, 2 out.' if state['preset'] else 'No filter.')
+        elif verb == 'parameters':
+            modes = ('Manual', 'Auto (Estimated)', 'Auto (Clip-safe)')
+            answer(number, 'ok', f'Gain={state["gain"]:.1f}|0.5', f'Gain mode={modes[state["mode"]]}|0.0')
+        elif verb == 'set':
+            name, value = arguments[1], float(arguments[2])
+            if name == 'Gain':
+                if 'FAKE_PART_GAIN_STUCK' not in os.environ:
+                    state['gain'] = round(-100 + 124 * value, 1)
+                answer(number, 'ok', f'{state["gain"]:.1f}')
+            elif name == 'Gain mode':
+                state['mode'] = round(value * 2)
+                answer(number, 'ok', ('Manual', 'Auto (Estimated)', 'Auto (Clip-safe)')[state['mode']])
+            elif name == 'Bypass' and state['kind'] == 'Audio Unit':
+                # The Audio Unit has no Bypass of its own: the name finds REAPER's
+                # switch for the effect, which this would then set.
+                state['enabled'] = value <= 0.5
+                answer(number, 'ok', 'bypassed' if value > 0.5 else 'normal')
+            elif name == 'Bypass':
+                state['bypass'] = value > 0.5 and 'FAKE_PART_DEAF_BYPASS' not in os.environ
+                answer(number, 'ok', 'bypassed' if value > 0.5 else 'normal')
+            else:
+                answer(number, 'error', 'Convolver has no parameter named ' + name)
+        elif verb == 'enable':
+            state['enabled'] = arguments[1] == '1' or 'FAKE_PART_DEAF_SWITCH' in os.environ
+            answer(number, 'ok', str(state['enabled']).lower())
+        elif verb == 'render':
+            if not state['enabled'] or state['bypass'] or not state['preset']:
+                level = 8000
+            elif 'pair' in state['preset'] or state['preset'] == 'only-a.vstpreset':
+                level = 5000
+            elif state['mode'] == 1:
+                level = 7000
+            else:
+                level = 6000 if state['gain'] == -3.0 else 8001
+            wav(os.path.join(arguments[0], arguments[1] + '.wav'), level)
+            answer(number, 'ok', 'yes')
+        elif verb == 'save':
+            json.dump(state, open(arguments[0], 'w', encoding='utf-8'))
+            answer(number, 'ok', 'yes', '0')
+        elif verb == 'open':
+            state = json.load(open(arguments[0], encoding='utf-8'))
+            if 'FAKE_PART_PAIR_LOST' in os.environ and 'pair' in state['preset']:
+                state['preset'] = 'only-a.vstpreset'
+            started(state['kind'])
+            loaded()
+            answer(number, 'ok', arguments[0], '1')
+        elif verb == 'quit':
+            answer(number, 'ok')
+            sys.exit(0)
+        else:
+            answer(number, 'error', 'no command named ' + verb)
+    """
+).lstrip()
+
+# A stand-in convolver for reaper_part.py: --compare says two files match
+# when their last samples are the same, and --filter writes the level the
+# stand-in REAPER renders for the same gain.
+FAKE_PART_CLI = textwrap.dedent(
+    """
+    #!/usr/bin/env python3
+    import struct, sys
+    if sys.argv[1] == '--compare':
+        same = open(sys.argv[2], 'rb').read()[-4:] == open(sys.argv[3], 'rb').read()[-4:]
+        print('Match: no sample differs.' if same else 'Different: samples differ.')
+        sys.exit(0 if same else 1)
+    arguments = dict(zip(sys.argv[1::2], sys.argv[2::2]))
+    level = {'-3.0': 6000, 'auto': 7000}.get(arguments.get('--gain-db'), 8001)
+    data = struct.pack('<hh', level, level)
+    header = struct.pack('<4sI4s4sIHHIIHH4sI', b'RIFF', 36 + len(data), b'WAVE', b'fmt ', 16, 1, 2, 48000, 192000, 4,
+                         16, b'data', len(data))
+    open(arguments['--output'], 'wb').write(header + data)
+    """
+).lstrip()
+
+# A stand-in convolver-preset: writes its last argument; with
+# FAKE_PART_NO_BANK it knows no --bank, as a release before EDGE-4.
+FAKE_PART_PRESET_TOOL = textwrap.dedent(
+    """
+    #!/usr/bin/env python3
+    import os, sys
+    if '--bank' in sys.argv and 'FAKE_PART_NO_BANK' in os.environ:
+        print('convolver-preset: error: invalid option: --bank')
+        sys.exit(2)
+    if '--bank' in sys.argv and 'FAKE_PART_BANK_BROKEN' in os.environ:
+        print('convolver-preset: error: cannot write the preset')
+        sys.exit(1)
+    if sys.argv[-1].endswith('.aupreset'):
+        import plistlib
+        plistlib.dump({'name': os.path.basename(sys.argv[-1]), 'data': b'filter'}, open(sys.argv[-1], 'wb'))
+    else:
+        open(sys.argv[-1], 'w').write('preset')
+    """
+).lstrip()
+
+
+class ReaperPart(unittest.TestCase):
+    """reaper_part.py against the stand-in REAPER: what each part finds, and
+    what it leaves for the person."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        base = pathlib.Path(self.directory.name)
+        self.base = base
+        self.package = make_package(base / 'Convolver-1.3.0-macos-arm64')
+        (self.package / reaper_part.REPEAT_48).mkdir(parents=True)
+        (self.package / reaper_part.REPEAT_48 / 'filter.cfg').write_bytes(b'x')
+        executable(self.package / reaper_part.CLI, FAKE_PART_CLI)
+        executable(self.package / reaper_part.PRESET_TOOL, FAKE_PART_PRESET_TOOL)
+        self.reaper = executable(base / 'REAPER', FAKE_PART_REAPER)
+        self.log = base / 'Convolver.log'
+        self.log.write_text('before the run\n', encoding='utf-8')
+        (base / 'installed' / 'Convolver.vst3').mkdir(parents=True)
+        (base / 'installed' / 'Convolver.component').mkdir()
+        self.project = base / 'saved.rpp'
+        patches = [
+            mock.patch.object(part_trial.reaper_check, 'reaper_running', lambda: False),
+            mock.patch.object(part_trial, 'BUNDLES', (base / 'installed' / 'Convolver.vst3',)),
+            mock.patch.object(reaper_part, 'AU_BUNDLE', base / 'installed' / 'Convolver.component'),
+            mock.patch.object(part_trial.time, 'sleep', lambda seconds: None),
+            mock.patch.dict(
+                os.environ,
+                {'CONVOLVER_LOG': str(self.log), 'FAKE_PART_AU': str(base / 'installed' / 'Convolver.component')},
+            ),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def run_part(self, part, *extra, version='1.3.0', folder=None, **environment):
+        folder = folder or self.base / part
+        arguments = [part, '--package', str(self.package), '--folder', str(folder), '--version', version]
+        arguments += ['--reaper', str(self.reaper), *extra]
+        if part != 'intel':
+            arguments += ['--project', str(self.project)]
+        with mock.patch('sys.stdout'), mock.patch.dict(os.environ, environment):
+            status = reaper_part.main(arguments)
+        results = {}
+        if (folder / 'results.tsv').exists():
+            for line in (folder / 'results.tsv').read_text(encoding='utf-8').splitlines():
+                key, result, detail = line.split('\t')
+                self.assertNotIn(key, results, 'a key has one finding')
+                results[key] = (result, detail)
+        return status, results
+
+    def found(self, results, result):
+        return sorted(key for key, (was, _) in results.items() if was == result)
+
+    def test_the_published_release_saves_and_the_new_one_opens_the_project(self):
+        status, results = self.run_part('previous', version='1.2.9', FAKE_PART_VERSION='1.2.9')
+        self.assertEqual(status, 0)
+        self.assertEqual(self.found(results, 'pass'), ['B1', 'B1.window', 'script.previous-version'])
+        self.assertEqual(self.found(results, 'fail') + self.found(results, 'skip'), [])
+        self.assertTrue(self.project.is_file())
+        self.assertIn('-3.0', results['B1.window'][1])
+
+        status, results = self.run_part('upgrade')
+        self.assertEqual(status, 0)
+        self.assertEqual(self.found(results, 'pass'), ['E1', 'E1.version', 'E1.window', 'E2', 'N.pair'])
+        self.assertEqual(self.found(results, 'fail') + self.found(results, 'skip'), [])
+        self.assertIn('Convolver 1.3.0 (expected 1.3.0)', results['E1.version'][1])
+        self.assertIn('Auto (Estimated)', results['E2'][1])
+        self.assertIn('in 1 load(s) before the save and 1 after the reopening', results['N.pair'][1])
+        # The project the published release saved is left as it was.
+        self.assertEqual(json.loads(self.project.read_text(encoding='utf-8'))['mode'], 0)
+
+    def test_the_version_is_the_one_the_plug_in_wrote_for_this_reaper(self):
+        self.run_part('previous')
+        # Another REAPER's plug-in of the right version, at another time, does not count.
+        with self.log.open('a', encoding='utf-8') as file:
+            file.write(
+                '2026-12-29 01:00:00 Convolver 1.3.0 VST3 #1 in REAPER (process 1): Session: Convolver 1.3.0 '
+                f'(64-bit Arm), loaded from {self.base}/installed/Convolver.vst3/Contents/MacOS/Convolver.\n'
+            )
+        _, results = self.run_part('upgrade', FAKE_PART_VERSION='1.2.9')
+        self.assertEqual(self.found(results, 'fail'), ['E1.version'])
+        self.assertIn('Convolver 1.2.9 (expected 1.3.0)', results['E1.version'][1])
+        # A build between releases names its commit after the version.
+        _, results = self.run_part('upgrade', folder=self.base / 'again', FAKE_PART_VERSION='1.3.0+g0123456789ab')
+        self.assertEqual(results['E1.version'][0], 'pass')
+        _, results = self.run_part('upgrade', folder=self.base / 'longer', FAKE_PART_VERSION='1.3.01')
+        self.assertEqual(results['E1.version'][0], 'fail')
+
+    def test_a_plug_in_loaded_from_elsewhere_is_not_the_installed_one(self):
+        other = self.base / 'elsewhere' / 'Convolver.component'
+        other.mkdir(parents=True)
+        _, results = self.run_part('intel', FAKE_PART_OS='OSX64', FAKE_PART_AU=str(other))
+        self.assertEqual(results['H1.version'][0], 'fail')
+        self.assertIn('which is not in', results['H1.version'][1])
+        self.assertEqual(results['H2.version'][0], 'pass')
+
+    def test_a_setting_that_does_not_take_is_a_failure_and_the_question_stays(self):
+        _, results = self.run_part('previous', FAKE_PART_GAIN_STUCK='1')
+        self.assertEqual(self.found(results, 'fail'), ['B1', 'B1.window'])
+        self.run_part('previous', folder=self.base / 'good')
+        _, results = self.run_part('upgrade', FAKE_PART_DEAF_BYPASS='1')
+        self.assertEqual(self.found(results, 'fail'), ['E2'])
+        self.assertIn("with Convolver's Bypass parameter on, against the clip itself: Different", results['E2'][1])
+        self.assertIn('off again, against the filtered render: Match', results['E2'][1])
+
+    def test_bypass_is_measured_against_the_clip_itself(self):
+        self.run_part('previous')
+        _, results = self.run_part('upgrade')
+        self.assertIn('the filtered render differs from the clip itself: yes', results['E2'][1])
+        self.assertIn('on, against the clip itself: Match', results['E2'][1])
+        # A filtered render that is the clip itself shows nothing about bypass.
+        part = reaper_part.Part.__new__(reaper_part.Part)
+        part.package, part.cli, part.session = self.package, self.package / trial.CLI, mock.Mock()
+        part.render = lambda name: self.package / trial.CLIP
+        passed, said = part.bypass_check('0', 'unfiltered', self.package / trial.CLIP)
+        self.assertFalse(passed)
+        self.assertIn('differs from the clip itself: no', said)
+
+    def test_an_audio_unit_that_plays_on_under_reapers_bypass_fails(self):
+        intel = {'FAKE_PART_OS': 'OSX64', 'FAKE_PART_BUILD': '64-bit x86'}
+        _, results = self.run_part('intel', FAKE_PART_DEAF_SWITCH='1', **intel)
+        self.assertEqual(self.found(results, 'fail'), ['H1.window'])
+        self.assertIn(
+            "with REAPER's bypass of the effect on, against the clip itself: Different", results['H1.window'][1]
+        )
+        self.assertEqual(results['H1'][0], 'pass')
+
+    def test_two_filters_that_come_back_as_one_fail_the_pair(self):
+        self.run_part('previous')
+        _, results = self.run_part('upgrade', FAKE_PART_PAIR_LOST='1')
+        self.assertEqual(self.found(results, 'fail'), ['N.pair'])
+        self.assertIn('in 1 load(s) before the save and 0 after the reopening', results['N.pair'][1])
+        self.assertIn('against the one before the save: Match', results['N.pair'][1])
+
+    def test_a_preset_tool_that_fails_otherwise_fails_the_pair(self):
+        self.run_part('previous')
+        _, results = self.run_part('upgrade', FAKE_PART_BANK_BROKEN='1')
+        self.assertEqual(self.found(results, 'fail'), ['N.pair'])
+        self.assertIn('cannot write', results['N.pair'][1])
+
+    def test_a_release_without_two_filters_to_compare_skips_that_check(self):
+        self.run_part('previous')
+        _, results = self.run_part('upgrade', FAKE_PART_NO_BANK='1')
+        self.assertEqual(self.found(results, 'skip'), ['N.pair'])
+        self.assertEqual(self.found(results, 'fail'), [])
+
+    def test_the_intel_part_answers_for_both_formats(self):
+        status, results = self.run_part('intel', FAKE_PART_OS='OSX64', FAKE_PART_BUILD='64-bit x86 (x64)')
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            self.found(results, 'pass'),
+            [
+                'H.intel',
+                'H1',
+                'H1.rate',
+                'H1.version',
+                'H1.window',
+                'H2',
+                'H2.rate',
+                'H2.version',
+                'script.intel-build',
+            ],
+        )
+        self.assertEqual(self.found(results, 'fail') + self.found(results, 'skip'), [])
+
+    def test_a_reaper_for_this_processor_is_not_an_intel_one(self):
+        _, results = self.run_part('intel')
+        self.assertEqual(self.found(results, 'fail'), ['H.intel', 'script.intel-build'])
+        self.assertIn('macOS-arm64', results['H.intel'][1])
+
+    def test_without_an_audio_unit_by_name_its_questions_are_left_for_the_person(self):
+        _, results = self.run_part('intel', FAKE_PART_OS='OSX64', FAKE_PART_BUILD='64-bit x86', FAKE_PART_NO_AU='1')
+        self.assertEqual(self.found(results, 'skip'), ['H1', 'H1.rate', 'H1.version', 'H1.window'])
+        self.assertEqual(self.found(results, 'fail'), [])
+        self.assertEqual(results['H2'][0], 'pass')
+
+    def test_an_audio_unit_state_of_another_shape_leaves_its_questions_for_the_person(self):
+        intel = {'FAKE_PART_OS': 'OSX64', 'FAKE_PART_BUILD': '64-bit x86'}
+        _, results = self.run_part('intel', FAKE_PART_AU_STATE='no list in here', **intel)
+        self.assertEqual(self.found(results, 'skip'), ['H1', 'H1.rate', 'H1.version', 'H1.window'])
+        self.assertEqual(self.found(results, 'fail'), [])
+        self.assertIn('holds no property list; it begins e9030000', results['H1'][1])
+
+    def test_a_saved_state_that_loads_no_filter_leaves_its_questions_for_the_person(self):
+        intel = {'FAKE_PART_OS': 'OSX64', 'FAKE_PART_BUILD': '64-bit x86'}
+        _, results = self.run_part('intel', FAKE_PART_AU_DEAF='1', **intel)
+        self.assertEqual(self.found(results, 'skip'), ['H1', 'H1.rate', 'H1.version', 'H1.window'])
+        self.assertEqual(self.found(results, 'fail'), [])
+        self.assertIn('loaded no filter (true; No filter)', results['H1'][1])
+
+    def saved_track(self, held, more=b'\x01\x00\x00\x00\x00', width=60):
+        data = struct.pack('<12I', 1001, 0, 2, 1, 0, 2, 0, 2, 1, 0, 2, 0) + struct.pack('<I', len(held)) + held + more
+        text = base64.b64encode(data).decode()
+        lines = ['<TRACK', '  NAME "clip"', '  <FXCHAIN', '    BYPASS 0 0 0', '    <AU "AU: Convolver (Convolver)" 1 2']
+        lines += ['      ' + text[at : at + width] for at in range(0, len(text), width)]
+        return '\n'.join([*lines, '    >', '    WAK 0 0', '  >', '>', ''])
+
+    def audio_unit_data(self, saved):
+        lines = saved.split('\n')
+        first = lines.index('    <AU "AU: Convolver (Convolver)" 1 2') + 1
+        held = lines[first : lines.index('    >')]
+        self.assertTrue(all(line.startswith('      ') and len(line) <= 6 + reaper_part.AU_LINE for line in held))
+        self.assertEqual(lines[:first], self.saved_track(b'bplist00').split('\n')[:5])
+        self.assertEqual(lines[lines.index('    >') :], ['    >', '    WAK 0 0', '  >', '>', ''])
+        return b''.join(base64.b64decode(line.strip()) for line in held)
+
+    def test_a_preset_replaces_the_audio_units_state_in_a_tracks_saved_state(self):
+        preset = plistlib.dumps({'name': 'echo', 'data': bytes(range(256)) * 3, 'version': 0})
+        for kind in (plistlib.FMT_BINARY, plistlib.FMT_XML):
+            with self.subTest(kind=kind):
+                before = plistlib.dumps({'name': 'Untitled', 'data': b'none'}, fmt=kind)
+                data = self.audio_unit_data(reaper_part.audio_unit_state(self.saved_track(before), preset))
+                (length,) = struct.unpack_from('<I', data, 48)
+                self.assertEqual(data[:48], struct.pack('<12I', 1001, 0, 2, 1, 0, 2, 0, 2, 1, 0, 2, 0))
+                self.assertEqual(data[52 + length :], b'\x01\x00\x00\x00\x00')
+                self.assertEqual(data[52:60] == b'bplist00', kind == plistlib.FMT_BINARY)
+                self.assertEqual(plistlib.loads(data[52 : 52 + length]), plistlib.loads(preset))
+
+    def test_a_saved_state_of_another_shape_is_refused_with_what_it_holds(self):
+        preset = plistlib.dumps({'name': 'echo'})
+        held = plistlib.dumps({'name': 'Untitled'}, fmt=plistlib.FMT_BINARY)
+        cases = (
+            ('<TRACK\n  <FXCHAIN\n    <VST "VST3: Convolver" 1\n      AAAA\n    >\n  >\n>\n', 'holds no Audio Unit'),
+            (self.saved_track(b'something else'), 'holds no property list; it begins e9030000'),
+            (self.saved_track(held).replace('\n      ', '\n      !', 1), 'is not base64'),
+            (self.saved_track(held).replace('\n    >', '', 1).replace('\n  >\n>', ''), 'has no end'),
+            (self.short_track(held), 'is not its length'),
+        )
+        for saved, said in cases:
+            with self.subTest(said=said), self.assertRaisesRegex(ValueError, said):
+                reaper_part.audio_unit_state(saved, preset)
+        with self.assertRaisesRegex(ValueError, 'the preset is no property list'):
+            reaper_part.audio_unit_state(self.saved_track(held), b'not a preset')
+
+    def short_track(self, held):
+        """A saved state whose number before the property list is larger
+        than what follows it."""
+        data = struct.pack('<12I', 1001, 0, 2, 1, 0, 2, 0, 2, 1, 0, 2, 0) + struct.pack('<I', len(held) + 50) + held
+        text = base64.b64encode(data).decode()
+        return '\n'.join(['<TRACK', '    <AU "AU: Convolver (Convolver)" 1 2', '      ' + text, '    >', '>', ''])
+
+    def runs(self):
+        listed = subprocess.run(['ps', '-eo', 'args'], capture_output=True, text=True, check=False).stdout
+        return [line for line in listed.splitlines() if str(self.reaper) in line]
+
+    def test_a_reaper_that_gives_no_answer_is_stopped_and_what_was_found_is_kept(self):
+        self.run_part('previous')
+        wait = part_trial.Session.wait
+        quick = mock.patch.object(
+            part_trial.Session, 'wait', lambda session, number, timeout: wait(session, number, min(timeout, 1.5))
+        )
+        with quick:
+            status, results = self.run_part('upgrade', FAKE_REAPER_HANGS='set')
+        self.assertEqual(status, 0)
+        self.assertEqual(self.found(results, 'pass'), ['E1', 'E1.version', 'E1.window'])
+        self.assertEqual(self.found(results, 'fail'), ['script.stopped'])
+        self.assertNotIn('E2', results)
+        self.assertFalse(self.runs())
+
+    def test_what_stops_a_part_before_it_starts(self):
+        status, results = self.run_part('upgrade')
+        self.assertEqual((status, results), (2, {}))
+        self.assertFalse((self.base / 'upgrade').exists())
+        self.run_part('previous')
+        (self.base / 'there').mkdir()
+        status, _ = self.run_part('upgrade', folder=self.base / 'there')
+        self.assertEqual(status, 2)
+        self.assertEqual(list((self.base / 'there').iterdir()), [])
+        with mock.patch.object(part_trial.reaper_check, 'reaper_running', lambda: True):
+            status, results = self.run_part('upgrade', folder=self.base / 'running')
+        self.assertEqual((status, self.found(results, 'skip')), (0, ['script.reaper']))
+        with mock.patch.object(part_trial, 'BUNDLES', (self.base / 'none',)):
+            status, results = self.run_part('upgrade', folder=self.base / 'no-plug-in')
+        self.assertEqual((status, self.found(results, 'skip')), (0, ['script.reaper']))
+        self.assertFalse(self.runs())
+
+    def test_the_sound_devices_rate_is_put_back(self):
+        self.run_part('previous')
+        rate = self.base / 'counter.rate'
+        rate.write_text('44100', encoding='utf-8')
+        tool = executable(self.base / 'window_tool', FAKE_WINDOW_TOOL)
+        reaper = self.reaper.read_text(encoding='utf-8').replace(
+            "answer(0, 'ok', 'ready')", f"open({str(rate)!r}, 'w').write('48000')\nanswer(0, 'ok', 'ready')"
+        )
+        self.reaper.write_text(reaper, encoding='utf-8')
+        _, results = self.run_part('upgrade', '--window-tool', str(tool), FAKE_COUNTER=str(self.base / 'counter'))
+        self.assertEqual(rate.read_text(encoding='utf-8'), '44100')
+        self.assertEqual(results['script.sound-restored'][0], 'info')
+        self.assertIn('44100 Hz', results['script.sound'][1])
 
 
 if __name__ == '__main__':
