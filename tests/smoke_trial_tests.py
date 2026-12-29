@@ -11,7 +11,9 @@ REAPER that keeps its settings through a save and a reopening.
 """
 
 import base64
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -45,6 +47,11 @@ part_trial = sys.modules['trial']
 WINDOW_SPEC = importlib.util.spec_from_file_location('smoke_window_part', ROOT / 'scripts' / 'smoke' / 'window_part.py')
 window_part = importlib.util.module_from_spec(WINDOW_SPEC)
 WINDOW_SPEC.loader.exec_module(window_part)
+COMPARE_SPEC = importlib.util.spec_from_file_location(
+    'smoke_window_compare', ROOT / 'scripts' / 'smoke' / 'window_compare.py'
+)
+window_compare = importlib.util.module_from_spec(COMPARE_SPEC)
+COMPARE_SPEC.loader.exec_module(window_compare)
 
 # A stand-in REAPER for serve.lua's commands: reads CONFIG from the script it
 # is given, answers "ready" and then each command as REAPER would. A render
@@ -1917,9 +1924,11 @@ class WindowPart(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def run_part(self, *, version='1.3.0', **environment):
+    def run_part(self, *, version='1.3.0', zipped=None, **environment):
         arguments = ['--package', str(self.package), '--folder', str(self.folder), '--version', version]
         arguments += ['--host-tool', str(self.host)]
+        if zipped:
+            arguments += ['--zip', str(zipped)]
         with mock.patch('sys.stdout'), mock.patch.dict(os.environ, environment):
             status = window_part.main(arguments)
         results = {}
@@ -1989,8 +1998,16 @@ class WindowPart(unittest.TestCase):
         commands = self.commands()
         # The clip plays before the first picture, and the window ends as it began.
         self.assertLess(commands.index(f'play {self.package / window_part.CLIP}'), commands.index('tree'))
-        self.assertIn('resize 800 600', commands)
-        self.assertEqual(commands[-2:], ['parameters', 'quit'])
+        # Every picture but the two of the sizes is drawn at one size, set before the first.
+        self.assertLess(
+            commands.index('resize 560 580'),
+            commands.index('picture ' + str(self.folder / 'pictures/window-no-filter.png')),
+        )
+        resizes = [command for command in commands if command.startswith('resize')]
+        self.assertEqual(
+            resizes, ['resize 560 580', 'resize 560 420', 'resize 1400 900', 'resize 560 580', 'resize 800 600']
+        )
+        self.assertEqual(commands[-3:], ['parameters', 'resize 800 600', 'quit'])
         self.assertNotIn('press', {command.split()[0] for command in commands})
 
     def test_the_version_is_the_one_the_unit_wrote_for_this_host(self):
@@ -2055,6 +2072,208 @@ class WindowPart(unittest.TestCase):
         status, results = self.run_part()
         self.assertEqual(status, 0)
         self.assertEqual(self.found(results, 'skip'), ['window.not-started'])
+
+    def test_the_zip_holds_the_findings_pictures_and_text_and_nothing_else(self):
+        target = self.base / 'window-look.zip'
+        target.write_text('an earlier run', encoding='utf-8')
+        status, results = self.run_part(zipped=target)
+        self.assertEqual(status, 0)
+        with zipfile.ZipFile(target) as archive:
+            names = archive.namelist()
+            findings = archive.read('window-look/findings.tsv').decode('utf-8')
+        self.assertEqual(findings, (self.folder / 'results.tsv').read_text(encoding='utf-8'))
+        self.assertIn('window-look/pictures/window-light-response.png', names)
+        self.assertIn('window-look/trees/window-light-technical-details.txt', names)
+        # Not the renders, nor what the host printed.
+        self.assertTrue(any(path.suffix == '.wav' for path in self.folder.iterdir()))
+        for name in names:
+            self.assertRegex(
+                name, r'^window-look/(findings\.tsv|pictures/window-[a-z0-9-]+\.png|trees/window-.+\.txt)$'
+            )
+        self.assertFalse(target.with_name('window-look.zip.partial').exists())
+        # The comparison reads it, and a run agrees with itself.
+        with mock.patch('sys.stdout'):
+            self.assertEqual(window_compare.main([str(target), str(self.folder)]), 0)
+        self.assertEqual(results['window.opened'][0], 'pass')
+
+    def test_a_zip_that_cannot_be_written_is_said_and_the_findings_stay(self):
+        target = self.base / 'no-such-folder' / 'window-look.zip'
+        status, results = self.run_part(zipped=target)
+        self.assertEqual(status, 0)
+        self.assertEqual(results['window.opened'][0], 'pass')
+        self.assertFalse(target.exists())
+
+
+def png(width, height):
+    return (
+        b'\x89PNG\r\n\x1a\n' + (13).to_bytes(4, 'big') + b'IHDR' + width.to_bytes(4, 'big') + height.to_bytes(4, 'big')
+    )
+
+
+DETAILS_ROWS = (
+    'Filter source /Users/runner/work/_temp/package/examples/echo-48000-stereo/filter.cfg (request 1 in the log)',
+    'Host block size up to 512 frames (10.7 ms)',
+    'Processing time 2523 blocks, 27 s of audio, since the host last started the plug-in',
+    "Average block 0.047 ms (0.4% of the audio's time)",
+    "Longest block 1.81 ms (17% of 10.67 ms, the host's largest block)",
+    'Blocks over 10.67 ms none',
+    "About these figures Convolver's own",
+    'Software macOS 26.7.3, Apple M1',
+    'Log /Users/runner/Library/Logs/Convolver/Convolver.log',
+)
+TREE = f"""\
+AXWindow label="Convolver trial host"
+  AXStaticText value="Loaded"
+  AXRadioGroup value="<NSAccessibilitySegment: 0xc1cfcd7d0>"
+  AXStaticText value="Peak \u221224.1 dBFS on Out 1 in 26 s; no samples over full scale"
+  AXStaticText value="\u221228.6 dBFS now, peak \u221224.1 dBFS"
+  AXStaticText value="Convolver 1.6.6, Audio Unit #1 in trial_host"
+  AXStaticText value="{' / '.join(DETAILS_ROWS)}"
+  AXButton label="Copy Diagnostics"
+"""
+SUGGESTION = (
+    'Suggestion the longest block took more than half of 10.67 ms: a larger Latency uses less processor time per block.'
+)
+# The same window on another Mac, a release later, at another moment.
+TREE_LATER = (
+    TREE.replace('0xc1cfcd7d0', '0x7f8a12c0')
+    .replace('in 26 s;', 'in 1 min 4 s;')
+    .replace('\u221228.6 dBFS now', 'no audio now')
+    .replace('peak \u221224.1', 'peak \u22123.0')
+    .replace('Convolver 1.6.6, Audio Unit #1', 'Convolver 1.7.0, Audio Unit #3')
+    .replace('/Users/runner/work/_temp/package/', '/Users/jrp/Downloads/smoke 1.7.0/work/arm64/')
+    .replace('request 1 in', 'request 12 in')
+    .replace('2523 blocks, 27 s', '90211 blocks, 16 min 2 s')
+    .replace('0.047 ms (0.4%', '0.21 ms (2.0%')
+    .replace('1.81 ms (17% of', '6.02 ms (56% of')
+    .replace('Blocks over 10.67 ms none', 'Blocks over 10.67 ms 2 of 90211')
+    .replace(' / About these', f' / {SUGGESTION} / About these')
+    .replace('macOS 26.7.3, Apple M1', 'macOS 27.3.1, Apple M5 Max')
+    .replace('/Users/runner/Library', '/Users/jrp/Library')
+)
+
+
+class WindowCompare(unittest.TestCase):
+    """window_compare.py: what the window says now against what was kept."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.base = pathlib.Path(self.directory.name)
+
+    def look(self, name, trees, pictures=None):
+        folder = self.base / name
+        (folder / 'trees').mkdir(parents=True)
+        (folder / 'pictures').mkdir()
+        for state, text in trees.items():
+            (folder / 'trees' / f'window-{state}.txt').write_text(text, encoding='utf-8')
+        for state, size in (pictures or {}).items():
+            (folder / 'pictures' / f'window-{state}.png').write_bytes(png(*size))
+        (folder / 'results.tsv').write_text('window.opened\tpass\tdone\n', encoding='utf-8')
+        return folder
+
+    def compare(self, *arguments):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            status = window_compare.main([str(argument) for argument in arguments])
+        return status, output.getvalue()
+
+    def test_what_changes_at_every_run_is_not_a_difference(self):
+        self.assertNotEqual(TREE, TREE_LATER)
+        before = self.look('before', {'light-details': TREE}, {'light-details': (1120, 1156)})
+        after = self.look('after', {'light-details': TREE_LATER}, {'light-details': (1120, 1156)})
+        status, output = self.compare(before, after)
+        self.assertEqual(status, 0, output)
+        self.assertIn('== light-details: the same', output)
+        self.assertIn('== pictures: 1 in this run, names and sizes as before', output)
+        self.assertIn('Nothing differs.', output)
+
+    def test_a_changed_label_a_lost_state_and_a_new_size_are_each_said(self):
+        before = self.look(
+            'before',
+            {'light-response': TREE, 'refusal': TREE},
+            {'light-response': (1120, 1156), 'size-small': (1120, 840)},
+        )
+        changed = TREE_LATER.replace('label="Copy Diagnostics"', 'label="Copy Report"').replace('"Loaded"', '"Active"')
+        after = self.look(
+            'after',
+            {'light-response': changed, 'list-48000': TREE},
+            {'light-response': (1120, 1200), 'dark-refusal': (1120, 1156)},
+        )
+        status, output = self.compare(before, after)
+        self.assertEqual(status, 1, output)
+        self.assertIn('== light-response: 4 line(s) differ, - before and + now', output)
+        self.assertNotIn('-  AXStaticText value="Filter source', output)
+        self.assertIn('-  AXButton label="Copy Diagnostics"', output)
+        self.assertIn('+  AXButton label="Copy Report"', output)
+        self.assertIn('+  AXStaticText value="Active"', output)
+        self.assertIn('== refusal: kept from before, and not in this run', output)
+        self.assertIn('== list-48000: new in this run', output)
+        self.assertIn('light-response: 1120 by 1156 before, 1120 by 1200 now', output)
+        self.assertIn('size-small: 1120 by 840 before, and not drawn in this run', output)
+        self.assertIn('dark-refusal: new in this run, 1120 by 1156', output)
+        self.assertIn('6 thing(s) differ.', output)
+
+    def test_keep_replaces_what_was_kept_with_steady_text(self):
+        kept = self.base / 'kept' / 'window-text.txt'
+        first = self.look('first', {'light-details': TREE, 'refusal': TREE}, {'light-details': (1120, 1156)})
+        status, output = self.compare(kept, first, '--keep')
+        self.assertEqual(status, 0, output)
+        self.assertIn('Nothing was kept', output)
+        text = kept.read_text(encoding='utf-8')
+        self.assertTrue(text.startswith('== pictures\nlight-details\t1120 by 1156\n== light-details\nAXWindow'), text)
+        self.assertIn('\n== refusal\nAXWindow', text)
+        for gone in ('runner', '1.6.6', '0xc1cfcd7d0', '2523', '26.7.3', '\u221224.1'):
+            self.assertNotIn(gone, text)
+        self.assertIn('Filter source …/examples/echo-48000-stereo/filter.cfg (request N in the log)', text)
+        self.assertIn('Log ~/Library/Logs/Convolver/Convolver.log', text)
+        self.assertEqual(sorted(path.name for path in kept.parent.iterdir()), ['window-text.txt'])
+        # The next release: compared with what was kept, then kept in its place.
+        later = self.look(
+            'later', {'light-details': TREE_LATER.replace('"Loaded"', '"Active"')}, {'light-details': (1120, 1156)}
+        )
+        status, output = self.compare(kept, later, '--keep')
+        self.assertEqual(status, 1, output)
+        self.assertIn('== refusal: kept from before, and not in this run', output)
+        self.assertNotIn('== refusal', kept.read_text(encoding='utf-8'))
+        status, output = self.compare(kept, later)
+        self.assertEqual(status, 0, output)
+
+    def test_a_zip_is_read_as_its_folder_is(self):
+        folder = self.look('look', {'light-details': TREE}, {'light-details': (1120, 1156)})
+        archive = self.base / 'window-look.zip'
+        self.assertTrue(window_part.zipped(folder, archive))
+        other = self.look(
+            'other', {'light-details': TREE.replace('"Loaded"', '"No filter"')}, {'light-details': (1120, 1156)}
+        )
+        self.assertEqual(self.compare(folder, archive)[0], 0)
+        status, output = self.compare(archive, other)
+        self.assertEqual(status, 1)
+        self.assertIn('+  AXStaticText value="No filter"', output)
+
+    def test_what_cannot_be_compared_is_said(self):
+        folder = self.look('look', {'light-details': TREE})
+        empty = self.base / 'empty'
+        empty.mkdir()
+        file = self.base / 'notes.txt'
+        file.write_text('not kept by this script', encoding='utf-8')
+        for before, after, why in (
+            (empty, folder, 'holds no accessibility text'),
+            (folder, self.base / 'absent', 'is not there'),
+            (folder, file, 'it is not text this script kept, nor a ZIP'),
+            (self.base / 'absent', folder, 'is not there'),
+        ):
+            status, output = self.compare(before, after)
+            self.assertEqual(status, 2, output)
+            self.assertIn(why, output)
+        # --keep writes only a file of its own keeping, or a new one.
+        status, output = self.compare(file, folder, '--keep')
+        self.assertEqual(status, 2, output)
+        self.assertEqual(file.read_text(encoding='utf-8'), 'not kept by this script')
+        status, output = self.compare(empty, folder, '--keep')
+        self.assertEqual(status, 2, output)
+        self.assertIn('--keep writes the text file it keeps', output)
+        self.assertEqual(list(empty.iterdir()), [])
 
 
 if __name__ == '__main__':

@@ -23,7 +23,8 @@ What it does, and the findings it writes, each key beginning "window.":
   the same (keys.*, gain-render, gain-back);
   a filter for another sample rate dropped on the window is refused and
   the echo plays on, by its render (refusal.*);
-  the window small and large (size.*);
+  the window small and large (size.*); every other picture is drawn at
+  one size, 560 by 580 points, whatever size the window opened at;
   a list of filters at each sample rate it names (list.*).
 
 Each state is drawn into FOLDER/pictures and what accessibility says of
@@ -34,8 +35,13 @@ Filters list, the Response view's choices and size) are put back as they
 were. A host that gives no answer is stopped and asked nothing more, and
 that is a failed finding (window.stopped) so that it is looked at.
 
+With --zip, the findings, the pictures and the accessibility text, and
+nothing else in FOLDER, are also written to that ZIP, the one file to send
+for the review (scripts/smoke/window_compare.py compares its text with the
+last release's).
+
 Usage: window_part.py --package FOLDER --folder NEW_FOLDER --version V
-           --host-tool PROGRAM
+           --host-tool PROGRAM [--zip FILE]
 """
 
 import argparse
@@ -43,6 +49,7 @@ import re
 import signal
 import sys
 import time
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -73,6 +80,10 @@ SECONDS = 21
 VIEWS = ('Response', 'Speakers', 'Details')
 APPEARANCES = ('light', 'dark')
 SIZES = (('small', 560, 420), ('large', 1400, 900))
+# The size every other picture is drawn at, in points: a window opens at the
+# size its last user left it, which differs from Mac to Mac, and pictures are
+# compared from release to release.
+USUAL = (560, 580)
 DETAILS = 'Technical details'
 
 
@@ -251,15 +262,13 @@ class WindowPart:
                 host.picture(f'{appearance}-refusal')
         self.rendered('window.refusal.plays-on', 'refusal', echo, 'the render after the refused file against the echo')
 
-    def sizes(self, text):
+    def sizes(self):
         host = self.host
         for label, width, height in SIZES:
             if host.act(f'size.{label}', 'resize', width, height):
                 time.sleep(0.5)
                 host.picture(f'size-{label}')
-        found = re.search(r'window: content (\d+) x (\d+)', text)
-        if found:
-            host.act('size.back', 'resize', found.group(1), found.group(2))
+        host.act('size.back', 'resize', *USUAL)
 
     def all_of_it(self):
         host, results = self.host, self.results
@@ -268,6 +277,7 @@ class WindowPart:
             return
         results.add('window.sight', 'info', ' '.join(host.call('sight')))
         self.version_check()
+        host.act('size.usual', 'resize', *USUAL)
         host.act('appearance.start', 'appearance', APPEARANCES[0])
         if not host.act('rate.48000', 'rate', RATE):
             return
@@ -288,12 +298,16 @@ class WindowPart:
         self.views()
         self.gain(echo)
         self.refusal(echo)
-        self.sizes(text)
+        self.sizes()
         # Its own tone from here: a clip from a file is at one sample rate.
         if host.act('play.tone', 'play'):
             host.list_at_rates(self.package)
         host.act('stop', 'stop')
         results.add('window.parameters', 'info', str(host.parameters()))
+        # As it opened. The size Convolver remembers is put back with its files in any case.
+        found = re.search(r'window: content (\d+) x (\d+)', text)
+        if found:
+            host.act('size.as-found', 'resize', found.group(1), found.group(2))
 
     def main(self):
         results = self.results
@@ -334,12 +348,32 @@ class WindowPart:
         return 0
 
 
+def zipped(folder, target):
+    """The findings, pictures and accessibility text of FOLDER in one ZIP, by name."""
+    named = [(folder / 'results.tsv', 'window-look/findings.tsv')]
+    named += [(path, f'window-look/pictures/{path.name}') for path in sorted(folder.glob('pictures/window-*.png'))]
+    named += [(path, f'window-look/trees/{path.name}') for path in sorted(folder.glob('trees/window-*.txt'))]
+    partial = target.with_name(target.name + '.partial')
+    try:
+        with zipfile.ZipFile(partial, 'w', zipfile.ZIP_DEFLATED) as archive:
+            for path, name in named:
+                if path.is_file() and not path.is_symlink():
+                    archive.write(path, name)
+        partial.replace(target)
+    except OSError as error:
+        partial.unlink(missing_ok=True)
+        say(f'window_part: could not write {target}: {error}; what it found is in {folder}')
+        return False
+    return True
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n', maxsplit=1)[0])
     parser.add_argument('--package', required=True, help='the unzipped package folder, holding bin/ and examples/')
     parser.add_argument('--folder', required=True, help='the folder for what this writes; it must not exist yet')
     parser.add_argument('--version', required=True, help='the version the installed Audio Unit should give itself')
     parser.add_argument('--host-tool', required=True, help='the compiled scripts/smoke/trial_host.m')
+    parser.add_argument('--zip', type=Path, help='also write the findings, pictures and accessibility text to this ZIP')
     args = parser.parse_args(argv)
     package = Path(args.package)
     needed = (CLI, CLIP, ECHO / 'filter.cfg', ECHO_44 / 'filter.cfg', REPEAT / 'filter.cfg')
@@ -374,6 +408,9 @@ def main(argv=None):
     except KeyboardInterrupt as error:
         say(f'window_part: interrupted ({error}); what it had found is in {folder}')
         return 130
+    finally:
+        if args.zip:
+            zipped(folder, args.zip)
 
 
 if __name__ == '__main__':

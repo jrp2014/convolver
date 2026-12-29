@@ -356,8 +356,9 @@ window_by_script() {
   say "A small window named Convolver trial host now opens by itself, changes for about a minute and closes."
   say "Leave it in sight and do not click in it. It opens no sound device, so nothing is heard."
   say "\$ window_part.py --package $ARM --folder $folder --version $VERSION --host-tool $TRIAL_HOST"
+  rm -f "$DIR/window-look.zip"
   /usr/bin/python3 "$WINDOW_PART" --package "$ARM" --folder "$folder" --version "$VERSION" \
-    --host-tool "$TRIAL_HOST" >>"$LOG" 2>&1 || say "window_part.py ended with status $?."
+    --host-tool "$TRIAL_HOST" --zip "$DIR/window-look.zip" >>"$LOG" 2>&1 || say "window_part.py ended with status $?."
   if [ ! -f "$folder/results.tsv" ]; then
     skipped window.look "Window by script" "it wrote no findings"
     return 0
@@ -391,14 +392,10 @@ window_by_script() {
     say "PASS  window.look, by script: $passes findings"
     record check window.look pass "Window by script" "$passes findings passed"
   fi
-  if [ -d "$folder/pictures" ]; then
-    if mkdir -p "$DIR/window-look" && cp -R "$folder/pictures" "$DIR/window-look/" &&
-      { [ ! -d "$folder/trees" ] || cp -R "$folder/trees" "$DIR/window-look/"; } &&
-      cp "$folder/results.tsv" "$DIR/window-look/findings.tsv"; then
-      say "The window's pictures, and what accessibility says of each, are in $DIR/window-look."
-    else
-      say "Could not copy the window's pictures to $DIR/window-look; they are in $folder."
-    fi
+  if [ -f "$DIR/window-look.zip" ]; then
+    say "The window's pictures, and what accessibility says of each, are in $DIR/window-look.zip."
+  else
+    say "The window's pictures were not put in $DIR/window-look.zip; they are in $folder."
   fi
 }
 installed() {
@@ -569,7 +566,7 @@ finish() {
   [ "$LOG_FAILED" -eq 0 ] || return 1
   say "Automatic checks: $PASSED passed, $FAILED failed.$FAILURES"
   say "Keep $SAVED: it is the project saved with $PREVIOUS."
-  say "Send $RESULTS, $LOG, $DIR/convolver-log.txt and $SAVED, plus any screenshots in $DIR/screenshots and the folder $DIR/window-look."
+  say "Send $RESULTS, $LOG, $DIR/convolver-log.txt and $SAVED, plus $([ -f "$DIR/window-look.zip" ] && echo "$DIR/window-look.zip and ")any screenshots in $DIR/screenshots."
   [ "$LOG_FAILED" -eq 0 ] || return 1
   record finished
   [ "$FAILED" -eq 0 ]

@@ -687,7 +687,7 @@ class WholeSession(StandIns):
         )
         return str(stand_in)
 
-    def window(self, findings, pictures=('window-light-response.png',)):
+    def window(self, findings, pictures=('window-light-response.png',), *, zipped=True):
         """A stand-in for scripts/smoke/window_part.py that writes `findings`
         (lines of KEY, result, detail; None for none) and its pictures."""
         stand_in = self.tmp / 'window_part.py'
@@ -708,6 +708,8 @@ class WholeSession(StandIns):
                 open(os.path.join(named['--folder'], 'trees', 'window-light-response.txt'), 'w').write('tree')
                 with open(os.path.join(named['--folder'], 'results.tsv'), 'w') as results:
                     results.write(findings)
+                if {zipped!r}:
+                    open(named['--zip'], 'w').write('zip')
                 """),
             encoding='utf-8',
         )
@@ -955,16 +957,27 @@ class WholeSession(StandIns):
         said = (self.tmp / 'window.txt').read_text(encoding='utf-8')
         work = self.folder / 'work'
         self.assertIn(f'--package {work}/arm64 --folder {work}/window-look', said)
-        self.assertIn(f'--version 1.3.0 --host-tool {work}/smoke/trial_host', said)
+        self.assertIn(f'--version 1.3.0 --host-tool {work}/smoke/trial_host --zip {self.folder}/window-look.zip', said)
         # After the new release is installed and its REAPER check, before part E.
         output = result.stdout
         self.assertLess(output.index('== D. '), output.index("== W. Convolver's window"))
         self.assertLess(output.index("== W. Convolver's window"), output.index('== E. '))
         self.assertIn('Leave it in sight and do not click in it.', output)
-        look = self.folder / 'window-look'
-        self.assertEqual(sorted(path.name for path in look.iterdir()), ['findings.tsv', 'pictures', 'trees'])
-        self.assertTrue((look / 'pictures/window-light-response.png').is_file())
-        self.assertIn(f'and the folder {look}.', output)
+        # One file to send back, written by the script itself from named files.
+        look = self.folder / 'window-look.zip'
+        self.assertTrue(look.is_file())
+        self.assertIn(f'what accessibility says of each, are in {look}.', output)
+        self.assertIn(f'plus {look} and any screenshots in', output)
+
+    def test_an_earlier_runs_pictures_are_not_taken_for_this_runs(self):
+        (self.folder / 'window-look.zip').write_text('an earlier run', encoding='utf-8')
+        findings = self.findings(('window.opened',))
+        result, _text = self.session('core', window=self.window(findings, zipped=False))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse((self.folder / 'window-look.zip').exists())
+        self.assertIn(
+            f'were not put in {self.folder}/window-look.zip; they are in {self.folder}/work/window-look.', result.stdout
+        )
 
     def test_a_finding_of_the_window_that_failed_is_a_failed_check(self):
         findings = self.findings(('window.opened',)) + self.findings(('window.render',), 'fail')
@@ -985,7 +998,7 @@ class WholeSession(StandIns):
                 found = evidence.smoke_facts(text)
                 self.assertEqual(found['automatic']['window.look']['result'], 'skip')
                 self.assertIn(why, found['automatic']['window.look']['note'])
-                self.assertFalse((self.folder / 'window-look').exists())
+                self.assertFalse((self.folder / 'window-look.zip').exists())
                 shutil.rmtree(self.folder / 'work', ignore_errors=True)
 
     def installed(self, name):

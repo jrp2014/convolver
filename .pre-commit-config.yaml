@@ -299,6 +299,7 @@ repos:
             scripts/smoke_trial\.sh|
             scripts/reaper_check\.py|
             scripts/reaper/(common|serve)\.lua|
+            tests/smoke/.*|
             tests/smoke_trial_tests\.py
           )$
       - id: mac-smoke-tests

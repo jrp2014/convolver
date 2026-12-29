@@ -112,6 +112,8 @@ jobs:
       # main's candidates at 6f994072 (unsigned), which hold what is new since 1.5.0.
       CANDIDATE_RUN: '52412285257'
     steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'workflow_dispatch'
       - name: REAPER, Rosetta, the candidates and stand-ins for what needs a person
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -198,16 +200,36 @@ jobs:
           echo "== results"; cut -c1-700 smoke-results.tsv || true
           for part in previous upgrade intel; do
             echo "== script-$part"; cut -c1-900 "work/script-$part/results.tsv" || true
-            echo "== script-$part: REAPER's output"; cut -c1-400 "work/script-$part/reaper-serve.log" || true
-            echo "== script-$part: start-up"; tail -n 5 "work/script-$part/reaper-serve-start.log" || true
           done
-          echo "== the folder"; ls . work window-look || true
-          echo "== the window's findings"; cut -c1-500 window-look/findings.tsv || true
-          echo "== the window's host"; cut -c1-300 work/window-look/window-errors.txt | head -n 40 || true
+          echo "== the folder"; ls . work || true
+          echo "== the window's ZIP"; unzip -l window-look.zip | tail -n 40 || true
+          unzip -q window-look.zip -d "$RUNNER_TEMP/unzipped" || true
+          echo "== the window's findings"; cut -c1-300 "$RUNNER_TEMP/unzipped/window-look/findings.tsv" || true
           echo "== the sound devices afterwards"; "$RUNNER_TEMP/window_tool" sound || true
-          echo "== Convolver log"; grep -v ' in auval ' "$HOME/Library/Logs/Convolver/Convolver.log" |
-            cut -c1-400 | tail -n 60 || true
-          echo "== the transcript"; cut -c1-500 smoke-log.txt || cut -c1-500 "$RUNNER_TEMP/out.txt" || true
+          echo "== the transcript, part W"; grep -n -A12 "^== W\." smoke-log.txt | cut -c1-300 || true
+          tail -n 6 smoke-log.txt | cut -c1-400 || true
+          echo "== a second run of the window's script, compared with the smoke test's"
+          version=$(awk -F '\t' '$1 == "window.version" {print $3}' "$RUNNER_TEMP/unzipped/window-look/findings.tsv" |
+            sed -E 's/.*expected ([0-9.]+)\).*/\1/')
+          /usr/bin/python3 "$GITHUB_WORKSPACE/scripts/smoke/window_part.py" --package work/arm64 \
+            --folder "$RUNNER_TEMP/look2" --version "$version" --host-tool work/smoke/trial_host \
+            --zip "$RUNNER_TEMP/look2.zip" </dev/null >"$RUNNER_TEMP/look2.txt" 2>&1 || echo "status $?"
+          grep -v "pass" "$RUNNER_TEMP/look2/results.tsv" | cut -c1-300 || true
+          python3 "$GITHUB_WORKSPACE/scripts/smoke/window_compare.py" window-look.zip "$RUNNER_TEMP/look2.zip" |
+            cut -c1-900 || echo "status ${PIPESTATUS[0]}"
+          echo "== the text to keep"
+          python3 "$GITHUB_WORKSPACE/scripts/smoke/window_compare.py" "$RUNNER_TEMP/kept.txt" window-look.zip --keep
+          echo "== the kept text, as xz in base64"
+          xz -9 -c "$RUNNER_TEMP/kept.txt" | base64 -b 120
+          echo "== end of the kept text"
+          mkdir "$RUNNER_TEMP/small"
+          for name in no-filter light-response dark-speakers size-large list-44100; do
+            sips -Z 900 "$RUNNER_TEMP/unzipped/window-look/pictures/window-$name.png" \
+              --out "$RUNNER_TEMP/small/$name.png" >/dev/null 2>&1 || true
+          done
+          echo "== pictures, smaller, as tar.xz in base64"
+          tar -cJf - -C "$RUNNER_TEMP" small | base64 -b 120
+          echo "== end of pictures"
   au:
     # Skipped with the sdk job when the scope job finds nothing to build.
     needs: [scope, sdk]

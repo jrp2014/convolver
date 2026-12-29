@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""What Convolver's window says in this release against the last one's.
+
+The release smoke test leaves window-look.zip: the pictures the smoke
+test's own host drew of Convolver's window in each state, and what
+accessibility says of each (scripts/smoke/window_part.py; HOST-31, step 3
+of docs/project/plans/2026-12-28-unattended-smoke-test.md). This compares
+that text, and the pictures' names and sizes, with what was kept from the
+last release in tests/smoke/window-text.txt, and prints every difference
+for a reader to explain or report
+(docs/develop/releasing.md#the-window-by-script). It judges nothing:
+a difference is a new label as much as a lost one.
+
+What changes at every run is left out before comparing, and is written
+"N", "…" or "LEVEL" in the kept text: levels and peaks, the time
+measured, Processing time's figures, the Software line, addresses,
+Convolver's own version, and the folders in front of a file's name.
+
+Usage: window_compare.py BEFORE AFTER [--keep]
+
+BEFORE and AFTER are each the file of kept text
+(tests/smoke/window-text.txt), window-look.zip, or a folder holding trees/
+and pictures/. With --keep, AFTER's text and picture sizes replace what
+BEFORE, the file, holds, once the differences have been printed: the pull
+request that drafts the release evidence then shows them as its own diff.
+
+Exit status: 0 nothing differs, 1 something differs, 2 it could not
+compare.
+"""
+
+import argparse
+import difflib
+import re
+import struct
+import sys
+import zipfile
+from pathlib import Path
+
+PICTURES = 'pictures'
+HEADING = '== '
+# (what changes at every run, what stands for it), applied in order.
+STEADY = (
+    (re.compile(r'0x[0-9a-fA-F]+'), '0x…'),
+    # The folders in front of a name: a package unpacked somewhere, a home folder.
+    (re.compile(r'(?<![^\s"“(])/(?! )(?:[^/"“”]+/)+?(?=examples/)'), '…/'),
+    (re.compile(r'/Users/[^/\s"“”]+'), '~'),
+    (re.compile(r'\bConvolver \d+\.\d+\.\d+\b'), 'Convolver X.Y.Z'),
+    (re.compile(r'_\d+_\d+_\d+\b'), '_X_Y_Z'),
+    (re.compile(r'\(request \d+ in the log\)'), '(request N in the log)'),
+    (re.compile(r'Audio Unit #\d+'), 'Audio Unit #N'),
+    # Levels and how long they were measured for.
+    (re.compile(r'(?:[\u2212-]?\d+(?:\.\d+)? dBFS|no audio) now'), 'LEVEL now'),
+    (re.compile(r'[\u2212-]?\d+(?:\.\d+)? dBFS'), 'N dBFS'),
+    (re.compile(r' in (?:\d+(?:\.\d+)? s|\d+ min \d+ s|\d+ h \d+ min)(?=[;,.]|$)'), ' in N s'),
+    # Processing time, as portable/host_report_text.cpp writes it.
+    (re.compile(r'\b\d+ blocks?, (?:\d+(?:\.\d+)? s|\d+ min \d+ s|\d+ h \d+ min) of audio'), 'N blocks, N s of audio'),
+    (re.compile(r"Average block \d+(?:\.\d+)? ms(?: \(\d+(?:\.\d+)?% of the audio's time\))?"), 'Average block N ms'),
+    (re.compile(r'Longest block \d+(?:\.\d+)? ms \(\d+(?:\.\d+)?% of'), 'Longest block N ms (N% of'),
+    (re.compile(r'(Blocks over \d+(?:\.\d+)? ms) (?:none|\d+ of \d+)'), r'\1 N'),
+    (re.compile(r' / Suggestion the longest block took more than half of [^/]*?per block\.'), ''),
+    (re.compile(r'no real-time blocks measured'), 'N blocks, N s of audio,'),
+    # The machine and its system.
+    (re.compile(r'(Software )[^/"]*'), r'\1… '),
+)
+
+
+class CannotCompareError(Exception):
+    pass
+
+
+def steady(line):
+    for pattern, stands in STEADY:
+        line = pattern.sub(stands, line)
+    return line.rstrip()
+
+
+def name_of(path):
+    name = Path(path).stem
+    return name[len('window-') :] if name.startswith('window-') else name
+
+
+def png_size(data):
+    if len(data) < 24 or data[:8] != b'\x89PNG\r\n\x1a\n' or data[12:16] != b'IHDR':
+        return None
+    return struct.unpack('>II', data[16:24])
+
+
+def gathered(files):
+    """The texts and picture sizes among (path in the source, bytes)."""
+    texts, pictures = {}, {}
+    for path, data in files:
+        if path.endswith('.png'):
+            size = png_size(data)
+            pictures[name_of(path)] = f'{size[0]} by {size[1]}' if size else 'not a PNG'
+        elif path.endswith('.txt') and Path(path).parts[-2:-1] == ('trees',):
+            lines = data.decode('utf-8', 'replace').splitlines()
+            texts[name_of(path)] = [steady(line) for line in lines]
+    return texts, pictures
+
+
+def kept_text(text):
+    """What keep() wrote: "== pictures" with a name and a size a line, then
+    "== STATE" and its text for each state."""
+    texts, pictures, lines, section = {}, {}, None, None
+    for line in text.splitlines():
+        if line.startswith(HEADING):
+            name = line[len(HEADING) :]
+            lines = None if name == PICTURES else texts.setdefault(name, [])
+            section = name
+        elif lines is not None:
+            lines.append(steady(line))
+        elif section == PICTURES and '\t' in line:
+            name, _, size = line.partition('\t')
+            pictures[name] = size
+        else:
+            raise CannotCompareError('it is not text this script kept')
+    return texts, pictures
+
+
+def read(source):
+    source = Path(source)
+    if source.is_dir():
+        found = [*source.glob('trees/*.txt'), *source.glob('pictures/*.png')]
+        files = [(str(path.relative_to(source)), path.read_bytes()) for path in sorted(found)]
+        texts, pictures = gathered(files)
+    elif source.is_file() and zipfile.is_zipfile(source):
+        with zipfile.ZipFile(source) as archive:
+            files = [(name, archive.read(name)) for name in archive.namelist() if not name.endswith('/')]
+        texts, pictures = gathered(files)
+    elif source.is_file():
+        try:
+            texts, pictures = kept_text(source.read_text(encoding='utf-8'))
+        except (CannotCompareError, UnicodeDecodeError) as error:
+            raise CannotCompareError(f'{source}: it is not text this script kept, nor a ZIP') from error
+    else:
+        raise CannotCompareError(f'{source} is not there')
+    if not texts:
+        raise CannotCompareError(f'{source} holds no accessibility text')
+    return texts, pictures
+
+
+def compared(before, after):
+    """The report's lines, and how many things differ."""
+    (old_texts, old_pictures), (new_texts, new_pictures) = before, after
+    lines, differ = [], 0
+    for name in sorted(old_texts.keys() | new_texts.keys()):
+        if name not in new_texts:
+            differ += 1
+            lines.append(f'== {name}: kept from before, and not in this run')
+        elif name not in old_texts:
+            differ += 1
+            lines.append(f'== {name}: new in this run ({len(new_texts[name])} lines), nothing kept to compare it with')
+        elif old_texts[name] == new_texts[name]:
+            lines.append(f'== {name}: the same')
+        else:
+            differ += 1
+            changes = [
+                line
+                for line in difflib.unified_diff(old_texts[name], new_texts[name], lineterm='', n=1)
+                if not line.startswith(('---', '+++'))
+            ]
+            marked = sum(line.startswith(('+', '-')) for line in changes)
+            lines.append(f'== {name}: {marked} line(s) differ, - before and + now')
+            lines.extend(changes)
+    picture_lines = []
+    for name in sorted(old_pictures.keys() | new_pictures.keys()):
+        old, new = old_pictures.get(name), new_pictures.get(name)
+        if old == new:
+            continue
+        differ += 1
+        if new is None:
+            picture_lines.append(f'{name}: {old} before, and not drawn in this run')
+        elif old is None:
+            picture_lines.append(f'{name}: new in this run, {new}')
+        else:
+            picture_lines.append(f'{name}: {old} before, {new} now')
+    lines.append(
+        f'== pictures: {len(new_pictures)} in this run' + (', names and sizes as before' if not picture_lines else '')
+    )
+    lines.extend(picture_lines)
+    return lines, differ
+
+
+def keep(target, after):
+    texts, pictures = after
+    parts = [HEADING + PICTURES, *(f'{name}\t{size}' for name, size in sorted(pictures.items()))]
+    for name, lines in sorted(texts.items()):
+        parts += [HEADING + name, *lines]
+    partial = target.with_name(target.name + '.partial')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial.write_text('\n'.join(parts) + '\n', encoding='utf-8')
+    partial.replace(target)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split('\n', 1)[0])
+    parser.add_argument('before', type=Path, help='the text kept from the last release, or an earlier ZIP')
+    parser.add_argument('after', type=Path, help="this run's window-look.zip or folder")
+    parser.add_argument('--keep', action='store_true', help="replace BEFORE's text with AFTER's afterwards")
+    args = parser.parse_args(argv)
+    try:
+        after = read(args.after)
+        if args.keep and (args.before.is_dir() or (args.before.is_file() and zipfile.is_zipfile(args.before))):
+            raise CannotCompareError(f'--keep writes the text file it keeps, and {args.before} is a folder or a ZIP')
+        if args.keep and not args.before.exists():
+            before, first = ({}, {}), True
+        else:
+            before, first = read(args.before), False
+    except (CannotCompareError, OSError, zipfile.BadZipFile) as error:
+        print(f'window_compare: {error}', file=sys.stderr)
+        return 2
+    if first:
+        print(f"Nothing was kept in {args.before} yet: this run's text is the first.")
+        differ = 0
+    else:
+        lines, differ = compared(before, after)
+        print(f"Convolver's window: {args.before} (before) against {args.after} (now)")
+        print('\n'.join(lines))
+        print(f'{differ} thing(s) differ.' if differ else 'Nothing differs.')
+    if args.keep:
+        keep(args.before, after)
+        print(f"Kept this run's text and picture sizes in {args.before}.")
+    return 1 if differ else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
