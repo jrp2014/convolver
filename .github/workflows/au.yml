@@ -119,7 +119,7 @@ jobs:
         run: |
           sw_vers
           gh run download "$CANDIDATE_RUN" -R "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/run" -n candidate-macos-arm64
-          cd "$RUNNER_TEMP/run/candidate-macos-arm64"
+          cd "$RUNNER_TEMP/run"
           ls
           version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' \
             macos-arm64-candidate.json)
@@ -131,7 +131,7 @@ jobs:
           sleep 2
           sudo tccutil reset Accessibility || echo "tccutil status $?"
           tccutil reset Accessibility || echo "tccutil status $?"
-          xcrun clang -fobjc-arc -O -Wall -o "$RUNNER_TEMP/trial_host" scripts/smoke/trial_host.m \
+          xcrun clang -fobjc-arc -O -Wall -o "$RUNNER_TEMP/trial_host" "$GITHUB_WORKSPACE/scripts/smoke/trial_host.m" \
             -framework AppKit -framework AudioToolbox -framework CoreAudioKit -framework AVFoundation
       - name: The window's script
         if: github.event_name == 'workflow_dispatch'
