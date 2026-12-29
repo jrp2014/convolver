@@ -345,6 +345,13 @@ curl -fsSLO https://raw.githubusercontent.com/jrp2014/convolver/vX.Y.Z/scripts/m
 bash mac_smoke.sh . RUN_ID
 ```
 
+To run it again, use the same folder, where the candidates already are.
+Whatever an earlier run left there (its results, both logs,
+`window-look.zip`, `screenshots/` and `work/`, which holds the project
+saved with the previous release) is first moved, unchanged, into a folder
+named `earlier-` and the date and time; the script says so and names it.
+If they cannot be moved, it stops before changing anything.
+
 If you supply the downloads yourself, keep each Mac receipt beside every
 file it lists, including the installer, ZIP, source archive and manifest.
 Put them in the test folder or one level below. Use one receipt per

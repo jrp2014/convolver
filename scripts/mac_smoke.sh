@@ -395,8 +395,8 @@ window_by_script() {
   local folder="$WORK/window-look" line key result detail tab=$'\t' passes=0 skips=0 finished=no attempt status
   say ""
   say "== W. Convolver's window in the smoke test's own host (about a minute, nothing to do)"
-  # Not an earlier run's: the last line names this file as one to send.
-  rm -f "$DIR/window-look.zip"
+  # No earlier run's is here (keep_earlier), so the last line names this
+  # file as one to send only when this run made it.
   if [ -z "$WINDOW_PART" ]; then
     skipped window.look "Window by script" "its script was not fetched or its host did not compile"
     return 0
@@ -659,6 +659,41 @@ finish() {
   [ "$FAILED" -eq 0 ]
 }
 
+# An earlier run's results in FOLDER, moved aside whole before this run
+# writes anything: running again where the candidates already are must
+# lose neither that run's answers and log nor the project it saved with
+# the previous release, which is in its work folder. A start that got no
+# further than its first lines left nothing worth a folder. Sets EARLIER
+# to the folder they are now in, or leaves it empty.
+keep_earlier() {
+  local name stamp number=1 worth=no
+  EARLIER=""
+  [ ! -s "$DIR/smoke-results.tsv" ] || worth=yes
+  for name in convolver-log.txt window-look.zip screenshots work; do
+    [ ! -e "$DIR/$name" ] || worth=yes
+  done
+  [ "$worth" = yes ] || return 0
+  stamp="$DIR/earlier-$(date +%Y%m%d-%H%M%S)"
+  EARLIER="$stamp"
+  while ! mkdir "$EARLIER" 2>/dev/null; do
+    number=$((number + 1))
+    if [ "$number" -gt 50 ]; then
+      echo "An earlier run's results are in $DIR, and no folder could be made there to keep them in." >&2
+      echo "Nothing was changed. Move them away, or name another folder, and start again." >&2
+      return 1
+    fi
+    EARLIER="$stamp-$number"
+  done
+  for name in smoke-log.txt smoke-results.tsv convolver-log.txt window-look.zip screenshots work; do
+    [ -e "$DIR/$name" ] || continue
+    if ! mv "$DIR/$name" "$EARLIER/"; then
+      echo "An earlier run's $name could not be moved to $EARLIER." >&2
+      echo "Nothing of it was changed. Move it away, or name another folder, and start again." >&2
+      return 1
+    fi
+  done
+}
+
 # Source the real functions in tests without starting an installation.
 if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0; fi
 set -u
@@ -697,6 +732,10 @@ PASSED=0
 FAILED=0
 FAILURES=""
 
+# Before anything of this run's is written, and before the trap that
+# tidies up after it.
+keep_earlier || exit 1
+
 trap on_exit EXIT
 # A terminal pipe can close during a message. Keep the shell alive to
 # write the transcript and restore parked plug-ins, but withhold completion.
@@ -706,6 +745,7 @@ trap 'exit 130' INT TERM
 : >"$LOG" || exit 1
 say "Convolver release smoke test, $(date -u '+%Y-%m-%d %H:%M UTC')"
 say "Walkthrough: $MODE"
+[ -z "$EARLIER" ] || say "An earlier run's results were in this folder. They are now in $EARLIER, unchanged."
 # Never leave a finished record from a previous attempt next to a new log.
 : >"$RESULTS" || exit 1
 
@@ -808,9 +848,9 @@ done
 
 say ""
 say "== A2. The ZIPs (unzipped into $WORK, for the tools, examples and checker)"
-# Only this run's own work folder, inside FOLDER: earlier runs keep theirs.
-rm -rf "$WORK"
-mkdir -p "$WORK" || exit 1
+# This run's own work folder, inside FOLDER: an earlier run's was moved
+# aside with its results (keep_earlier), so nothing is removed here.
+mkdir "$WORK" || exit 1
 unzip -q "$ARM_ZIP" -d "$WORK/arm64" || exit 1
 unzip -q "$X86_ZIP" -d "$WORK/x86_64" || exit 1
 ARM="$WORK/arm64"
