@@ -346,11 +346,19 @@ FrameLayout frame_layout(const FrameNeeds& n) {
             if (left >= n.plot_whole) {
                 f.plot = left;
             } else {
-                f.plot = std::clamp(shown, n.plot_whole, plot_least);
+                // Scrolled to, it stands between the cues at both edges.
+                f.plot = std::clamp(shown - 2 * more_fade, n.plot_whole, plot_least);
                 f.before_plot = std::max(shown - n.above_plot, 0.0);
             }
         }
         f.content = n.workspace - n.plot + f.before_plot + f.plot;
+    };
+    // A plot seen whole only by scrolling, with a cue at each edge then, gets
+    // the room beside it even where that is less than two whole cues.
+    const auto fade = [&] {
+        const double under = f.before_plot + n.above_plot + f.plot;
+        if (n.plot_whole > 0 && f.workspace_scrolls() && under > f.workspace - more_fade + 1)
+            f.fade = std::clamp(std::floor((f.workspace - f.plot) / 2), 1.0, more_fade);
     };
     if (n.held && !n.held->forced && n.height > 0 && room - keep >= shortest_workspace) {
         // Only the workspace's content changed: what is in view stays.
@@ -371,6 +379,7 @@ FrameLayout frame_layout(const FrameNeeds& n) {
                 f.plot = within(std::max(least, n.held->plot > 0 ? n.held->plot : n.plot));
             f.content = n.workspace - n.plot + f.plot;
         }
+        fade();
         f.body = n.height - n.top_line;
         return f;
     }
@@ -382,6 +391,7 @@ FrameLayout frame_layout(const FrameNeeds& n) {
         f.explanation = n.height > 0 ? std::clamp(room - n.workspace, keep, wanted) : wanted;
         f.workspace = n.height > 0 ? room - f.explanation : n.workspace;
         fill(f.workspace);
+        fade();
         f.body =
             n.height > 0 ? n.height - n.top_line : n.top + f.explanation + f.workspace + n.playback;
         return f;

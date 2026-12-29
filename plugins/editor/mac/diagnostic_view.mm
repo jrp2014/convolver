@@ -427,6 +427,7 @@ bool buttons_under(const TopMessage& m) {
     CGFloat wordsWidth_; // The words' width beside a fix, at the width made.
     CONVOLVER_EDGE_CUE* cueAbove_;
     CONVOLVER_EDGE_CUE* cueBelow_;
+    NSArray<NSLayoutConstraint*>* cueHeights_;
     NSUInteger copies_; // ROBUST-14: which press of Copy Diagnostics "Copied" is for.
     CONVOLVER_SETTING_ROWS* settings_; // Gain, Mix and Latency, and what the user does to them.
     ChooseRequests choose_;            // The pending Choose File… request,
@@ -935,13 +936,17 @@ bool buttons_under(const TopMessage& m) {
     cueAbove_ = [[CONVOLVER_EDGE_CUE alloc] initWithFrame:NSZeroRect];
     cueBelow_ = [[CONVOLVER_EDGE_CUE alloc] initWithFrame:NSZeroRect];
     cueAbove_.above = YES;
+    cueHeights_ = @[
+        [cueAbove_.heightAnchor constraintEqualToConstant:more_fade],
+        [cueBelow_.heightAnchor constraintEqualToConstant:more_fade]
+    ];
+    [NSLayoutConstraint activateConstraints:cueHeights_];
     for (CONVOLVER_EDGE_CUE* cue in @[ cueAbove_, cueBelow_ ]) {
         cue.hidden = YES;
         cue.accessibilityElement = NO; // The scroll bar says it.
         [bodyDocument_ addSubview:cue];
         widths_.view(cue, inner);
         [NSLayoutConstraint activateConstraints:@[
-            [cue.heightAnchor constraintEqualToConstant:more_fade],
             [cue.leadingAnchor constraintEqualToAnchor:workspaceScroll_.leadingAnchor],
             cue.above ? [cue.topAnchor constraintEqualToAnchor:workspaceScroll_.topAnchor]
                       : [cue.bottomAnchor constraintEqualToAnchor:workspaceScroll_.bottomAnchor]
@@ -1272,6 +1277,8 @@ bool buttons_under(const TopMessage& m) {
                                  .held = held ? &*laid_ : nullptr,
                                  .refill = refill == YES});
     scrollHeight_.constant = explained ? floor(f.explanation) : 0;
+    for (NSLayoutConstraint* cue in cueHeights_)
+        cue.constant = f.fade;
     if (plot) {
         _responseWorkspace.plotHeight = floor(f.plot);
         _responseWorkspace.beforePlot = ceil(f.before_plot);
@@ -1954,9 +1961,13 @@ bool buttons_under(const TopMessage& m) {
             shown = scroll; // The problem's explanation, in the body.
             continue;
         }
-        // With room for its focus ring; the top of one taller than the room.
+        // With room for its focus ring, or the plot clear of the cues; the
+        // top of one taller than the room.
+        const CGFloat clear = shown == _responseWorkspace.plot && scroll == workspaceScroll_
+                                  ? cueHeights_.firstObject.constant
+                                  : 4;
         NSRect at =
-            NSInsetRect([scroll.documentView convertRect:shown.bounds fromView:shown], 0, -4);
+            NSInsetRect([scroll.documentView convertRect:shown.bounds fromView:shown], 0, -clear);
         at.size.height = std::min(NSHeight(at), NSHeight(scroll.contentView.bounds));
         [scroll.documentView scrollRectToVisible:at];
     }

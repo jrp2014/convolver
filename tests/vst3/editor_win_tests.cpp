@@ -6342,6 +6342,7 @@ void small_window(const fs::path& picture) {
         require(view->onSize(&given) == kResultTrue, "small: onSize");
         pump();
     };
+    int scrolled_to = 0;
     // Whether the plot is in view: whole, or not at all.
     const auto seen = [&](const std::string& when) {
         RECT room{};
@@ -6370,6 +6371,28 @@ void small_window(const fs::path& picture) {
         require(in || said ||
                     room.bottom - placed.top < high(placed) + units(convolver::view::more_fade),
                 where + ", without the words");
+        // Scrolled to, as the focus from the keyboard does, all of it stands
+        // between the cues at the edges, unless the room is lower than it.
+        if (!in && high(room) >= high(at) + 2) {
+            SetFocus(plot);
+            pump();
+            const RECT now = own_rect(plot);
+            const HWND above = find_item(shown, win::more_above),
+                       under = find_item(shown, win::more_below);
+            const auto reached =
+                where + ", scrolled to " + std::to_string(now.top - room.top) + ", cues " +
+                (above && IsWindowVisible(above) ? std::to_string(high(own_rect(above))) : "none") +
+                " and " +
+                (under && IsWindowVisible(under) ? std::to_string(high(own_rect(under))) : "none");
+            require(
+                in_view(plot, pane) &&
+                    (!above || !IsWindowVisible(above) || own_rect(above).bottom <= now.top + 1) &&
+                    (!under || !IsWindowVisible(under) || own_rect(under).top >= now.bottom - 1),
+                reached + ", is under a cue");
+            ++scrolled_to;
+            SetFocus(host);
+            SendMessageW(pane, WM_VSCROLL, SB_TOP, 0);
+        }
         return in;
     };
     // Down to where a host's lower window has the whole body scroll instead.
@@ -6408,6 +6431,7 @@ void small_window(const fs::path& picture) {
         below = now_below || below;
     }
     require(below, "small: the notice left room at every height");
+    require(scrolled_to > 0, "small: no plot to scroll to");
     resize(560, 580);
 
     // The reload line.

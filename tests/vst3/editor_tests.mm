@@ -3824,6 +3824,7 @@ void small_window(const std::filesystem::path& picture) {
         NSScrollView* body = shown.workspaceBar.enclosingScrollView;
         return NSHeight(body.documentView.frame) > NSHeight(body.contentView.bounds) + 1;
     };
+    int scrolled_to = 0;
     // Whether the plot is in view: whole, or not at all.
     const auto seen = [&](const std::string& when) {
         NSScrollView* pane = r.enclosingScrollView;
@@ -3845,6 +3846,30 @@ void small_window(const std::filesystem::path& picture) {
         require(!said || (!in && NSMinY(words) >= NSMinY(room) && over_cue >= -1),
                 where + ", the words not in view");
         require(in || said || over_cue < 4, where + ", without the words");
+        // Scrolled to, all of it stands between the cues at the edges, unless
+        // the room is lower than it.
+        if (!in && NSHeight(room) >= NSHeight(at) + 2) {
+            NSView* below = cue_in(shown, false);
+            require(below != nil, where + ", no cue that there is more");
+            const auto to = [&](CGFloat y) {
+                NSClipView* clip = pane.contentView;
+                NSRect wanted = clip.bounds;
+                wanted.origin.y = y;
+                [clip scrollToPoint:[clip constrainBoundsRect:wanted].origin];
+                [pane reflectScrolledClipView:clip];
+            };
+            to(NSMinY(at) - NSHeight(below.frame));
+            const NSRect now = pane.contentView.bounds;
+            NSView *upper = cue_in(shown, true), *lower = cue_in(shown, false);
+            const CGFloat over = NSMinY(at) - NSMinY(now), under = NSMaxY(now) - NSMaxY(at);
+            require(over >= (upper ? NSHeight(upper.frame) : 0) - 1 &&
+                        under >= (lower ? NSHeight(lower.frame) : 0) - 1,
+                    where + ", scrolled to " + text(NSStringFromRect(now)) +
+                        ", is under a cue of " +
+                        std::to_string(NSHeight((upper ? upper : lower).frame)));
+            ++scrolled_to;
+            to(0);
+        }
         return in;
     };
     // Down to where a host's lower window has the whole body scroll instead.
@@ -3879,6 +3904,7 @@ void small_window(const std::filesystem::path& picture) {
         below = now_below || below;
     }
     require(below, "small: the notice left room at every height");
+    require(scrolled_to > 0, "small: no plot to scroll to");
     resize(560, 580);
 
     // What accessibility says, with the notice, in Response and in Details.

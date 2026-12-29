@@ -535,12 +535,17 @@ void frame_tests() {
         within(70, 0, 130);
         const FrameLayout whole = f;
         h.height = 379;
-        within(110, 89, 129); // Whole once scrolled to.
+        within(89, 89, 129); // Whole between the cues once scrolled to.
         const FrameLayout below = f;
         h.height = 340;
-        within(90, 50, 90);
+        within(70, 50, 90);
+        require(f.fade == 10, "lower cues, with the plot between them: " + std::to_string(f.fade));
         h.height = 310;
-        within(70, 20, 60);
+        within(70, 20, 60); // Too low for the plot whole.
+        h.height = 379;
+        h.plot_least = 60; // No taller than it wants to be.
+        within(70, 89, 129);
+        h.plot_least = least_plot;
         h.height = 640; // Nothing to cut.
         within(270, 0, 390);
         // Neither place moves while only the workspace's content changes.
@@ -578,8 +583,37 @@ void frame_tests() {
         const FrameLayout under = f;
         toggled(under, false, 380);
         within(70, 0, 130);
-        // Forced, the workspace is whole and the body scrolls: nothing cuts it.
+        // Wherever the workspace is as high as the plot at its lowest, the
+        // whole of it can be scrolled to, clear of the cues at both edges.
         h.held = nullptr;
+        int scrolled_to = 0;
+        for (const double after : {10., 80., 300.}) // Under the plot.
+            for (const double whole_at : {70., 91., 135.})
+                for (h.height = 300; h.height <= 640; ++h.height) {
+                    h.workspace = 40 + 180 + after;
+                    h.plot_least = std::max(least_plot, whole_at);
+                    h.plot_whole = whole_at;
+                    f = frame_layout(h);
+                    if (f.forced || f.workspace < whole_at + 2)
+                        continue;
+                    const double top = f.before_plot + 40, end = f.content - f.workspace;
+                    // At rest, or with its top at the upper cue's foot.
+                    const auto clear = [&](double at) {
+                        const double over = top - at, under = f.workspace - over - f.plot;
+                        return over >= (at > 0 ? f.fade : 0) && under >= (at < end ? f.fade : 0);
+                    };
+                    const double to = std::clamp(top - f.fade, 0., std::max(end, 0.));
+                    scrolled_to += !clear(0);
+                    require(clear(0) || clear(to),
+                            std::to_string(h.height) + ": the plot " + std::to_string(f.plot) +
+                                " cannot be seen whole in " + std::to_string(f.workspace) +
+                                ", cues " + std::to_string(f.fade));
+                }
+        require(scrolled_to > 100, "few plots to scroll to: " + std::to_string(scrolled_to));
+        h.workspace = 300;
+        h.plot_least = least_plot;
+        h.plot_whole = 70;
+        // Forced, the workspace is whole and the body scrolls: nothing cuts it.
         h.height = 280;
         f = frame_layout(h);
         require(f.forced && f.plot == least_plot && f.before_plot == 0, "forced");

@@ -3934,7 +3934,9 @@ void Editor::show_cues() {
             continue;
         }
         const int id = above ? win::more_above : win::more_below;
-        const int high = std::min<int>(px(more_fade), room.bottom / 3);
+        // Rounded down, as the plot between them is.
+        const double fade = laid_ ? laid_->fade : more_fade;
+        const int high = std::clamp<int>(static_cast<int>(fade * scale_), 1, room.bottom / 3);
         const auto place = [&](int h) {
             SetWindowPos(cue, HWND_TOP, at.left, above ? at.top : at.bottom - h, wide, h,
                          SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -4054,10 +4056,13 @@ void Editor::reveal_area(HWND control, RECT area) {
         MapWindowPoints(nullptr, view, reinterpret_cast<POINT*>(&r), 2);
         GetClientRect(view, &room);
         const int at = view == workspace_view_ ? workspace_scroll_ : body_scroll_;
+        // The plot stands clear of the cues at the edges.
+        const int clear =
+            control == r_.plot && view == workspace_view_ && laid_ ? px(laid_->fade) : px(4);
         if (r.top < 0)
-            scroll_pane(view, at + r.top - px(4));
+            scroll_pane(view, at + r.top - clear);
         else if (r.bottom > room.bottom)
-            scroll_pane(view, at + std::min<int>(r.bottom - room.bottom + px(4), r.top - px(4)));
+            scroll_pane(view, at + std::min<int>(r.bottom - room.bottom + clear, r.top - clear));
     }
 }
 

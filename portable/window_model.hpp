@@ -234,7 +234,8 @@ struct FrameNeeds {
     // least height the plot can be drawn at (0: cut like the rest where the
     // workspace scrolls). A plot that the workspace's edge would cut, or its
     // cue fade (more_fade), gives up height down to this; with less room
-    // still, it starts under the edge.
+    // still, it starts under the edge, low enough to stand whole between the
+    // cues at both edges once scrolled to.
     double above_plot = 0;
     double plot_whole = 0; // Also while held, where the plot held is shorter.
     // EDGE-20: in Speakers, the list of outputs stands in the plot's place:
@@ -261,6 +262,9 @@ struct FrameLayout {
     // PLUG-136: the room left over the plot, for words::plot_below, which puts
     // all of the plot under the workspace's edge; 0 while it has room.
     double before_plot = 0;
+    // The cues' height at the workspace's edges: lower where the plot, scrolled
+    // to, would leave no room for the whole of both beside it.
+    double fade = more_fade;
     double workspace = 0; // The workspace's visible height.
     double content = 0;   // Its whole height: taller than `workspace`, it scrolls.
     // Everything under the top line: taller than the window leaves it (a

@@ -1836,6 +1836,8 @@ How each adapter meets the contract where its format differs:
   one; a plot that the workspace's edge or its fade would then cut gives up
   more height, down to `shortest_plot_height()`, or starts under the edge with
   `words::plot_below` over it (`FrameNeeds::plot_whole`, PLUG-134, PLUG-136),
+  low enough to stand whole between the fades at both edges once scrolled to
+  (they are lower where there is no room for both, `FrameLayout::fade`),
   and its level labels are thinned where they would touch (`level_labels()`);
   there is no scroll view inside the workspace, and its scroller is in sight (PLUG-109);
   the height is shared out so when the size, the problem or the workspace
