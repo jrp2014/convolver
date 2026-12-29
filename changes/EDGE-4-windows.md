@@ -28,6 +28,13 @@
   `native.comparison_view` and `native.file_versions`,
   `comparison_among_eight` in both windows' tests, `compared-among` in the Linux
   window's, and every edit in `fuzz_host_transitions`.
+- Tests (EDGE-4): `native.comparison_model` does what a user, the host and
+  Auto-Reload may do to the filters compared, in random orders that are the same
+  every time ([tests](../docs/develop/testing.md#native-production-tests)).
+- Tests (VST3-13): the Linux window's tests wait until the window manager shows a
+  window. On a machine that had just started, `window.face.qt6.100` and `.150`
+  could fail with "timed out waiting for "Active" to be drawn", because Openbox
+  was still reading its fonts and left the test's window hidden.
 
 ## Host look
 

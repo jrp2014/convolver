@@ -2962,6 +2962,13 @@ were recorded in the repository; this log is their first written record.
   such a job is run again, rather than moved to the older `macos-15-intel`
   (decision card: "Stay on newest, re-run stalls"). See
   [intermittent failures](../develop/ci.md#intermittent-failures).
+- **29 December 2026.** The nightly rehearsal of the Mac release smoke
+  test installs REAPER on its CI Mac and works the parts a script plays
+  in REAPER, with REAPER's unlicensed evaluation copy. jrp chose "REAPER
+  every night" over REAPER only in runs started by hand, no REAPER in CI,
+  and asking Cockos first, after being told that REAPER's licence gives
+  an unlicensed copy to evaluation. See
+  [rehearsal on a CI Mac](../develop/host-testing.md#rehearsal-on-a-ci-mac).
 
 ## Documentation
 
