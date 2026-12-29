@@ -354,8 +354,10 @@ Convolver log as that run kept it (`convolver-log-before.txt` and
 `work/`, which holds the project saved with the previous release. All of
 it moves or none does: if a file cannot be moved, the script puts back
 what it had moved and stops, and says so if it could not put something
-back. Delete an `earlier-` folder once what you need from it is sent; each
-holds that run's unzipped packages.
+back. A start that recorded nothing, for want of the candidates, leaves
+only a short log, which the next start writes over. Delete an `earlier-`
+folder once what you need from it is sent; each holds that run's unzipped
+packages.
 
 If you supply the downloads yourself, keep each Mac receipt beside every
 file it lists, including the installer, ZIP, source archive and manifest.

@@ -9,7 +9,7 @@
     earlier run's results and log, removed its `work` folder, which
     holds the project saved with the previous release, and wrote over
     the tester's own Convolver log as that run had kept it. It now moves
-    these, with the other files a run writes, into a folder named
+    these, with that run's other results, into a folder named
     `earlier-` and the date and time before it writes anything; when one
     cannot be moved it puts the rest back and stops. See
     [smoke test for a release](../docs/develop/host-testing.md#smoke-test-for-a-release).
