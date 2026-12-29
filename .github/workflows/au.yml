@@ -105,7 +105,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.build == 'true' && needs.scope.outputs.full == 'true'
     runs-on: macos-26
-    timeout-minutes: 75
+    timeout-minutes: 25
     permissions:
       contents: read
       actions: read
@@ -171,30 +171,60 @@ jobs:
           "$RUNNER_TEMP/window_tool" sound-rate "$output" 96000 || echo "status $?"
           "$RUNNER_TEMP/window_tool" sound
           curl -fsSL "$RAW/mac_smoke.sh" -o "$RUNNER_TEMP/mac_smoke.sh"
-      - name: The smoke test, every question skipped
+      - uses: actions/checkout@v7
+        if: github.event_name == 'workflow_dispatch'
+      # The whole smoke test ran in 52426853921: parts B and E passed by script, and under
+      # Rosetta REAPER did not reach a script. This run tries the Intel part's steps in the
+      # Apple silicon REAPER (the Audio Unit by script), and looks at REAPER under Rosetta.
+      - name: The Intel part's steps in the Apple silicon REAPER, then REAPER under Rosetta
         if: github.event_name == 'workflow_dispatch'
         run: |
-          export PATH="$RUNNER_TEMP/bin:$PATH"
-          yes skip | bash "$RUNNER_TEMP/mac_smoke.sh" "$RUNNER_TEMP/run" "" 1.5.0 ||
-            echo "the smoke test ended with status $?"
+          run="$RUNNER_TEMP/run"
+          tool="$RUNNER_TEMP/window_tool"
+          part="$GITHUB_WORKSPACE/scripts/smoke/reaper_part.py"
+          version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' \
+            "$run/candidate-macos-arm64/macos-arm64-candidate.json")
+          for arch in arm64 x86_64; do
+            mkdir -p "$run/work"
+            unzip -q "$run/candidate-macos-$arch/Convolver-$version-macos-$arch.zip" -d "$run/work/$arch"
+          done
+          installer -pkg "$run/candidate-macos-arm64/Convolver-$version-macos-arm64.pkg" \
+            -target CurrentUserHomeDirectory
+          auval -a | grep -i conv || true
+          /usr/bin/python3 "$part" intel --package "$run/work/arm64" --folder "$run/work/script-native" \
+            --version "$version" --window-tool "$tool" || echo "status $?"
+          rm -rf "$HOME/Library/Audio/Plug-Ins/VST3/Convolver.vst3" \
+            "$HOME/Library/Audio/Plug-Ins/Components/Convolver.component"
+          installer -pkg "$run/candidate-macos-x86_64/Convolver-$version-macos-x86_64.pkg" \
+            -target CurrentUserHomeDirectory
+          printf '#!/bin/bash\nexec arch -x86_64 /Applications/REAPER.app/Contents/MacOS/REAPER "$@"\n' \
+            >"$run/work/rosetta.sh"
+          chmod +x "$run/work/rosetta.sh"
+          /usr/bin/python3 "$part" intel --package "$run/work/x86_64" --folder "$run/work/script-intel" \
+            --version "$version" --window-tool "$tool" --reaper "$run/work/rosetta.sh" &
+          sleep 45
+          echo "== REAPER under Rosetta after 45 s: its windows"
+          "$tool" windows | grep -i 'reaper\|^owner' | cut -c1-200 || true
+          echo "== and where it is"
+          sample REAPER 2 -mayDie 2>&1 | sed -n 1,90p | cut -c1-220 || true
+          wait || echo "status $?"
           pkill -x REAPER || true
       - name: What it found
         if: always() && github.event_name == 'workflow_dispatch'
         run: |
           cd "$RUNNER_TEMP/run"
-          echo "== results"; cat smoke-results.tsv || true
-          for part in previous upgrade intel; do
-            echo "== script-$part"; cat "work/script-$part/results.tsv" || true
+          for part in native intel; do
+            echo "== script-$part"; cut -c1-900 "work/script-$part/results.tsv" || true
             echo "== script-$part: REAPER's output"; cat "work/script-$part/reaper-serve.log" || true
-            echo "== script-$part: start-up"; tail -n 5 "work/script-$part/reaper-serve-start.log" || true
+            echo "== script-$part: start-up"; tail -n 8 "work/script-$part/reaper-serve-start.log" || true
             echo "== script-$part: settings folder"; ls "work/script-$part/reaper-profile" || true
             for list in "work/script-$part"/reaper-profile/reaper-au*.ini; do
               echo "== $list"; grep -n -i 'convolver\|^\[' "$list" | cut -c1-160 || true
             done
           done
           echo "== the sound devices afterwards"; "$RUNNER_TEMP/window_tool" sound || true
-          echo "== Convolver log"; cut -c1-400 "$HOME/Library/Logs/Convolver/Convolver.log" | tail -n 150 || true
-          echo "== the transcript"; cut -c1-600 smoke-log.txt || true
+          echo "== Convolver log"; grep -v ' in auval ' "$HOME/Library/Logs/Convolver/Convolver.log" |
+            cut -c1-400 | tail -n 60 || true
   au:
     # Skipped with the sdk job when the scope job finds nothing to build.
     needs: [scope, sdk]

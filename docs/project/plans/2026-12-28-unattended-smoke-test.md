@@ -199,6 +199,33 @@ What the steps take from it:
   (`convolver-preset` writes one entry; only a list given to the window
   is kept whole).
 
+## What step 2 hands to a script
+
+`scripts/smoke/reaper_part.py` runs REAPER as the trial did, once for each
+of three parts of `scripts/mac_smoke.sh`, and the smoke test asks only the
+questions it leaves:
+
+| Part | A script answers | Left for the person, and why |
+| --- | --- | --- |
+| B | B1 and B1.window: the previous release loads the echo preset, takes Gain −3 dB, renders as the command-line tool does and saves the project | Nothing |
+| C | Nothing | The installer's pages: jrp's word is needed before they are looked at only when they change |
+| E | E1's three questions (the version from the Convolver log, the render, Gain) and E2 (Auto (Estimated) against `--gain-db auto`; Bypass against the clip alone) | E3 and its Undo: only Manual chosen in Convolver's window takes over Auto's gain, and Undo of a choice made there is the host's own |
+| F | Nothing | The list is chosen with Choose File…, the one click in a real host that the plan keeps for a person, and only the window keeps a whole list |
+| H | H.intel (what REAPER says it runs as), H2 for the VST3, and H1 for the Audio Unit where REAPER adds one by script | What REAPER would not do by script in that run |
+
+A finding is a check in `smoke-results.tsv` under the question's key, and
+`scripts/release/evidence.py` takes a passed one as the answer. A question
+is asked when its finding failed or the script could not try, and a
+failed finding stays failed whatever the person answers, so a difference
+between the two is looked at before a release.
+
+Part N is the first look list, written by hand until step 4 makes it from
+the change fragments: one step for each feature merged since 1.5.0 that
+nobody had tried in a real host. Of those, a script checks one today: a
+preset of two filters to compare, which REAPER loads, plays and keeps
+through a save and a reopening (N.pair). The others are worked in
+Convolver's window, so they move to the run's own host in step 3.
+
 ## Steps
 
 Each is its own pull request, and the questions leave `mac_smoke.sh` only
