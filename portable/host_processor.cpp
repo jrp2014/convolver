@@ -316,6 +316,9 @@ struct HostProcessor::Impl {
         // They came with a whole playback (Replacement::Data::whole), so they
         // are for whichever of its filters is to be heard.
         bool for_all = false;
+        // What plays goes with the publication this came with, so whichever of
+        // its filters is to be heard waits for `wait` alone.
+        bool replaces = false;
         bool at_once; // HostPlayback::at_once.
         bool apart;   // HostPlayback::apart.
         // PLUG-23: the engine has the filter's inputs; when the host has
@@ -415,6 +418,18 @@ struct HostProcessor::Impl {
     static std::uint32_t slot_word(std::uint32_t map, unsigned offered) noexcept {
         return map | offered << offered_at;
     }
+    // Control side: what each place would be offered as, a bit each, and which
+    // of those are No filter, `places` bits above; and whether that is withheld
+    // (HostPlayback::never_unfiltered). offered() is what is left.
+    unsigned offers = 0;
+    bool withholds = false;
+    static unsigned offer(const HostPlayback& p, std::size_t place) noexcept {
+        return ((p.offered ? 1U : 0U) | (p.guarded ? 1U << places : 0U)) << place;
+    }
+    static unsigned offered(unsigned offers, bool withholds) noexcept {
+        const auto guarded = offers >> places;
+        return offers & ~(withholds ? guarded : 0U) & ((1U << places) - 1);
+    }
     static std::size_t slot_in(std::uint32_t map, std::size_t place) noexcept {
         return map >> 3 * place & 7;
     }
@@ -483,7 +498,8 @@ struct HostProcessor::Impl {
     std::atomic<std::uint64_t> dropped{0}, retirements{0};
     // Whether nothing more will be retired and what was retired has been
     // freed. `dropped` before `published`, which publish() counts first, so
-    // a publication in progress only makes it later.
+    // a publication in progress only makes it later. A history just being
+    // handed back may be missed: the next publication frees it.
     bool settled() const noexcept {
         const auto lost = dropped.load(std::memory_order_acquire);
         const auto made = published.load(std::memory_order_acquire);
@@ -491,7 +507,9 @@ struct HostProcessor::Impl {
                        static_cast<unsigned>(
                            std::popcount(filled.load(std::memory_order_acquire))) ==
                    made + 1 &&
-               !retired.load(std::memory_order_acquire);
+               !retired.load(std::memory_order_acquire) &&
+               !new_history.load(std::memory_order_acquire) &&
+               !old_history.load(std::memory_order_acquire);
     }
     std::atomic<std::size_t> tail{0};
     std::atomic<std::uint64_t> published{0}; // Publications so far (control writes).
@@ -1339,7 +1357,12 @@ struct HostProcessor::Impl {
     // Control side: what take() has `p` wait when it is to play: its whole
     // tail unless it replaces the filter that plays.
     std::size_t wait_beside(const Prepared& p) const noexcept {
-        return p.place == playing_place.load(std::memory_order_relaxed) ? p.wait : p.tail;
+        return replaces(p, playing_place.load(std::memory_order_relaxed)) ? p.wait : p.tail;
+    }
+    // Whether `p` replaces the filter of the place `plays`. A request that
+    // comes with it may be for another place: it is then only added.
+    static bool replaces(const Prepared& p, std::size_t plays) noexcept {
+        return p.replaces || p.place == plays || (p.chooses && place_of(p.chooses) == p.place);
     }
     // Control side: what is published for the filter to be heard, or null.
     const Prepared* heard_from(const Prepared* p) const noexcept {
@@ -1383,17 +1406,15 @@ struct HostProcessor::Impl {
         }
         // EDGE-4: what the session before played does not go on for a file that
         // follows the session's own filter before that is heard.
-        if (first->at_once)
+        if (first->at_once || heard.load(std::memory_order_acquire) < opened) {
             opened = number;
-        else if (heard.load(std::memory_order_acquire) < opened) {
-            opened = number;
-            first->wait = 0;
+            for (auto* p = first; p != kept; p = p->with)
+                p->wait = 0;
         }
         const auto* const plays = heard_from(chain);
         const bool heard_new = plays && (given_to >> plays->place & 1);
         if (heard_new)
-            published_wait.store(first->chooses ? plays->wait : wait_beside(*plays),
-                                 std::memory_order_relaxed);
+            published_wait.store(wait_beside(*plays), std::memory_order_relaxed);
         if (heard_new || !kept)
             published_plays.store(heard_new, std::memory_order_relaxed);
         if (first->settings || first->unknown_settings)
@@ -1417,6 +1438,7 @@ struct HostProcessor::Impl {
         // First, so that select() on another thread refuses them.
         playable.fetch_and(~gone);
         slot_map.fetch_and(~slot_word(0, gone));
+        offers &= ~(gone | gone << places);
         filled.fetch_and(~gone);
         // Asked for from now on, not when the audio thread finds the place
         // empty: another filter may have it by then, to be heard when asked.
@@ -1571,8 +1593,8 @@ struct HostProcessor::Impl {
     // EDGE-4, audio thread: an idle filter runs from here on. Rather than wait
     // for its whole tail, it hears the last of the input, as far as it was
     // kept, faster than it goes on (catch_up_of()): a number of frames that
-    // depends on the stream alone, never on the callback or the machine. From
-    // the end of that wait it plays as if it had always run.
+    // depends on the stream and on when a filter was loaded, never on how fast
+    // the machine is. From the end of that wait it plays as if it had always run.
     void start(Prepared& p) noexcept {
         p.engine->reset(); // In a time that does not depend on its length.
         p.runs = true;
@@ -1584,7 +1606,12 @@ struct HostProcessor::Impl {
             return;
         }
         const auto needs = std::min(p.tail + block, input_frames);
-        p.behind = std::min(needs, history_held);
+        // Less a chunk, which keep_input() writes over the oldest: a shorter
+        // history than this filter needs may be here until take_history().
+        const auto kept = history && history->frames > chunk
+                              ? std::min(history_held, history->frames - chunk)
+                              : std::size_t{0};
+        p.behind = std::min(needs, kept);
         p.left = caught_up_after(p.behind, p.catch_up);
         // Input that was not kept has to leave the tail first.
         if (p.behind < needs)
@@ -1813,10 +1840,10 @@ struct HostProcessor::Impl {
             // Latency alone while nothing plays that could go on. Only what
             // replaces the filter that plays, or a restored pair, may be
             // heard before its whole tail; a comparison waits for all of it.
-            const bool replaces = p->place == heard_place || p->chooses;
-            p->left = !started ? 0
-                               : wait_for(p == target && replaces ? p->wait : p->tail,
-                                          p == target ? saved_wait() : silent_input);
+            p->left = !started
+                          ? 0
+                          : wait_for(p == target && replaces(*p, heard_place) ? p->wait : p->tail,
+                                     p == target ? saved_wait() : silent_input);
             p->runs = p->engine.has_value();
             if (p == target)
                 arrives = p;
@@ -2305,6 +2332,8 @@ void HostProcessor::Reclaimer::run() noexcept {
         std::erase_if(watched_, [&](Impl* impl) {
             const bool stopped = !impl->playing.load(std::memory_order_acquire);
             auto* item = impl->retired.exchange(nullptr, std::memory_order_acq_rel);
+            // Plain memory: nothing to wait for.
+            delete impl->old_history.exchange(nullptr, std::memory_order_acq_rel);
             while (item) {
                 auto* next = item->next_retired;
                 item->next_retired = taken;
@@ -2379,7 +2408,8 @@ struct HostProcessor::Replacement::Data {
     std::vector<Held> held{};
     bool whole = false;
     std::uint32_t slot_map = 0;
-    unsigned filled = 0, offered = 0;
+    unsigned filled = 0, offers = 0;
+    bool withholds = false;
     std::size_t plays = 0, beside = Impl::no_place;
     std::optional<std::uint64_t> asked{}; // HostPlayback::asked.
     std::optional<HostSettings> settings{};
@@ -2441,8 +2471,9 @@ HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p, std::si
     data->owner = impl_.get();
     const auto place = impl_->place_for(slot);
     data->prepared.push_back(prepared_for(*impl_, p, place));
-    data->history = impl_->longer_history(
-        impl_->playable.load(std::memory_order_relaxed) | 1U << place, impl_->tail.load());
+    const auto others = impl_->playable.load(std::memory_order_relaxed) & ~(1U << place);
+    data->history = impl_->longer_history(others | (p.unprepared ? 0U : 1U) << place,
+                                          std::max(impl_->tail.load(), data->prepared[0]->tail));
     return Replacement(std::move(data));
 }
 HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
@@ -2519,7 +2550,7 @@ HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
     std::size_t longest = 0;
     for (std::size_t i = all.size(); i-- > 0;) {
         const auto place = *at[i];
-        data->offered |= (all[i]->offered ? 1U : 0U) << place;
+        data->offers |= Impl::offer(*all[i], place);
         if (std::ranges::none_of(data->held, [&](const auto& h) { return h.place == place; }))
             data->prepared.push_back(prepared_for(*impl_, side(*all[i], p.match_levels), place));
         else
@@ -2532,6 +2563,7 @@ HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
     data->whole = true;
     data->plays = *at[0];
     data->beside = p.partner && !p.partner->unprepared ? *at[1] : Impl::no_place;
+    data->withholds = p.never_unfiltered;
     data->asked = p.asked;
     data->alone = !p.partner;
     data->left_alone = p.left_alone;
@@ -2565,9 +2597,16 @@ void HostProcessor::publish(Replacement&& r) noexcept {
         if (data.whole) {
             auto& first = *data.prepared.back();
             first.for_all = first.settings || first.unknown_settings;
+            const auto heard = impl_->playing_place.load(std::memory_order_relaxed);
+            if (std::ranges::none_of(data.held, [&](const auto& h) { return h.place == heard; }))
+                for (const auto& one : data.prepared)
+                    one->replaces = true;
             // What the host chose while this was prepared stands.
-            const auto since = impl_->chosen_since(data.asked, data.slot_map, data.offered);
-            const auto word = Impl::slot_word(data.slot_map, data.offered);
+            const auto offered = Impl::offered(data.offers, data.withholds);
+            const auto since = impl_->chosen_since(data.asked, data.slot_map, offered);
+            const auto word = Impl::slot_word(data.slot_map, offered);
+            impl_->offers = data.offers;
+            impl_->withholds = data.withholds;
             const bool moved = impl_->slot_map.exchange(word, std::memory_order_acq_rel) != word;
             if (!since)
                 chooses = impl_->request(data.plays, data.beside, Impl::brought_choice);
@@ -2674,6 +2713,13 @@ void HostProcessor::set_never_unfiltered(bool on, std::uint64_t after) noexcept 
     allowed.store(on ? Impl::never : std::min(after, allowed.load(std::memory_order_relaxed)),
                   std::memory_order_relaxed);
 }
+void HostProcessor::withhold_unfiltered(bool on) noexcept {
+    // Nothing is asked for anew: a choice in the same moment is one before it.
+    impl_->withholds = on;
+    const auto map = impl_->slot_map.load(std::memory_order_relaxed) & (Impl::slot_word(0, 1) - 1);
+    impl_->slot_map.store(Impl::slot_word(map, Impl::offered(impl_->offers, on)),
+                          std::memory_order_release);
+}
 void HostProcessor::update_gains(const FilterGains& gains, std::size_t slot) noexcept {
     if (auto* const p = slot < max_bank_slots ? impl_->latest[impl_->place_for(slot)] : nullptr)
         p->set_gains(gains);
@@ -2696,7 +2742,7 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
         return false;
     std::array<Impl::Kept, max_bank_slots> found{};
     std::size_t count = 0;
-    unsigned filled = 0, offered = 0;
+    unsigned filled = 0, offers = 0;
     const auto word_before = impl_->slot_map.load(std::memory_order_relaxed);
     auto map = word_before & (Impl::slot_word(0, 1) - 1);
     const bool all = Impl::each_of(p, [&](const HostPlayback& one) {
@@ -2705,7 +2751,7 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
             return false;
         found[count++] = {&one, *place}; // Places differ, so there is room.
         filled |= 1U << *place;
-        offered |= (one.offered ? 1U : 0U) << *place;
+        offers |= Impl::offer(one, *place);
         // Whatever place stood for its slot now stands for the one it had.
         std::size_t other = 0;
         while (Impl::slot_in(map, other) != one.slot)
@@ -2720,6 +2766,7 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
     const auto kept = std::span<const Impl::Kept>(found).first(count);
     const auto place = kept[0].place;
     const auto beside = p.partner && !p.partner->unprepared ? kept[1].place : Impl::no_place;
+    const auto offered = Impl::offered(offers, p.never_unfiltered);
     const auto since = impl_->chosen_since(p.asked, map, offered);
     const auto plays = since.value_or(place);
     const bool switches = plays != impl_->to_play();
@@ -2748,6 +2795,8 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
         set_match_levels(p.match_levels);
     const bool pairs = beside < Impl::places && beside != impl_->to_compare();
     const auto word = Impl::slot_word(map, offered);
+    impl_->offers = offers;
+    impl_->withholds = p.never_unfiltered;
     impl_->slot_map.store(word, std::memory_order_release);
     if (switches || word != word_before || (!since && pairs)) // See Impl::select().
         impl_->request(plays, since ? Impl::no_place : beside, 0);

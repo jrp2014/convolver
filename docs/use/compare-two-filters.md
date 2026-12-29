@@ -324,7 +324,7 @@ automation.
 | **Compare With No Filter** is dimmed | Hold the pointer over it on macOS, or read the item on Windows and Linux, for the reason. Compare with an uncorrected filter instead |
 | A side is dimmed, with a reason under it | That filter does not suit the track's sample rate or channels. Choose one that does, or change the track |
 | After a switch there is a short wait before the new filter is heard | It has not yet heard enough of the music to play without a gap, which happens just after it was added, or when it is one of [more than two](#compare-more-than-two). The window says when it plays |
-| Moving **Filter Slot** changes nothing | The window's message or the Convolver log says why: the letter has no filter, its filter does not suit the track, or the filters are too large together |
+| Moving **Filter Slot** changes nothing | The window's message or the Convolver log says why: the letter has no filter, its filter does not suit the track, it is **No filter** while **Never play unfiltered sound** is ticked, or the filters are too large together |
 | `The filters Convolver compares have changed` | Other filters were loaded, by the host for example, while the menu or a box was open. Look at the window and choose again |
 | **Remove** is dimmed for a filter | The other could not play alone: the item says why. Remove that one instead, or choose another |
 | **Start Blind Test** is dimmed | Hold the pointer over it for the reason: one of the filters cannot play here, for example, or they are more than 2 seconds apart |

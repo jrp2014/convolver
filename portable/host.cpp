@@ -703,7 +703,7 @@ const Advice& HostFilter::unsuited(std::uint32_t letter) const noexcept {
     return partner_ && partner_->slot.letter == letter ? partner_->unsuited : held_.unsuited;
 }
 
-HostSwitching HostFilter::switching(std::span<const HeldFilter* const> all,
+HostSwitching HostFilter::switching(std::span<const HeldFilter* const> all, bool one_suits,
                                     const HostLayout& host) {
     HostSwitching s;
     if (all.size() < 2)
@@ -712,7 +712,7 @@ HostSwitching HostFilter::switching(std::span<const HeldFilter* const> all,
     for (const auto* held : all) {
         const auto& f = held->chosen;
         // One that does not suit the host is not prepared.
-        if (!held->unsuited.empty() || held->none() || !f.filter)
+        if (!measurable(*held, all, one_suits) || held->none() || !f.filter)
             continue;
         const auto times = plays_on_each_channel(*f.filter, host) ? host.inputs : 1;
         s.prepared_bytes += f.bytes * times;
@@ -766,7 +766,7 @@ const HostSlotHead* HostFilter::numbered_slot(std::uint32_t number) const noexce
 
 HostSwitching HostFilter::host_switching(const HostLayout& host) const {
     const auto all = all_of(*this);
-    return switching(all, host);
+    return switching(all, plays_suiting(), host);
 }
 
 bool HostFilter::follow(const HostProcessor* processor, const std::optional<HostLayout>& host,
@@ -778,7 +778,7 @@ bool HostFilter::follow(const HostProcessor* processor, const std::optional<Host
     const auto may_play = [&] {
         try {
             const auto* found = numbered_slot(*asked);
-            return found && host_may_choose(comparison_, found->letter) &&
+            return found && host_may_choose(comparison_, found->letter) && !withheld(*found) &&
                    unsuited(found->letter).empty() && (!host || host_switching(*host).on);
         } catch (...) { // Out of memory: said the next time.
             return true;
@@ -1490,6 +1490,11 @@ HostFailureKind HostFilter::fit_other(HeldFilter& other, bool beside_dry, const 
     return found.unsuited ? found.unsuited->kind : HostFailureKind::channels;
 }
 
+bool HostFilter::withheld(const HostSlotHead& slot) const noexcept {
+    return slot.kind == HostSlotHead::Kind::no_filter && !blind_ &&
+           outputs_.never_unfiltered.value_or(false);
+}
+
 Advice HostFilter::no_filter_refusal() const {
     if (outputs_.never_unfiltered.value_or(false))
         return {.problem = "No filter would play unfiltered sound",
@@ -1499,7 +1504,7 @@ Advice HostFilter::no_filter_refusal() const {
     return refused ? refused->why : Advice{};
 }
 
-bool HostFilter::measurable(const HeldFilter& held, std::span<HeldFilter* const> all,
+bool HostFilter::measurable(const HeldFilter& held, std::span<const HeldFilter* const> all,
                             bool one_suits) noexcept {
     return &held == all[0] ? one_suits : held.unsuited.empty();
 }
@@ -1675,12 +1680,13 @@ HostPlayback HostFilter::playback(std::span<const HeldFilter* const> all, bool o
         silence.slot = all[0]->slot.letter;
         return silence;
     }
-    const bool on = all.size() > 1 && switching(all, host).on;
+    const bool on = all.size() > 1 && switching(all, one_suits, host).on;
     const auto of = [&](std::size_t i) {
         const bool suits = i ? all[i]->unsuited.empty() : one_suits;
         auto p = side(*all[i], head, host, suits);
         p.slot = slot_number(head, all[i]->slot.letter);
         p.offered = on && suits && host_may_choose(head, all[i]->slot.letter);
+        p.guarded = all[i]->none() && !head.blind;
         // What the host may not choose is prepared when the window does.
         p.unprepared = i > 1 && !p.offered;
         return p;
@@ -2225,7 +2231,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         if (in_place && partner_ && comparison.before && !comparison_.before && host &&
             host_switching(*host).on) {
             const auto all = everyone();
-            if (!switching(std::vector<const HeldFilter*>(all.begin(), all.end()), *host).on) {
+            if (!switching(std::vector<const HeldFilter*>(all.begin(), all.end()), suits, *host)
+                     .on) {
                 const auto beside =
                     std::ranges::find(others, partner_->slot.letter,
                                       [](const HeldFilter& h) { return h.slot.letter; });
@@ -2374,6 +2381,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 playback.left_alone = edited && (!partner || gone);
                 playback.apart = taken.copy;
                 playback.asked = asked_;
+                playback.never_unfiltered = speakers.never_unfiltered.value_or(false);
             };
             try {
                 if (filter && (!kept_failure || partner)) {
@@ -2449,6 +2457,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     // only from a filter). load() refuses state that records a failed load
     // and holds a filter, so failed_load_ is never set with one.
     failed_load_ = !accepted.chosen.filter && state.failed;
+    refused_slot_.reset(); // Of what was held before.
     if (!unchanged)
         awaiting_ = accepted.chosen.filter && request.kind == HostRequestKind::chosen_file &&
                     check == HostLoadCheck::keep_until_suited;
@@ -2579,6 +2588,7 @@ HostActivation HostFilter::activation(const HostLayout& host) const {
     // Shared, not copied.
     a.playback =
         playback(std::vector<const HeldFilter*>(all.begin(), all.end()), suits, head, host);
+    a.playback.never_unfiltered = outputs_.never_unfiltered.value_or(false);
     return a;
 }
 

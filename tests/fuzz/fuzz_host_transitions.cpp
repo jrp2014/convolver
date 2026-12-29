@@ -285,7 +285,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const auto host_choice = [&](std::uint32_t slot) {
         const bool chose = processor->host_select(slot);
         check(!chose || processor->chosen_slot() == slot);
+        const auto playing = accepted.slot().letter;
         accepted.follow(&*processor, host, slot);
+        // Chosen by nobody while unfiltered sound may never play.
+        check(!chose || accepted.slot().letter == playing || !accepted.withheld(accepted.slot()));
         check(accepted.slot().letter < max_bank_slots);
         last = decode_host_state(encode_host_state(accepted.snapshot().view()));
     };
