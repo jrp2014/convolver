@@ -275,6 +275,32 @@ smoke test is its first run there, and every question is asked beside it.
   find the component for a minute after the Intel installer: those
   rehearsals had left out the restart of `AudioComponentRegistrar` that
   `mac_smoke.sh` does after each installer.
+- **What the independent review changed.** The Audio Unit has no Bypass
+  parameter of its own, so the first bypass check had compared REAPER's
+  switch with itself and could not fail. Bypass is now judged against
+  the clip itself, a file from outside REAPER: by Convolver's Bypass
+  parameter for the VST3 and by REAPER's bypass of the effect for the
+  Audio Unit. The review also asked that the first run on jrp's Mac be
+  beside his answers and not in place of them, which is what
+  `SCRIPT_STANDS` is for.
+- **The whole smoke test in both modes, after the review** (run
+  52448851759, one runner for each mode, every question skipped). All 17
+  findings of the three parts passed in each, part H's nine inside
+  `mac_smoke.sh` under Rosetta with the ReWire folder writable. The
+  bypassed renders of the VST3 and of the Audio Unit differed from the
+  clip by 0, and the filtered ones differed from it. Beside the person,
+  all 67 questions were asked and the script kept a project of its own;
+  with its answers standing, 53 were asked, the 14 left out being B1,
+  B1.window, E1 and its version and window, E2, H.intel and H1's and
+  H2's. The only failed checks were Gatekeeper's two, on candidates that
+  are not signed. The sound output, at 96 kHz beforehand, was put back
+  after part B, and stood at 48 kHz again when part E began. The cause
+  was not shown; the REAPER check of part D, which runs with REAPER's
+  ordinary settings at 48 kHz, is the likely one, and it is not new.
+- **A rehearsal must feed its answers from a file.** The REAPER that the
+  smoke test leaves open for the person inherits the script's input and
+  output, and a pipe it holds open kept two runs from ending
+  (52426853921, 52444650182) after the smoke test itself had finished.
 
 ## Steps
 
