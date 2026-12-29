@@ -1776,6 +1776,10 @@ FAKE_WINDOW_HOST = textwrap.dedent(
     state = {'filter': '', 'refused': '', 'rate': '44100', 'gain': '0', 'typed': None, 'playing': False,
              'view': 'Response', 'appearance': 'system', 'details': wrong == 'details-open', 'sight': True}
     appearances = {'light': 'NSAppearanceNameAqua', 'dark': 'NSAppearanceNameDarkAqua'}
+    if wrong == 'high-contrast':
+        appearances = {
+            name: value.replace('Name', 'NameAccessibilityHighContrast') for name, value in appearances.items()
+        }
 
     def rates(name):
         found = re.findall(r'(?<![0-9])(44100|48000|96000|48|96)(?![0-9])', name)
@@ -2093,6 +2097,11 @@ class WindowPart(unittest.TestCase):
         self.assertEqual(self.found(results, 'fail'), ['window.appearance.dark', 'window.refusal.appearance.dark'])
         self.assertNotIn('window.picture.dark-response', results)
         self.assertNotIn('window.picture.dark-refusal', results)
+        # With Increase Contrast on, macOS gives the two appearances longer names.
+        results = self.run_again(FAKE_WINDOW='high-contrast')
+        self.assertEqual(self.found(results, 'fail'), [])
+        self.assertIn('HighContrastDarkAqua', results['window.appearance.dark'][1])
+        self.assertIn('window.picture.dark-response', results)
         # A view that was not chosen is not pictured as if it were.
         results = self.run_again(FAKE_WINDOW='stuck-view')
         self.assertEqual(results['window.show.light.Speakers.chosen'][0], 'fail')

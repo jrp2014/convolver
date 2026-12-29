@@ -70,7 +70,8 @@ STEADY = (
     # Levels and how long they were measured for. The clip is clicks with
     # silence between them, so "no audio now" comes and goes with the moment
     # a state is read; whether sound comes out is the script's finding
-    # window.plays, and a meter's peak is still compared.
+    # window.plays. That a meter shows a peak is still compared, its figure
+    # is not.
     (re.compile(r'(?:[\u2212-]?\d+(?:\.\d+)? dBFS|no audio) now'), 'LEVEL now'),
     (re.compile(r'[\u2212-]?\d+(?:\.\d+)? dBFS'), 'N dBFS'),
     (re.compile(r' in (?:\d+(?:\.\d+)? s|\d+ min \d+ s|\d+ h \d+ min)(?=[;,.]|$)'), ' in N s'),

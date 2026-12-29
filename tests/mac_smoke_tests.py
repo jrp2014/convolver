@@ -1004,7 +1004,7 @@ class WholeSession(StandIns):
         found = evidence.smoke_facts(text)
         self.assertEqual(found['automatic']['window.look']['result'], 'fail')
         self.assertIn(
-            'ended with status 1 before its end; 2 findings passed before that',
+            'the script did not finish cleanly (status 1; reached its end: no); 2 findings passed',
             found['automatic']['window.look']['note'],
         )
         self.assertEqual(found['failed'], ['Window by script'])

@@ -1030,8 +1030,9 @@ also shows what differs between the two Macs: the pictures' sizes in
 pixels, which a Retina display makes larger, and the large window,
 which is as tall as the screen allows. The window opens there as a new
 installation's does, whatever the tester's own choices in the Response
-view are. The review reads the window in the smoke test's own host only. The window in REAPER and GarageBand, a
-click, Choose File… and VoiceOver stay with the tester's answers.
+view are. The review reads the window in the smoke test's own host
+only. The window in REAPER and GarageBand, a click, Choose File… and
+VoiceOver stay with the tester's answers.
 
 ## Licences and corresponding source
 

@@ -30,15 +30,18 @@ What it does, and the findings it writes, each key beginning "window.":
 Each state is drawn into FOLDER/pictures and what accessibility says of
 it is written to FOLDER/trees, for comparison with the last release's.
 Each finding is one line of FOLDER/results.tsv: a key, then pass, fail,
-skip or info, then the detail. Convolver's own per-user files (the Recent
-Filters list, the Response view's choices and size) are put back as they
-were. A host that gives no answer is stopped and asked nothing more, and
-that is a failed finding (window.stopped) so that it is looked at.
+skip or info, then the detail. The unit is given a Convolver log of its
+own, FOLDER/convolver-log.txt, and keeps its per-user files (the Recent
+Filters list, the Response view's choices and size) beside it, so the
+person's are neither read nor written; they are put back only where the
+unit did not take that log. A host that gives no answer is stopped and
+asked nothing more, and that is a failed finding (window.stopped) so that
+it is looked at.
 
-With --zip, the findings, the pictures and the accessibility text, and
-nothing else in FOLDER, are also written to that ZIP, the one file to send
-for the review (scripts/smoke/window_compare.py compares its text with the
-last release's).
+With --zip, the findings, the pictures, the accessibility text and that
+log, and nothing else in FOLDER, are also written to that ZIP, the one
+file to send for the review (scripts/smoke/window_compare.py compares its
+text with the last release's).
 
 Usage: window_part.py --package FOLDER --folder NEW_FOLDER --version V
            --host-tool PROGRAM [--zip FILE]
@@ -47,6 +50,7 @@ Usage: window_part.py --package FOLDER --folder NEW_FOLDER --version V
 import argparse
 import re
 import signal
+import subprocess
 import sys
 import time
 import zipfile
@@ -87,7 +91,10 @@ USUAL = (560, 580)
 DETAILS = 'Technical details'
 # A row that only Technical details holds (portable/host_report_text.cpp).
 DETAILS_HOLDS = 'Processing time'
-APPEARANCE_NAMES = {'light': 'NSAppearanceNameAqua', 'dark': 'NSAppearanceNameDarkAqua'}
+# What the window's appearance is named when it is dark. With Increase
+# Contrast on, macOS names the two NSAppearanceNameAccessibilityHighContrastAqua
+# and ...HighContrastDarkAqua, so the name is searched and not matched whole.
+DARK_IN_NAME = 'Dark'
 LOG_NAME = 'convolver-log.txt'
 FINISHED = 'window.finished'
 
@@ -182,7 +189,10 @@ class WindowPart:
             return self.results.add(key, 'fail', f'{what}: the host wrote no render: {error}')
         if not isinstance(expected, Path):
             return self.results.add(key, 'fail', f'{what}: nothing to compare with: {expected}')
-        outcome = reaper_check.compare(self.cli, output, expected, timeout=120)
+        try:
+            outcome = reaper_check.compare(self.cli, output, expected, timeout=120)
+        except subprocess.TimeoutExpired:
+            return self.results.add(key, 'fail', f'{what}: {said}; the comparison gave no answer in 120 seconds')
         return self.results.check(key, outcome['match'], f'{what}: {said}; {outcome["output"]}')
 
     def plays(self):
@@ -206,7 +216,16 @@ class WindowPart:
         return self.host.tree(name) if tree else ''
 
     def appearance(self, key, name):
-        return self.host.act(key, 'appearance', name, wants=APPEARANCE_NAMES[name])
+        """Sets Light or Dark, and judges by what the window then reports."""
+        try:
+            said = ' '.join(self.host.call('appearance', name))
+        except OutOfSightError:
+            raise
+        except RefusedError as error:
+            return self.results.add(f'window.{key}', 'fail', str(error))
+        named = said.rpartition(' ')[2]
+        fits = 'Aqua' in named and (DARK_IN_NAME in named) == (name == 'dark')
+        return self.results.check(f'window.{key}', fits, f'{said} (asked for {name})')
 
     def shown(self, key, *names):
         """Chooses a view in the Show bar, and reads the bar to see that it is chosen."""

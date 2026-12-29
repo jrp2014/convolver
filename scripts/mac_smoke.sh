@@ -414,8 +414,8 @@ window_by_script() {
     FAILED=$((FAILED + 1))
     FAILURES="$FAILURES
   window.look, by script"
-    say "FAIL  window.look, by script: the script ended with status $status before its end; $passes findings passed before that. Its output is in $LOG."
-    record check window.look fail "Window by script" "the script ended with status $status before its end; $passes findings passed before that"
+    say "FAIL  window.look, by script: the script did not finish cleanly (status $status; reached its end: $finished); $passes findings passed. Its output is in $LOG."
+    record check window.look fail "Window by script" "the script did not finish cleanly (status $status; reached its end: $finished); $passes findings passed"
   fi
   if [ -f "$DIR/window-look.zip" ]; then
     say "The window's pictures, and what accessibility says of each, are in $DIR/window-look.zip."
