@@ -2605,11 +2605,19 @@ void window_comparison() {
                 compared().sides[0].plays && compared().sides[0].title == "1" &&
                 compared().sides[1].title == "2",
             "a blind comparison");
+    // The host's control tells no more than the window.
+    const auto slot_is = [&](AudioUnitParameterValue slot, const std::string& expected) {
+        const auto called = value_name(unit, au::filter_slot_parameter, slot);
+        require(parameter(unit, au::filter_slot_parameter) == slot && called == expected,
+                "Filter Slot is not at " + expected + ": " + called);
+    };
+    slot_is(0, "A · Blind 1");
     require(!edit({.kind = Kind::match_levels, .on = false}) && compared().blind,
             "another edit during a blind comparison");
     require(!choose(unit, "", au::next_property) && compared().blind,
             "a step through the folder during a blind comparison");
     require(edit({.kind = Kind::play, .letter = 1}) && compared().sides[1].plays, "2");
+    slot_is(1, "B · Blind 2");
     require(edit({.kind = Kind::blind_prefer}) && compared().rounds == 1 && compared().answered,
             "an answer");
     require(edit({.kind = Kind::blind_reveal}) && !compared().blind &&

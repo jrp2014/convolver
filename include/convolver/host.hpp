@@ -1248,12 +1248,14 @@ class HostFilter {
     // EDGE-4, under the adapter's control lock: takes over which filter plays
     // from `processor`, where the host's own controls switch it. Every control
     // call does this first, so that what is saved, shown and edited is what is
-    // heard. `asked`: the slot Filter Slot shows, if the host has said. With no
-    // processor that one is taken here, where the host may choose it. Returns
+    // heard. `asked`: the slot Filter Slot shows, if the host has said, and
+    // `chosen` the one it chose where that is another (HostInstance::shown_slot()).
+    // With no processor that one is taken here, where the host may choose it. Returns
     // whether another filter plays; if memory runs out nothing changes, and the
     // next call tries again.
     bool follow(const HostProcessor* processor, const std::optional<HostLayout>& host,
-                std::optional<std::uint32_t> asked) noexcept;
+                std::optional<std::uint32_t> asked,
+                std::optional<std::uint32_t> chosen = std::nullopt) noexcept;
     // EDGE-4: the slot the host's control is at where that cannot play, so what
     // played goes on; none where it can. slot_refusal() says why.
     const std::optional<std::uint32_t>& refused_slot() const noexcept {

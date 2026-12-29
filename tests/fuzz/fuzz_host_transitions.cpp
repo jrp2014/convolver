@@ -158,8 +158,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         auto reopened = decode_host_state(saved);
         check(encode_host_state(reopened) == saved);
         // Two versions of a file are never saved together.
-        check((accepted.partner() && !accepted.versions()) ==
-              (reopened.bank && reopened.bank->slots.size() == 2));
+        const auto held = accepted.others() + (accepted.partner() && !accepted.versions() ? 2 : 1);
+        check((reopened.bank ? reopened.bank->slots.size() : 1) == held);
         // What a host restores is what Convolver saved, with the figures it
         // worked out: the state as first given would have a pair's worked out
         // again at every restore (TEST-36).
