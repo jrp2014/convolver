@@ -249,16 +249,17 @@ The first of them still expected 1.5.0's window of 560 by 420 and so printed
   compared with no filter, with **Match levels** on. With B playing, Manual
   chosen in the window left the peak at −26.02 dBFS and Gain at 6.0 dB. With
   the concert hall in Clip-safe the peak stayed at −64.55 dBFS, and Gain took
-  −39.9 dB. A few readings, some from before anything was touched, had one
-  channel or both about 5 dB (4.94 to 5.06) low; why was not looked into.
+  −39.9 dB. Each level was read several times: in a few of them, some from
+  before anything was touched, the lowest reading was 4.94 to 5.06 dB under
+  the highest, which had not changed; why was not looked into.
 - **What those scripts printed.** With the tone, 9 of 12 checks passed with
   the Qt program and 10 of 12 with the GTK one; with noise, 5 of 6 and 6 of
   6. The rest are read here as passes or as the check's own fault: "filter
   loads" for the half filter in both, whose log line has no name to look for,
   though its level and picture show it loaded; "as loud" for the hall in
   both, and with noise in Qt, explained below; and, in Qt, "Manual keeps the
-  level" for the hall, where the left channel gave one of the low readings
-  (−69.48 beside −64.55 dBFS) and the right channel did not move.
+  level" for the hall, where the lowest reading was one of those (−69.48 dBFS) and the
+  highest stayed at −64.55 dBFS.
 - **As loud.** With the half filter A and B read the same. With the hall and
   noise the medians of the meter's peaks were 1.5 dB apart; with the
   single tone 12 dB, as a room's response at one frequency differs from its
