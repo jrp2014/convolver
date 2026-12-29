@@ -54,6 +54,13 @@ MARKER = 'CONVOLVER-CANDIDATE-RECORD '
 PENDING = 'pending'
 # How mac_smoke.sh labels a finding of its script in REAPER, recorded under the question's key.
 BY_SCRIPT = 'REAPER by script: '
+# How mac_smoke.sh ends the name of a check it read from the Convolver log
+# for a step a person answered ok: the version and the sample rate the
+# plug-in itself wrote there, which the person is no longer asked to read.
+FROM_LOG = '(the Convolver log)'
+# An ok the smoke test did not take, because the host the step names wrote
+# no line in the Convolver log: recorded as a skip whose note starts so.
+NOT_OBSERVED = 'not observed: '
 
 # Where each kind's record is written down in the report.
 SECTIONS = {
@@ -240,11 +247,34 @@ def scripted(smoke, key):
     person's place: its answers stand, the person was not asked, and its
     finding passed."""
     stands = smoke.get('script_answers') == 'stand'
-    return stands and key not in smoke['answers'] and by_script(smoke, key) == 'pass'
+    check = smoke.get('automatic', {}).get(key, {})
+    return (
+        stands
+        and key not in smoke['answers']
+        and check.get('result') == 'pass'
+        and check['label'].startswith(BY_SCRIPT)
+    )
+
+
+def from_log(smoke, key):
+    """Whether the smoke test read this from the Convolver log, for a step
+    the person had answered ok, and it was there."""
+    check = smoke.get('automatic', {}).get(key, {})
+    return key not in smoke['answers'] and check.get('result') == 'pass' and check['label'].endswith(FROM_LOG)
+
+
+def method(smoke, test):
+    """How this host test's observations were made: "script" where the
+    script in REAPER answered every one in the person's place, "hand" where
+    a person worked every step (what the smoke test read from the Convolver
+    log belongs to the person's step), "script-and-hand" for some of each."""
+    by_script = {scripted(smoke, key) for key in test['observations']}
+    return 'script-and-hand' if len(by_script) == 2 else 'script' if by_script == {True} else 'hand'
 
 
 def confirmed(smoke, key):
-    """A person's ok, or the script's pass where the person was not asked.
+    """A person's ok, the script's pass where the person was not asked, or
+    what the smoke test read from the Convolver log.
     Once the script's answers stand for the person's (the smoke test's
     script_answers fact says "stand"), a finding of its own that failed
     leaves the question unconfirmed whatever the person then answered;
@@ -252,7 +282,7 @@ def confirmed(smoke, key):
     the failed finding is listed as missing evidence."""
     if smoke.get('script_answers') == 'stand' and by_script(smoke, key) == 'fail':
         return False
-    return smoke['answers'].get(key, {}).get('result') == 'ok' or scripted(smoke, key)
+    return smoke['answers'].get(key, {}).get('result') == 'ok' or scripted(smoke, key) or from_log(smoke, key)
 
 
 def observed(smoke, key):
@@ -593,7 +623,9 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
                 keys, rate = extra
                 if all(confirmed(smoke, key) for key in keys):
                     rates.append(rate)
-                else:
+                elif any(key in smoke['answers'] or key in smoke.get('automatic', {}) for key in keys):
+                    # Asked for and not shown. A short walk that no entry of the look
+                    # list sent to the lists at other rates did not ask, and lacks nothing.
                     absent = ', '.join(key for key in keys if not confirmed(smoke, key))
                     missing.append(f'{label}: {absent} unconfirmed, leaving out {rate} Hz')
             fields = {
@@ -603,6 +635,7 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
                 'os_build': smoke['os_build'],
                 'architecture': ARCHITECTURES[test['platform']],
                 **({'host_execution': test['host_execution']} if 'host_execution' in test else {}),
+                **({'method': method(smoke, test)} if 'structured' in smoke else {}),
                 'sample_rates': rates,
                 'channels': [2],
             }
@@ -632,7 +665,7 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
 
 def gain_results(smoke):
     """Keep Q4's window observations separate from playback eligibility."""
-    if not smoke.get('structured') or smoke.get('mode') not in ('window', 'extended'):
+    if not smoke.get('structured') or smoke.get('mode') not in ('short', 'window', 'extended'):
         return []
     answers = smoke['answers']
     lines = ['### Gain and Escape (Q4)', '']
@@ -716,6 +749,25 @@ def report(candidate, notes, *, run, tag, tag_runs, smoke, responsiveness, today
         stood = [f'- {key}: {smoke["automatic"][key]["note"]}' for key in questions if scripted(smoke, key)]
         if stood:
             lines += ['Answered by the script in REAPER, and not asked of the person:', '', *stood, '']
+        read = [
+            f'- {key}: {check["label"]}'
+            for key, check in smoke.get('automatic', {}).items()
+            if check['label'].endswith(FROM_LOG) and check['result'] == 'pass'
+        ]
+        if read:
+            lines += ['Read from the Convolver log for a step answered ok, and not asked:', '', *read, '']
+        unseen = [
+            f'- {key}. {answer["label"]} ({answer["note"][len(NOT_OBSERVED) :]})'
+            for key, answer in smoke['answers'].items()
+            if answer['result'] == 'skip' and answer['note'].startswith(NOT_OBSERVED)
+        ]
+        if unseen:
+            lines += [
+                'Answered ok and not taken, because the Convolver log shows no such host at work; recorded as skipped:',
+                '',
+                *unseen,
+                '',
+            ]
         if 'structured' in smoke:
             lines += beside_results(smoke) + window_results(smoke) + look_results(smoke)
         if smoke['answers']:

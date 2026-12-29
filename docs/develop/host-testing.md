@@ -329,8 +329,11 @@ instead ([while working](workflow.md#while-working)).
 and its macOS files are signed, run
 [`scripts/mac_smoke.sh`](../../scripts/mac_smoke.sh) on an Apple silicon Mac
 that has REAPER, GarageBand and Rosetta. It does the automatic checks
-itself, has a script work REAPER where a script can answer, pauses at
-each step left for you in a host and asks what you saw, and leaves
+itself and has scripts work REAPER and Convolver's window where a script
+can answer. That leaves you [eight steps](#choose-the-run) in the
+installer, REAPER and GarageBand, and the look list of what the release
+changed: it pauses at each, asks what you saw, and takes an ok only where
+the Convolver log shows that the host ran the plug-in. It leaves
 `smoke-results.tsv`, `smoke-log.txt` and the session's Convolver log to send
 back. The script writes each message directly to the terminal and log.
 If either write fails, it withholds the completion record and still
@@ -411,7 +414,7 @@ What it takes care of, and what you do:
   **Copy Diagnostics**. A host can bypass the Audio Unit without sending
   `kAudioUnitProperty_BypassEffect`. In that case expect Loaded and check
   bypass by ear and at the host's power button.
-- **What a script answers.** In parts B, E and H REAPER starts by itself,
+- **What a script answers.** In parts B, E, F and H REAPER starts by itself,
   works for about a minute and quits: leave it alone, and have REAPER
   closed before each of them. It runs with settings of its own, so yours
   are not touched, and the script sends it no key and presses nothing in
@@ -420,33 +423,50 @@ What it takes care of, and what you do:
   HOST-31). It saves a project with the previous release (B1), opens it
   in the new one and reads the version, the echo and the gain (E1), plays
   Auto (Estimated) and bypasses it (E2), and under Rosetta loads the
-  Intel VST3 and Audio Unit (H1, H2). Sound is compared with the
+  Intel VST3 and Audio Unit (H1, H2). Before part F it also saves the
+  project you open for the steps by hand, `work/by-hand.rpp`: the
+  listening clip on a track with Convolver on it and no filter chosen, so
+  that your first step is choosing one. Sound is compared with the
   command-line tool's render of the same clip, and bypassed sound with the
   clip itself; the version, the sample rate and the processor are read
   from what the plug-in wrote in the Convolver log for that REAPER. Each
   finding is a check in `smoke-results.tsv` under the question's key.
-  - **Until its answers stand,** every question is asked as well, and
-    the script keeps a project of its own beside the one you save. The
-    results then hold both, and the release evidence lists them side by
-    side. That is how it runs today: its first run beside a person on
-    jrp's Mac comes first, and letting its answers stand is a change to
-    `SCRIPT_STANDS` in `mac_smoke.sh` that jrp agrees, after reading in
-    the release evidence where the script and he differed
+  - **Its answers stand** for a person's (jrp, 29 December 2026, after
+    the scripts passed on his Mac in the smoke test of 1.6.19): a
+    question whose finding passed is not asked. One whose finding failed,
+    or that the script could not try (REAPER was open, a script could not
+    be fetched, REAPER would not do a step by script), is asked as
+    before, and a failed finding then leaves its host test out of the
+    evidence whatever you answer.
+  - **Beside a person.** `CONVOLVER_SMOKE_SCRIPT_STANDS=no` asks every
+    question the script answered as well, and the script keeps a project
+    of its own beside the one you save. The results then hold both, and
+    the release evidence lists them side by side
     ([the script beside the tester](releasing.md#drafting-the-release-evidence)).
-    `CONVOLVER_SMOKE_SCRIPT_STANDS=yes` tries the other way in the tests;
-    the [rehearsal on a CI Mac](#rehearsal-on-a-ci-mac) runs as the
-    tester's run does, with every question asked.
-  - **Once they stand,** a question whose finding passed is not asked. One
-    whose finding failed, or that the script could not try (REAPER was
-    open, a script could not be fetched, REAPER would not do a step by
-    script), is asked as before, and a failed finding then leaves its
-    host test out of the evidence whatever you answer.
+    Use it for a release that changed what the script itself does in
+    REAPER.
   - **A failed finding is a failed check** either way, so the smoke test
     ends with a failure and the difference is looked at. Two findings are
     about the run and not the candidate, and fail all the same:
     `script.PART.stopped`, when REAPER gave no answer part-way and was
     stopped, and `script.PART.sound-restored`, when a sound device's
     sample rate could not be put back (set it in Audio MIDI Setup).
+- **What the Convolver log shows of a step.** The plug-in writes a line in
+  the Convolver log when a host loads it, with its version, and when the
+  host starts it, with the sample rate. An ok for a step in REAPER or
+  GarageBand is taken only where the log has gained a line from the
+  release that part tests, in that host, since the part began or a script
+  last used REAPER. GarageBand runs the Audio Unit in a process of
+  Apple's, which the log names in GarageBand's place. Without such a line
+  the script says so and asks once more; a second ok is then recorded as a
+  skip whose note starts "not observed", so its host test is left out of
+  the evidence. In the smoke test of 1.6.19 every question was answered ok
+  though GarageBand had not been opened, and nothing noticed. A fail or a
+  skip is always taken. The version GarageBand loaded (G1.version) and the
+  sample rates (F1.rate, G2.rate, and F2.rate where the lists at other
+  rates are asked) are read from the same lines once their step is
+  answered ok: they are checks in `smoke-results.tsv`, no longer
+  questions.
 - **The window by script (part W).** After the new release is installed,
   a small window named Convolver trial host opens by itself, changes for
   about a minute and closes: leave it in sight and do not click in it.
@@ -499,12 +519,8 @@ What it takes care of, and what you do:
   is a failed check, and one that could not read the window is a skip. It
   takes no question's place: what a person sees and does in the window in
   REAPER and GarageBand is asked as before.
-- **What is new (part N).** In the window run, part N has one step for
-  each feature merged since the previous release that nobody has tried in
-  a real host, the common journeys first. A step leaves the list once a
-  script checks its feature or a release has passed with it.
-- **The look list (part L).** Straight after part N, with REAPER as it
-  stands, the window run asks each entry of
+- **The look list (part L).** After the steps in REAPER, with REAPER as
+  it stands, the script asks each entry of
   [what to look at in a host](../project/host-look.md) as the commit under
   test has it: what merged since the last release and alters what a host
   shows, each entry one journey that ends with its question. The entries
@@ -512,8 +528,13 @@ What it takes care of, and what you do:
   [change fragments](workflow.md#change-fragments), and the answers are
   recorded as L1, L2 and so on with the entry's own words. An empty list
   says so and asks nothing; a page that cannot be fetched or read is a
-  skipped check (`L.list`) that says to read it and look by hand. Part N
-  holds the steps for what merged before the list existed.
+  skipped check (`L.list`) that says to read it and look by hand.
+- **The deeper checks.** What takes longer in a host, and found nothing
+  in the releases that changed nothing there, is asked only where an entry
+  of the look list [names the check](#the-deeper-checks). The script then
+  works that check's own steps in place of putting the entry as one
+  question, in REAPER, in GarageBand or in both, and records the entry's
+  answer from theirs: ok only when every one was ok.
 - **Audio fault.** If the window or Status ever shows Audio fault (orange),
   note when; the script asks at the end, and checks the hosts' lines in
   the Convolver log for it, leaving out `auval`'s, which come from calls
@@ -521,23 +542,71 @@ What it takes care of, and what you do:
 
 ### Choose the run
 
-The command above uses **window**. It includes the core run and the
-[window questions](#the-window-in-a-host) in the two native host sessions.
-Choose the run using [the release guide](releasing.md#production-gates).
+The command above runs the **short** walk, which every release gets (jrp,
+29 December 2026): the scripts, eight steps by hand and the look list.
+Until then a release asked 78 questions in one sitting; the earlier
+records show that those asked at every release had found nothing since
+the scripted REAPER check arrived, and that the faults came from a window
+seen in a real host for the first time, GarageBand hosting the Audio Unit
+in a process of its own, keys passing through REAPER and the installer's
+pages. The eight steps are those places:
 
-- With no window changes or outstanding window checks, and nothing on
-  [the look list](../project/host-look.md),
-  `CONVOLVER_SMOKE=core bash mac_smoke.sh . RUN_ID` leaves out E3,
-  Q1–Q9, M1–M2, parts N and L and three of the pictures. It still checks the previous project,
-  both installers, both formats, the audible list switch and Downloads.
-- For changes to lists, routing, project storage or window preferences,
-  or a suspect reopened render, use
-  `CONVOLVER_SMOKE=extended bash mac_smoke.sh . RUN_ID`. This adds two
-  plain REAPER runs, reopening without list files (F3), the installed
-  `formats.txt` at two stereo rates and on six outputs (F4–F5), and
-  explicit mismatch, recovery and refusal questions (I1–I3). Save and
-  reopen Reservoir (about 63 MiB) in both hosts (F6, G4) and check the
-  remembered window size after a host restart (Q7).
+| Step | Where | What you do | Recorded as |
+| --- | --- | --- | --- |
+| 1 | The installer | Click through the new release's installer with **Install for me only** | C1 |
+| 2 | REAPER | Open the project the script left ready, choose the list of filters and play: three echoes after each click, the window whole and easy to read | F1, F1.window; F1.rate from the log |
+| 3 | REAPER | In the Gain box type −12 and Return, −3 and Escape, Escape again, then Undo, and close and reopen | REAPER.Q4 by action |
+| 4 | REAPER | Make the window as large as the screen allows and reopen it (PLUG-120); set Gain to −6, save the project, close it and open it again | REAPER.large, REAPER.reopen |
+| 5 | GarageBand | New project, add Convolver to a track: the window whole, at its first size and not REAPER's large one (AU-28) | G1.window, G1.size; G1.version from the log |
+| 6 | GarageBand | Load the installed echo, play, bypass and play again | G2, G2.window; G2.rate from the log |
+| 7 | GarageBand | In the Gain box type −12 and Return, −3 and Escape, and close and reopen | GarageBand.Q4 by action |
+| 8 | GarageBand | Choose the copy of the filter in Downloads: refused in words, with the advice to use Music/Convolver, and the echo plays on (AU-22) | G3 |
+
+`CONVOLVER_SMOKE=extended bash mac_smoke.sh . RUN_ID` is the **extended**
+walk: the short walk, every [deeper check](#the-deeper-checks) whether or
+not the look list names it, two more plain REAPER runs in part D and the
+five pictures for the guides. Use it when you want the whole list of
+questions, or for a suspect reopened render. Any other value of
+`CONVOLVER_SMOKE` is refused before anything is installed: the earlier
+core and window walks are gone, since the short walk holds what the
+[production gates](releasing.md#production-gates) ask for.
+
+### The deeper checks
+
+Each has a name, the questions it asks and the release in which a person
+last answered all of them ok in a host. A change that alters what one of
+them covers names it in its fragment's
+[Host look](../../changes/README.md#the-form) entry, as
+`ID: Deeper check NAME: what changed. Question?`; the smoke test of the
+next release then works that check, and the entry leaves the look list
+once the check is answered ok, as any entry does. The pull request that
+records a published release brings the last column up to date.
+
+| Name | In a real host it shows | Questions | Last all ok |
+| --- | --- | --- | --- |
+| `manual-undo` | Manual after Auto (Estimated) keeps the level, and Undo steps back (PLUG-119) | E3, E3.undo | 1.5.0 |
+| `list-rates` | A list follows the host to 96 kHz and back, plays without its files, refuses a rate it has no entry for, and the shipped formats list follows two rates | F2, F2.window, F3, I1 to I3, F4; F2.rate from the log | 1.5.0 |
+| `crossover` | The shipped crossover on six outputs, with six meters | F5 | 1.5.0 |
+| `reservoir` | Reservoir (about 63 MiB of saved state) saved and reopened in both hosts | F6, G4 | 1.5.0 |
+| `window-layout` | The window small, at a screen edge and resized: nothing clipped, it stays on screen, and a new instance has the size after the host restarts; Dark | Q1/Q2, Q3, Q6/Q7 and Q7.restart in each host, REAPER.M2 | Never whole: the dragging and scrolling steps were skipped in 1.5.0 |
+| `keyboard` | Keyboard-only use: focus visible, never stuck, and the plot's menu takes its keys | Q5, Q8 in each host | Never |
+| `speakers` | The Speakers panel: Mute, Solo and trims heard on the right channel, and kept in the project | Q9 with its sound, protection and reopening in REAPER; Q9 and its sound in GarageBand | 1.5.0 |
+| `voiceover` | VoiceOver names and speaks every control | M1 in each host | Never |
+| `folder-steps` | Next and Previous step through a folder's filters (EDGE-19) | N1 | Never |
+| `left-right-pair` | A left and a right file chosen together load as one stereo filter (EDGE-19) | N2 | Never |
+| `folder-of-rates` | A folder of one filter at several rates loads as a list (EDGE-19) | N3 | Never |
+| `compare` | Two filters compared, A against B at equal loudness (EDGE-4) | N4 | 1.6.19, by hand outside the smoke test |
+| `blind-test` | The blind test hides which is which until Reveal (EDGE-4) | N5 | 1.6.19, by hand outside the smoke test |
+| `before-now` | A filter saved again keeps the version before beside it (EDGE-4) | N6 | Never |
+| `aligned-copy` | Save Aligned Copy writes the trims into a copy that plays the same (EDGE-20) | N7 | Never |
+| `speakers-beside` | Speakers beside Response in a wide window (EDGE-2) | N8 | Never |
+
+The scripts already cover part of several: the window by script compares
+what accessibility says of each state with the last release's, pictures
+the window small and large, and loads a list at three rates and a refused
+file; `reaper_part.py` plays Auto (Estimated) and bypass in REAPER. None
+of that is a person's hands on a keyboard, VoiceOver speaking, or sound
+through a host's own outputs, which is why the checks stay.
 
 [Adapter and editor tests](plugin-testing.md#plug-in-format-tests) cover
 the repeatable parts, including Reservoir state, refusal and recovery,
@@ -554,12 +623,12 @@ Audio Unit check here runs under Rosetta, unlike the native Intel CI job.
 | Part | What to do |
 | --- | --- |
 | A | Check the local receipts and Gatekeeper assessment and prepare the listening clips and list. |
-| B–C | Save the previous release's echo at −3 dB, then upgrade using **Install for me only**. |
+| B–C | By script: the previous release saves its echo at −3 dB. Then step 1: upgrade using **Install for me only**. |
 | D | Run [REAPER from one command](#reaper-from-one-command) once with `auval` running alongside it ([repeat runs](#repeat-runs-for-a-silent-reopened-render)). |
-| E | Reopen the previous project, try Auto (Estimated) and bypass. In the window pass choose Manual, follow Undo back to −3 dB (E3, PLUG-119) and capture Response with Concert hall. Stay in REAPER. |
-| F | Listen for the 48 kHz echo and the 96 kHz repeat with the window closed at the switch. In the window pass capture Mismatch at 44.1 kHz, return to 48 kHz and capture the refusal for Q2. Last, make the window as large as the screen allows and reopen it: REAPER's frame and the top line stay on the screen (PLUG-120). |
-| G | In GarageBand check that the window opens at its first size, not REAPER's large one (AU-28); at 44.1 kHz check the installed echo and bypass, the Downloads refusal and Music/Convolver advice (AU-22). |
-| H | Under Rosetta check REAPER's Kind, check the Intel VST3 version and echo, then remove it and check the Intel Audio Unit. Restore Apple silicon. |
+| E | By script: the previous project reopened, Auto (Estimated) and bypass. Where `manual-undo` is due, choose Manual and follow Undo back to −3 dB (E3, PLUG-119). |
+| F | Steps 2 to 4 in REAPER, from the project the script left ready. Then the deeper checks that are due there, and the look list. |
+| G | Steps 5 to 8 in GarageBand, then the deeper checks that are due there. |
+| H | By script, under Rosetta: REAPER's Kind, the Intel VST3's version and echo, then the Intel Audio Unit. Apple silicon is put back. |
 | J | Restore newer personal copies and collect and check the session log for Audio fault. |
 
 E3's Undo is worth repeating by hand in Logic Pro where it is installed, as
@@ -567,9 +636,11 @@ GarageBand has no Undo for a plug-in's settings and the script leaves it out:
 set Gain to −3 dB, choose Auto (Estimated), then Manual, and use *Edit ›
 Undo* until Gain is back at −3 dB.
 
-I1–I3 keep their old numbers so earlier reports are easy to compare.
-The version, the sample rate and what you hear each have an answer of
-their own. The [Gain check](#steps-in-every-host) (Q4) also separates
+The questions keep their old keys (F1, Q4, G2, I1 to I3 and so on) so
+earlier reports are easy to compare. What you hear has an answer of its
+own, and the version and the sample rate are
+[read from the Convolver log](#smoke-test-for-a-release). The
+[Gain check](#steps-in-every-host) (Q4) also separates
 Return, Escape, closing and the REAPER-only steps. Other observations
 in a window step share one answer. Type
 `ok`, `fail` or `skip`, or `o`, `f` or `s`, then any details after a space,
@@ -579,8 +650,10 @@ skipped a check. A blank answer asks again. Pressing Return for a guide
 capture or a pause records no result. Lost input stops the session and
 runs the same restoration as Ctrl-C.
 
-Compare the number in the plug-in window with the candidate **each time**
-the script asks. A successful echo cannot confirm which build played.
+A successful echo cannot confirm which build played: the script reads
+the version each host loaded from the Convolver log, and asks you to
+compare the number in the plug-in window with the candidate only where a
+question of the script's in REAPER falls to you.
 
 Part J fails if it cannot collect the log or finds no host lines for the candidate. A log
 with only auval probes gives no evidence about the host. The script exits
@@ -595,7 +668,7 @@ written as it happens, and ends with `finished` only when the session does.
 The [evidence generator](releasing.md#drafting-the-release-evidence) reads
 that file. Keep the transcript for diagnosis.
 
-In window and extended modes five steps in C, E and F capture the installer's Destination
+In the extended walk five steps in C, E and F capture the installer's Destination
 Select and Convolver's window on Response, on Speakers, showing Mismatch and refusing a
 file into
 `screenshots/`, each named after the guides' Mac image it replaces (jrp, 13
@@ -780,7 +853,7 @@ To rehearse a branch that changes the smoke test or its scripts, start
 | rehearse_smoke | What runs |
 | --- | --- |
 | `window` (also each night) | The installers of parts B, C and H, with their version, architecture and signature checks and `auval` under Rosetta; the window by script (part W) with its findings and pictures; the look list fetched; every question asked and skipped; the restoration and the end of the session |
-| `reaper` (by hand only, and not together with **overnight**) | The same with REAPER installed on the runner, so also part D's renders and what a script answers in REAPER in parts B, E and H; and [the Linux and Windows packages in REAPER](#the-linux-and-windows-packages-in-reaper) |
+| `reaper` (by hand only, and not together with **overnight**) | The same with REAPER installed on the runner, so also part D's renders, what a script answers in REAPER in parts B, E and H and the project it leaves ready for part F; and [the Linux and Windows packages in REAPER](#the-linux-and-windows-packages-in-reaper) |
 
 The night's rehearsal is the one without REAPER. REAPER's evaluation
 copy is installed only in a run started by hand, on the Mac as on the
@@ -800,7 +873,10 @@ What stands in for what a runner lacks, each made in the run's own folder:
   the names signed ones have, with a receipt that says signed, so that the
   smoke test goes past part A; Gatekeeper still refuses them, and the
   verdict allows that one failure for unsigned packages.
-- **The tester.** Every question and pause is answered "skip" from a file.
+- **The tester.** Every question and pause of the short walk is answered
+  "skip" from a file, so what the smoke test reads in the Convolver log
+  for a step answered ok (the version and the sample rates) is skipped
+  with its step.
   `open` of a package installs it for the runner's user with `installer`,
   as the installer's window does when told Install for me only, and
   `screencapture` takes nothing.
@@ -819,8 +895,9 @@ The verdict is the rehearsal's own: the results must be readable by
 [`evidence.py`](../../scripts/release/evidence.py), the session must have
 reached its end, and every automatic check must have passed. A check may
 fail or be skipped only for a reason listed in `ALLOWED` in the script
-(Gatekeeper on unsigned packages; without REAPER, its renders and the
-Convolver log's host lines), and the job's log names each one it allowed.
+(Gatekeeper on unsigned packages; what is read from the Convolver log for
+a step answered ok; without REAPER, its renders and the Convolver log's
+host lines), and the job's log names each one it allowed.
 A check skipped for any other reason fails the rehearsal, since a part
 that did not run rehearses nothing; so does a part that recorded no check
 at all. With `reaper`, the parts that use REAPER must have run. A fault
@@ -1684,7 +1761,9 @@ cases; no measured DAW deadline envelope is advertised.
 One pass over Convolver's window in real hosts, for what the tests cannot
 show: where the host sends keys and the focus, what VoiceOver and Narrator
 say, how the window looks on real screens, and whether it feels right to
-use. The Mac script includes this pass in window and extended modes. It replaces the
+use. The Mac script asks the Gain check (Q4) at every release and the rest
+of this pass as its [deeper checks](#the-deeper-checks) `window-layout`,
+`keyboard`, `speakers` and `voiceover`. It replaces the
 separate steps for the rearranged window (PLUG-76, PLUG-102) and the stable
 frame (PLUG-110). A [newcomer's walkthrough](#a-newcomers-walkthrough-of-the-window)
 needs another person and is separate.
@@ -1702,19 +1781,19 @@ It leaves out what is settled:
 - The [1.4.53 checks](../archive/reviews/2026-12-21-window-check-1.4.53.md)
   covered the first-use message, one undo entry for a Gain drag, clicks on
   the Windows sliders and most tooltips. Their numbers (W1 to W9, N1 to N8)
-  belong to the steps of that date; the smoke test's part N uses N1 to N8
-  for its own steps.
+  belong to the steps of that date; the smoke test uses N1 to N8 for the
+  steps of its eight newest deeper checks.
 
 Use the same candidate on both systems. **On Mac follow the script
 once.** The steps below give the detail behind its questions and can also
 be used for a standalone retest. In F and G, use the playing stereo track
 for Q1–Q9 and M1. In REAPER the list and its refusal supply Q1–Q2.
 In GarageBand the wrong-rate file for Q2 is separate from the Downloads
-check. In extended mode, on Response in each host, switch Echo →
+check. Where `reservoir` is due, on Response in each host, switch Echo →
 Reservoir → Echo → Reservoir during playback. Reopen the editor during
 analysis if possible. Note stale curves, interruptions or a switch too
-fast to assess. Use the Reservoir restart for the second half of Q7.
-In both window passes restart REAPER for M2.
+fast to assess. For `window-layout`, quit the host and insert Convolver in
+a new project for the second half of Q7, and restart REAPER for M2.
 
 **On Windows use one REAPER project.** Take the two P2 pictures during
 Q1 and Q2, check scrolling (P1) during Q3, then scaling (P2) during Q6.
@@ -1810,7 +1889,7 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
    opening size (560 × 640) comfortable to use, with and without a refusal
    showing?
 7. Drag the window to a size you will recognise, then close and open it.
-   In extended mode also quit the host and try a new project.
+   For `window-layout` also quit the host and try a new project.
    **Q7.** Did the host reopen the window at your size?
 8. On **Response** with the echo playing, choose **View › Frequency**.
    Tab to **Plot options**, open with Space, toggle **Show Cursor** with

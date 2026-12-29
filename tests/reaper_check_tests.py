@@ -203,7 +203,7 @@ class Standalone(unittest.TestCase):
                 [sys.executable, '-I', str(part), '--help'], cwd=folder, capture_output=True, text=True, check=False
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn('previous,upgrade,intel', result.stdout)
+            self.assertIn('previous,upgrade,ready,intel', result.stdout)
             build = (
                 'import importlib.util, sys\n'
                 'spec = importlib.util.spec_from_file_location("copy", sys.argv[1])\n'

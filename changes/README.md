@@ -72,7 +72,13 @@ already on `main`. A pull request with several IDs has one file for each
     text of 600 characters at most: no link or code span, and neither
     `*` nor `<` (write "below" or "less than"). One entry for a journey,
     not one for each control. A change that a script
-    or test already shows in a host needs none.
+    or test already shows in a host needs none. An entry that begins
+    `ID: Deeper check NAME:` and then says what changed has the smoke
+    test work the
+    [deeper check](../docs/develop/host-testing.md#the-deeper-checks) of
+    that name, with its own steps and questions, in place of asking the
+    entry: use it for a change to what such a check covers, and end it
+    with the question the check answers.
 - Write links relative to the fragment, as in any page
   (`../docs/use/plugins.md`), so that they work where the fragment is read.
   Folding rewrites each for the page it lands in. Use inline links, not
