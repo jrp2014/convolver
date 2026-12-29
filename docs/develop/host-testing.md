@@ -783,7 +783,8 @@ rehearsed: it runs the lines the tester's run does, but for one argument.
 Left to itself it installs the latest published release in part B and
 stops when that is the version under test, as it is on the night after a
 release until a merge moves the version on; the rehearsal gives it the
-newest published release that is not the packages' own version. The job
+newest published release older than the packages, which also suits a
+branch that is behind `main`. The job
 first takes away the runner's permission to control other programs, so
 each night also shows that the smoke test needs none.
 

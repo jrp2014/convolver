@@ -14,10 +14,10 @@ CANDIDATES holds the two Mac candidates as the candidates workflow uploads
 them (`macos-arm64-candidate.json` and `macos-x86_64-candidate.json`, each
 with its `.pkg` and `.zip`, in the folder itself or one folder down). FOLDER
 is a new folder for the run. Part B installs the newest published release
-that is not the candidates' own version, which the smoke test's own choice,
-the latest, would be on the night after a release. With --reaper, REAPER is
-on the runner and its parts must have run. What a runner lacks gets a
-stand-in, each made in FOLDER and nowhere else:
+older than the candidates; the smoke test would choose the latest release,
+which on the night after a release is the version under test. With
+--reaper, REAPER is on the runner and its parts must have run. What a
+runner lacks gets a stand-in, each made in FOLDER and nowhere else:
 
 - **Signing.** An unsigned candidate is copied under the names a signed one
   has, with a receipt that says signed, so that the smoke test goes past
@@ -133,18 +133,30 @@ def prepare(candidates, folder):
     return unsigned, versions.pop()
 
 
+def number(version):
+    """X.Y.Z as three numbers, to tell which of two versions is the older."""
+    return tuple(int(part) for part in version.split('.'))
+
+
 def previous_release(version, releases):
-    """The release part B installs: the newest published full release that
-    is not the candidates' own version. `releases` is GitHub's list, newest
-    first. The smoke test's own choice is the latest, and it stops when
-    that is the version under test, as it is on the night after a release
-    until a merge moves the version on."""
+    """The release part B installs: the newest published full release older
+    than the candidates. `releases` is GitHub's list. The smoke test's own
+    choice is the latest release. It stops when that is the version under
+    test, as it is on the night after a release until a merge moves the
+    version on; and over a release newer than the candidates, which a
+    branch behind `main` would meet, the installers rightly keep the newer
+    plug-in and part C fails."""
+    if not isinstance(releases, list):
+        raise ValueError('GitHub did not answer with a list of releases')  # noqa: TRY004
+    older = []
     for release in releases:
-        published = not release.get('draft') and not release.get('prerelease')
-        tag = release.get('tag_name') or ''
-        if published and re.fullmatch(r'v\d+\.\d+\.\d+', tag) and tag[1:] != version:
-            return tag[1:]
-    raise ValueError(f'GitHub lists no published release other than {version}')
+        published = isinstance(release, dict) and not release.get('draft') and not release.get('prerelease')
+        tag = (release.get('tag_name') or '') if published else ''
+        if re.fullmatch(r'v\d+\.\d+\.\d+', tag) and number(tag[1:]) < number(version):
+            older.append(tag[1:])
+    if not older:
+        raise ValueError(f'GitHub lists no published release older than {version}')
+    return max(older, key=number)
 
 
 def allowed(key, result, conditions):

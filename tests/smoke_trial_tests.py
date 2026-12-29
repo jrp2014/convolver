@@ -2838,6 +2838,8 @@ class Rehearsal(unittest.TestCase):
         # On the night after a release the latest published release is the
         # version main still builds, and the smoke test stops when PREVIOUS
         # is the version under test: the rehearsal gives it the one before.
+        # A branch behind main is older than the latest release, and an
+        # installer keeps a newer plug-in: again the newest release before.
         self.candidate('macos-arm64')
         self.candidate('macos-x86_64')
         done = self.rehearse()
@@ -2852,8 +2854,15 @@ class Rehearsal(unittest.TestCase):
         self.assertEqual(
             rehearsal.previous_release('1.6.0', [*listed[:3], {'tag_name': 'nightly'}, listed[4]]), '1.4.99'
         )
-        with self.assertRaisesRegex(ValueError, 'no published release other than 1.6.0'):
-            rehearsal.previous_release('1.6.0', listed[:3])
+        self.assertEqual(rehearsal.previous_release('1.5.3', listed), '1.5.0')
+        self.assertEqual(rehearsal.previous_release('1.10.0', [listed[4], listed[2], 'text', listed[3]]), '1.6.0')
+        for version, given, message in (
+            ('1.6.0', listed[:3], 'no published release older than 1.6.0'),
+            ('1.4.99', listed, 'no published release older than 1.4.99'),
+            ('1.6.0', {'message': 'Not Found'}, 'did not answer with a list'),
+        ):
+            with self.assertRaisesRegex(ValueError, message):
+                rehearsal.previous_release(version, given)
         # A list that cannot be had stops the rehearsal before anything is installed.
         for failing in ({'FAKE_GH_FAILS': 'yes'}, {}):
             shutil.rmtree(self.folder)

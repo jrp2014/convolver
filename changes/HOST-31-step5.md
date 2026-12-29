@@ -16,8 +16,8 @@
 - CI (HOST-31, step 5): the Mac release smoke test is rehearsed on a CI
   Mac. `scripts/smoke/rehearsal.py` runs `scripts/mac_smoke.sh` itself,
   unchanged, on a run's own unsigned Mac packages, with stand-ins for the
-  tester and for signing, over the newest published release that is not
-  the packages' own version, and fails when a check that a runner can
+  tester and for signing, over the newest published release older than
+  the packages, and fails when a check that a runner can
   pass did not. The candidates workflow's new `smoke-rehearsal` job runs it in
   the overnight full CI, without REAPER, and when the workflow is started
   by hand with `rehearse_smoke`. A change to the smoke test or its scripts

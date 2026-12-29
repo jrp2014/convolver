@@ -533,7 +533,7 @@ jobs:
         run: |
           sw_vers
           for attempt in 1 2 3; do
-            if softwareupdate --install-rosetta --agree-to-license; then break; fi
+            softwareupdate --install-rosetta --agree-to-license && break
             echo "softwareupdate ended with status $? (attempt $attempt)"
             sleep 20
           done
