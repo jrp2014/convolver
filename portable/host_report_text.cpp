@@ -169,6 +169,24 @@ std::string overs_words(std::uint64_t overs) {
     return std::to_string(overs) + (overs == 1 ? " sample" : " samples") + " over full scale";
 }
 
+std::string input_words(const HostMeters& m) {
+    const auto loudest = std::ranges::max_element(m.inputs, {}, &HostInputMeter::peak);
+    if (loudest == m.inputs.end())
+        return {};
+    if (loudest->peak == 0)
+        return "Input: no audio";
+    auto text = "Input peak " + dbfs_text(loudest->peak) + " on In " +
+                std::to_string(loudest - m.inputs.begin() + 1);
+    std::uint64_t full = 0;
+    for (const auto& i : m.inputs)
+        full += i.full;
+    if (!full)
+        return text;
+    text += "; " + std::to_string(full) + (full == 1 ? " sample" : " samples");
+    return text + (loudest->peak > 1 ? " at or over full scale"
+                                     : " at full scale, so it may already be clipped");
+}
+
 std::string loudest_words(const HostMeters& m) {
     const auto loudest = m.loudest();
     if (m.outputs.empty() || m.outputs[loudest].peak == 0)
@@ -209,6 +227,8 @@ std::string meters_text(const std::optional<HostMeters>& meters, bool busy) {
         text += ", level " + (o.level > 0 ? dbfs_text(o.level) : std::string("silent")) +
                 " when copied\n";
     }
+    if (const auto input = input_words(m); !input.empty()) // EDGE-20.
+        text += input + "\n";
     for (const auto& [label, value] : processing_time_lines(m)) // EDGE-23.
         text += label + ": " + value + "\n";
     return text;

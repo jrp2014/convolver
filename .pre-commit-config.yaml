@@ -288,6 +288,19 @@ repos:
         language: python
         pass_filenames: false
         files: ^(scripts/reaper_check\.py|scripts/reaper/.*|scripts/mac_smoke\.sh|tests/reaper_check_tests\.py)$
+      - id: smoke-trial-tests
+        name: Smoke test trial without REAPER or a Mac (HOST-31)
+        entry: python tests/smoke_trial_tests.py
+        language: python
+        pass_filenames: false
+        files: |
+          (?x)^(
+            scripts/smoke/.*|
+            scripts/smoke_trial\.sh|
+            scripts/reaper_check\.py|
+            scripts/reaper/(common|serve)\.lua|
+            tests/smoke_trial_tests\.py
+          )$
       - id: mac-smoke-tests
         name: Mac release smoke script without a Mac (HOST-15)
         entry: python scripts/run_tests_parallel.py tests/mac_smoke_tests.py

@@ -198,6 +198,9 @@ guides and TODO.
 - [The Outputs panel](project/plans/2026-12-26-outputs-panel.md): mute, solo,
   trim, delay and polarity for each output, how they keep a tweeter safe,
   what every surface shows, the steps and the choices for jrp.
+- [An unattended release smoke test](project/plans/2026-12-28-unattended-smoke-test.md):
+  what the Mac smoke test costs and has found, scripts in place of its
+  questions, the trial on jrp's Mac and the steps.
 - [CLAP plug-in support](project/plans/2026-12-21-clap-adapter.md): what a
   fourth adapter would reuse and add, its latency rule, the window,
   packages, tests and host checks, the steps and the decisions for jrp.

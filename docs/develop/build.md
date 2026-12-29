@@ -461,11 +461,12 @@ library. It leaves both PCM streams with the child process and hosts
 the page on 127.0.0.1 on a system-assigned port. Keep the link private.
 The page sends control messages only. It shows the accepted controls,
 active filter, each output's settings, frame count, levels and peak
-holds. Apply together sends every control in one group. When another
-page or client has changed something that this page has not shown yet, the
-player refuses what the page sends, and the controls show the new settings
-first. With two filters loaded, buttons switch between them, match their
-levels or remove one at once. The source and sink handle transport and device selection.
+holds. **Apply together** sends the form in one group. If another page or
+client changes playback first, the player refuses an update based on the
+old settings. The next refresh shows the new settings and clears any unsent
+filter choice. Choose the filter again to load it. With two filters loaded,
+the comparison controls switch between them, match their levels or remove
+one immediately. The source and sink handle transport and device selection.
 
 **Local NDJSON protocol, first draft.** Launch
 `convolver-stream --control-fd FD RATE INPUTS OUTPUTS FILTER [FILTER ...]`
@@ -562,9 +563,10 @@ escapes. Each line gets one reply, in order.
   with the settings of its group; the old filter plays with its own until
   then. Only one group can wait. With several clients, add the `revision`
   that the settings on show came from, as in
-  `{"gain_db":-6,"revision":4}`: the player refuses the group if another one
-  has been applied since, instead of undoing what it changed. Without it a
-  group applies whatever came before. An accepted group's `queued` number is
+  `{"gain_db":-6,"revision":4}`. Send the exact unsigned integer from the
+  reply. The player refuses the group if another one has been applied since.
+  Without `revision`, it applies the change to the latest settings.
+  An accepted group's `queued` number is
   the revision to send next; after a `remove`, which can change `gain_db`,
   read the status first. A busy channel, bad value, repeated
   field, unknown field or failed load returns `ok` false and an `error`

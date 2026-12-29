@@ -787,6 +787,19 @@ Contents: [direction](#direction) · [releases](#releases) ·
 
 ## Releases
 
+- **28 December 2026.** The release smoke test is to run unattended where
+  a script can measure what a question asks, with a person looking only
+  at what a release changed. jrp chose "Trial on the Mac, then build it":
+  one short trial run on his Mac, then the unattended run built in steps,
+  each its own pull request. `scripts/mac_smoke.sh` stays the script he
+  runs, and his Mac smoke of every release stays. See the
+  [plan](plans/2026-12-28-unattended-smoke-test.md).
+- **28 December 2026.** The unattended run uses no macOS permission to
+  control other programs (Accessibility; from macOS 27.3 System & App
+  Protection Override). jrp asked for that when the trial first ran on
+  macOS 27.3.1: Convolver's window is worked in a host of the run's own,
+  from inside that program, and a click on the window in REAPER or
+  GarageBand stays with the person.
 - **28 December 2026.** The filter banks and the loudness settings are
   released separately from the release of the weekend of 2 and 3 January
   2027, as a review jrp sent that day advised. Their pull requests (banks
@@ -2182,6 +2195,16 @@ Contents: [direction](#direction) · [releases](#releases) ·
   "introduce an arbitrary delay" to work round it (jrp's recommendation after
   testing 1.5.0). See the
   [record](../archive/reviews/2026-12-28-reaper-size-and-narrator-after-menus.md).
+- **28 December 2026.** jrp agreed the design of EDGE-19's three imports:
+  Previous and Next buttons that step through the folder of the filter
+  playing, a left and a right file as one filter, and a folder of sample
+  rates as one list, with no new setting, host parameter or saved-state
+  version, and nothing written beside the files. The Linux window, LV2, the
+  command-line tools, conversion and export are left out for now. A mono file
+  on a stereo track is asked about only when its name says that it is one side
+  of a pair and the other side is missing ("Agree, warn only for one side"),
+  not for every mono file. See
+  [pairs and folders](../develop/plugin-contract.md#pairs-and-folders).
 
 ## Identities and file formats
 

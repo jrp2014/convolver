@@ -285,9 +285,11 @@ example's `input.wav` against its `expected.wav`
 convolver --compare host-render.wav examples/first-use/stereo/expected.wav
 ```
 
-- Both files must have the same sample rate and channel count; otherwise
-  Convolver says which differs and stops. Any format Convolver reads works,
-  so a 16-bit render can be compared with a float expected file.
+- Give two paths. On macOS and Linux, use `/dev/stdin` for a pipe from
+  standard input. A lone `-` is invalid. Prefix a name that starts with two
+  dashes with `./` so Convolver reads it as a path.
+- Both files need the same sample rate and channel count. Their sample
+  formats can differ, so you can compare a 16-bit render with a float file.
 - It prints both files' rate, channels and length, then the largest sample
   difference: its size, in decibels relative to the expected file's peak, and
   the channel and frame where it is. Frames one file lacks count as silence,
@@ -309,21 +311,19 @@ convolver --compare host-render.wav examples/first-use/stereo/expected.wav
   level or has its polarity reversed, and also ends before the expected
   file's sound does, says both, since fixing only the first would still
   leave the files different.
-- Convolver reads both files a block at a time to find the largest
-  difference, so files of any length can be compared, and for files on
-  disk a rate or channel mismatch is found from the headers before any
-  samples are read (the lengths it then shows are those the files declare,
-  or none for a file whose header gives no length). Silent or empty output is told so at any
-  length. For any other cause, it reads both files again whole, holding at
-  most 67,108,864 samples of each, counting every channel, or about 11 minutes
-  39 seconds of stereo or 2 minutes 55 seconds of 8 channels at 48 kHz.
-  Keep both files unchanged. If a rate, channel count or length changes
-  between reads, Convolver stops the diagnosis.
-  For longer files it says it cannot look for a cause; compare a shorter
-  excerpt of both to find one. A file from a pipe or device cannot be read
-  twice, so when either file is one, each is read whole in turn, the output
-  first, within that limit, before anything is compared, and the lengths
-  shown are those read; two pipes that one program writes in turn
-  therefore work.
+- **Files on disk** can be any length. Convolver checks the rate and
+  channels in the headers first. If either differs, it shows the declared
+  lengths where available and stops. Otherwise it compares the files in
+  blocks. It can identify silent or empty output on that pass.
+- **Diagnosing other differences** takes a second read of both files.
+  Keep them unchanged. If the rate, channel count or length changes,
+  Convolver stops the diagnosis. It holds up to 67,108,864 samples per
+  file, about 11 minutes 39 seconds of stereo at 48 kHz. For longer files,
+  compare a shorter excerpt to look for a cause.
+- **Pipes and devices** can only be read once. Convolver checks the
+  arguments and opens any regular file before waiting for a pipe. It then
+  reads both inputs in full, output first, under the same sample limit.
+  One program can write two pipes in that order. The lengths shown are
+  those actually read.
 - Exit status: 0 the files match, 1 they differ, a file cannot be read or the
   report cannot be written, 2 invalid usage. `convolver --compare --help` summarises it.

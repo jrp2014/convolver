@@ -6,8 +6,10 @@
 #include "decimal_text.hpp"
 #include "output_settings.hpp"
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <iomanip>
+#include <limits>
 #include <map>
 #include <sstream>
 #include <utility>
@@ -118,9 +120,13 @@ bool boolean(std::string_view value) {
     return value == "true";
 }
 std::size_t index(std::string_view value, std::size_t count, const char* error) {
-    if (value.find_first_not_of("0123456789") != value.npos)
+    std::size_t result = 0;
+    const auto end = value.data() + value.size();
+    const auto parsed = std::from_chars(value.data(), end, result);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || result >= count ||
+        (value.size() > 1 && value.front() == '0'))
         throw std::invalid_argument(error);
-    return static_cast<std::size_t>(number(value, 0, static_cast<double>(count - 1)));
+    return result;
 }
 // One object for each output, in order. What an object leaves out is neutral,
 // and so is every output past the last object.
@@ -180,8 +186,7 @@ StreamControl::StreamControl(HostProcessor& processor, HostLayout layout,
     : processor_(processor), layout_(layout), files_(std::move(files)) {
     if (files_.empty())
         throw std::invalid_argument("A filter is required");
-    active_.slots[0] = Held{0, first.gains, first.level_db};
-    queued_ = active_;
+    queued_.slots[0] = Held{0, first.gains, first.level_db};
 }
 
 std::array<HostSideLevel, 2> StreamControl::levels(const State& state) {
@@ -206,30 +211,28 @@ std::string StreamControl::status() {
         meters = processor_.meters();
         unheard = processor_.waiting_frames();
     }
-    if (!waiting)
-        active_ = queued_;
+    const auto& current = waiting ? previous_ : queued_;
     std::ostringstream out;
     out.imbue(std::locale::classic());
     out << std::boolalpha << std::setprecision(17) << R"({"ok":true,"revision":)"
-        << active_.revision << R"(,"pending":)" << waiting << R"(,"filter":)"
-        << active_.slots[active_.plays]->file << R"(,"gain_db":)" << active_.settings.gain_db
-        << R"(,"gain_mode":)" << modes[static_cast<std::size_t>(active_.settings.gain_mode)]
-        << R"(,"mix":)" << active_.settings.mix << R"(,"bypass":)" << active_.bypass
+        << current.revision << R"(,"pending":)" << waiting << R"(,"filter":)"
+        << current.slots[current.plays]->file << R"(,"gain_db":)" << current.settings.gain_db
+        << R"(,"gain_mode":)" << modes[static_cast<std::size_t>(current.settings.gain_mode)]
+        << R"(,"mix":)" << current.settings.mix << R"(,"bypass":)" << current.bypass
         << R"(,"frames":)" << meters.frames << R"(,"peaks":[)";
-    for (std::size_t i = 0; i < meters.outputs.size(); ++i) {
-        if (i)
-            out << ',';
-        out << meters.outputs[i].peak;
-    }
+    const auto readings = [&](float HostOutputMeter::* field) {
+        for (std::size_t i = 0; i < meters.outputs.size(); ++i) {
+            if (i)
+                out << ',';
+            out << meters.outputs[i].*field;
+        }
+    };
+    readings(&HostOutputMeter::peak);
     out << R"(],"levels":[)";
-    for (std::size_t i = 0; i < meters.outputs.size(); ++i) {
-        if (i)
-            out << ',';
-        out << meters.outputs[i].level;
-    }
+    readings(&HostOutputMeter::level);
     out << R"(],"outputs":[)";
     for (std::size_t i = 0; i < meters.outputs.size(); ++i) {
-        const auto& all = active_.outputs.settings;
+        const auto& all = current.outputs.settings;
         const auto o = all && i < all->size() ? (*all)[i] : HostOutputSettings{};
         if (i)
             out << ',';
@@ -237,25 +240,25 @@ std::string StreamControl::status() {
             << o.inverted << R"(,"muted":)" << o.muted << '}';
     }
     out << R"(],"soloed":[)";
-    for (std::size_t i = 0; i < active_.outputs.soloed.size(); ++i) {
+    for (std::size_t i = 0; i < current.outputs.soloed.size(); ++i) {
         if (i)
             out << ',';
-        out << active_.outputs.soloed[i];
+        out << current.outputs.soloed[i];
     }
-    out << R"(],"never_unfiltered":)" << active_.outputs.never_unfiltered.value_or(false)
-        << R"(,"playing":")" << slot_letter(static_cast<std::uint32_t>(active_.plays))
+    out << R"(],"never_unfiltered":)" << current.outputs.never_unfiltered.value_or(false)
+        << R"(,"playing":")" << slot_letter(static_cast<std::uint32_t>(current.plays))
         << R"(","waiting_frames":)" << unheard.value_or(0) << R"(,"match_levels":)"
-        << active_.match_levels << R"(,"slots":{)";
-    const auto sides = levels(active_);
+        << current.match_levels << R"(,"slots":{)";
+    const auto sides = levels(current);
     for (std::size_t i = 0; i < sides.size(); ++i) {
         if (i)
             out << ',';
         out << '"' << slot_letter(static_cast<std::uint32_t>(i)) << R"(":)";
-        if (!active_.slots[i]) {
+        if (!current.slots[i]) {
             out << "null";
             continue;
         }
-        out << R"({"filter":)" << active_.slots[i]->file << R"(,"matched_db":)" << sides[i].match_db
+        out << R"({"filter":)" << current.slots[i]->file << R"(,"matched_db":)" << sides[i].match_db
             << R"(,"plays_at_db":)";
         if (const auto total = sides[i].total_db())
             out << *total << '}';
@@ -276,16 +279,17 @@ std::string StreamControl::request(std::string_view line) {
             return status();
         if (pending_.load())
             return R"({"ok":false,"error":"Update pending"})";
-        active_ = queued_;
         // The sender's choice was made on what it saw at that revision, which
         // another client may have changed since.
         if (const auto seen = fields.extract("revision")) {
             if (fields.empty())
                 throw std::invalid_argument("A revision goes with a change");
-            if (number(seen.mapped(), 0, 0x1p53) != static_cast<double>(active_.revision))
+            if (index(seen.mapped(), std::numeric_limits<std::size_t>::max(),
+                      "Send the revision as the exact whole number from a reply") !=
+                queued_.revision)
                 throw std::invalid_argument("Settings changed since that revision");
         }
-        State proposed = active_;
+        State proposed = queued_;
         std::optional<std::size_t> load, into, play, removed;
         for (auto [key, value] : fields) {
             if (key == "gain_db")
@@ -325,16 +329,16 @@ std::string StreamControl::request(std::string_view line) {
                 throw std::invalid_argument("Send remove alone");
             remove(proposed, *removed);
         }
-        const auto target = into.value_or(active_.plays);
+        const auto target = into.value_or(queued_.plays);
         proposed.plays = play.value_or(proposed.plays);
         const bool heard = load && target == proposed.plays;
         if (!proposed.slots[proposed.plays] && !heard)
             throw std::invalid_argument("No filter in that slot");
         // Settings act on the filter heard now, which plays on while the other
         // waits, unless they come with that filter (HostPlayback::settings).
-        if (play && proposed.plays != active_.plays && !heard && fields.size() != 1)
+        if (play && proposed.plays != queued_.plays && !heard && fields.size() != 1)
             throw std::invalid_argument("Send play alone, or with a load into its slot");
-        if (heard && proposed.match_levels != active_.match_levels)
+        if (heard && proposed.match_levels != queued_.match_levels)
             throw std::invalid_argument("Send match_levels before the load");
         if (load) {
             try {
@@ -355,7 +359,8 @@ std::string StreamControl::request(std::string_view line) {
         ++proposed.revision;
         auto response =
             std::string(R"({"ok":true,"queued":)") + std::to_string(proposed.revision) + "}";
-        queued_ = proposed;
+        previous_ = std::move(queued_);
+        queued_ = std::move(proposed);
         pending_.store(true);
         return response;
     } catch (const std::invalid_argument& e) {
@@ -394,10 +399,10 @@ void StreamControl::begin_block() noexcept {
     // First, and with the filter that comes with them, so that the one before
     // it keeps its mutes until it has gone (HostProcessor::set_outputs()). That
     // one is in the slot to be heard or, while another waits, in the one heard.
-    if (queued_.outputs != active_.outputs) {
+    if (queued_.outputs != previous_.outputs) {
         const bool replaces =
             replacement_ && (replaced_ == queued_.plays || replaced_ == processor_.playing_slot());
-        detail::give_outputs(processor_, queued_.outputs, active_.outputs,
+        detail::give_outputs(processor_, queued_.outputs, previous_.outputs,
                              processor_.publications() + (replaces ? 1 : 0));
     }
     processor_.set_match_levels(queued_.match_levels);
@@ -423,7 +428,7 @@ void StreamControl::begin_block() noexcept {
         processor_.publish(std::move(*replacement_));
         replacement_.reset();
     }
-    if (queued_.plays != active_.plays)
+    if (queued_.plays != previous_.plays)
         processor_.select(queued_.plays);
     processor_.set_gain_db(queued_.settings.gain_db);
     processor_.set_gain_mode(queued_.settings.gain_mode);

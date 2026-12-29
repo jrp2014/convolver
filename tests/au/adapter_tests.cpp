@@ -2010,6 +2010,9 @@ void meters_property() {
     require(m && m->outputs.size() == 2 && m->frames == 8 * 512 && m->sample_rate == 48000 &&
                 m->outputs[0].peak > 0 && m->outputs[1].peak > 0,
             "meters after rendering");
+    // EDGE-20: the input as it came in.
+    require(m->inputs.size() == 2 && m->inputs[0].peak > 0 && m->inputs[1].peak > 0,
+            "the input's peak after rendering");
     // EDGE-23: each render was timed, against the largest slice (512 frames).
     require(m->processing.calls == 8 && m->processing.frames == 8 * 512 &&
                 m->processing.block == 512 && !m->processing.offline &&
@@ -2048,7 +2051,7 @@ void meters_property() {
           "Clear Peaks");
     m = read();
     require(m && m->frames == 0 && m->outputs[0].peak == 0 && m->outputs[1].overs == 0 &&
-                m->processing.calls == 0,
+                m->inputs[0].peak == 0 && m->processing.calls == 0,
             "meters after Clear Peaks");
     // EDGE-23: the time spent pulling the input (the host's graph before the
     // unit) is not Convolver's.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "inspection_cli.hpp"
 #include "advice.hpp"
 #include "cli_files.hpp"
+#include "cli_modes.hpp"
 #include "config_parse.hpp"
 #include "convolver/inspection.hpp"
 #include "convolver/io.hpp"
@@ -1020,6 +1020,9 @@ int print_pipewire_config(const std::filesystem::path& named, InspectionOptions 
         return 1;
     }
 }
+bool is_mode(std::string_view a) {
+    return a == "--inspect" || a == "--validate" || a == "--pipewire-config";
+}
 } // namespace
 
 bool is_inspection(int argc, char** argv) {
@@ -1032,7 +1035,7 @@ bool is_inspection(int argc, char** argv) {
         "--output-channels", "--fft-time-limit"};
     for (int i = 1; i < argc; ++i) {
         const std::string_view a = argv[i];
-        if (a == "--inspect" || a == "--validate" || a == "--pipewire-config")
+        if (is_mode(a))
             return true;
         if (a == "--raw-input")
             i += 2;
@@ -1050,15 +1053,10 @@ int run_inspection(int argc, char** argv) {
     bool pipewire = false, analyse_responses = false;
     PipeWireRequest request;
     bool named = false;
-    for (int i = 1; i < argc; ++i)
-        if (std::string_view(argv[i]) == "--help" || std::string_view(argv[i]) == "-h") {
-            std::cout << usage;
-            return 0;
-        }
-    try {
-        const auto is_mode = [](std::string_view a) {
-            return a == "--inspect" || a == "--validate" || a == "--pipewire-config";
-        };
+    if (help_requested(argc, argv)) {
+        std::cout << usage;
+        return 0;
+    } else {
         // The mode's option, and the option that took one as its value.
         std::string mode_option, taker, taken;
         for (int i = 1; i < argc; ++i) {
@@ -1215,9 +1213,6 @@ int run_inspection(int argc, char** argv) {
             bad_option("--pipewire-config needs a filter file, not a pipe",
                        "PipeWire reads the file each time it starts the device.",
                        "Save the filter to a file and name that file.");
-    } catch (const detail::UsageError& e) {
-        std::cerr << detail::cli_error("convolver", e.what());
-        return 2;
     }
     // IO-17: inspection opens a filter more than once (to tell a sound file
     // from a configuration, then to read it), so a pipe works only for an IR

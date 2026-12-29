@@ -107,6 +107,7 @@ async function refresh(){
   // another one has changed since.
   if(!s.pending && s.revision>known){
    if(known>=0)el('message').textContent='Changed from another page: these are the settings in force';
+   el('load').value=''; // An unsent choice belonged to the old revision too.
    el('outputs').replaceChildren();
    s.outputs.forEach((o,i)=>addOutput(o,i,s.soloed.includes(i)));el('never').checked=s.never_unfiltered;
    el('gain').value=s.gain_db;el('mix').value=s.mix*100;el('bypass').checked=s.bypass;el('mode').value=s.gain_mode;known=s.revision;

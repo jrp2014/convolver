@@ -3927,6 +3927,82 @@ template <class T> void output_meters() {
     require(bypassed.peak == 1.5f && bypassed.overs == 4 * 64 - 8,
             "bypass's output measured (" + std::to_string(bypassed.overs) + " over)");
 }
+// EDGE-20: what each input received, against a plain count of what was sent,
+// in uneven callbacks: before the filter, Gain and bypass, from the samples as
+// the filter reads them, and for every input the host gives, used or not.
+template <class T> void input_meters() {
+    std::mt19937 random(0x91a11);
+    std::uniform_real_distribution<float> sample(-.9f, .9f);
+    for (const std::size_t host_inputs : {std::size_t(1), std::size_t(3)}) {
+        const std::string what = std::to_string(host_inputs) + " inputs: ";
+        HostProcessor host(filter_playback(mono(.01f)), 300, HostSettings{}, host_inputs);
+        require(host.meters().inputs == std::vector<HostInputMeter>(host_inputs),
+                what + "before any audio");
+        std::vector<std::vector<T>> in(host_inputs, std::vector<T>(300));
+        std::vector<HostInputMeter> want(host_inputs);
+        std::vector<T> out(300);
+        const auto play = [&](std::size_t n, bool quiet) {
+            std::vector<const T*> from;
+            for (std::size_t c = 0; c < host_inputs; ++c) {
+                for (std::size_t t = 0; t < n; ++t) {
+                    auto x = T(sample(random));
+                    if (!quiet && random() % 16 == 0) {
+                        const T special[] = {T(input_full_scale),
+                                             T(-input_full_scale),
+                                             T(std::nextafter(input_full_scale, 0.f)),
+                                             T(1),
+                                             T(-1),
+                                             T(-1.5),
+                                             T(1e-40),
+                                             std::numeric_limits<T>::infinity(),
+                                             std::numeric_limits<T>::quiet_NaN()};
+                        x = special[random() % std::size(special)];
+                    }
+                    in[c][t] = x;
+                    // What is no number plays as silence.
+                    const float heard = std::isfinite(x) ? std::abs(static_cast<float>(x)) : 0.f;
+                    want[c].peak = std::max(want[c].peak, heard);
+                    want[c].full += heard >= input_full_scale ? 1 : 0;
+                }
+                from.push_back(in[c].data());
+            }
+            T* to[] = {out.data()};
+            audio_thread = true;
+            const bool ok = host.process(from, to, n);
+            audio_thread = false;
+            require(ok, what + "refused a callback");
+        };
+        for (int k = 0; k < 20; ++k)
+            play(1 + random() % 300, k < 5);
+        host.set_bypass(true);
+        for (int k = 0; k < 20; ++k)
+            play(1 + random() % 300, false);
+        require(host.meters().inputs == want && want.back().peak == 1.5f && want.back().full > 10,
+                what + "measured " + std::to_string(host.meters().inputs.back().full) + " of " +
+                    std::to_string(want.back().full) + " at full scale");
+
+        // Clear Peaks shows at once, and what follows counts afresh.
+        audio_thread = true;
+        host.reset_meters();
+        audio_thread = false;
+        want.assign(host_inputs, {});
+        require(host.meters().inputs == want, what + "after Clear Peaks");
+        play(300, true);
+        require(host.meters().inputs == want && want.back().peak > 0 && !want.back().full,
+                what + "the first audio after it");
+
+        // An input the host gives no buffer for is silence.
+        T* to[] = {out.data()};
+        const std::vector<const T*> none(host_inputs);
+        audio_thread = true;
+        const bool ok = host.process(none, to, 300);
+        audio_thread = false;
+        require(ok && host.meters().inputs == want, what + "no buffer measured");
+        // The host stopped: what was measured stays, as the outputs' peaks do.
+        host.reset();
+        require(host.meters().inputs == want, what + "after the host stops");
+    }
+}
 // PLUG-10 (Codex review, 12 December 2026): Clear Peaks pressed while audio
 // plays never gives a reading that contradicts itself (samples over full
 // scale with no peak, or counts without frames), and one pressed while the
@@ -4274,6 +4350,8 @@ int main(int argc, char** argv) {
             {"costly_moments_against_oracle", costly_moments_against_oracle},
             {"output_meters<float>", output_meters<float>},
             {"output_meters<double>", output_meters<double>},
+            {"input_meters<float>", input_meters<float>},
+            {"input_meters<double>", input_meters<double>},
             {"meters_reset_by_load", meters_reset_by_load},
             {"meters_reset_while_playing", meters_reset_while_playing},
             {"processing_time", processing_time},
