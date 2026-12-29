@@ -2807,8 +2807,8 @@ void reverb_from_the_window(const fs::path& picture) {
     c.setParamNormalized(gain_id, normalized_gain(-6));
     c.setParamNormalized(gain_mode_id, 1.0); // Clip-safe.
     tick(shown, win::refresh_timer);
-    const auto level = c.report()->reverb.match_db;
-    require(level && *level < -12 && IsWindowVisible(match) && !checked(match) &&
+    const auto level = std::optional(c.report()->reverb.match_gain.keeps_db);
+    require(*level < -12 && IsWindowVisible(match) && !checked(match) &&
                 !IsWindowVisible(item(shown, win::reference_toggle)) &&
                 !IsWindowVisible(item(shown, win::output_summary)),
             "Reverb: no level to match, or the box is ticked");
@@ -5651,8 +5651,8 @@ void blind_comparison(const fs::path& picture) {
     const auto hidden = [&](const std::string& when) {
         static std::vector<std::wstring> words;
         for (const auto workspace :
-             {convolver::view::Workspace::speakers, convolver::view::Workspace::details,
-              convolver::view::Workspace::response}) {
+             {convolver::view::Workspace::speakers, convolver::view::Workspace::reverb,
+              convolver::view::Workspace::details, convolver::view::Workspace::response}) {
             show_workspace(shown, workspace);
             settle();
             words.clear();

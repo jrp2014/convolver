@@ -6046,6 +6046,33 @@ void width_and_filter_delay() {
     require(c.load_file(at_100.string(), convolver::FileLoad::beside) &&
                 p.getLatencySamples() == 0 && told.back() == 0 && probe() == 40,
             "two filters with different delays");
+    // EDGE-4: a blind comparison lines them up, so they have one; the processor
+    // built for it starts in the silence that hides which of them plays.
+    const auto edit_pair = [&](Kind kind) {
+        return c.edit_comparison({.kind = kind,
+                                  .on = kind == Kind::blind_start,
+                                  .filters = shown(c.report()).comparison.filters});
+    };
+    edit(gain_id, normalized_gain(-6));
+    in_left.fill(.5f);
+    play();
+    FUnknownPtr<Presonus::IGainReductionInfo> meter(static_cast<IEditController*>(&c));
+    require(meter != nullptr, "IGainReductionInfo not offered beside a comparison");
+    const double metered = meter->getGainReductionValueInDb();
+    require(edit_pair(Kind::blind_start).empty() && p.getLatencySamples() == 100,
+            "a blind comparison lines the delays up: " + std::to_string(p.getLatencySamples()));
+    require(metered < -5 && meter->getGainReductionValueInDb() == 0,
+            "the host's meter in a blind comparison: " + std::to_string(metered));
+    std::size_t silent = 0;
+    for (; silent < 100; ++silent) {
+        play();
+        if (std::ranges::any_of(left, [](float v) { return v != 0; }))
+            break;
+    }
+    require(silent >= 24000 / 512 && silent < 60,
+            "the silence before a round: " + std::to_string(silent) + " blocks");
+    require(edit_pair(Kind::blind_reveal).empty() && p.getLatencySamples() == 0, "Reveal");
+    edit(gain_id, normalized_gain(0));
     const auto comparison = shown(c.report()).comparison;
     require(
         comparison.active &&

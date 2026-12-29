@@ -502,6 +502,7 @@ FUZZED = (
     'include/convolver/io.hpp',
     'portable/utf8.hpp',
     # The state decoder (host_state):
+    'portable/gain_rules.hpp',
     'portable/state.cpp',
     'portable/bytes.hpp',
     'include/convolver/host.hpp',

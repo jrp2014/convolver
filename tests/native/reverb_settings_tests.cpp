@@ -264,30 +264,30 @@ void match_from_the_window() {
     FilterGains loud;
     loud.level_db = 27.9;
     loud.estimate_db = -31;
+    MatchGain matched{.sets = true, .keeps_db = match_loudness_db(loud)};
     HostSettings s;
     require(too_loud_db(s, loud) == 31, "a loud file");
     s.gain_db = -6;
     s.gain_mode = GainMode::estimate;
-    const auto on = with_match_loudness(s, match_loudness_db(loud), true);
+    const auto on = with_match_loudness(s, matched, true);
     require(on.match_loudness && on.gain_mode == GainMode::set && on.gain_db == 0,
             "ticking it makes Gain Manual at 0 dB");
     require(!too_loud_db(on, loud), "a matched file is not too loud");
     require(too_loud_db(on, FilterGains{-31, {}, false, false, {}}) == 31,
             "a loud configuration is not matched, so it still is");
-    auto off = with_match_loudness(on, match_loudness_db(loud), false);
+    auto off = with_match_loudness(on, matched, false);
     require(!off.match_loudness &&
                 std::abs(*applied_gain_db(off, loud) - *applied_gain_db(on, loud)) < 1e-9,
             "clearing it changes the level heard");
     auto automatic = on;
     automatic.gain_mode = GainMode::no_clipping;
-    off = with_match_loudness(automatic, match_loudness_db(loud), false);
+    off = with_match_loudness(automatic, matched, false);
     require(off.gain_db == on.gain_db && off.gain_mode == GainMode::no_clipping,
             "clearing it in Auto changes nothing else");
-    loud.level_db = 130;
-    require(with_match_loudness(on, match_loudness_db(loud), false).gain_db == min_gain_db,
-            "Gain keeps its range");
+    matched.keeps_db = -130;
+    require(with_match_loudness(on, matched, false).gain_db == min_gain_db, "Gain keeps its range");
     s.match_loudness = false;
-    const auto crossover = with_match_loudness(s, std::nullopt, true);
+    const auto crossover = with_match_loudness(s, {}, true);
     require(crossover.match_loudness && crossover.gain_mode == s.gain_mode &&
                 crossover.gain_db == s.gain_db,
             "a filter that is not matched changes its gain");
@@ -298,7 +298,8 @@ void match_note_under_gain() {
     const auto ticked = [](GainMode mode, double gain, std::optional<double> match, bool on) {
         ManualGainNote note;
         note.read(3, mode, -31., static_cast<double>(mode), gain, !on);
-        const auto chosen = note.match_loudness(match, on);
+        const auto chosen = note.match_loudness(
+            match ? MatchGain{.sets = true, .keeps_db = *match} : MatchGain{}, on);
         require(!chosen.refused && chosen.note == note.text() &&
                     chosen.gain_db.has_value() == !chosen.note.empty(),
                 "a note without a change, or a change without one");
@@ -778,8 +779,8 @@ void window_notes() {
     };
     auto r = notes();
     says(r.match, "Tick to play each reverb file as loud as the sound going in.");
-    require(r.match_db == 0. && r.match_advice.empty() && r.width_note.empty() &&
-                r.delay_note.empty(),
+    require(r.match_gain == MatchGain{.sets = true} && r.match_advice.empty() &&
+                r.width_note.empty() && r.delay_note.empty(),
             "notes without a filter");
     s.report_filter_delay = true;
     require(notes().delay_note.empty(), "a delay without a filter");
@@ -793,7 +794,8 @@ void window_notes() {
     f.load(room, stereo, {}, named);
     s.report_filter_delay = false;
     r = notes();
-    require(r.match_db && std::abs(*r.match_db + 20) < .5, "the match given to the window");
+    const double match = r.match_gain.keeps_db;
+    require(r.match_gain.sets && std::abs(match + 20) < .5, "the match given to the window");
     const std::string figure = "20.0 dB";
     says(r.match, "Hall.wav plays " + figure + " louder than the sound going in at 0 dB Gain.");
     says(r.match_advice, "Tick to match it: Gain mode becomes Manual at 0 dB.");
@@ -803,7 +805,7 @@ void window_notes() {
     says(r.match, "Hall.wav is turned down " + figure + " to play as loud as the sound going in.");
     says(r.match_advice, "Gain is added to that, and stays when you choose another reverb.");
     says(r.match_brief, "takes off " + figure + " first");
-    require(r.adds_db == r.match_db && !r.width, "what plays now");
+    require(r.adds_db && std::abs(*r.adds_db - match) < 1e-9 && !r.width, "what plays now");
     says(host_report(f, facts).gain_note,
          "0 dB is as loud as the input: Match loudness takes off " + figure + " first.");
     s.gain_mode = GainMode::estimate;
@@ -813,8 +815,7 @@ void window_notes() {
     says(notes().match, "Match loudness waits for Gain mode Manual: Auto sets the gain now.");
     const auto automatic = host_report(f, facts);
     require(automatic.gain_played_db && automatic.manual_gain_db &&
-                std::abs(*automatic.manual_gain_db + *r.match_db - *automatic.gain_played_db) <
-                    1e-9,
+                std::abs(*automatic.manual_gain_db + match - *automatic.gain_played_db) < 1e-9,
             "the Gain Manual takes over leaves out the match");
     s.gain_mode = GainMode::set;
     s.report_filter_delay = true;
@@ -844,7 +845,7 @@ void window_notes() {
     crossover.load(HostState{ways}, HostLayout{48000, 2, 6}, {}, {});
     facts.host = HostLayout{48000, 2, 6};
     r = host_report(crossover, facts).reverb;
-    require(!r.match_db, "a configuration is matched");
+    require(!r.match_gain.sets && r.match_gain.keeps_db == 0, "a configuration is matched");
     says(r.match, "This filter is a configuration, so it plays as it was designed.");
     facts.settings.width = 1.4;
     require(!host_report(crossover, facts).reverb.width, "a Width that does nothing");
@@ -865,7 +866,7 @@ void window_notes() {
     listed.load(list, stereo, {}, {});
     facts.host = stereo;
     r = host_report(listed, facts).reverb;
-    require(!r.match_db, "a list's configuration is matched");
+    require(!r.match_gain.sets && r.match_gain.keeps_db == 0, "a list's configuration is matched");
     says(r.match, "This filter is a configuration, so it plays as it was designed.");
 
     // And through the report's encoding, with the room each window keeps.

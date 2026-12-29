@@ -149,6 +149,8 @@ In Convolver's window:
 - Ticking it sets Gain mode to Manual and Gain to 0 dB, so the file plays as
   loud as the sound going in. A note says what they were.
 - Clearing it keeps the level you were hearing: the amount moves into Gain.
+  During a [blind test](compare-two-filters.md#3-choose-without-knowing-which-is-which)
+  with Match levels off, Gain moves so that neither filter gets louder.
 - Choosing Manual while it is on keeps the level you were hearing too.
 
 The host's own control only turns it on and off, as in LV2.

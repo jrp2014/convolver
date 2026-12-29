@@ -2803,7 +2803,7 @@ void comparison(const std::filesystem::path& picture) {
     [reverb.matchButton performClick:nil];
     settle();
     require(!session.p.settings().match_loudness &&
-                std::abs(session.p.settings().gain_db - c.report()->reverb.match_db.value_or(99)) <
+                std::abs(session.p.settings().gain_db - c.report()->reverb.match_gain.keeps_db) <
                     1e-3,
             "Reverb: cleared at " + std::to_string(session.p.settings().gain_db) + " dB");
     c.edit_from_window(gain_id, normalized_gain(0));
@@ -3314,7 +3314,7 @@ void blind_comparison(const std::filesystem::path& picture) {
 
     // Nothing in any workspace names a filter, or its file, length or level.
     const auto hidden = [&](const std::string& when) {
-        for (NSInteger workspace : {1, 2, 0}) {
+        for (NSInteger workspace : {1, 2, 3, 0}) {
             [shown showWorkspace:workspace];
             settle();
             NSMutableArray<NSView*>* views = [NSMutableArray arrayWithObject:shown];
@@ -3980,7 +3980,7 @@ void small_window(const std::filesystem::path& picture) {
         return parts;
     };
     heard(0, r.content.finding.more_title);
-    heard(2, convolver::view::words::technical_details);
+    heard(3, convolver::view::words::technical_details);
     [shown showWorkspace:0];
 
     // The reload line.

@@ -25,14 +25,22 @@ inline constexpr double loud_file_db = 12;
 // FilterGains::estimate_db is below -loud_file_db. Otherwise nothing, as for a
 // file that Match loudness turns down already (EDGE-14).
 std::optional<double> too_loud_db(const HostSettings& s, const FilterGains&) noexcept;
-// EDGE-14: `s` as ticking or clearing Match loudness in the window leaves it.
-// `match_db`: what it adds to the filter that plays (HostReverb::match_db).
-// Ticked, that filter plays as loud as its input: Gain mode is Manual and Gain
-// 0 dB. Cleared in Manual, the match goes into Gain, within its range, so that
-// the filter plays on at the level heard. A filter it does not match (no
-// figure), such as a crossover that Auto turns down, keeps its gain.
-HostSettings with_match_loudness(HostSettings s, const std::optional<double>& match_db,
-                                 bool on) noexcept;
+// EDGE-14: what ticking or clearing Match loudness in the window does to Gain,
+// for what plays and what is compared with it (match_gain()).
+struct MatchGain {
+    // Ticked, the filter that plays is as loud as its input: Gain mode is
+    // Manual and Gain 0 dB. False for a filter it does not match, such as a
+    // crossover that Auto turns down, which keeps its gain.
+    bool sets = false;
+    // Cleared in Manual, this goes into Gain, within its range.
+    double keeps_db = 0;
+    // The level heard then stays. False for two filters of a blind comparison
+    // whose levels are not matched: neither gets louder.
+    bool same_level = true;
+    bool operator==(const MatchGain&) const = default;
+};
+// `s` as ticking or clearing the box leaves it.
+HostSettings with_match_loudness(HostSettings s, const MatchGain& match, bool on) noexcept;
 // The note under Gain once PLUG-119 has: "Set to Auto: this filter would play about
 // 36 dB too loud at 0 dB."
 std::string too_loud_note(double db);
@@ -77,7 +85,7 @@ class ManualGainNote {
     // of what was read last. The note, where Gain or its mode changes, says
     // what they were. A Gain to set goes with the mode and the box at once, as
     // Manual chosen does; with none, the box alone changes. Never refused.
-    ManualGain match_loudness(const std::optional<double>& match_db, bool on);
+    ManualGain match_loudness(const MatchGain& match, bool on);
     // EDGE-4: the user is about to end a comparison, or its matching, after
     // which the window reads again at once: kept_gain_note() if that shows
     // another Gain or Gain mode.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "convolver/host.hpp"
+#include "gain_rules.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -162,7 +163,7 @@ struct HostComparison {
 struct HostReverb {
     // What Match loudness adds to the filter that plays, on or off; 0 before
     // one is chosen, and none for a filter it does not match.
-    std::optional<double> match_db;
+    MatchGain match_gain;
     // What it adds now, and Width as it plays (1 is 100%); none while they
     // change nothing. For Response.
     std::optional<double> adds_db, width;

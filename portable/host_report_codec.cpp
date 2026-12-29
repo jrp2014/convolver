@@ -31,6 +31,9 @@ class ReportWriter {
     bool flag(bool b) {
         return number(b ? 1 : 0);
     }
+    bool decibel(double db) {
+        return number(std::bit_cast<std::uint64_t>(db));
+    }
     bool decibels(const std::optional<double>& db) {
         flag(db.has_value());
         return number(std::bit_cast<std::uint64_t>(db.value_or(0)));
@@ -156,6 +159,13 @@ class ReportReader {
             return false;
         b = n == 1;
         return true;
+    }
+    bool decibel(double& db) {
+        std::uint64_t bits = 0;
+        if (!number(bits))
+            return false;
+        db = std::bit_cast<double>(bits);
+        return std::isfinite(db);
     }
     bool decibels(std::optional<double>& db) {
         bool present = false;
@@ -323,7 +333,8 @@ template <class Io, class Comparison> bool comparison_io(Io& io, Comparison& c) 
            io.number(c.rounds);
 }
 template <class Io, class Reverb> bool reverb_io(Io& io, Reverb& r) {
-    return io.decibels(r.match_db) && io.decibels(r.adds_db) && io.decibels(r.width) &&
+    return io.flag(r.match_gain.sets) && io.decibel(r.match_gain.keeps_db) &&
+           io.flag(r.match_gain.same_level) && io.decibels(r.adds_db) && io.decibels(r.width) &&
            io.text(r.match) && io.text(r.match_advice) && io.text(r.match_brief) &&
            io.text(r.width_note) && io.decibels(r.delay_ms) && io.text(r.delay_note);
 }

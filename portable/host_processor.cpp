@@ -2712,9 +2712,10 @@ void HostProcessor::publish(Replacement&& r) noexcept {
             const bool moved = impl_->slot_map.exchange(word, std::memory_order_acq_rel) != word;
             if (!since)
                 chooses = impl_->request(data.plays, data.beside, Impl::brought_choice);
-            else if (moved ||
-                     *since != Impl::place_of(impl_->choice.load(std::memory_order_relaxed)))
+            else if (*since != Impl::place_of(impl_->choice.load(std::memory_order_relaxed)))
                 chooses = impl_->request(*since, Impl::no_place, Impl::brought_choice);
+            else if (moved) // See Impl::select(). The host's own choice still, not the load's.
+                impl_->request(*since, Impl::no_place, 0);
         }
         impl_->publish(data.prepared, chooses);
         if (data.whole) {

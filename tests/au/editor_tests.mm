@@ -1220,8 +1220,8 @@ void reverb_from_the_window() {
         [view refresh];
     };
     const auto value = [&](AudioUnitParameterID id) { return parameter(unit, id, "Reverb"); };
-    const auto level = report(unit).reverb.match_db;
-    require(level && *level < -12 && match.state == NSControlStateValueOff && match.enabled,
+    const auto level = std::optional(report(unit).reverb.match_gain.keeps_db);
+    require(*level < -12 && match.state == NSControlStateValueOff && match.enabled,
             "Reverb: no level to match, or the box is ticked");
     const auto placed = [&](NSView* v) { return [view convertRect:v.bounds fromView:v]; };
     const NSRect width_then = placed(rows.widthSlider), gain_then = placed(view.settingSliders[0]);

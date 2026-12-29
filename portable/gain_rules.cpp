@@ -47,18 +47,15 @@ std::optional<double> too_loud_db(const HostSettings& s, const FilterGains& gain
     return -*gains.estimate_db;
 }
 
-HostSettings with_match_loudness(HostSettings s, const std::optional<double>& match_db,
-                                 bool on) noexcept {
+HostSettings with_match_loudness(HostSettings s, const MatchGain& match, bool on) noexcept {
     if (on == s.match_loudness)
         return s;
     s.match_loudness = on;
-    if (!match_db)
-        return s;
-    if (on) {
+    if (on && match.sets) {
         s.gain_mode = GainMode::set;
         s.gain_db = 0;
-    } else if (s.gain_mode == GainMode::set) {
-        s.gain_db = std::clamp(s.gain_db + *match_db, min_gain_db, max_gain_db);
+    } else if (!on && s.gain_mode == GainMode::set) {
+        s.gain_db = std::clamp(s.gain_db + match.keeps_db, min_gain_db, max_gain_db);
     }
     return s;
 }
@@ -120,7 +117,10 @@ namespace {
 std::string matched_note(GainMode before, double before_db) {
     return "Match loudness set Gain to 0 dB." + it_was(before, before_db);
 }
-std::string unmatched_note(double gain_db, double off_db, double before_db) {
+std::string unmatched_note(double gain_db, double off_db, double before_db, bool same_level) {
+    if (!same_level)
+        return "Gain is " + decibels(gain_db, min_gain_db) +
+               ", so that neither filter gets louder." + it_was(GainMode::set, before_db);
     if (std::abs(off_db) >= 0.05)
         return "Stopped at " + decibels(gain_db, 0) + ": the filter plays " +
                decibels(std::abs(off_db), 0) + (off_db < 0 ? " quieter" : " louder") +
@@ -137,8 +137,9 @@ std::vector<std::string> gain_rule_texts() {
             manual_gain(GainMode::no_clipping, 199.9, -99.9).note,
             kept_gain_note(-99.9, GainMode::no_clipping, 0),
             matched_note(GainMode::no_clipping, 0),
-            unmatched_note(-99.9, 0, -99.9),
-            unmatched_note(max_gain_db, -23.9, max_gain_db)};
+            unmatched_note(-99.9, 0, -99.9, true),
+            unmatched_note(-99.9, 0, -99.9, false),
+            unmatched_note(max_gain_db, -23.9, max_gain_db, true)};
 }
 
 void ManualGainNote::read(std::uint64_t filter, GainMode reported,
@@ -178,22 +179,23 @@ ManualGain ManualGainNote::choose() {
     return chosen;
 }
 
-ManualGain ManualGainNote::match_loudness(const std::optional<double>& match_db, bool on) {
+ManualGain ManualGainNote::match_loudness(const MatchGain& match, bool on) {
     ManualGain chosen;
     // As read(): a mode or Gain the host cannot give is left alone.
-    if (!match_db || !std::isfinite(now_.mode) || !std::isfinite(now_.gain_db))
+    if (!std::isfinite(now_.mode) || !std::isfinite(now_.gain_db))
         return chosen;
     HostSettings before;
     before.gain_mode = static_cast<GainMode>(std::lround(now_.mode));
     before.gain_db = now_.gain_db;
     before.match_loudness = !on;
-    const auto after = with_match_loudness(before, match_db, on);
+    const auto after = with_match_loudness(before, match, on);
     if (after.gain_mode == before.gain_mode && same_gain(after.gain_db, before.gain_db))
         return chosen;
     chosen.gain_db = after.gain_db;
-    chosen.note = on ? matched_note(before.gain_mode, before.gain_db)
-                     : unmatched_note(after.gain_db, after.gain_db - before.gain_db - *match_db,
-                                      before.gain_db);
+    chosen.note =
+        on ? matched_note(before.gain_mode, before.gain_db)
+           : unmatched_note(after.gain_db, after.gain_db - before.gain_db - match.keeps_db,
+                            before.gain_db, match.same_level);
     note_ = chosen.note;
     for_ = {now_.filter, static_cast<double>(after.gain_mode), after.gain_db, on};
     return chosen;

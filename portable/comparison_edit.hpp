@@ -3,6 +3,7 @@
 // EDGE-4: what the user does in a window to the filters an instance compares.
 // Private to the plug-in library.
 #include "convolver/host.hpp"
+#include "gain_rules.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -121,4 +122,8 @@ std::array<std::string, 2> compared_titles(const HostFilter& filter);
 // nothing has a gain.
 std::optional<double> manual_takeover_db(const HostFilter& filter, const HostSettings& now,
                                          std::size_t inputs) noexcept;
+// EDGE-14: what the box of Match loudness does to Gain, for what plays and what
+// is compared with it.
+MatchGain match_gain(const HostFilter& filter, const HostSettings& now,
+                     std::size_t inputs) noexcept;
 } // namespace convolver

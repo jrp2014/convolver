@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "reverb_notes.hpp"
+#include "comparison_edit.hpp"
 
 #include "decimal_text.hpp"
 #include "host_log.hpp"
@@ -112,7 +113,8 @@ std::string delay_note(const FilterDelay& delay) {
 // time: a filter that does not suit the host may not have its rate.
 std::optional<double> delay_told_ms(const FilterDelay& delay, const HostFilter& filter,
                                     const std::optional<HostLayout>& host) {
-    const int rate = host ? host->sample_rate : filter.filter()->sample_rate;
+    const auto& c = filter.filter();
+    const int rate = host ? host->sample_rate : c ? c->sample_rate : 0;
     if (!delay.frames || rate <= 0)
         return std::nullopt;
     return 1000.0 * static_cast<double>(delay.frames) / rate;
@@ -137,27 +139,30 @@ HostReverb blind_notes(const HostSettings& s, const HostFilter& filter,
 
 HostReverb reverb_notes(const HostSettings& s, const HostFilter& filter,
                         const std::optional<HostLayout>& host, const std::string& name) {
-    if (filter.blind())
-        return blind_notes(s, filter, host);
     HostReverb r;
     const auto& c = filter.filter();
+    const auto match = match_gain(filter, s, host ? host->inputs : c ? c->input_channels : 1);
+    if (filter.blind()) {
+        r = blind_notes(s, filter, host);
+        r.match_gain = match;
+        return r;
+    }
+    r.match_gain = match;
     if (c && filter.slot().kind == HostSlotHead::Kind::no_filter) {
         r.match = "No filter plays your sound as it is, so there is nothing to match.";
         r.width_note = "No filter plays your sound as it is, so Width has no effect now.";
         return r;
     }
     if (!c || (filter.list() && !host)) {
-        r.match_db = 0;
+        r.match_gain = {.sets = true};
         r.match = s.match_loudness
                       ? "Each reverb file you load will play as loud as the sound going in."
                       : "Tick to play each reverb file as loud as the sound going in.";
         return r;
     }
     const auto& gains = filter.gains();
-    if (gains.level_db)
-        r.match_db = match_loudness_db(gains);
-    if (s.match_loudness && s.gain_mode == GainMode::set)
-        r.adds_db = r.match_db;
+    if (gains.level_db && s.match_loudness && s.gain_mode == GainMode::set)
+        r.adds_db = match_loudness_db(gains);
     // A list says which of its entries are .cfg files, whatever their routing.
     const auto* entry = filter.list_entry();
     auto note =

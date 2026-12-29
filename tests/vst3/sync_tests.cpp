@@ -1318,7 +1318,7 @@ void match_from_window() {
                 const auto report = pair.c.report();
                 require(report.has_value(), what + "no report");
                 m.settings =
-                    convolver::with_match_loudness(m.settings, report->reverb.match_db, on);
+                    convolver::with_match_loudness(m.settings, report->reverb.match_gain, on);
                 require(on ? m.settings.gain_db == 0 : std::abs(m.settings.gain_db + 32.04) < .01,
                         what + "Gain " + std::to_string(m.settings.gain_db));
                 const float before = level(true).back();

@@ -182,6 +182,8 @@ double gain_reduction_db(const HostFilter& filter, bool running,
                          bool bypassed) noexcept {
     if (!running || bypassed || !filter.plays_suiting())
         return 0;
+    if (filter.blind()) // EDGE-4: the host's meter would tell the two apart.
+        return 0;
     if (settings.mix <= 0 && dry_signal_rule(filter, host) == HostDrySignal::present)
         return 0;
     // Absent: the mode has no figure for this filter, which plays silence.

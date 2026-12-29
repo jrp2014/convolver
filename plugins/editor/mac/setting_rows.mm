@@ -80,7 +80,8 @@ NSStackView* words_under(NSArray<NSString*>* words) {
     convolver::ManualGainNote manualNote_; // PLUG-119.
     NSUInteger joined_; // PLUG-50: the Gain mode menu, in the row before it (or NSNotFound).
     // EDGE-14: what Match loudness adds, and EDGE-13: the delay the host is told.
-    std::optional<double> matchDb_, filterDelayMs_;
+    std::optional<double> filterDelayMs_;
+    convolver::MatchGain matchGain_;
     NSArray<NSTextField*>* fields_; // Each setting's value or note, in settings_ order.
 }
 
@@ -432,7 +433,7 @@ NSStackView* words_under(NSArray<NSString*>* words) {
         settings_[i].takeMatchedGain) {
         if (chosen_)
             chosen_(); // Reads the report; the box shows the old setting until the edit.
-        chosen = manualNote_.match_loudness(matchDb_, on);
+        chosen = manualNote_.match_loudness(matchGain_, on);
     }
     if (chosen.gain_db) {
         [self dropTyping:joined_ - 1]; // A Gain half typed is older than this one.
@@ -581,7 +582,7 @@ NSStackView* words_under(NSArray<NSString*>* words) {
     sampleRate_ = report.sample_rate;
     latencyWaits_ = report.latency_waits;
     latencyNextStart_ = report.latency_next_start;
-    matchDb_ = report.reverb.match_db;
+    matchGain_ = report.reverb.match_gain;
     _matchNoteField.stringValue = ns(report.reverb.match);
     filterDelayMs_ = report.reverb.delay_ms;
     if (_filterDelayNoteField) {

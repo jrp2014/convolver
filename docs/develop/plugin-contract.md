@@ -1115,7 +1115,8 @@ Processing time figures (EDGE-23).
   (`gain_reduction_db()`). It is 0 for a boost, while the plug-in is
   inactive (`setActive(false)`; a transport stop still reports it) or
   bypassed, without an accepted filter that suits the host, when the mode
-  has no figure for the filter, and while unpaired. It is 0 too at Mix 0
+  has no figure for the filter, and while unpaired. It is 0 during a blind
+  comparison, whose filters it would tell apart. It is 0 too at Mix 0
   where there is a dry signal (`dry_signal_rule()`), since only that plays,
   as under bypass; any other Mix keeps the cut, which applies to the
   filtered share. Mix is read as the Status reads it (`show_mix()`).
@@ -1173,6 +1174,12 @@ During a [blind comparison](#comparing-from-the-window) the three go on acting,
 and the report says of them only what is the same whichever filter plays
 (`blind_notes()`): the delay the two share, and neither what Match loudness adds
 nor why Width does nothing or there is no delay.
+
+What the window's box does to Gain is worked out from every filter held
+(`match_gain()`), as choosing Manual is: cleared, all are heard as before, or in
+a blind comparison without Match levels neither gets louder. Ticked during a
+blind comparison it leaves Gain alone, as setting it to 0 dB depends on the
+filter.
 
 While it is on, `HostProcessor` delays the dry signal by that much beside the
 Latency, for Mix and Bypass, and an adapter tells its host
@@ -2132,7 +2139,7 @@ How each adapter meets the contract where its format differs:
   controls, laid out once for what they show; scrolling moves the sheet,
   as an `NSScrollView` moves its document, and lays nothing out.
   `Editor::arrange()` is the frame: `measure_layout()` measures, then each
-  pass lays out the top line, the top of the body, the three workspaces
+  pass lays out the top line, the top of the body, the four workspaces
   and playback, each from its top (PLUG-121). A control that takes the focus from the
   keyboard is scrolled into view, never one clicked (nothing moves under
   the pointer); in Technical details and Speakers' rows the pane follows

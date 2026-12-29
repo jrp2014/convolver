@@ -497,8 +497,14 @@ std::string slot_refusal(const HostFilter& filter) {
            slot_letter(filter.shown_number()) + " plays";
 }
 
-std::optional<double> manual_takeover_db(const HostFilter& filter, const HostSettings& now,
-                                         std::size_t inputs) noexcept {
+namespace {
+// Whether what is heard does not depend on which filter of a pair plays.
+bool heard_alike(const HostFilter& filter, const HostLevels& levels) noexcept {
+    return filter.comparison().match_levels && matched_to(levels[0]) && matched_to(levels[1]);
+}
+// manual_takeover_db(), with Match loudness on or off once Manual plays.
+std::optional<double> takeover_db(const HostFilter& filter, const HostSettings& now,
+                                  std::size_t inputs, bool match_loudness) noexcept {
     const auto levels = filter.levels(now, inputs);
     const auto none = [](const HostSlotHead* slot) {
         return slot && slot->kind == HostSlotHead::Kind::no_filter;
@@ -506,15 +512,16 @@ std::optional<double> manual_takeover_db(const HostFilter& filter, const HostSet
     const auto at = [&](std::size_t i) {
         return i > 1 ? &filter.other(i - 2) : i ? filter.partner() : &filter.slot();
     };
-    // EDGE-14: Match loudness goes on adding its part to Manual's Gain.
-    const auto manual = [](const HostSideLevel& level) {
-        return level.gain_db ? std::optional(*level.gain_db - level.loudness_match_db)
-                             : std::nullopt;
+    // EDGE-14: what Match loudness then adds to Manual's Gain.
+    const auto added = [match_loudness](const HostSideLevel& level) {
+        return match_loudness ? level.loudness_match_db : 0;
+    };
+    const auto manual = [&](const HostSideLevel& level) {
+        return level.gain_db ? std::optional(*level.gain_db - added(level)) : std::nullopt;
     };
     const std::size_t held = filter.partner() ? filter.others() + 2 : 1;
     // The same whichever of the two plays, and louder for neither.
-    if (filter.blind() &&
-        !(filter.comparison().match_levels && matched_to(levels[0]) && matched_to(levels[1]))) {
+    if (filter.blind() && !heard_alike(filter, levels)) {
         std::optional<double> lower;
         for (std::size_t i = 0; i < 2; ++i)
             if (!none(at(i)))
@@ -535,8 +542,7 @@ std::optional<double> manual_takeover_db(const HostFilter& filter, const HostSet
                 first = at(i)->letter;
                 heard = to;
             }
-            if (const auto own =
-                    *levels[i].level_db + levels[i].offset_db + levels[i].loudness_match_db;
+            if (const auto own = *levels[i].level_db + levels[i].offset_db + added(levels[i]);
                 !none(at(i)) && (!quietest || own < *quietest))
                 quietest = own;
         }
@@ -544,5 +550,28 @@ std::optional<double> manual_takeover_db(const HostFilter& filter, const HostSet
             return *heard - *quietest;
     }
     return manual(levels[none(&filter.slot()) ? 1 : 0]);
+}
+} // namespace
+
+std::optional<double> manual_takeover_db(const HostFilter& filter, const HostSettings& now,
+                                         std::size_t inputs) noexcept {
+    return takeover_db(filter, now, inputs, now.match_loudness);
+}
+
+MatchGain match_gain(const HostFilter& filter, const HostSettings& now,
+                     std::size_t inputs) noexcept {
+    MatchGain match;
+    if (!filter.filter())
+        return {.sets = true}; // For the reverb loaded next.
+    // Which of the two is matched is not for a blind comparison to tell.
+    match.sets = !filter.blind() && filter.slot().kind != HostSlotHead::Kind::no_filter &&
+                 filter.gains().level_db.has_value();
+    auto ticked = now;
+    ticked.match_loudness = true;
+    ticked.gain_mode = GainMode::set;
+    if (const auto gain = takeover_db(filter, ticked, inputs, false))
+        match.keeps_db = *gain - now.gain_db;
+    match.same_level = !filter.blind() || heard_alike(filter, filter.levels(ticked, inputs));
+    return match;
 }
 } // namespace convolver

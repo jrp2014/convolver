@@ -797,7 +797,7 @@ void Editor::tick(window::Setting setting, bool on) {
             return;
         read_manual(report ? &*report : nullptr, settings_now());
         const auto chosen = opening_->manual_note.match_loudness(
-            report ? report->reverb.match_db : std::nullopt, on);
+            report ? report->reverb.match_gain : MatchGain{}, on);
         if (chosen.gain_db) {
             controller_.manual_from_window(*chosen.gain_db, on);
             return;

@@ -251,16 +251,14 @@ void match_put_back() {
         w->give(w->does(Do::remove, B).value_or(w->settings));
         const auto kept = w->settled();
         const auto other =
-            with_match_loudness(w->settings, match_loudness_db(w->filter().gains()), !matched);
+            with_match_loudness(w->settings, w->report().reverb.match_gain, !matched);
         w->give(other);
-        w->playing().set_match_loudness(other.match_loudness);
         if (matched) // Clearing the box moves the match into Gain.
             is(w->settled(), kept, what + ", the box changed");
         const auto back = w->does(Do::put_back);
         require(back && back->match_loudness == matched && back->gain_db == s.gain_db,
                 what + ": the settings put back");
         w->give(*back);
-        w->playing().set_match_loudness(back->match_loudness);
         is(w->settled(), heard, what + ", put back");
     }
 }
@@ -902,6 +900,70 @@ void manual_takes_over() {
     is(w.other(), heard, "the filter beside it");
 }
 
+// EDGE-14: clearing Match loudness keeps the level of what is compared, or
+// during a blind comparison without Match levels makes neither louder.
+void loudness_box() {
+    const auto crossed = [](float gain) {
+        auto c = level(gain);
+        std::swap(c.paths[0].outputs, c.paths[1].outputs);
+        return c;
+    };
+    struct Case {
+        const char* name;
+        Configuration a, b;
+        bool none = false;
+    };
+    for (const auto& of : {Case{"two loud ones", level(8), level(4)},
+                           Case{"a loud and a quiet one", level(8), level(.5f)},
+                           Case{"a file and a configuration", level(.1f), crossed(.18f)},
+                           Case{"a configuration and a file", crossed(.18f), level(.1f)},
+                           Case{"a loud one and No filter", level(8), level(8), true}})
+        for (const double gain : {0., 10., -20.})
+            for (const bool matched : {true, false})
+                for (const bool blind : {false, true})
+                    for (const bool other_plays : {false, true}) {
+                        auto s = with_gain(gain);
+                        s.match_loudness = true;
+                        Window w(s);
+                        w.choose(state(of.a), "/music/one.wav");
+                        w.settled();
+                        if (of.none)
+                            w.does(Do::no_filter);
+                        else
+                            w.beside(state(of.b), "/music/two.wav");
+                        w.settled();
+                        if (!matched)
+                            w.does(Do::match_levels, 0, false);
+                        if (blind)
+                            w.does(Do::blind_start, 0, matched);
+                        for (int n = 0; blind && n < 500 && w.heard() == 0; ++n) // The silence.
+                            continue;
+                        if (other_plays)
+                            w.other();
+                        const std::array before{w.settled(), w.other()};
+                        w.other();
+                        const HostInstance::Locked lock(w.core); // Follows what plays.
+                        const auto box = w.report().reverb.match_gain;
+                        require(box.same_level == (matched || !blind), "what the note says");
+                        const auto cleared = with_match_loudness(w.settings, box, false);
+                        w.give(cleared);
+                        const std::array after{w.settled(), w.other()};
+                        const std::string what =
+                            std::string(of.name) + (matched ? ", matched" : "") +
+                            (blind ? ", blind" : "") + (other_plays ? ", the other plays" : "") +
+                            ", Gain " + std::to_string(gain);
+                        if (cleared.gain_db == min_gain_db || cleared.gain_db == max_gain_db)
+                            continue;
+                        if (box.same_level && !(of.none && !matched))
+                            is(after[0], before[0], what);
+                        if (matched)
+                            is(after[1], before[1], what + ", the one beside it");
+                        if (blind)
+                            require(after[0] <= before[0] * 1.001 && after[1] <= before[1] * 1.001,
+                                    what + ": louder");
+                    }
+}
+
 void bytes() {
     for (const auto& e : {ComparisonEdit{Do::rename, 7, true, "Näme", 0xf1e2d3c4b5a69788},
                           ComparisonEdit{Do::put_back}, ComparisonEdit{Do::blind_reveal}})
@@ -942,6 +1004,7 @@ int main(int argc, char** argv) {
             {"timing", timing},
             {"names_and_reference", names_and_reference},
             {"manual_takes_over", manual_takes_over},
+            {"loudness_box", loudness_box},
             {"bytes", bytes},
         },
         argc, argv);
