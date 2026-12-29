@@ -434,9 +434,8 @@ OutputsLine outputs_line(const HostWindowFacts& facts, const OutputsContent& con
     if (!refused.empty()) {
         // "the trim of Out 5 must be…": as sentences of its own.
         auto text = detail::as_sentence(refused.problem);
-        for (const auto& more : {refused.cause, refused.fix})
-            if (!more.empty())
-                text += (text.empty() ? "" : " ") + more;
+        detail::append(text, refused.cause);
+        detail::append(text, refused.fix);
         return {text, text, true};
     }
     if (const auto soloed = solo_words(facts); !soloed.empty())
