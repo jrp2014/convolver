@@ -787,6 +787,19 @@ Contents: [direction](#direction) · [releases](#releases) ·
 
 ## Releases
 
+- **28 December 2026.** The release smoke test is to run unattended where
+  a script can measure what a question asks, with a person looking only
+  at what a release changed. jrp chose "Trial on the Mac, then build it":
+  one short trial run on his Mac, then the unattended run built in steps,
+  each its own pull request. `scripts/mac_smoke.sh` stays the script he
+  runs, and his Mac smoke of every release stays. See the
+  [plan](plans/2026-12-28-unattended-smoke-test.md).
+- **28 December 2026.** The unattended run uses no macOS permission to
+  control other programs (Accessibility; from macOS 27.3 System & App
+  Protection Override). jrp asked for that when the trial first ran on
+  macOS 27.3.1: Convolver's window is worked in a host of the run's own,
+  from inside that program, and a click on the window in REAPER or
+  GarageBand stays with the person.
 - **28 December 2026.** The filter banks and the loudness settings are
   released separately from the release of the weekend of 2 and 3 January
   2027, as a review jrp sent that day advised. Their pull requests (banks
