@@ -25,6 +25,57 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- Plug-ins (ROBUST-69): smaller faults that an outside audit of 1.6.15 found.
+  - A left and a right file whose own names hold " + " after a sound file's
+    ending, such as `Old.wav + Hall L.wav`, are read as those two files.
+  - Two filters that differ only where both are quiet are no longer said to
+    be as loud "at every frequency" in the Response view.
+  - The arrow keys move the cursor on through the decay of a very short
+    filter, where the right one stuck.
+  - The decay times of a pair that is silent say so, and not that every band
+    is "above the Nyquist frequency". With two filters compared they name the
+    silent one, and still list the other's.
+  - On Windows a screen reader reads a speaker's new name in the list as soon
+    as you change it.
+  - In the window on Linux a text longer than 128 bytes typed for a
+    setting is refused, where part of it could be taken as another number.
+
+### For contributors
+
+- Examples (ROBUST-69): `examples/try/generate.py` makes the rooms at any
+  `--rate`. At some, such as 11,025 Hz, it stopped with an error. The packaged
+  examples are the same.
+- Releases (REL-3): 1.6.19 was published on 29 December 2026. The changelog
+  has its heading, and the README, the status page, the signing guide, the
+  features page and the
+  [host compatibility](docs/project/host-compatibility.md) page name it.
+  1.5.0's host results stay beside its own, as they cover more by hand;
+  1.5.0's runs moved to the
+  [candidate runs](docs/archive/releases/2026-11-30-candidate-runs.md).
+- Plug-in window on Linux (VST3-56): the published 1.6.19 x86-64 package
+  passed in REAPER 7.86 and Ardour 8.4.0 on a machine with no screen, with the
+  Qt 6 and the GTK 4 window program. In REAPER, choosing Manual while
+  **No filter** played in a comparison left the level where it was
+  ([record](docs/archive/reviews/2026-12-29-release-evidence-1.6.19.md#the-linux-package-in-reaper-and-ardour)).
+- Tests (COMPAT-1): the upgrade tests keep the files of the published
+  1.6.19, its LV2 and Audio Unit state included. They match 1.5.0's byte for
+  byte, but for the examples' README and the first-use preset that now holds
+  its whole list, both changed on purpose
+  ([files from released builds](tests/upgrade/README.md)).
+- Releases (REL-3): 1.6.19's release evidence, drafted by `evidence.py`
+  (REL-47) from the tag's candidate run 52602633449, its full CI and jrp's
+  extended run of the guided Mac smoke test, is in
+  `packaging/evidence/1.6.19.json` and its
+  [record](docs/archive/reviews/2026-12-29-release-evidence-1.6.19.md):
+  49 of 49 automatic checks, with the published 1.5.0 upgraded and its
+  project reopened, all 89 findings of the window by script, and a short check
+  afterwards in REAPER and GarageBand. Most of the run's questions were recorded
+  "ok" without being tried; the record counts none of those.
+- Tests (HOST-31): the window's text and picture sizes kept for the next
+  release's comparison are now those of 1.6.19 on jrp's Mac.
+
 ## [1.6.19] - 2026-12-29
 
 ### Added

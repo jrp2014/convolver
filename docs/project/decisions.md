@@ -787,6 +787,13 @@ Contents: [direction](#direction) · [releases](#releases) ·
 
 ## Releases
 
+- **29 December 2026.** For 1.6.19 only, what the smoke test's scripts found
+  in REAPER counts as the host test of the questions they answer, with a
+  ten-minute check by hand beside it. jrp had skipped most of the steps by
+  hand, and chose this over a preview or the whole smoke test again
+  (decision card, 21:37 UTC). `SCRIPT_STANDS` in `scripts/mac_smoke.sh` stays
+  "no": letting the scripts answer in every release is still to be decided.
+  See the [record](../archive/reviews/2026-12-29-release-evidence-1.6.19.md#host-smoke-test).
 - **28 December 2026.** The release smoke test is to run unattended where
   a script can measure what a question asks, with a person looking only
   at what a release changed. jrp chose "Trial on the Mac, then build it":

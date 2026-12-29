@@ -11,11 +11,13 @@ moves the product forward; earlier longer text is
 [26 December](docs/archive/todo/2026-12-26-open-item-history.md) cutbacks), and
 finished items are listed under [done](#done).
 
-**In short:** [1.5.0](https://github.com/jrp2014/convolver/releases/tag/v1.5.0)
-(27 December 2026) is the newest release, treated as a beta like those
-before it. It has simpler first use (PLUG-119), the Outputs panel (EDGE-20)
-and the Linux window (VST3-13); comparing a pair of filters (EDGE-4, #909) is
-on `main` for the release after it. The open items are
+**In short:** [1.6.19](https://github.com/jrp2014/convolver/releases/tag/v1.6.19)
+(29 December 2026) is the newest release, treated as a beta like those
+before it. It compares two filters by ear (EDGE-4), steps through folders
+and pairs files (EDGE-19) and shows Speakers beside Response (EDGE-2,
+EDGE-20). Banks of up to eight filters (EDGE-4, #932 and #945) and Match
+loudness, Width and Report filter delay (#936) are built, not merged, and
+for the release after it. The open items are
 [grouped](#execution-priorities) by what they share and what they wait for:
 groups that can be built unattended, decisions for jrp, checks by a person,
 and what is held. CLAP (#766), resampling (IO-2), Windows signing (REL-42) and
@@ -60,9 +62,8 @@ work from the decisions joins the same queue. jrp has answered the
 [decision groups](#decisions-that-start-the-next-groups) and merges in
 rounds. A group whose design he has not agreed by the evening of
 Thursday 31 December, or whose build is not in review by the evening of
-Friday 1 January, moves to the following week. One release follows at the
-weekend, and its smoke test shares jrp's sittings with the
-[checks by a person](#checks-by-a-person). That release leaves out the filter
+Friday 1 January, moves to the following week. The week's release came
+early: 1.6.19 was published on 29 December 2026. It leaves out the filter
 banks and the three new settings (Match loudness, Width and Report filter
 delay), which make the next feature release
 ([decision](docs/project/decisions.md#releases)).
@@ -89,10 +90,10 @@ design is agreed.
 
 | Group | Items | What jrp decided |
 | --- | --- | --- |
-| Banks of three to eight, switched by the host | **EDGE-4**, **VST3-2** | Built now, as designed, before the pair has been heard in a real host. The size limits come from measurements he confirms. Released after the weekend's release |
-| Reverb controls | **EDGE-14**, **EDGE-26** | Match loudness and stereo width are offered, each designed first. Released after the weekend's release |
+| Banks of three to eight, switched by the host | **EDGE-4**, **VST3-2** | Built now, as designed, before the pair has been heard in a real host. The size limits come from measurements he confirms. For the release after 1.6.19 |
+| Reverb controls | **EDGE-14**, **EDGE-26** | Match loudness and stereo width are offered, each designed first. For the release after 1.6.19 |
 | Reverb shaping | **EDGE-6** | Waits for the week of 4 January 2027, with pictures of the window agreed first |
-| A filter's own delay | **EDGE-13** | Reported to the host by one tick box, off by default, for filters whose paths share one linear-phase delay. Released after the weekend's release |
+| A filter's own delay | **EDGE-13** | Reported to the host by one tick box, off by default, for filters whose paths share one linear-phase delay. For the release after 1.6.19 |
 | Evidence | **EDGE-5** | The guides make two measured claims, and the timings beside other open-source convolvers wait |
 
 ### Checks by a person
@@ -359,8 +360,15 @@ plus active CI checks and passive flake watches.
   seconds" ([the job](https://github.com/jrp2014/convolver/actions/runs/52191887981/job/161393463642));
   the next commit passed. The log could not tell whether macOS did not make
   the unit or did not give its view, so the cause is not known; the test now
-  names the stage it waits in and says when its main thread is blocked. Close
-  if not seen again by the end of March 2027.
+  names the stage it waits in and says when its main thread is blocked. Seen
+  again on 29 December 2026, in the first attempt of the `au` job of #966's
+  full run at `0973098`: "no result within 90 seconds, waiting 98.9 s at:
+  macOS gives the unit's view (requestViewController)"
+  ([the job](https://github.com/jrp2014/convolver/actions/runs/52629705682/job/162867072420)).
+  macOS made the unit at 0.4 s and then did not give its view; the in-process
+  half had passed, no line says the main thread was blocked, #966 changes
+  nothing that job builds, and the job passed when run again. Close if not
+  seen again by the end of March 2027.
 
 ## Documented limitations
 
@@ -424,6 +432,9 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **ROBUST-69 — The smaller product faults of the 1.6.15 audit.** 29 December
+  2026, PR #965
+  ([two filters in Response](docs/use/plugin-window.md#two-filters-in-response)).
 - [x] **VST3-56 — Manual chosen during a comparison changes the level on Linux.** 29 December
   2026, PR #962 ([compare two filters](docs/use/compare-two-filters.md)).
 - [x] **ROBUST-68 — A preset saved over a file being compared can lose its filter.** 29 December
