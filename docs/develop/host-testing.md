@@ -628,8 +628,9 @@ another open, and of the whole screen when REAPER does not answer.
 `tests/smoke_trial_tests.py` runs the script and the whole trial against
 stand-ins for REAPER and the Mac tools, with a case for each of the rules
 above that a stand-in can show; what only a Mac shows (that macOS asks
-nothing, the floating window, the keys) is rehearsed on a Mac runner
-whose permission to control other programs has been taken away.
+nothing, the floating window, the keys) was rehearsed on a Mac runner
+whose permission to control other programs had been taken away, and then
+shown on jrp's Mac.
 
 ### The same smoke test by hand
 
