@@ -205,9 +205,11 @@ jobs:
           printf '#!/bin/bash\nexec arch -x86_64 /Applications/REAPER.app/Contents/MacOS/REAPER "$@"\n' \
             >"$run/work/rosetta.sh"
           chmod +x "$run/work/rosetta.sh"
-          # The smoke test has auval pass under Rosetta before its session; just after the
-          # installer macOS does not yet know the Intel Audio Unit (52436546055).
-          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+          # As the smoke test does after an installer and before its Rosetta session: without
+          # them macOS did not find the Intel Audio Unit for a minute (52437353107).
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 2
+          for attempt in 1 2 3; do
             if arch -x86_64 auval -v aufx Conv CONV >"$run/work/auval.txt" 2>&1; then break; fi
             echo "auval under Rosetta, attempt $attempt: $(tail -n 1 "$run/work/auval.txt")"
             sleep 5
