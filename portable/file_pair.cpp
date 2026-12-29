@@ -269,16 +269,23 @@ std::string pair_path(const FilePair& pair) {
            (folder(pair.left) == folder(pair.right) ? std::string(name) : pair.right);
 }
 std::optional<FilePair> split_pair(std::string_view path) {
+    // A name can hold the joint itself: a left file and its own right one
+    // come before the first two names of sound files.
+    std::optional<FilePair> first;
     for (auto at = path.find(joint); at != std::string_view::npos; at = path.find(joint, at + 1)) {
         const auto left = path.substr(0, at), right = path.substr(at + joint.size());
         if (!sound_file_name(name_of(left)) || !sound_file_name(name_of(right)))
             continue;
         const auto folder = left.substr(0, left.size() - name_of(left).size());
-        return FilePair{std::string(left), name_of(right) == right
-                                               ? std::string(folder) + std::string(right)
-                                               : std::string(right)};
+        FilePair pair{std::string(left), name_of(right) == right
+                                             ? std::string(folder) + std::string(right)
+                                             : std::string(right)};
+        if (side_of(name_of(left)) == Side::left && other_side(name_of(left)) == name_of(right))
+            return pair;
+        if (!first)
+            first = std::move(pair);
     }
-    return std::nullopt;
+    return first;
 }
 std::string chosen_name(std::string_view path) {
     const auto pair = split_pair(path);

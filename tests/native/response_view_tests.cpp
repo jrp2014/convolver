@@ -988,6 +988,23 @@ void compared_frequency() {
                 swapped.panels[0].curves.back().dash == LineDash::solid,
             "Before now solid and on top");
 
+    // Two low-passes apart only at the top, where both are quiet.
+    const auto low_pass = [](float top) {
+        return analyse_response(mono(48000, {(1 + top) / 16, (1 - top) / 4, (1 + top) * 3 / 8,
+                                             (1 - top) / 4, (1 + top) / 16}));
+    };
+    const auto steep = low_pass(0), held = low_pass(.01f);
+    auto quiet = ready(steep);
+    quiet.compared = true;
+    quiet.other_response = &held;
+    const auto meaning = response_content(quiet, ch).finding.might_mean;
+    require(meaning.starts_with("Where they are loudest the two are within about 1 dB"), meaning);
+    quiet.other_response = &steep;
+    const auto same = response_content(quiet, ch).finding;
+    require(same.headline.ends_with(" at every frequency.") &&
+                same.might_mean.find("oudest") == std::string::npos,
+            same.headline + same.might_mean);
+
     // The cursor names both and the difference, and Copy Data has them.
     const auto cursor = cursor_text(c, 63);
     require(cursor.starts_with("Cursor at 63.0 Hz: Left, Now ") &&
@@ -1268,6 +1285,13 @@ void level_differences() {
         a[i] = -30;
         b[i] = -39;
     }
+    // The same where they are loud, or as near as two real filters come.
+    for (const double hair : {0., -0.001, 0.04}) {
+        a[100] = hair;
+        require(words() == "A is as loud as B, except where both are more than 20 dB below the "
+                           "loudest frequency.",
+                words());
+    }
     a[100] = 2;
     auto d = level_difference(a, b, cells);
     require(d.largest == 100u && d.weight == 2 && d.db[400] == 9, "a slope's foot counts less");
@@ -1293,6 +1317,39 @@ void cursor_and_data() {
                 text.find("Out 2 ") != std::string::npos,
             text);
     require(cursor_step(c, x, 1) > x && cursor_step(c, x, -1) < x, "one cell each way");
+    // A decay shorter than its curve has points draws several at one frame.
+    const auto brief = analyse_response(mono(48000, {1, .5f, .25f}));
+    ch.view = ResponseView::decay;
+    const auto fade = response_content(ready(brief), ch);
+    const auto& points = fade.panels.at(0).curves.back().x;
+    require(points.back() == 2. / 48000, "three frames");
+    for (const auto& [from, key, to] :
+         {std::tuple(0, CursorKey::right, 1), std::tuple(1, CursorKey::right, 2),
+          std::tuple(2, CursorKey::left, 1), std::tuple(1, CursorKey::left, 0)})
+        require(cursor_key(fade, from / 48000., key, false) == to / 48000.,
+                "an arrow key from frame " + std::to_string(from));
+    // A pair that is silent has no bands at all.
+    const auto none = response_content(ready(analyse_response(mono(48000, {0, 0}))), ch);
+    require(std::ranges::all_of(none.decay_times,
+                                [](const auto& line) { return line.ends_with(": silent."); }),
+            "a silent pair's decay times: " + none.decay_times.front());
+    // Two compared, one of them silent: each line says whose it is.
+    const auto nothing = analyse_response(mono(48000, {0, 0}));
+    for (const bool now_silent : {false, true}) {
+        auto s = ready(now_silent ? nothing : brief);
+        s.other_response = now_silent ? &brief : &nothing;
+        s.compared = true;
+        s.playing.name = "Now";
+        s.other.name = "Before";
+        const auto lines = response_content(s, ch).decay_times;
+        const std::string now = lines.at(0), before = lines.at(1);
+        const auto& [quiet, heard] = now_silent ? std::tie(now, before) : std::tie(before, now);
+        require(now.starts_with("All frequencies, Now:") &&
+                    before.starts_with("All frequencies, Before:") &&
+                    quiet.ends_with(": silent.") && heard.find("silent") == std::string::npos,
+                now + " / " + before);
+    }
+    ch.view = ResponseView::frequency;
     require(cursor_step(c, 0, -5) == c.panels[0].curves.back().x.front(), "held to the ends");
     const auto data = copy_data(c);
     require(data.starts_with(c.caption + "\nFrequency (Hz)\t"), "Copy Data names the mode first");

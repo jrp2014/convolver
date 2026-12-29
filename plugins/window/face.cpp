@@ -232,9 +232,10 @@ void Session::entered(Setting setting, const std::string& text) {
     const Slider* one = slider(setting);
     if (!one || !one->takes)
         return;
-    // A text too long for a number is sent as far as a message takes it:
-    // the plug-in refuses it as it would the whole.
-    send_edit({setting, Edit::Action::typed, 0, 0, text.substr(0, most_short)}, request_);
+    // A text too long for a message is no number either, and part of it could
+    // be another one: the plug-in refuses an empty text.
+    send_edit({setting, Edit::Action::typed, 0, 0, text.size() > most_short ? std::string() : text},
+              request_);
     entered_ = true;
 }
 void Session::chosen(Setting setting, std::uint32_t entry) {

@@ -204,11 +204,11 @@ def space(rate, seed, *, predelay, decay, length, onset, bright, darken, floor, 
     """
     channels = []
     for side in range(2):
-        frames = round((predelay + length) * rate)
         tail = diffuse_tail(
             rate, seed * 10 + side, decay=decay, length=length, onset=onset, bright=bright, darken=darken, floor=floor
         )
         delay = round(predelay * rate)
+        frames = delay + len(tail)
         reflected = reflections(rate, seed * 10 + 5 + side, frames, *early) if early else [0.0] * frames
         reflected_energy = energy(reflected)
         tail_energy = energy(tail)
