@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The edit controller.
+#include "comparison_edit.hpp"
 #include "editor.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
 #include "host_report_text.hpp"
 #include "pluginterfaces/base/ibstream.h"
+#include "pluginterfaces/vst/ivstunits.h"
 #include "processor.hpp"
 #include "text.hpp"
 #include <algorithm>
@@ -182,6 +184,18 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context) try {
         latency->setNormalized(normalized_latency(default_host_latency));
         latency->getInfo().defaultNormalizedValue = latency->getNormalized();
         parameters.addParameter(latency);
+        // EDGE-4 and VST3-2: the same information whatever the bank holds; the
+        // names come from the report (slot_label()).
+        auto* slots = new StringListParameter(STR16("Filter Slot"), slot_id, nullptr,
+                                              ParameterInfo::kCanAutomate | ParameterInfo::kIsList |
+                                                  ParameterInfo::kIsProgramChange,
+                                              kRootUnitId, STR16("FiltSlot"));
+        for (std::uint32_t i = 0; i < max_bank_slots; ++i) {
+            String128 text{};
+            to_string128(slot_letter(i), text);
+            slots->appendString(text);
+        }
+        parameters.addParameter(slots);
         parameters.addParameter(new BypassParameter);
         auto* status = new StringListParameter(STR16("Status"), status_id, nullptr,
                                                ParameterInfo::kIsReadOnly | ParameterInfo::kIsList,
@@ -470,13 +484,15 @@ void Controller::apply_view(PairView view, bool adopt_all, Announce announce) {
     auto* status = getParameterObject(status_id);
     if (!status) // Not initialized, or terminated: nothing to show it on.
         return;
-    bool status_changed = false;
+    bool status_changed = false, renamed = false;
     if (view.report) { // PERF-64: else the report held is still the processor's.
         const auto status_shown = view.report->status.status;
         {
             std::lock_guard lock(status_lock_);
             status_changed = !report_ || report_->status.text != view.report->status.text ||
                              report_->status.status != status_shown;
+            for (std::uint32_t i = 0; i < max_bank_slots; ++i)
+                renamed = renamed || slot_label(i) != view.report->slot_labels[i];
             report_ = std::move(view.report);
             report_count_ = view.report_count;
             format_ = std::move(view.format);
@@ -491,7 +507,8 @@ void Controller::apply_view(PairView view, bool adopt_all, Announce announce) {
     // VST3-42: Announce::status asks for one now instead (below), for a host
     // that has read Status.
     const bool configuring = announce == Announce::lifecycle || announce == Announce::status;
-    bool changed = status_changed && !configuring;
+    bool changed = (status_changed && !configuring) || renamed;
+    paired_.names_untold = paired_.names_untold || renamed;
     const auto set = [&](ParamID id, ParamValue value) {
         if (EditController::getParamNormalized(id) == value)
             return;
@@ -519,8 +536,14 @@ void Controller::apply_view(PairView view, bool adopt_all, Announce announce) {
         if (!bypass_edit_.counts(view.restored_at, on))
             set(bypass_id, view.bypass ? 1 : 0);
     }
+    // EDGE-4: compared by the slot, as Latency by its entry.
+    if ((adopt_all || view.slot_moves != paired_.slot_moves) &&
+        !slot_edit_.counts(view.restored_at, current_connection()) &&
+        filter_slot(EditController::getParamNormalized(slot_id)) != view.slot)
+        set(slot_id, normalized_slot(view.slot));
     paired_.generation = view.generation;
-    gain_edit_ = mix_edit_ = bypass_edit_ = {}; // Only the first read after pairing.
+    paired_.slot_moves = view.slot_moves;
+    gain_edit_ = mix_edit_ = bypass_edit_ = slot_edit_ = {}; // Only the first read after pairing.
     // Ask the host to read the parameters again (the status is not edited
     // by the user, so performEdit does not apply). Hosts may ignore this.
     // A read (Announce::nothing) leaves it to the next refresh on the UI
@@ -539,6 +562,11 @@ void Controller::apply_view(PairView view, bool adopt_all, Announce announce) {
     } else if ((changed || paired_.values_untold) && on_ui_thread()) {
         paired_.values_untold = false;
         restart(kParamValuesChanged);
+    }
+    if (paired_.names_untold && announce != Announce::nothing && !configuring && on_ui_thread()) {
+        paired_.names_untold = false;
+        if (FUnknownPtr<IUnitHandler> handler(componentHandler); handler)
+            handler->notifyProgramListChange(filter_bank_id, kAllProgramInvalid);
     }
     // The SDK's way to report a new latency: the host deactivates the
     // component, reads getLatencySamples() and activates it again; some
@@ -597,11 +625,15 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID id, ParamValue value) 
 }
 tresult Controller::set_after_refresh(ParamID id, ParamValue value) {
     if (const auto bridge = this->bridge();
-        (id == gain_id || id == mix_id || id == bypass_id) && !(bridge && bridge->attached())) {
+        (id == gain_id || id == mix_id || id == bypass_id || id == slot_id) &&
+        !(bridge && bridge->attached())) {
         // Unpaired, or the processor has gone (its terminate reached only a
         // proxy): when, so that the first read after pairing keeps it if it
         // is newer than the processor's last restore.
-        auto& made = id == gain_id ? gain_edit_ : id == mix_id ? mix_edit_ : bypass_edit_;
+        auto& made = id == gain_id   ? gain_edit_
+                     : id == mix_id  ? mix_edit_
+                     : id == slot_id ? slot_edit_
+                                     : bypass_edit_;
         made = {Bridges::stamp(), current_connection()};
     }
     if (id == bypass_id) {
@@ -704,6 +736,11 @@ tresult PLUGIN_API Controller::getParamStringByValue(ParamID id, ParamValue valu
         to_string128(latency_value_text(latency_frames(value), rate), string);
         return kResultOk;
     }
+    if (id == slot_id) {
+        const std::lock_guard lock(status_lock_);
+        to_string128(slot_label(filter_slot(value)), string);
+        return kResultOk;
+    }
     if (id == status_id)
         status_read_.store(true); // VST3-42: as getParamNormalized().
     // ROBUST-18: by index, as hosts that keep normalized values as float
@@ -742,10 +779,50 @@ tresult PLUGIN_API Controller::getParamValueByString(ParamID id, TChar* string,
         value = normalized_latency(frames);
         return kResultOk;
     }
+    if (id == slot_id) {
+        // EDGE-4: the letter alone, or a label, which starts with it.
+        while (*string == u' ')
+            ++string;
+        const auto letter = static_cast<std::uint32_t>((string[0] | 0x20) - u'a');
+        if (letter >= max_bank_slots || (string[1] && string[1] != u' '))
+            return kResultFalse;
+        value = normalized_slot(letter);
+        return kResultOk;
+    }
     return EditController::getParamValueByString(id, string, value);
 } catch (...) {
     return kInternalError;
 }
+std::string Controller::slot_label(std::uint32_t slot) const {
+    return report_ ? report_->slot_labels[slot] : slot_letter(slot) + " · (empty)";
+}
+tresult PLUGIN_API Controller::getUnitInfo(int32 index, UnitInfo& info) {
+    if (index != 0)
+        return kResultFalse;
+    info = {kRootUnitId, kNoParentUnitId, {}, filter_bank_id};
+    to_string128("Root", info.name);
+    return kResultTrue;
+}
+tresult PLUGIN_API Controller::getProgramListInfo(int32 index, ProgramListInfo& info) {
+    if (index != 0)
+        return kResultFalse;
+    info = {filter_bank_id, {}, max_bank_slots};
+    to_string128("Filter Bank", info.name);
+    return kResultTrue;
+}
+tresult PLUGIN_API Controller::getProgramName(ProgramListID list, int32 index, String128 name) try {
+    if (!name || list != filter_bank_id || index < 0 ||
+        std::cmp_greater_equal(index, max_bank_slots))
+        return kResultFalse;
+    const std::lock_guard lock(status_lock_);
+    to_string128(slot_label(static_cast<std::uint32_t>(index)), name);
+    return kResultTrue;
+} catch (...) {
+    return kInternalError;
+}
+Controller::RestoredSettings::RestoredSettings(const HostStateHeader& state)
+    : settings(state.settings.value_or(HostSettings{})), bypass(state.bypass),
+      slot(state.bank ? state.bank->playing : 0) {}
 tresult PLUGIN_API Controller::setComponentState(IBStream* stream) try {
     if (!on_ui_thread()) {
         // VST3-29: the controller's state changes only on the UI thread. A
@@ -768,8 +845,7 @@ tresult PLUGIN_API Controller::setComponentState(IBStream* stream) try {
             return paired ? kResultOk : kResultFalse;
         }
         std::lock_guard lock(status_lock_);
-        restored_elsewhere_ =
-            RestoredSettings{state.settings.value_or(HostSettings{}), state.bypass};
+        restored_elsewhere_.emplace(state);
         return kResultOk;
     }
     {
@@ -801,7 +877,7 @@ tresult PLUGIN_API Controller::setComponentState(IBStream* stream) try {
     } catch (...) {
         return kResultFalse;
     }
-    return adopt_restore({state.settings.value_or(HostSettings{}), state.bypass});
+    return adopt_restore(RestoredSettings(state));
 } catch (...) {
     return kInternalError;
 }
@@ -812,12 +888,13 @@ tresult Controller::adopt_restore(const RestoredSettings& restored) {
     // replace them unless it refused the restore.
     unsent_latency_.reset();
     unsent_gain_mode_.reset();
-    gain_edit_ = mix_edit_ = bypass_edit_ = {};
+    gain_edit_ = mix_edit_ = bypass_edit_ = slot_edit_ = {};
     const auto& saved = restored.settings;
     EditController::setParamNormalized(gain_id, normalized_gain(saved.gain_db));
     EditController::setParamNormalized(mix_id, std::clamp(saved.mix, 0.0, 1.0));
     EditController::setParamNormalized(gain_mode_id, normalized_gain_mode(saved.gain_mode));
     EditController::setParamNormalized(latency_id, normalized_latency(saved.latency));
+    EditController::setParamNormalized(slot_id, normalized_slot(restored.slot));
     return EditController::setParamNormalized(bypass_id, restored.bypass ? 1 : 0);
 }
 IPlugView* PLUGIN_API Controller::createView(FIDString name) try {
@@ -1051,6 +1128,8 @@ void Controller::accepted_file(const LoadAnswer& answer) {
         report_edit(mix_id, std::clamp(settings->mix, 0.0, 1.0));
         report_edit(latency_id, normalized_latency(settings->latency));
     }
+    // EDGE-4: what plays now may be in another slot than Filter Slot says.
+    report_edit(slot_id, normalized_slot(answer.slot));
     // The component state now holds the file's filter: the host saves it
     // only if it knows the project changed. Edits reported for a preset's
     // settings tell a host without setDirty already.

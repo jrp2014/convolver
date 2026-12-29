@@ -2,6 +2,7 @@
 // The Audio Unit's parameters and properties: Gain, Mix, Latency and Status, property
 // dispatch, the window's report and diagnostics, status notifications and
 // the Convolver log (see effect.cpp).
+#include "comparison_edit.hpp"
 #include "convolver/io.hpp"
 #include "core_foundation.hpp"
 #include "effect.hpp"
@@ -26,6 +27,16 @@ std::size_t latency_index(AudioUnitParameterValue value) noexcept {
         return static_cast<std::size_t>(default_latency_index);
     const auto last = static_cast<AudioUnitParameterValue>(host_latencies.size() - 1);
     return static_cast<std::size_t>(
+        std::clamp<AudioUnitParameterValue>(std::round(value), 0, last));
+}
+
+// EDGE-4: a Filter Slot value as a slot: rounded and within range; none if it
+// is not a number.
+std::optional<std::uint32_t> slot_at(AudioUnitParameterValue value) noexcept {
+    if (std::isnan(value))
+        return std::nullopt;
+    constexpr auto last = static_cast<AudioUnitParameterValue>(max_bank_slots - 1);
+    return static_cast<std::uint32_t>(
         std::clamp<AudioUnitParameterValue>(std::round(value), 0, last));
 }
 
@@ -341,11 +352,7 @@ void Effect::notify_status(bool wait) noexcept {
                 update_status();
         }
     }
-    AudioUnitEvent event{};
-    event.mEventType = kAudioUnitEvent_ParameterValueChange;
-    event.mArgument.mParameter = {GetComponentInstance(), status_parameter, kAudioUnitScope_Global,
-                                  0};
-    AUEventListenerNotify(nullptr, nullptr, &event);
+    tell_parameter(status_parameter);
     // AU-6: Convolver's window rereads the report. On the main thread (AU-17).
     tell_listeners(notice_report);
 }
@@ -426,8 +433,10 @@ bool Effect::reset_meters() {
 
 bool Effect::edit_outputs(const OutputEdit& edit) {
     OutputEdited done;
+    std::uint32_t slot = 0;
     {
         const Locked lock(*this);
+        slot = shown_slot();
         done = core_.edit_outputs(edit);
         update_status(); // The report's snapshot, and a Bypass that is silent now.
     }
@@ -435,16 +444,20 @@ bool Effect::edit_outputs(const OutputEdit& edit) {
     notify_status();
     // As load_file() tells the host; GarageBand heeds only the present preset,
     // which stays the one it is.
-    if (done.project)
+    if (done.project) {
+        slots_changed(slot);
         tell_listeners(notice_class_info | notice_present_preset);
+    }
     return done.refused.empty();
 }
 
 bool Effect::edit_comparison(const ComparisonEdit& edit) {
     HostInstance::Compared done;
     bool latency = false;
+    std::uint32_t slot = 0;
     {
         const Locked lock(*this);
+        slot = shown_slot();
         observe_faults(); // As install().
         done = core_.edit_comparison(edit, settings(), bypass_.load(), layout_);
         if (done.installed)
@@ -461,6 +474,7 @@ bool Effect::edit_comparison(const ComparisonEdit& edit) {
     if (done.installed) {
         if (done.installed->change.settings)
             settings_changed();
+        slots_changed(slot);
         tell_listeners(notice_class_info | notice_present_preset); // As edit_outputs().
     }
     return done.refused.empty();
@@ -538,6 +552,15 @@ OSStatus Effect::GetParameterInfo(AudioUnitScope scope, AudioUnitParameterID id,
         info.flags = settable | kAudioUnitParameterFlag_ValuesHaveStrings |
                      kAudioUnitParameterFlag_NonRealTime;
         return noErr;
+    case filter_slot_parameter:
+        // Automated: a switch takes effect from the next render, crossfaded.
+        FillInParameterName(info, CFSTR("Filter Slot"), false);
+        info.unit = kAudioUnitParameterUnit_Indexed;
+        info.minValue = 0;
+        info.maxValue = static_cast<AudioUnitParameterValue>(max_bank_slots - 1);
+        info.defaultValue = 0;
+        info.flags = settable | kAudioUnitParameterFlag_ValuesHaveStrings;
+        return noErr;
     default:
         return kAudioUnitErr_InvalidParameter;
     }
@@ -546,7 +569,8 @@ OSStatus Effect::GetParameterInfo(AudioUnitScope scope, AudioUnitParameterID id,
 OSStatus Effect::GetParameterValueStrings(AudioUnitScope scope, AudioUnitParameterID id,
                                           CFArrayRef* out) {
     if (scope != kAudioUnitScope_Global ||
-        (id != status_parameter && id != latency_parameter && id != gain_mode_parameter))
+        (id != status_parameter && id != latency_parameter && id != gain_mode_parameter &&
+         id != filter_slot_parameter))
         return kAudioUnitErr_InvalidProperty;
     if (!out) // Asked whether the strings exist.
         return noErr;
@@ -559,6 +583,9 @@ OSStatus Effect::GetParameterValueStrings(AudioUnitScope scope, AudioUnitParamet
         else if (id == gain_mode_parameter)
             for (std::size_t i = 0; i < gain_mode_count; ++i)
                 names.push_back(cf_string(gain_mode_label(static_cast<GainMode>(i))));
+        else if (id == filter_slot_parameter)
+            for (std::uint32_t slot = 0; slot < max_bank_slots; ++slot)
+                names.push_back(cf_string(slot_label(diagnostics()->filter, slot)));
         else
             for (const auto frames : host_latencies)
                 names.push_back(cf_string(latency_value_text(frames, 0)));
@@ -575,9 +602,31 @@ OSStatus Effect::GetParameterValueStrings(AudioUnitScope scope, AudioUnitParamet
     return *out ? noErr : OSStatus{kAudioUnitErr_InvalidProperty};
 }
 
+void Effect::tell_parameter(AudioUnitParameterID id) noexcept {
+    AudioUnitEvent event{};
+    event.mEventType = kAudioUnitEvent_ParameterValueChange;
+    event.mArgument.mParameter = {GetComponentInstance(), id, kAudioUnitScope_Global, 0};
+    AUEventListenerNotify(nullptr, nullptr, &event);
+}
+
+void Effect::slots_changed(std::uint32_t before) noexcept {
+    if (shown_slot() != before)
+        tell_parameter(filter_slot_parameter);
+    tell_listeners(notice_slot_names);
+}
+
 // As AUBase::SetParameter, nonblocking but not noexcept: the SDK's loose
 // real-time contract lets AUBase throw, and its dispatcher catches.
 AUSDK_BEGIN_NO_RT_NOEXCEPT_WARNINGS
+OSStatus Effect::GetParameter(AudioUnitParameterID id, AudioUnitScope scope,
+                              AudioUnitElement element,
+                              AudioUnitParameterValue& value) AUSDK_RTSAFE {
+    if (id != filter_slot_parameter || scope != kAudioUnitScope_Global || element != 0)
+        return AUBase::GetParameter(id, scope, element, value);
+    value = static_cast<AudioUnitParameterValue>(shown_slot());
+    return noErr;
+}
+
 OSStatus Effect::SetParameter(AudioUnitParameterID id, AudioUnitScope scope,
                               AudioUnitElement element, AudioUnitParameterValue value,
                               UInt32 /*offset*/) AUSDK_RTSAFE {
@@ -588,6 +637,15 @@ OSStatus Effect::SetParameter(AudioUnitParameterID id, AudioUnitScope scope,
         return kAudioUnitErr_InvalidParameter;
     if (id == status_parameter)
         return noErr;
+    if (id == filter_slot_parameter) {
+        AUSDK_RT_UNSAFE_BEGIN("An atomic store, and the Latency queue's wake-up")
+        if (const auto slot = slot_at(value); slot && slot != core_.shown_slot()) {
+            core_.ask_slot(*slot);
+            request_slot();
+        }
+        AUSDK_RT_UNSAFE_END
+        return noErr;
+    }
     if (id != gain_parameter && id != mix_parameter && id != latency_parameter &&
         id != gain_mode_parameter)
         return kAudioUnitErr_InvalidParameter;
@@ -795,6 +853,16 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
                 request->inValue ? *request->inValue : Globals()->GetParameter(gain_mode_parameter);
             try {
                 request->outString = cf_string(gain_mode_label(gain_mode_at(value))).release();
+            } catch (...) {
+                return kAudioUnitErr_InvalidPropertyValue;
+            }
+            return request->outString ? noErr : OSStatus{kAudioUnitErr_InvalidPropertyValue};
+        }
+        if (request->inParamID == filter_slot_parameter) { // EDGE-4
+            const auto slot = request->inValue ? slot_at(*request->inValue) : shown_slot();
+            try {
+                request->outString =
+                    slot ? cf_string(slot_label(diagnostics()->filter, *slot)).release() : nullptr;
             } catch (...) {
                 return kAudioUnitErr_InvalidPropertyValue;
             }

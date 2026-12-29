@@ -27,11 +27,15 @@ KernelSums kernel_sums(const Configuration&);
 // crossover's matrix, or gains that almost cancel, are not a feed: counting
 // them would let bypass send the tweeter full-range sound.
 inline constexpr double own_input_share = 1e-4;
-// PERF-61: configuration_tail_frames(c), validating `c` as it does, without
+// PERF-61: configuration_tail_frames(c), and what the filter takes prepared at
+// no Latency (ConfigurationAnalysis), validating `c` as the first does, without
 // another pass over its taps: `nonfinite_path` is the first path holding a
 // nonfinite sample, or c.paths.size() for none, as filter_key() found while
 // it hashed them.
-std::size_t configuration_tail_frames(const Configuration& c, std::size_t nonfinite_path);
+struct ConfigurationSize {
+    std::size_t tail_frames = 0, bytes = 0;
+};
+ConfigurationSize configuration_size(const Configuration& c, std::size_t nonfinite_path);
 // ROBUST-11: whether every tap of every path is zero or below the smallest
 // normal float, which processing flushes to zero (PERF-15), so the filter
 // plays silence whatever its routes. One pass over the taps, cheap beside

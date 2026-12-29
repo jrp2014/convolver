@@ -286,11 +286,12 @@ ConfigurationAnalysis analyze_configuration(const Configuration& c, std::size_t 
 std::size_t configuration_tail_frames(const Configuration& c, std::size_t latency) {
     return fit(c, latency).resources.tail_frames;
 }
-std::size_t detail::configuration_tail_frames(const Configuration& c, std::size_t nonfinite_path) {
+detail::ConfigurationSize detail::configuration_size(const Configuration& c,
+                                                     std::size_t nonfinite_path) {
     // A path number beyond the filter's could only be a mistake: read the
     // taps then, so it costs a pass rather than the check.
-    return fit(c, 0, nonfinite_path <= c.paths.size() ? nonfinite_path : read_taps)
-        .resources.tail_frames;
+    const auto found = fit(c, 0, nonfinite_path <= c.paths.size() ? nonfinite_path : read_taps);
+    return {found.resources.tail_frames, found.resources.accounted_buffer_bytes};
 }
 void validate_configuration(const Configuration& c, std::size_t latency) {
     (void)fit(c, latency);

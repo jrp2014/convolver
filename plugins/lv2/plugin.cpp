@@ -220,6 +220,7 @@ struct Instance {
     const float* gain_mode_in = nullptr; // PLUG-10: a GainMode.
     float* output_peak = nullptr;        // PLUG-10: the meters.
     float* overs = nullptr;
+    const float* slot_in = nullptr; // EDGE-4: 0, or a slot from 1.
     std::array<const float*, max_channels> in{};
     std::array<float*, max_channels> out{};
     const LV2_Atom_Sequence* control_in = nullptr;
@@ -252,6 +253,8 @@ struct Instance {
     // PLUG-10: the Gain mode, which run() plays as it is wanted; the settled
     // value is the mode the control side last applied (and logged).
     WorkerSetting<GainMode> gain_mode_setting{GainMode::set};
+    // EDGE-4: the slot the filter_slot port names, or max_bank_slots for none.
+    std::atomic<std::uint32_t> asked_slot{max_bank_slots};
     // work() calls in progress, which cleanup() waits for before the
     // instance goes (LV2-9): file requests, unlike the requests above, can
     // queue several at a time, so no flag says when they are done.
@@ -327,9 +330,17 @@ struct Instance {
     HostProcessor* host() const noexcept {
         return processors.newest();
     }
-    // Control side: frees the processors run() no longer holds.
+    // Control side, first in every call: frees the processors run() no longer
+    // holds, and takes over the filter the filter_slot port chose
+    // (HostFilter::follow()), which the log then says, or why it could not.
     void retire() noexcept {
         processors.reclaim();
+        const auto slot = asked_slot.load(std::memory_order_acquire); // Before slots().
+        const auto refused = filter.refused_slot();
+        const bool moved = filter.follow(
+            host(), layout, slot < max_bank_slots ? std::optional(slot) : std::nullopt);
+        if (moved || (filter.refused_slot() && filter.refused_slot() != refused))
+            log_note([&] { return slot_line(filter); });
     }
     // Control side: makes `next` the newest processor, which run() adopts
     // at its next call.
@@ -624,6 +635,8 @@ void connect_port(LV2_Handle handle, std::uint32_t port, void* data) {
         p.output_peak = static_cast<float*>(data);
     else if (port == overs_port(ni, no))
         p.overs = static_cast<float*>(data);
+    else if (port == filter_slot_port(ni, no))
+        p.slot_in = static_cast<const float*>(data);
 }
 
 // LV2-7: the settings ports' values, kept for the next processor. Called by
@@ -682,6 +695,7 @@ void apply_gain_mode(Instance& p) noexcept {
 }
 
 void activate_locked(Instance& p) {
+    p.retire();
     p.record_dropped();
     p.log_skipped(true); // ROBUST-17: all of them, at each start and stop.
     p.log_faults();      // Before the processor that counted them goes.
@@ -835,7 +849,7 @@ void load_request(Instance& p, const Request& r, const std::string& path, bool d
                 // and its history, as in VST3 and the Audio Unit; HostFilter
                 // compared the decoded filter in full, never the name.
                 std::optional<HostProcessor::Replacement> prepared;
-                if (!c.playing && !c.compared)
+                if (!c.held)
                     prepared.emplace(prepare());
                 pause_at(p, WorkerPoint::prepared);
                 // 2. The last check, after preparation.
@@ -1239,6 +1253,17 @@ template <class T> void request_setting(Instance& p, WorkerSetting<T>& setting, 
         setting.queued.store(false, std::memory_order_relaxed);
 }
 
+// EDGE-4: the slot the filter_slot port names, played from this call where the
+// host may choose it.
+void read_slot(Instance& p, HostProcessor& host) noexcept {
+    constexpr auto last = static_cast<float>(max_bank_slots);
+    const auto value = p.slot_in && *p.slot_in > 0 ? std::lround(std::min(*p.slot_in, last)) : 0L;
+    const auto slot = static_cast<std::uint32_t>(value ? value - 1 : long{max_bank_slots});
+    if (value && slot != host.chosen_slot())
+        host.host_select(slot);
+    p.asked_slot.store(slot, std::memory_order_release); // After it: see retire().
+}
+
 void run(LV2_Handle handle, std::uint32_t frames) {
     auto& p = *static_cast<Instance*>(handle);
     const auto ni = p.layout.inputs, no = p.layout.outputs;
@@ -1283,6 +1308,7 @@ void run(LV2_Handle handle, std::uint32_t frames) {
             if (p.out[c])
                 std::fill_n(p.out[c], frames, 0.f);
     } else {
+        read_slot(p, *host);
         host->set_bypass(bypass);
         host->set_gain_db(p.gain_db.load(std::memory_order_relaxed));
         host->set_gain_mode(p.gain_mode_setting.wanted.load(std::memory_order_relaxed));
@@ -1327,6 +1353,10 @@ void deactivate(LV2_Handle handle) {
             pause_at(p, WorkerPoint::deactivate_waits); // The tests' signal.
             lock.lock();
         }
+        p.retire();
+        // The port says what it asks for at the next run(). What is restored
+        // before that is not to be switched by what it said here.
+        p.asked_slot.store(max_bank_slots, std::memory_order_relaxed);
         p.record_dropped();
         p.log_skipped(true); // ROBUST-17: all of them, at each start and stop.
         p.log_faults();

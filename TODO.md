@@ -131,6 +131,7 @@ Cosmetic deduplication stays frozen (jrp, 26 December 2026).
 | Item | What remains | Waits for |
 | --- | --- | --- |
 | **HOST-2** | CLAP adapter (#766) | EDGE-4 to settle the window and shared model |
+| **PERF-87** | What a dense 8 × 8 matrix costs a callback while it catches up | The feature release with the filter banks |
 | **TEST-7**, **TEST-9**, **TEST-13**, **TEST-28**, **TEST-31**, **TEST-33** | Nothing to do unless one comes back: a 32-bit Windows window test's exit, 32-bit VSTHost's silent time limit, Ardour 9.11's startup crashes, Linux `vst3.editor` stopped at its time limit, a slow call in macOS `vst3.load_timing`, an Audio Unit window test with no result | Close at the end of March 2027 if none recurs with its new diagnostics |
 
 ### Parked
@@ -312,6 +313,17 @@ and in [load timing](docs/develop/load-timing.md).
 - [ ] **HOST-2 — CLAP plug-in adapter.** Held in draft (#766) until EDGE-4
   lands, then carried through windows, packages and REAPER checks
   ([CLAP plan](docs/project/plans/2026-12-21-clap-adapter.md)).
+
+- [ ] **PERF-87 — A cheaper catch-up for dense matrices.** After a switch by
+  the host, an 8 × 8 matrix of 64 paths catches up at two frames for each it
+  plays, the slowest pace, and one callback of 64 frames in a hundred still
+  took 1.28 ms of the 1.33 ms available on the slower Linux machine (at rest
+  0.98 ms, [measurements](docs/archive/reviews/2026-12-28-banks-of-filters.md#switching)).
+  Neither a limit on length nor a smaller memory budget solves it (jrp,
+  28 December 2026). **Done when** profiles say where the time goes, at rest
+  and catching up, and either a change with a measured gain and the same
+  output leaves clear room at 32 and 64 frames, or the reason nothing helps
+  is recorded with the measurements.
 
 ## Engineering hygiene and CI watches
 

@@ -7,8 +7,10 @@
 #include "output_settings.hpp"
 #include "playing_processor.hpp"
 #include "response_worker.hpp"
+#include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -113,11 +115,13 @@ class HostInstance {
     HostInstance& operator=(const HostInstance&) = delete;
 
     // The control lock, which also frees processors no reader holds any more
-    // (PlayingProcessor::reclaim()).
+    // (PlayingProcessor::reclaim()) and takes over the filter the host's own
+    // control chose (EDGE-4, HostFilter::follow()).
     class Locked {
       public:
         explicit Locked(HostInstance& i) : lock_(i.control_) {
             i.playing.reclaim();
+            i.follow_host();
         }
 
       private:
@@ -130,8 +134,10 @@ class HostInstance {
     class TryLocked {
       public:
         explicit TryLocked(HostInstance& i) : lock_(i.control_, std::try_to_lock) {
-            if (lock_.owns_lock())
+            if (lock_.owns_lock()) {
                 i.playing.reclaim();
+                i.follow_host();
+            }
         }
         bool owns() const noexcept {
             return lock_.owns_lock();
@@ -150,6 +156,50 @@ class HostInstance {
 
     HostProcessor* host() const noexcept {
         return playing.newest();
+    }
+
+    // EDGE-4, audio thread, before it plays: the host's Filter Slot is at `slot`
+    // now, from 0. `p` plays it if the host may choose it; otherwise what plays
+    // goes on, and the control side says why.
+    void host_slot(HostProcessor& p, std::uint32_t slot) noexcept {
+        ask_slot(slot); // First: see ask_for_what_plays().
+        take_slot(p);
+    }
+    // Audio thread, first in each call of a format whose host says only when
+    // Filter Slot changes: plays the slot asked for if it was asked for since
+    // the last call, or the processor is new to it. Whether it asked `p` for
+    // another slot, so that the control side has something to follow.
+    bool take_slot(HostProcessor& p) noexcept {
+        const bool fresh = std::exchange(served_, p.serial()) != p.serial();
+        const auto asked = asked_.load(std::memory_order_acquire);
+        const auto slot = slot_of(asked);
+        if ((std::exchange(served_request_, asked) == asked && !fresh) || slot >= max_bank_slots ||
+            slot == p.chosen_slot())
+            return false;
+        p.host_select(slot);
+        return true;
+    }
+    // Any thread: the slot Filter Slot is at. A load that is accepted, or a
+    // switch in the window, moves it to what plays then, and the adapter tells
+    // the host. None before the host has said, for a format that must hear it.
+    std::optional<std::uint32_t> asked_slot() const noexcept {
+        return held_slot(slot_of(asked_.load(std::memory_order_acquire)));
+    }
+    // The same as the host is to show it: of two versions of a file that Auto-Reload
+    // keeps, one slot stands for both.
+    std::optional<std::uint32_t> shown_slot() const noexcept {
+        return held_slot(shown_of(asked_.load(std::memory_order_acquire)));
+    }
+    // Any thread, for a slot the host chose outside its audio calls:
+    // take_slot() plays it, or the next control call takes it while nothing does.
+    void ask_slot(std::uint32_t slot) noexcept {
+        auto last = asked_.load(std::memory_order_relaxed);
+        // The host repeating what it shows chooses no version over the other.
+        if (shown_of(last) == slot && slot_of(last) != slot)
+            return;
+        while (!asked_.compare_exchange_weak(last, next_request(last, slot, slot),
+                                             std::memory_order_acq_rel, std::memory_order_relaxed))
+            ;
     }
     const std::string& tag() const noexcept {
         return tag_;
@@ -364,6 +414,37 @@ class HostInstance {
                       const Restart* restart, std::unique_ptr<HostProcessor>* built,
                       const LoudFile* loud);
 
+    // Under the control lock: HostFilter::follow(), and its line for the log.
+    void follow_host() noexcept {
+        follow_host(host());
+    }
+    void follow_host(const HostProcessor* processor) noexcept;
+    // After an accepted load, which `processor` plays, if any: the slot asked for
+    // is the one the load plays. One the host asked for since follow_host(), to
+    // the filters before it, stands and is asked for again.
+    void ask_for_what_plays(const HostProcessor* processor) noexcept;
+
+    static std::optional<std::uint32_t> held_slot(std::uint32_t slot) noexcept {
+        return slot < max_bank_slots ? std::optional(slot) : std::nullopt;
+    }
+    // The slot asked for and the one to show, max_bank_slots for none, below a
+    // count of the requests, so that one for the same slot as before a load is
+    // another.
+    static constexpr std::uint64_t no_request = max_bank_slots << 4 | max_bank_slots;
+    std::atomic<std::uint64_t> asked_{no_request};
+    static std::uint32_t slot_of(std::uint64_t request) noexcept {
+        return static_cast<std::uint32_t>(request & 15);
+    }
+    static std::uint32_t shown_of(std::uint64_t request) noexcept {
+        return static_cast<std::uint32_t>(request >> 4 & 15);
+    }
+    static std::uint64_t next_request(std::uint64_t last, std::uint32_t slot,
+                                      std::uint32_t shown) noexcept {
+        return ((last >> 8) + 1) << 8 | shown << 4 | slot;
+    }
+    std::uint64_t followed_ = no_request; // Under control_: at follow_host().
+    // Audio thread: HostProcessor::serial() and the request at its last call.
+    std::uint64_t served_ = 0, served_request_ = no_request;
     const std::string tag_;
     std::chrono::steady_clock::time_point faults_at_{}; // Under control_.
     std::optional<double> turned_down_db_;              // Under control_.
