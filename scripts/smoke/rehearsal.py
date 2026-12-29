@@ -68,7 +68,7 @@ exit 0
 # Checks that a runner cannot pass, as (pattern of the key, result, when, reason).
 # `when` names the condition under which the allowance holds: "unsigned" for
 # candidates without a Developer ID signature, "no-reaper" for a runner
-# without REAPER, "always" for any runner.
+# without REAPER.
 ALLOWED = (
     (r'A\.gatekeeper\..+', 'fail', 'unsigned', 'Gatekeeper accepts only a signed and notarized package'),
     (r'D\.render\d+', 'skip', 'no-reaper', 'REAPER is not installed'),
@@ -128,7 +128,7 @@ def prepare(candidates, folder):
 def allowed(key, result, conditions):
     """Why a runner may fail or skip this check, or None."""
     for pattern, allowed_result, when, reason in ALLOWED:
-        if result == allowed_result and (when == 'always' or when in conditions) and re.fullmatch(pattern, key):
+        if result == allowed_result and when in conditions and re.fullmatch(pattern, key):
             return reason
     return None
 
@@ -220,9 +220,10 @@ def main(argv=None):
     # past the refusal above: on a runner no other REAPER can be running.
     subprocess.run(['pkill', '-x', 'REAPER'], check=False)
     results = folder / 'smoke-results.tsv'
-    problems, notes = judge(
-        results.read_text(encoding='utf-8') if results.is_file() else '', unsigned=unsigned, reaper=reaper
-    )
+    if results.is_file():
+        problems, notes = judge(results.read_text(encoding='utf-8'), unsigned=unsigned, reaper=reaper)
+    else:
+        problems, notes = ['the smoke test wrote no smoke-results.tsv'], []
     if status is None:
         problems.insert(0, f'the smoke test was stopped after {TIME_LIMIT // 60} minutes')
     for note in notes:

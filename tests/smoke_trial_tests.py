@@ -2579,6 +2579,7 @@ AXWindow label="Convolver trial host"
 FAKE_SMOKE = r"""#!/bin/bash
 DIR=$1
 [ -z "$2" ] || { echo "a run ID was given: $2"; exit 2; }
+[ "${FAKE_SMOKE:-}" != silent ] || exit 5
 receipt="$DIR/macos-arm64/macos-arm64-candidate.json"
 read_receipt() { /usr/bin/env python3 -c "import json, sys; r = json.load(open(sys.argv[1])); print($1)" "$receipt"; }
 version=$(read_receipt 'r["version"]') || exit 3
@@ -2821,6 +2822,11 @@ class Rehearsal(unittest.TestCase):
         self.assertEqual(done.returncode, 1)
         self.assertIn('::error::Smoke rehearsal: the smoke test did not reach its end', done.stdout)
         self.assertIn('the smoke test ended with status 1', done.stdout)
+        shutil.rmtree(self.folder)
+        done = self.rehearse(FAKE_SMOKE='silent')
+        self.assertEqual(done.returncode, 1)
+        self.assertIn('::error::Smoke rehearsal: the smoke test wrote no smoke-results.tsv', done.stdout)
+        self.assertIn('the smoke test ended with status 5', done.stdout)
 
     def test_a_rehearsal_refuses_a_persons_mac_and_a_folder_in_use(self):
         self.candidate('macos-arm64')
