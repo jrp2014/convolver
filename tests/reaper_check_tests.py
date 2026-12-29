@@ -181,9 +181,8 @@ class Standalone(unittest.TestCase):
         # scripts/helpers.py, and needs no file it does not fetch (CI-93).
         smoke = (ROOT / 'scripts' / 'mac_smoke.sh').read_text(encoding='utf-8')
         fetched = re.search(r'^for name in (reaper_check\.py .+); do$', smoke, re.MULTILINE).group(1).split()
-        # All but serve.lua, which smoke_trial.sh fetches for its own run (HOST-31).
         self.assertEqual(
-            sorted([*(name for name in fetched if name.startswith('reaper/')), 'reaper/serve.lua']),
+            sorted(name for name in fetched if name.startswith('reaper/')),
             sorted(f'reaper/{path.name}' for path in (ROOT / 'scripts' / 'reaper').glob('*.lua')),
         )
         with tempfile.TemporaryDirectory() as folder:
@@ -196,6 +195,14 @@ class Standalone(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('usage:', result.stdout)
+            # The script that answers the smoke test's questions in REAPER (HOST-31) and
+            # what it takes from the trial come the same way.
+            part = pathlib.Path(folder) / 'smoke' / 'reaper_part.py'
+            result = subprocess.run(
+                [sys.executable, '-I', str(part), '--help'], cwd=folder, capture_output=True, text=True, check=False
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('previous,upgrade,intel', result.stdout)
             build = (
                 'import importlib.util, sys\n'
                 'spec = importlib.util.spec_from_file_location("copy", sys.argv[1])\n'

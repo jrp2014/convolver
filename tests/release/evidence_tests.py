@@ -422,6 +422,46 @@ class EvidenceTests(Fixture):
             self.assertIn('- GarageBand Escape: **fail**', summary)
             self.assertFalse(any('GarageBand Undo' in line or 'GarageBand second' in line for line in summary))
 
+    def test_an_answer_the_smoke_tests_script_gave_stands_for_the_persons(self):
+        # HOST-31: mac_smoke.sh records what its script found in REAPER as a
+        # check under the question's key, and does not ask a question that passed.
+        for key in ('E1.version', 'E1', 'H2'):
+            del self.session['answers'][key]
+            self.session['automatic'][key] = {
+                'label': f'REAPER by script: {key}',
+                'result': 'pass',
+                'note': f'what the script found for {key}',
+            }
+        found, notes = self.draft()
+        self.assertEqual(len([e for e in found['evidence'] if e['kind'] == 'host']), 4)
+        self.assertEqual(notes['missing'], [])
+        smoke = evidence.smoke_facts(self.smoke_log)
+        text = evidence.report(
+            self.candidate,
+            notes,
+            run=self.run,
+            tag='v' + self.version,
+            tag_runs=self.tag_runs,
+            smoke=smoke,
+            responsiveness=[],
+            today=dt.date(2026, 12, 29),
+        )
+        self.assertIn('Answered by the script in REAPER, and not asked of the person:', text)
+        self.assertIn('- E1.version: what the script found for E1.version', text)
+        self.assertNotIn('- F1: ', text)
+        # One that failed or was skipped is no answer, and a person's answer comes first.
+        for result in ('fail', 'skip'):
+            self.session['automatic']['H2']['result'] = result
+            _, notes = self.draft()
+            self.assertTrue([line for line in notes['missing'] if f'H2 was not confirmed ({result})' in line], result)
+        self.session['answers']['H2'] = {'label': 'H2', 'result': 'ok', 'note': ''}
+        smoke = evidence.smoke_facts(self.smoke_log)
+        self.assertTrue(evidence.confirmed(smoke, 'H2'))
+        self.assertFalse(evidence.scripted(smoke, 'H2'))
+        self.session['answers']['H2']['result'] = 'fail'
+        self.session['automatic']['H2']['result'] = 'pass'
+        self.assertFalse(evidence.confirmed(evidence.smoke_facts(self.smoke_log), 'H2'))
+
     def test_report_lists_what_a_person_writes(self):
         self.session['automatic']['H.restore'] = {'label': 'Restore', 'result': 'skip', 'note': 'No Rosetta'}
         self.session['automatic']['H.extra'] = {'label': 'H2 REAPER under Rosetta', 'result': 'fail', 'note': ''}

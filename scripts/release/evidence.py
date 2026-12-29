@@ -16,7 +16,9 @@ the tag:
   packages over seeded older installations: upgrade on macOS.
 - The guided smoke test's results (scripts/mac_smoke.sh, `--smoke`): the host
   tests' system build, host versions and the installers' hashes. A host
-  test requires its own installed binary, version and playback observations.
+  test requires its own installed binary, version and playback observations:
+  the person's answers, or for a question the smoke test's script answered
+  in REAPER (scripts/smoke/reaper_part.py, HOST-31) that check, passed.
   Every failed automatic check is listed as missing evidence.
 
 A check that did not run, or did not pass, is left out and listed in the
@@ -211,8 +213,20 @@ def smoke_facts(text):
     return facts
 
 
+def scripted(smoke, key):
+    """Whether the smoke test's script answered this question, and passed:
+    the person is then not asked it."""
+    return key not in smoke['answers'] and smoke.get('automatic', {}).get(key, {}).get('result') == 'pass'
+
+
 def confirmed(smoke, key):
-    return smoke['answers'].get(key, {}).get('result') == 'ok'
+    return smoke['answers'].get(key, {}).get('result') == 'ok' or scripted(smoke, key)
+
+
+def observed(smoke, key):
+    """How a question stands, for a message: the person's answer, else the script's."""
+    found = smoke['answers'].get(key) or smoke.get('automatic', {}).get(key)
+    return found['result'] if found else 'missing'
 
 
 def smoke_gap(smoke, test):
@@ -238,7 +252,7 @@ def smoke_gap(smoke, test):
             return f'{key} did not pass ({status})'
     for key in test['observations']:
         if not confirmed(smoke, key):
-            return f'{key} was not confirmed ({smoke["answers"].get(key, {}).get("result", "missing")})'
+            return f'{key} was not confirmed ({observed(smoke, key)})'
     return None
 
 
@@ -514,6 +528,18 @@ def report(candidate, notes, *, run, tag, tag_runs, smoke, responsiveness, today
         if skipped:
             lines += ['Skipped automatic checks:', '', *skipped, '']
         lines += gain_results(smoke)
+        by_script = [
+            f'- {key}: {smoke["automatic"][key]["note"]}'
+            for key in dict.fromkeys(k for t in SMOKE_TESTS for k in t['observations'])
+            if 'structured' in smoke and scripted(smoke, key)
+        ]
+        if by_script:
+            lines += [
+                'Answered by the script in REAPER, and not asked of the person:',
+                '',
+                *by_script,
+                '',
+            ]
         if smoke['answers']:
             lines += ['<details><summary>Guided answers</summary>', '']
             for key, answer in smoke['answers'].items():

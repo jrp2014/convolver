@@ -151,6 +151,19 @@ function commands.fx(text, ...)
   return {name, fx_type(track, added), tostring(reaper.TrackFX_GetNumParams(track, added))}
 end
 
+-- REAPER lists the Audio Units a Mac has when it first shows its own list
+-- of effects, and knows none by name before: shown here and closed again.
+-- Answers whether the list was open before.
+function commands.list_effects()
+  local browser = 40271 -- View: Show FX browser window
+  local open = reaper.GetToggleCommandState(browser) == 1
+  if not open then
+    reaper.Main_OnCommand(browser, 0)
+    reaper.Main_OnCommand(browser, 0)
+  end
+  return {tostring(open)}
+end
+
 function commands.preset(text, path)
   local track, fx = convolver_on(text)
   return {tostring(reaper.TrackFX_SetPreset(track, fx, path))}
