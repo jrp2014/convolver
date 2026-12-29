@@ -14,10 +14,16 @@ namespace {
 constexpr CGFloat side = 8;
 constexpr CGFloat above_row = 5;
 constexpr CGFloat under_title = 2;
-constexpr CGFloat level_bar = 110;
 constexpr CGFloat bar_high = 8;
 constexpr CGFloat words_in = 20; // Under the radio button's title.
 constexpr CGFloat name_wide = 130;
+constexpr CGFloat short_name = 90; // Beside Response (EDGE-2).
+
+// The level's bar, shorter in a column beside Response (EDGE-2), where the words
+// after it need the room.
+CGFloat level_bar(CGFloat row) {
+    return row < 490 ? 72 : 110;
+}
 
 // A sign the shared words give in its text form, not as a coloured picture.
 NSString* signed_words(const std::string& words) {
@@ -147,7 +153,7 @@ NSTextField* caption(const char* name) {
     _selectButton.frame = NSMakeRect(
         side, above_row, std::max<CGFloat>(NSMinX(_muteButton.frame) - 12 - side, 0), title);
     const CGFloat left = side + words_in, y = above_row + title + under_title;
-    const CGFloat level = left + level_bar + 6;
+    const CGFloat level = left + level_bar(NSWidth(self.bounds)) + 6;
     _levelField.frame = NSMakeRect(level, y, std::max<CGFloat>(right - level, 0), words);
     _detailsField.frame =
         NSMakeRect(left - 2, y + words, std::max<CGFloat>(right - left, 0), words);
@@ -205,22 +211,23 @@ NSTextField* caption(const char* name) {
     if (!shown_)
         return;
     // The level now as a filled bar, the peak as a mark on it.
+    const CGFloat across = level_bar(NSWidth(self.bounds));
     const NSRect bar =
         NSMakeRect(side + words_in,
                    NSMinY(_levelField.frame) + floor((NSHeight(_levelField.frame) - bar_high) / 2),
-                   level_bar, bar_high);
+                   across, bar_high);
     [with_alpha([NSColor labelColor], 0.12) setFill];
     NSRectFillUsingOperation(bar, NSCompositingOperationSourceOver);
     if (shown_->bar > 0) {
         NSRect part = bar;
-        part.size.width = std::max<CGFloat>(round(shown_->bar * level_bar), 1);
+        part.size.width = std::max<CGFloat>(round(shown_->bar * across), 1);
         [positive_colour() setFill];
         NSRectFill(part);
     }
     if (shown_->bar_peak > 0) {
         [[NSColor labelColor] setFill];
-        NSRectFill(NSMakeRect(NSMinX(bar) + round(shown_->bar_peak * (level_bar - 2)), NSMinY(bar),
-                              2, bar_high));
+        NSRectFill(NSMakeRect(NSMinX(bar) + round(shown_->bar_peak * (across - 2)), NSMinY(bar), 2,
+                              bar_high));
     }
     if (contrast) {
         [[NSColor labelColor] setFill];
@@ -258,6 +265,8 @@ NSTextField* caption(const char* name) {
     CONVOLVER_FLIPPED_VIEW* document_; // The rows, one under another.
     NSLayoutConstraint* listHeight_;
     NSLayoutConstraint* lineHeight_; // The line's slot, for its longest text.
+    NSGridView* grid_;               // The Adjust box's controls,
+    NSLayoutConstraint* nameWide_;   // with Name.
     convolver::HostWindowFacts facts_;
     std::optional<convolver::HostMeters> read_;
     std::size_t selected_; // Its row.
@@ -300,7 +309,20 @@ NSTextField* caption(const char* name) {
     stretches(_summaryField);
     _clearPeaksButton =
         small_button(words::clear_peaks, self, @selector(peaksCleared:), clear_peaks_help);
-    [self addRow:@[ _summaryField ] trailing:@[ _clearPeaksButton ] after:6];
+    [self addRow:@[ _summaryField ] trailing:@[ _clearPeaksButton ] after:2];
+    // Under it the input's peak, which a level coming in too high explains.
+    _inputField = label(small_font(), secondary_text());
+    _inputField.usesSingleLineMode = YES;
+    _inputField.selectable = NO;
+    _inputField.accessibilityLabel = @"Input";
+    stretches(_inputField);
+    widths_.view(_inputField, wide);
+    [stack_ addArrangedSubview:_inputField];
+    [stack_ setCustomSpacing:6 afterView:_inputField];
+    // Its line keeps its room with nothing to say.
+    [_inputField.heightAnchor constraintEqualToConstant:ceil([[[NSLayoutManager alloc] init]
+                                                            defaultLineHeightForFont:small_font()])]
+        .active = YES;
 
     // The box, then at the end what undoes: a button with nothing to undo is
     // greyed in its place, so nothing moves.
@@ -372,7 +394,8 @@ NSTextField* caption(const char* name) {
     box.cell.scrollable = YES; // One line, however long the name.
     box.delegate = self;
     box.toolTip = @(help);
-    fixed_width(box, wide);
+    if (wide > 0)
+        fixed_width(box, wide);
     return box;
 }
 
@@ -400,7 +423,9 @@ NSTextField* caption(const char* name) {
     [heading addView:_resetButton inGravity:NSStackViewGravityTrailing];
     widths_.view(heading, wide - 2 - 2 * inside);
 
-    _nameField = [self box:name_help wide:name_wide];
+    _nameField = [self box:name_help wide:0];
+    nameWide_ = [_nameField.widthAnchor constraintEqualToConstant:name_wide];
+    nameWide_.active = YES;
     _polarityMenu = [self menu:@[ @(words::normal), @(words::inverted) ]
                         action:@selector(polarityChosen:)
                           help:polarity_help];
@@ -437,6 +462,7 @@ NSTextField* caption(const char* name) {
     grid.rowSpacing = 6;
     grid.columnSpacing = 6;
     [grid columnAtIndex:1].width = name_wide;
+    grid_ = grid;
     [grid columnAtIndex:2].leadingPadding = 10;
     widths_.view(grid, wide - 2 - 2 * inside);
     [grid cellAtColumnIndex:3 rowIndex:1].xPlacement = NSGridCellPlacementFill;
@@ -479,6 +505,31 @@ NSTextField* caption(const char* name) {
     widths_.set(wide);
     [self measureLine];
     [self placeRows];
+}
+
+// From what makeAdjustBox: and the row of what can be undone hold.
+- (CGFloat)leastWidth {
+    const auto wide = [](NSView* view) { return ceil(view.fittingSize.width); };
+    const auto captions = [&](NSInteger column) {
+        return std::max(wide([grid_ cellAtColumnIndex:column rowIndex:0].contentView),
+                        wide([grid_ cellAtColumnIndex:column rowIndex:1].contentView));
+    };
+    const CGFloat undo =
+        wide(_neverButton) + 8 + wide(_clearSoloButton) + 8 + wide(_resetAllButton);
+    const CGFloat other =
+        ceil([@"99999 samples" sizeWithAttributes:@{NSFontAttributeName : level_font()}].width) + 4;
+    const CGFloat adjust = 2 + 2 * layout::padding + captions(0) + 6 + short_name + 6 + 10 +
+                           captions(2) + 6 + layout::value_box + 4 + wide(_delayUnitMenu) + 4 +
+                           other;
+    return std::max(undo, adjust);
+}
+
+- (void)setBeside:(BOOL)beside {
+    if (_beside == beside)
+        return;
+    _beside = beside;
+    nameWide_.constant = beside ? short_name : name_wide;
+    [grid_ columnAtIndex:1].width = nameWide_.constant;
 }
 
 - (CGFloat)naturalListHeight {
@@ -549,6 +600,9 @@ NSTextField* caption(const char* name) {
         set_text(_summaryField, signed_words((now.over ? "\u26a0 " : "") + now.summary));
         _summaryField.toolTip = ns(now.summary);
         _summaryField.textColor = now.over ? warning_colour() : [NSColor labelColor];
+        set_text(_inputField, signed_words((now.input_over ? "\u26a0 " : "") + now.input));
+        _inputField.toolTip = now.input.empty() ? nil : ns(now.input + "\n" + now.input_help);
+        _inputField.textColor = now.input_over ? warning_colour() : secondary_text();
         [self enable:_clearSoloButton if:now.soloed];
         [self enable:_resetAllButton if:now.adjusted];
     }

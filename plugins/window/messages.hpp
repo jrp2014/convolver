@@ -25,7 +25,7 @@
 #include <vector>
 
 namespace convolver::window {
-inline constexpr std::uint32_t protocol_version = 7;
+inline constexpr std::uint32_t protocol_version = 8;
 // The longest payload: well under what a socket's default buffer holds, so
 // a packet this long can always be queued for a peer that is reading.
 inline constexpr std::size_t most_payload = 112 * 1024;
@@ -226,6 +226,20 @@ struct FilterMenu {
     bool operator==(const FilterMenu&) const = default;
 };
 
+// How the status is drawn beside its word, in the window model's terms
+// (view::StatusSymbol and view::StatusTone, which say what each is for): the
+// program holds no Convolver code to share them with.
+enum class Mark : std::uint8_t {
+    none = 0,
+    active = 1,
+    failed = 2,
+    waiting = 3,
+    fault = 4,
+    bypassed = 5,
+    empty = 6,
+};
+enum class Tone : std::uint8_t { plain = 0, positive = 1, failure = 2, warning = 3 };
+
 struct Summary {
     // Changes on opening, hiding the editor, restoring the project or
     // handling a file choice. Each request carries the number it saw.
@@ -240,6 +254,8 @@ struct Summary {
     std::string description; // "2 in → 2 out · 48000 Hz · 1.37 s long"; empty without a filter.
     std::string status;      // The status word, "Active".
     std::string status_help; // Its tooltip: what it means and when it clears.
+    Mark mark = Mark::none;  // The symbol beside it, and the symbol's colour.
+    Tone tone = Tone::plain;
     // The problems area: "Problem: Could not load “a.wav”." (the kind as a
     // screen reader should hear it, then the headline), and under it what
     // still plays, the reason, the fix, the cause and a note. All empty
@@ -265,7 +281,7 @@ struct Summary {
     std::uint32_t refused = 0;
     bool operator==(const Summary&) const = default;
 };
-static_assert(3 * most_name + 8 * most_text + 11 * 4 + 9                  // The top line.
+static_assert(3 * most_name + 8 * most_text + 11 * 4 + 11                 // The top line.
                       + 2 * (6 * most_short + 4 * most_name + 10 * 4 + 5) // The sliders.
                       + 2 * ((1 + most_entries) * most_short + 3 * most_name +
                              (4 + most_entries) * 4 + 8)                        // The menus.
@@ -275,7 +291,7 @@ static_assert(3 * most_name + 8 * most_text + 11 * 4 + 9                  // The
                       + 2 * (3 + most_short + most_name + 2 * most_act + 4 * 4) // and boxes.
                       + most_items * (4 + 2 * most_name + most_act + 3 * 4) + 4 // The filter menu.
                       + 4 * most_short + 4 * most_name + 8 * 4                  //
-                      + most_name + 4 + 8                                       // What is said.
+                      + most_name + 4 + 16                                      // What is said.
                   <= most_payload,
               "a summary must fit one packet whatever its texts");
 // `text` if it is within `most` bytes, else its start, cut between

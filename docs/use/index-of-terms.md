@@ -20,8 +20,9 @@ of their own.
 | `all-configurations` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
 | Audio Unit | [Formats](plugins.md#formats), [install](install.md) |
 | `auto` gain | [Gain and attenuation](command-line.md#gain-and-attenuation) |
-| Blind test | [Choose without knowing which is which](compare-two-filters.md#3-choose-without-knowing-which-is-which) |
+| `bank`, `slot` | [Two filters in one preset](presets.md#two-filters-in-one-preset) |
 | Before and Now | [Compare a file before and after an edit](compare-two-filters.md#compare-a-file-before-and-after-an-edit) |
+| Blind test | [Choose without knowing which is which](compare-two-filters.md#3-choose-without-knowing-which-is-which) |
 | Block size, `block-size` | [File rendering](command-line.md#file-rendering), [latency and processor time](processing.md#latency-and-processor-time) |
 | Blocks (partitions) | [How a filter is split](processing.md#how-a-filter-is-split) |
 | Bypass | [Bypass](plugin-settings.md#bypass), [with a crossover](crossovers-and-bypass.md) |
@@ -61,6 +62,7 @@ of their own.
 | `help`, `version` | [Options](command-line.md#options) |
 | Header line | [File layout](configuration.md#file-layout) |
 | `input`, input files | [Input files](command-line.md#input-files) |
+| Input peak | [In the window](plugin-window.md#input-peak) |
 | `input-channels` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
 | `inspect` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
 | IR channel | [File layout](configuration.md#file-layout) |
@@ -79,7 +81,7 @@ of their own.
 | Mono IR file | [Mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files) |
 | Mono mix | [Mix stereo to mono](configuration-examples.md#mix-stereo-to-mono) |
 | Mute, for one speaker | [Keep a speaker silent](line-up-speakers.md#3-keep-a-speaker-silent) |
-| `name` | [PipeWire configuration](command-line.md#pipewire-configuration), [system-wide filtering](pipewire.md) |
+| `name` | [Make a preset](presets.md#make-a-preset), [PipeWire configuration](command-line.md#pipewire-configuration), [system-wide filtering](pipewire.md) |
 | Names for speakers | [Find each speaker](line-up-speakers.md#1-find-each-speaker) |
 | Never play unfiltered sound | [The tick box](crossovers-and-bypass.md#never-play-unfiltered-sound) |
 | No filter, comparing with | [Hear what a correction does](compare-two-filters.md#hear-what-a-correction-does) |
@@ -111,6 +113,7 @@ of their own.
 | Size of a saved project | [What one plug-in can handle](supported-workloads.md), [size limit](plugin-filters.md#when-a-filter-does-not-fit) |
 | Solo | [Find each speaker](line-up-speakers.md#1-find-each-speaker) |
 | Speaker mask, `speaker-map` | [Speaker labels](command-line-formats.md#speaker-labels) |
+| Speakers beside Response | [In the window](plugin-window.md#speakers-beside-response) |
 | Status | [The Status parameter](plugin-status.md#the-status-parameter) |
 | Subwoofer | [A subwoofer fed from both sides](configuration-examples.md#a-subwoofer-fed-from-both-sides-21) |
 | `syntax-only` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |

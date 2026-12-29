@@ -116,10 +116,7 @@ std::string_view format_name(Format format) {
 }
 
 std::optional<Format> format_for(const std::filesystem::path& path) {
-    auto extension = path.extension().u8string();
-    std::string lower;
-    for (auto c : extension)
-        lower.push_back(static_cast<char>(c >= u8'A' && c <= u8'Z' ? c - u8'A' + u8'a' : c));
+    const auto lower = detail::ascii_lower(detail::utf8_string(path.extension()));
     if (lower == ".vstpreset")
         return Format::vst3;
     if (lower == ".aupreset")
@@ -175,8 +172,11 @@ const Configuration* lv2_filter(const HostState& state) {
     const auto& slots = state.bank->slots;
     for (const auto& s : slots)
         if (s.filter && std::ranges::all_of(slots, [&](const HostSlot& other) {
-                return other.filter &&
-                       suits_host(*other.filter, {s.filter->sample_rate, s.filter->input_channels,
+                if (other.list)
+                    return false;
+                if (!other.filter)
+                    return true;
+                return suits_host(*other.filter, {s.filter->sample_rate, s.filter->input_channels,
                                                   s.filter->output_channels});
             }))
             return s.filter.get();
@@ -666,7 +666,10 @@ void check_writable(Format format, const HostState& state, std::string_view name
     if (auto why = host_state_size_error(state); !why.empty())
         throw detail::AdvisedError<std::invalid_argument>(why);
     const auto playing = held(state);
-    if (!playing.filter && !playing.list) {
+    const bool any_bank_filter =
+        state.bank && std::ranges::any_of(state.bank->slots,
+                                          [](const HostSlot& s) { return s.filter || s.list; });
+    if (!playing.filter && !playing.list && !any_bank_filter) {
         if (format == Format::lv2)
             throw detail::AdvisedError<std::invalid_argument>(
                 {.problem = "this preset holds no filter, so it cannot become an LV2 preset",

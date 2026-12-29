@@ -510,6 +510,115 @@ void frame_tests() {
     require(f.plot == least_difference_plot && f.content == 280,
             "EDGE-4: with the difference between two filters under it, the plot keeps more");
     n.plot_least = least_plot;
+    // PLUG-134, PLUG-136: a plot the workspace's edge would cut gives up more
+    // height to stand whole in it; with too little room it starts under the edge.
+    {
+        FrameNeeds h{.height = 400,
+                     .top_line = 40,
+                     .top = 60,
+                     .workspace = 300,
+                     .plot = 180,
+                     .above_plot = 40,
+                     .plot_whole = 70,
+                     .playback = 150}; // 150 between them.
+        const auto within = [&](double plot, double before, double shown) {
+            f = frame_layout(h);
+            require(f.plot == plot && f.before_plot == before && f.workspace == shown &&
+                        f.content == 120 + before + plot && !f.forced,
+                    std::to_string(h.height) + ": the plot " + std::to_string(f.plot) + " after " +
+                        std::to_string(f.before_plot) + " in " + std::to_string(f.workspace));
+        };
+        within(90, 0, 150); // Whole, clear of the cue at the edge.
+        h.height = 420;
+        within(110, 0, 170); // Just whole at its least.
+        h.height = 380;
+        within(70, 0, 130);
+        const FrameLayout whole = f;
+        h.height = 379;
+        within(89, 89, 129); // Whole between the cues once scrolled to.
+        const FrameLayout below = f;
+        h.height = 340;
+        within(70, 50, 90);
+        require(f.fade == 10, "lower cues, with the plot between them: " + std::to_string(f.fade));
+        h.height = 310;
+        within(70, 20, 60); // Too low for the plot whole.
+        require(f.fade == 1, "no more of the plot hidden: " + std::to_string(f.fade));
+        h.height = 379;
+        h.plot_least = 60; // No taller than it wants to be.
+        within(70, 89, 129);
+        h.plot_least = least_plot;
+        h.height = 640; // Nothing to cut.
+        within(270, 0, 390);
+        // Neither place moves while only the workspace's content changes.
+        for (const auto& [height, before] : {std::pair{380., whole}, std::pair{379., below}}) {
+            h.height = height;
+            h.workspace = 340;
+            h.held = &before;
+            const FrameLayout held = frame_layout(h);
+            require(held.plot == before.plot && held.before_plot == before.before_plot &&
+                        held.content == 160 + before.before_plot + before.plot,
+                    "held: the plot " + std::to_string(held.plot) + " after " +
+                        std::to_string(held.before_plot));
+        }
+        // PLUG-134: Show Difference with the layout held. Off where there is
+        // room, nothing moves; on, a plot too low for it takes the room again,
+        // here under the edge; and off again, it is back.
+        const auto toggled = [&](const FrameLayout& before, bool difference, double height) {
+            h.workspace = 300;
+            h.height = height;
+            h.held = &before;
+            h.plot_least = difference ? 160 : least_plot;
+            h.plot_whole = difference ? 135 : 70;
+        };
+        FrameLayout roomy;
+        roomy.plot = 160;
+        toggled(roomy, false, 510);
+        within(160, 0, 260);
+        roomy.plot = 140;
+        toggled(roomy, true, 510); // Raised to what it is given at least.
+        within(160, 0, 260);
+        toggled(roomy, true, 460);
+        within(150, 0, 210); // As far as the cue leaves.
+        toggled(whole, true, 380);
+        within(135, 90, 130);
+        const FrameLayout under = f;
+        toggled(under, false, 380);
+        within(70, 0, 130);
+        // Wherever the workspace is as high as the plot at its lowest, the
+        // whole of it can be scrolled to, clear of the cues at both edges.
+        h.held = nullptr;
+        int scrolled_to = 0;
+        for (const double after : {10., 80., 300.}) // Under the plot.
+            for (const double whole_at : {70., 91., 135.})
+                for (h.height = 300; h.height <= 640; ++h.height) {
+                    h.workspace = 40 + 180 + after;
+                    h.plot_least = std::max(least_plot, whole_at);
+                    h.plot_whole = whole_at;
+                    f = frame_layout(h);
+                    if (f.forced || f.workspace < whole_at + 2)
+                        continue;
+                    const double top = f.before_plot + 40, end = f.content - f.workspace;
+                    // At rest, or with its top at the upper cue's foot.
+                    const auto clear = [&](double at) {
+                        const double over = top - at, left = f.workspace - over - f.plot;
+                        return over >= (at > 0 ? f.fade : 0) && left >= (at < end ? f.fade : 0);
+                    };
+                    const double to = std::clamp(top - f.fade, 0., std::max(end, 0.));
+                    scrolled_to += !clear(0);
+                    require(clear(0) || clear(to),
+                            std::to_string(h.height) + ": the plot " + std::to_string(f.plot) +
+                                " cannot be seen whole in " + std::to_string(f.workspace) +
+                                ", cues " + std::to_string(f.fade));
+                }
+        require(scrolled_to > 100, "few plots to scroll to: " + std::to_string(scrolled_to));
+        h.workspace = 300;
+        h.plot_least = least_plot;
+        h.plot_whole = 70;
+        // Forced, the workspace is whole and the body scrolls: nothing cuts it.
+        h.height = 280;
+        f = frame_layout(h);
+        require(f.forced && f.plot == least_plot && f.before_plot == 0, "forced");
+    }
     // The least height leaves the workspace its least with a problem of a
     // two-line headline and three lines of explanation, and is never
     // forced: the top line 40, the bar 24, a box of 26 round headline
@@ -885,6 +994,47 @@ void watch_note_tests() {
                 watch_note("/irs/Hall", {"/irs/Hall/44k.wav", "/irs/Hall/48k.wav"}, true) ==
                     "Reloads when its files change.",
             "watch note of a file, a pair and a folder");
+
+    // PLUG-137: in a line too short for it only the name gives way, a letter
+    // here being a column.
+    const auto within = [](std::size_t columns) {
+        return [columns](const std::string& text) {
+            const auto letters = std::ranges::count_if(
+                text, [](char c) { return (static_cast<unsigned char>(c) & 0xC0U) != 0x80U; });
+            return static_cast<std::size_t>(letters) <= columns;
+        };
+    };
+    const auto fitted = [&](const StepNote& note, std::size_t columns, const std::string& wanted) {
+        const auto got = fitted_note(note, within(columns));
+        require(got == wanted, std::to_string(columns) + " columns: '" + got + "'");
+    };
+    const auto note = watched_note(long_file, {}, true);
+    const std::string whole =
+        "Reloads when very-long-room-correction-filter-name-48000.cfg changes.";
+    require(note.text == whole && note.help == whole, note.text);
+    fitted(note, whole.size(), whole);
+    fitted(note, 42, "Reloads when very-long-\u202648000.cfg changes.");
+    fitted(note, 41, "Reloads when very-long\u202648000.cfg changes.");
+    fitted(note, 31, "Reloads when very\u2026.cfg changes.");
+    fitted(note, 30, "Reloads when changed.");
+    fitted(watched_note("/filters/room.cfg", {}, true), 25, "Reloads when changed.");
+    // Between letters: a composed one, and one with its accent apart.
+    fitted(
+        watched_note("/\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9.cfg", {}, true),
+        31, "Reloads when \u00e9\u00e9\u00e9\u00e9\u2026.cfg changes.");
+    fitted(watched_note("/aaaaaaaae\u0301e\u0301e\u0301e\u0301", {}, true), 35,
+           "Reloads when aaaa\u2026e\u0301e\u0301e\u0301e\u0301 changes.");
+    fitted(watched_note("/aaaa\u304b\u3099\u304b\u3099\u304b\u3099\u304b\u3099.wav", {}, true), 31,
+           "Reloads when aaaa\u2026.wav changes.");
+    fitted(watched_note("/aaaaaa\u304b\u3099\u304b\u3099\u304b\u3099\u304b\u3099", {}, true), 35,
+           "Reloads when aaaa\u2026\u304b\u3099\u304b\u3099\u304b\u3099\u304b\u3099 changes.");
+    // One without a name to cut stays whole for the window to end.
+    fitted(watched_note("/irs/Hall", {"/irs/Hall/44k.wav"}, true), 5,
+           "Reloads when its files change.");
+    // Room for it: all, or up to half the line beside a long description.
+    require(note_width(500, 200, 150) == 150 && note_width(500, 300, 220) == 220 &&
+                note_width(500, 400, 300) == 250 && note_width(500, 200, 300) == 290,
+            "the note's width");
 }
 
 // PLUG-73: what both windows take from the model rather than writing
@@ -1501,6 +1651,20 @@ void meter_tests() {
     require(!reset.over && reset.summary == "No audio in 0.0 s; no samples over full scale" &&
                 reset.rows[1] == OutputMeterRow{"Out 2", "no audio yet", false},
             "after a reset: " + reset.summary);
+    // EDGE-20: the input's peak, a problem only once a sample is over full scale.
+    m.inputs = {{.peak = 1, .full = 3}, {}};
+    auto in = reader.read(m, now);
+    require(in.input == convolver::input_words(m) && in.input_help == input_help() &&
+                !in.input_over && in.input.find("may already be clipped") != std::string::npos,
+            "an input at full scale: " + in.input);
+    m.inputs[1].peak = 1.25f;
+    in = reader.read(m, now);
+    require(in.input_over && !in.over, "an input over full scale: " + in.input);
+    m.hidden = true;
+    m.outputs.clear();
+    m.inputs.clear();
+    in = reader.read(m, now);
+    require(in.input.empty() && !in.input_over, "nothing of it in a blind comparison: " + in.input);
     // The help never claims to be the theoretical figure.
     require(reset.help.find("theoretical peak") != std::string::npos, "help: " + reset.help);
 }
@@ -1680,6 +1844,48 @@ void refresh_tests() {
     chosen_workspace() = workspaces.front();
 }
 
+// EDGE-2: Speakers beside Response, where the user asks for it and both fit.
+void beside_tests() {
+    for (const auto chosen : workspaces)
+        for (const auto& [wanted, fits] :
+             {std::pair{false, false}, std::pair{false, true}, std::pair{true, false}}) {
+            const auto s = shown_workspaces(chosen, wanted, fits);
+            require(
+                s.workspace == chosen && !s.beside && s.speakers_offered && s.shows(chosen) &&
+                    std::ranges::count_if(workspaces, [&](Workspace w) { return s.shows(w); }) == 1,
+                "one workspace, the one chosen");
+        }
+    for (const auto chosen : {Workspace::response, Workspace::speakers}) {
+        const auto s = shown_workspaces(chosen, true, true);
+        require(s.workspace == Workspace::response && s.beside && !s.speakers_offered &&
+                    s.shows(Workspace::response) && s.shows(Workspace::speakers) &&
+                    !s.shows(Workspace::details),
+                "both, whichever was chosen");
+    }
+    const auto details = shown_workspaces(Workspace::details, true, true);
+    require(details.workspace == Workspace::details && !details.beside &&
+                !details.speakers_offered && !details.shows(Workspace::speakers),
+            "Details alone, the bar as it was");
+
+    // Response keeps at least the width the narrowest window gives it.
+    require(!speakers_fit_beside(layout::inner + layout::column_gap + 399.5, 400) &&
+                speakers_fit_beside(layout::inner + layout::column_gap + 400, 400) &&
+                !speakers_fit_beside(4000, 0),
+            "where both fit");
+    require(column_list_height(500, 260, 200) == 200 && column_list_height(400, 260, 200) == 140 &&
+                column_list_height(200, 260, 200) == std::min(least_plot, 200.) &&
+                column_list_height(200, 260, 60) == 60 && column_list_height(0, 260, 0) == 0,
+            "the list beside the plot");
+    require(beside_title(true) == "Speakers beside Response" &&
+                beside_title(false) == "Outputs beside Response",
+            "the box's words");
+
+    FrameKey now{.width = 1200, .height = 700};
+    const std::optional<FrameKey> laid = now;
+    now.beside = true;
+    require(frame_change(laid, now) == FrameChange::workspace, "another set of workspaces");
+}
+
 int main() {
     fs::path dir;
     int status = 0;
@@ -1699,6 +1905,7 @@ int main() {
         slot_tests();
         size_tests();
         frame_tests();
+        beside_tests();
         watch_note_tests();
         shared_text_tests();
         choose_tests();

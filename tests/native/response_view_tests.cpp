@@ -67,6 +67,39 @@ ResponseSource ready(const FilterResponse& r) {
     return s;
 }
 
+// PLUG-134, PLUG-136: at the least height the plot gives up to, in ordinary and
+// larger text, no words are over others: every panel has room for a title, a
+// line of text or more of curves and its level labels apart, and nothing
+// passes the plot's edges.
+void stands_whole(const ResponseContent& c, const std::string& what) {
+    for (const double line : {13., 15., 22., 26., 33.}) {
+        const double high = shortest_plot_height(c, line);
+        const auto spans = panel_spans(c, high, line);
+        const auto when =
+            what + ", lines of " + std::to_string(line) + " in " + std::to_string(high) + ": ";
+        require(spans.size() == c.panels.size() && !spans.empty(), when + "panels");
+        double above = 0;
+        for (std::size_t n = 0; n < spans.size(); ++n) {
+            const auto& [top, room] = spans[n];
+            require(top - line >= above && room >= line - 1e-6,
+                    when + "a panel " + std::to_string(room) + " high from " + std::to_string(top));
+            above = top + room;
+            const auto& axis = c.panels[n].y;
+            const auto shown = level_labels(axis, room, line);
+            std::optional<double> last;
+            for (std::size_t i = 0; i < shown.size(); ++i) {
+                if (!shown[i])
+                    continue;
+                const double at = axis.fraction(axis.ticks[i].value) * room;
+                require(!last || std::abs(at - *last) >= line - 1e-6, when + "labels touch");
+                last = at;
+            }
+            require(last.has_value(), when + "a panel without a level");
+        }
+        require(above + line <= high, when + "the axis's labels");
+    }
+}
+
 void messages() {
     ResponseSource s;
     ResponseChoices ch;
@@ -348,6 +381,9 @@ void hidden_in_a_blind_comparison() {
                              "back." &&
                     c.panels.empty() && c.finding.headline.empty(),
                 c.message);
+        // Two lines in the plot's place, and no plot to scroll to.
+        require(shortest_plot_height(c, 15) == 38 && plot_below(c, 40, 15, 20) == words::more_below,
+                "a message in the plot's place");
     }
 }
 
@@ -399,7 +435,10 @@ void source_from_report() {
             continue;
         ResponseChoices ch;
         ch.view = view;
-        const auto matched = response_content(s, ch), wanted = response_content(aligned, ch);
+        const auto matched = response_content(s, ch);
+        auto wanted = response_content(aligned, ch);
+        for (auto& panel : wanted.panels)
+            panel.wide_marks.clear(); // Only a speaker's settings are said on the plot.
         require(matched.panels == wanted.panels && matched.summary == wanted.summary,
                 std::string("matched levels and timing: ") + response_view_name(view));
         require(matched.caption == "As each speaker receives it, at the gain it plays at "
@@ -531,6 +570,136 @@ void speaker_settings() {
             "Filter only");
 }
 
+// EDGE-2: what a wide plot adds: the other speakers' largest boost and cut, not
+// repeating one at the same place, and a line for each speaker with settings.
+void wide_marks() {
+    Configuration two;
+    two.sample_rate = rate;
+    two.input_channels = 1;
+    two.output_channels = 3;
+    two.paths.push_back({{1.f, .5f}, {{0, 1}}, {{0, 1}, {2, 1}}});
+    two.paths.push_back({{1.f, -.6f}, {{0, 1}}, {{1, 1}}});
+    const auto r = analyse_response(two);
+    auto s = ready(r);
+    s.outputs = {{"Out 1", "Left", ""}, {"Out 2", "Right", ""}, {"Out 3", "Third", ""}};
+    const auto words = [&](std::size_t output, bool only = false) {
+        ResponseChoices ch;
+        ch.output = output;
+        ch.preferences.filter_only = only;
+        std::string all;
+        const auto content = response_content(s, ch);
+        for (const auto& m : content.panels.at(0).wide_marks)
+            all += (m.y ? "* " : "- ") + m.text + "\n";
+        return all;
+    };
+    const auto left = words(0), right = words(1);
+    require(left == "* Right: largest boost +3.8 dB at 20 kHz\n"
+                    "* Right: largest cut \u22122.2 dB at 6.8 kHz\n",
+            left);
+    require(right.find("* Left: largest ") != std::string::npos &&
+                right.find("Third") == std::string::npos,
+            "a speaker heard as another, twice: " + right);
+    // Settings, in the effective response; one that is not heard has none.
+    s.speakers.settings.emplace(3);
+    (*s.speakers.settings)[0] = {"", -3, 0, true, false};
+    (*s.speakers.settings)[2] = {"", 0, .46, false, false};
+    require(words(0).ends_with("- Left: trim \u22123.0 dB, inverted\n- Third: delay 0.46 ms\n"),
+            words(0));
+    require(words(0, true) == left, "Filter only: " + words(0, true));
+    (*s.speakers.settings)[2].muted = true;
+    (*s.speakers.settings)[1].muted = true;
+    require(words(0) == "- Left: trim \u22123.0 dB, inverted\n", "muted: " + words(0));
+    // More than there is room for are counted, and a flat curve has no mark.
+    Configuration eight;
+    eight.sample_rate = rate;
+    eight.input_channels = 1;
+    eight.output_channels = 8;
+    s = {};
+    const auto many = [&] {
+        for (std::size_t o = 0; o < 8; ++o)
+            eight.paths.push_back({{1.f}, {{0, 1}}, {{o, 1}}});
+        return analyse_response(eight);
+    }();
+    s = ready(many);
+    s.speakers.settings.emplace(8);
+    for (auto& setting : *s.speakers.settings)
+        setting.trim_db = -1;
+    const auto lines = words(0);
+    require(std::ranges::count(lines, '\n') == 4 && lines.ends_with("- and 5 more\n"), lines);
+}
+
+// Where they go: beside their points and in a corner, clear of what is there,
+// of each other and of the plot's edge; or nowhere.
+void wide_mark_boxes() {
+    PlotPanel p;
+    p.x.from = p.y.from = 0;
+    p.x.to = p.y.to = 100;
+    PlotCurve k;
+    for (int i = 0; i <= 100; ++i) { // Along the bottom, up at the right.
+        k.x.push_back(i);
+        k.y.push_back(i < 80 ? 5 : 95);
+    }
+    p.curves.push_back(k);
+    p.wide_marks = {{50, 5., "a"},
+                    {50, 20., "b"},
+                    {97, 50., "c"},
+                    {0, std::nullopt, "d"},
+                    {0, std::nullopt, "e"}};
+    const PlotBox plot{10, 20, 800, 400}, drawn{420, 360, 200, 20};
+    const std::vector<double> widths{100, 100, 100, 60, 90};
+    const auto at = wide_mark_places(p, plot, {drawn}, widths, 14, 6);
+    require(at.size() == 5 && std::ranges::all_of(at, [](auto& b) { return b.has_value(); }),
+            "a place for each");
+    for (std::size_t i = 0; i < at.size(); ++i) {
+        const auto& a = *at[i];
+        const auto apart = [&](const PlotBox& b) {
+            return a.left + a.width <= b.left || b.left + b.width <= a.left ||
+                   a.top + a.height <= b.top || b.top + b.height <= a.top;
+        };
+        require(a.left >= 10 && a.left + a.width <= 810 && a.top >= 20 && a.top + a.height <= 420 &&
+                    a.width == widths[i] && apart(drawn),
+                "place " + std::to_string(i));
+        for (std::size_t j = 0; j < i; ++j)
+            require(apart(*at[j]), "places " + std::to_string(i) + " and " + std::to_string(j));
+    }
+    require(at[2]->left + 100 < 10 + 97 * 8, "left of a point near the right edge");
+    // The lines one under the other at the bottom right, clear of the curve.
+    require(at[3]->left == 714 && at[3]->top == 386 && at[4]->left == 714 && at[4]->top == 400,
+            "the corner: " + std::to_string(at[3]->left) + ", " + std::to_string(at[3]->top));
+    // A ring over words already there would hide them: that mark is left out.
+    p.wide_marks = {{50, 50., "a"}, {52, 52., "b"}};
+    const auto close = wide_mark_places(p, plot, {}, {100, 100}, 14, 6);
+    require(close[0] && !close[1], "a ring over another's words");
+    p.wide_marks = {{50, 5., "a"}, {50, 6., "b"}, {97, 50., "c"}, {0, std::nullopt, "d"}};
+    require(!wide_mark_places(p, plot, {plot}, widths, 14, 6)[3] &&
+                !wide_mark_places(p, plot, {plot}, widths, 14, 6)[0],
+            "nowhere to go");
+}
+
+// EDGE-2: a row chosen in Speakers shows with the Input chosen where that
+// reaches it, else with the first that does.
+void input_that_reaches() {
+    Configuration x;
+    x.sample_rate = rate;
+    x.input_channels = 2;
+    x.output_channels = 4;
+    x.paths.push_back({{1.f}, {{0, 1}}, {{0, 1}, {2, 1}}});
+    x.paths.push_back({{1.f}, {{1, 1}}, {{1, 1}, {2, 1}}});
+    const auto r = analyse_response(x);
+    const auto s = ready(r);
+    require(input_reaching(s, 0, 0) == 0 && input_reaching(s, 1, 0) == 0 &&
+                input_reaching(s, 0, 1) == 1 && input_reaching(s, 1, 2) == 1 &&
+                input_reaching(s, 0, 2) == 0 && input_reaching(s, 1, 3) == 1 &&
+                input_reaching({}, 1, 0) == 1,
+            "the input that reaches a speaker");
+    // The other way: the speaker an Input chosen shows, for Speakers to take.
+    require(output_reached(s, 0, 0) == 0 && output_reached(s, 0, 2) == 2 &&
+                output_reached(s, 0, 1) == 0 && output_reached(s, 1, 0) == 1 &&
+                output_reached(s, 0, 3) == 3 && output_reached(s, 5, 1) == 1 &&
+                output_reached({}, 1, 3) == 3,
+            "the speaker an input shows");
+}
+
 // EDGE-20: a speaker that is not heard stays drawn, faint and named so.
 void silenced_speakers() {
     const auto r = analyse_response(crossover());
@@ -618,6 +787,10 @@ void phase_view() {
             "phase over group delay");
     require(c.panels[0].y.ticks.front().label == "\u2212180\u00b0", "degrees with minus signs");
     require(!c.note.empty(), "says what phase is relative to");
+    stands_whole(c, "phase");
+    require(plot_below(c, 35, 15, 20) == words::plot_below && plot_below(c, 34, 15, 20).empty() &&
+                plot_below(c, 16, 15, 1) == words::plot_below,
+            "where to find the plot, clear of the cue at the edge");
 }
 
 void decay_view() {
@@ -835,6 +1008,8 @@ void compared_frequency() {
                 plain.finding.headline == headline,
             "Show Difference off");
     require(least_plot_height(plain) == least_plot, "and gives up height as it does alone");
+    stands_whole(c, "a difference");
+    stands_whole(plain, "one panel");
     ch.preferences.difference = true;
     const auto menu = plot_menu(c, ch.preferences);
     const auto item = std::ranges::find(menu, PlotOption::difference, &PlotMenuItem::option);
@@ -1229,6 +1404,26 @@ void window_layout() {
     require(axis_label_places({0, 409, 455}, {28, 33, 33}, 4, -4, 459) == Places{-4, {}, 426},
             "an axis label that would touch the last is left out");
     require(axis_label_places({}, {}, 4, 0, 100).empty(), "no axis labels");
+    // PLUG-134: the labels beside a panel, thinned evenly where they would touch.
+    PlotAxis level;
+    level.from = -9;
+    level.to = 3;
+    for (const double v : {-9., -6., -3., 0., 3.})
+        level.ticks.push_back({v, std::to_string(v), v == 0});
+    using Shown = std::vector<bool>;
+    require(level_labels(level, 52, 13) == Shown{true, true, true, true, true}, "all fit");
+    require(level_labels(level, 51, 13) == Shown{false, true, false, true, false},
+            "every second, 0 dB among them");
+    require(level_labels(level, 20, 13) == Shown{true, false, false, true, false}, "every third");
+    require(level_labels(level, 1, 13) == Shown{false, false, false, true, false}, "0 dB alone");
+    level.ticks[3].heavy = false;
+    level.ticks[1].label.clear(); // As level_axis() leaves some.
+    require(level_labels(level, 40, 13) == Shown{true, false, false, true, false},
+            "from the lowest, a line without a label left out");
+    require(level_labels({}, 40, 13).empty(), "no lines");
+    require(level_labels(level, 0, 13) == Shown{true, false, false, false, false} &&
+                level_labels(level, -6, 13) == Shown{true, false, false, false, false},
+            "one where there is no height");
     // PLUG-132: a name keeps its own width where a quarter of the plot, or
     // 110 points, has room for it.
     require(end_label_room(48, 520) == 48, "a short name takes more than its width");
@@ -1356,7 +1551,7 @@ void preferences() {
     p.view = ResponseView::phase;
     p.smoothing = Smoothing::third;
     p.impulse = ImpulseScale::whole;
-    p.filter_only = p.cursor = p.paths = p.bands = p.decay_times = true;
+    p.filter_only = p.cursor = p.paths = p.bands = p.decay_times = p.beside = true;
     p.difference = false;
     p.window_width = 760;
     p.window_height = 680;
@@ -1427,6 +1622,9 @@ int main(int argc, char** argv) {
             {"hidden_in_a_blind_comparison", hidden_in_a_blind_comparison},
             {"source_from_report", source_from_report},
             {"speaker_settings", speaker_settings},
+            {"wide_marks", wide_marks},
+            {"wide_mark_boxes", wide_mark_boxes},
+            {"input_that_reaches", input_that_reaches},
             {"silenced_speakers", silenced_speakers},
             {"impulse_view", impulse_view},
             {"phase_view", phase_view},

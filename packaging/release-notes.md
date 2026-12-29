@@ -30,103 +30,104 @@ pre-commit runs it whenever the file changes.
 
 ## Previous preview
 
-1.4.99
+1.5.0
 
 ## What changed
 
-- **Line up speakers while you listen, on macOS and Windows.** **Show:
-  Speakers** in Convolver's window (**Show: Outputs** while no output has a
-  name) now has **Mute** and **Solo** for each
-  output, a level bar, and one box to set the selected output's trim (−24 to
-  0 dB), delay (up to 50 ms), polarity and name. You hear a change at once,
-  without editing the `.cfg` or loading it again. The settings never make a
-  speaker louder than the filter does, stay when you load another filter,
-  and are saved with the project. **Convolver 1.4.99 and earlier cannot open
-  a project saved with any of them**: they play silence, and saving the
-  project there loses its filter, so update every computer that opens it
-  ([line up speakers while listening]({docs}/line-up-speakers.md)).
-- **More crossovers keep their tweeters safe under Bypass and Mix.** Bypass,
-  or a Mix below 100%, could send full-range sound to a tweeter when a
-  crossover has as many inputs as outputs, such as a stereo two-way laid out
-  as 4 in, 4 out. With these, Bypass is now silent and Mix adds nothing
-  unfiltered, in every plug-in format. A filter that swaps channels, copies
-  one input to several outputs or leaves an output unfed is treated the same
-  way, as Convolver cannot tell it from a crossover. **A project you already
-  have with such a filter** opens silent if it was saved with Bypass on, and
-  plays only the filtered sound if it was saved with Mix below 100%, which can
-  change its level and tone ([projects saved with an earlier
-  version]({docs}/crossovers-and-bypass.md#projects-saved-with-an-earlier-version)).
-  Some crossovers still cannot be recognised: for those, and for any driver
-  connected directly, tick the new **Never play unfiltered sound** in the same
-  view as **Mute** and **Solo** ([crossovers, Bypass and
-  Mix]({docs}/crossovers-and-bypass.md)).
-- **Changing filters no longer leaves a hole in the sound.** The old filter
-  plays on until the new one has heard as much music as it needs, for as long
-  as the new filter lasts and at most 3 seconds, and then they crossfade.
-  Before, a linear-phase filter of 65,536 taps was silent for about 740 ms
-  after a change. This holds for Choose Filter, Reload, Auto-Reload and
-  presets, in every format ([replacing a
-  filter]({docs}/plugin-filters.md#replacing-a-filter)).
-- **A simpler window to start with.** With no filter loaded, it says "Choose a
-  filter to start." and offers **Choose File…** and **Try an Example** side by
-  side. Response gives the plot much more room, with **Plot shows** now under
-  **Plot options**, and says in one sentence how long a reverb takes to fade,
-  such as "Fades by 60 dB in 1.9 s." Latency is one small line at the foot of
-  the window. Text that scrolls fades out at the edge with more beyond it.
-  When Convolver keeps running late, so that the sound may click, a notice
-  says so and suggests a larger Latency ([Convolver's
-  window]({docs}/plugin-window.md#what-the-window-shows)).
-- **The VST3 plug-in has a window on Linux.** **Choose Filter…** opens the
-  desktop's file dialog, and the window names the filter, says what is wrong
-  with one that will not load and what still plays, and holds **Bypass**,
-  Gain, Gain mode, Mix and Latency. Orca says the result of a load. It is
-  smaller than the window on macOS and Windows, and uses the Qt 6 or GTK 4
-  already on the computer ([the window on
-  Linux]({docs}/plugin-window.md#on-linux)).
-- **Choosing Manual keeps the level you hear.** In Convolver's window, Gain
-  now takes over the gain that Auto (Estimated) or Clip-safe (Static) worked
-  out, and a note gives your earlier Manual gain. Before, the level jumped to
-  the Gain set earlier. The host's own controls still change only what you
-  set ([Gain mode]({docs}/plugin-settings.md#gain-mode)).
-- **A filter that is far too loud starts turned down.** A file you choose in
-  the window that would play more than 12 dB too loud, with Gain at 0 dB and
-  Gain mode Manual, now starts in Auto (Estimated), and the window says so.
-  Projects, presets that hold settings and Reload keep the level they had
-  ([Gain mode]({docs}/plugin-settings.md#gain-mode)).
-- **Closing a host is safer.** A line written to the Convolver log, or a VST3
-  plug-in released, only while the host was quitting could read memory
-  already freed, which could crash the host as it closed. Tests found both;
-  no host was seen to meet either.
-- **Copy Diagnostics**, **Plot options** and the copy button beside a problem
-  keep their names after a copy. "Copied" now appears beside the button, and
-  VoiceOver and Narrator say it, though Narrator not yet after **Copy Data**.
-- On Windows, the window opens at the right size on a monitor scaled
-  differently from the main one; Recent Filters and Response's choices are
-  saved even when another program holds their file for a moment; and **Copy
-  Diagnostics** and **Copy Data** wait a moment for another program that holds
-  the clipboard, instead of failing at once.
-- The Windows installer stops before it changes anything when Windows will
-  not list the folder that holds the installed version. It could install over
-  that version and leave some of its files behind ([upgrading on
-  Windows]({docs}/install.md#upgrading-on-windows)).
-- Mistakes on the command line are explained the same way in every mode of
-  `convolver`: the problem, its cause where that helps, and a fix, instead of
-  the whole list of options. `convolver --fft-wisdom` says what is wrong with
-  a file it cannot use, and a sound file that cannot be opened is explained in
-  the plug-ins' words ([exit
-  status]({docs}/command-line.md#exit-status)).
-- Status and the diagnostics are right in more cases: every entry of a
-  configuration list that does not suit the host is described, not only the
-  first; the Audio Unit's Status follows Mix to and from 0% at once; an LV2
-  host is told when a project's saved filter path cannot be used; and after a
-  refused file Status no longer says "no filter plays" where the plug-in is
-  silent.
+- **Compare two filters by ear.** **Compare With Another Filter…** in the
+  Choose Filter menu puts a second filter beside the one that plays, and a
+  click switches between them with no gap. **Match levels** turns the louder
+  one down, so that neither seems better only because it is louder. On macOS
+  and Windows, **Start Blind Test** hides which is which until you ask, and
+  Response draws both filters and the difference between them. Both run while
+  you compare, so they take the processor time of both. When you remove one,
+  the other plays on as loud as it was. The window on Linux compares two
+  filters too, without the blind test and Response ([compare two filters by
+  ear]({docs}/compare-two-filters.md)).
+- **Hear what an edit did, on macOS and Windows.** With **Auto-Reload While
+  Window Is Open** ticked, save the filter again in the program that makes it:
+  Convolver keeps the version before, and you switch between **Before** and
+  **Now**, equally loud, until you keep one ([before and after an
+  edit]({docs}/compare-two-filters.md#compare-a-file-before-and-after-an-edit)).
+- **Projects this version saves that 1.5.0 and earlier cannot open.** They are
+  a project or preset that holds two filters to compare; one saved after you
+  removed A and kept B, even if you have chosen another file since; and one
+  with a filter too large for earlier versions to save. The older version plays
+  silence, and saving the project there loses its filter, so update every
+  computer that opens it. While you compare Before and Now, the project saves
+  only the one that plays, but 1.5.0 cannot open that either if **Match
+  levels** is turning it down ([filters and
+  projects]({docs}/compare-two-filters.md#names-other-filters-and-projects)).
+- **Load filters without writing a list, on macOS and Windows.** Two arrows
+  beside **Choose Filter** step through the filters in a folder, passing over
+  those that do not suit the track. A left and a right IR file, dropped or
+  chosen together, load as one filter. A folder that holds one filter at
+  several sample rates loads as one list, and the right one plays at each rate
+  ([stepping through a folder]({docs}/plugin-filters.md#stepping-through-a-folder),
+  [a left and a right file]({docs}/plugin-filters.md#a-left-and-a-right-file),
+  [a folder of sample rates]({docs}/plugin-filters.md#a-folder-of-sample-rates)).
+  Dropping several files at once used to load the first and ignore the rest;
+  now they are one pair, or are refused with the reason.
+- **Take a speaker alignment to another program.** **Save Aligned Copy…**, on
+  macOS and Windows, writes the trims, delays and polarities you set under
+  **Speakers** into a new `.cfg` beside the original, and never replaces a
+  file. It needs a `.cfg` filter, and a muted speaker plays in the copy, as a
+  `.cfg` cannot hold a mute. **Use the Copy** goes on with it here at the same
+  sound ([save an aligned
+  copy]({docs}/line-up-speakers.md#4-take-the-alignment-to-another-program)).
+- **Watch the curves while you adjust a speaker, on macOS and Windows.** In a
+  window about 1,070 points wide or more, **Speakers beside Response** shows
+  both at once. Speakers also shows the peak of the sound coming into
+  Convolver, and warns when it is too loud before the filter touches it
+  ([Speakers beside
+  Response]({docs}/plugin-window.md#speakers-beside-response),
+  [the input's peak]({docs}/plugin-window.md#input-peak)).
+- **The Linux window says more.** It lists what the project does with each
+  speaker, and has **Reset All Alignment…** and **Never play unfiltered
+  sound**. The status has a symbol and a colour. When a filter is refused,
+  Orca reads the whole explanation instead of only its first line ([the window
+  on Linux]({docs}/plugin-window.md#on-linux)).
+- **Make one filter of several.** `convolver --combine room.cfg crossover.cfg
+  --output both.cfg` writes a new filter that does what the others do one
+  after the other, such as a room correction and then a crossover ([combining
+  filters]({docs}/command-line.md#combining-filters)). `convolver-preset
+  --bank` puts two filters to compare in one preset ([two filters in one
+  preset]({docs}/presets.md#two-filters-in-one-preset)).
+- **Check for yourself that the output is right.** Every package now holds a
+  recording, a reverb and the exact result, and a guide shows how to compare
+  Convolver's output with it: the difference is about −130 dB ([test that the
+  output is correct]({docs}/null-test.md)). Another new guide gives the
+  processor time that twelve common filters take on four computers, and their
+  memory
+  ([what one plug-in can handle]({docs}/supported-workloads.md)).
+- **Some larger filters fit in a project.** A filter that was refused as too
+  large to save is now accepted if its impulse responses have 16-bit or 24-bit
+  samples and fit in 64 MiB at that size ([when a filter does not
+  fit]({docs}/plugin-filters.md#when-a-filter-does-not-fit)).
+- **LV2's `status` has a sixth value, 5, Mismatch**, for a filter that is kept
+  but silent because it does not fit the session's sample rate or channels. It
+  showed 2, Load failed, before. If you automate or script on `status`, look
+  for 5 as well as 2 ([LV2 ports]({docs}/plugin-lv2.md#lv2-ports)).
+- **One preset for a whole list.** `convolver-preset --whole-list` keeps every
+  entry of a configuration list in a VST3 or Audio Unit preset, which then
+  plays the one that suits the track ([make a
+  preset]({docs}/presets.md#make-a-preset)). The example
+  `first-use-formats.vstpreset` is such a preset now. It held only the stereo
+  filter for 96 kHz, and was refused at other rates; load the new one to have
+  them all.
+- On macOS and Windows, Response's plot is drawn whole in a low window, or the
+  window says to scroll down for it. Long names beside the plot are no longer
+  cut off in the middle of a letter, and "Reloads when … changes." shortens
+  only the file's name. VoiceOver no longer reads out the names of the window's
+  small pictures. On Windows, a file dialog closes with the window it came
+  from, and Narrator says where the focus is after a menu closes.
 
 ## Known limitations
 
-- On Linux the VST3 plug-in's window is a smaller one: Choose Filter…,
-  the status and any problem, Bypass, and Gain, Gain mode, Mix and
-  Latency, without Response, Speakers and Details. It needs Qt 6 or GTK 4
+- On Linux the VST3 plug-in's window is a smaller one: Choose Filter…, two
+  filters to compare, the status and any problem, Bypass, Gain, Gain mode, Mix
+  and Latency, and what is set for each speaker, without Response, Details and
+  the controls for one speaker. It needs Qt 6 or GTK 4
   on the computer, which the package does not hold
   ([the window on Linux]({docs}/plugin-window.md#on-linux)); without them,
   load a filter from the host's preset menu and use the host's own
@@ -156,27 +157,32 @@ pre-commit runs it whenever the file changes.
   mitigates a host crash rather than ruling it out: a file request the host
   works after closing, or a request delayed over 100 ms by another plug-in's
   work, can still reach the closed plug-in and crash the host.
-- On Linux and in LV2 nothing in the plug-in changes a speaker's mute, trim,
-  delay, polarity or **Never play unfiltered sound**. Settings saved in a
-  project or preset on macOS or Windows play as saved ([line up speakers while
+- On Linux and in LV2 nothing in the plug-in changes one speaker's mute, trim,
+  delay or polarity. Settings saved in a project or preset on macOS or Windows
+  play as saved. The window on Linux can clear them all, and has **Never play
+  unfiltered sound**; LV2 has neither ([line up speakers while
   listening]({docs}/line-up-speakers.md)).
+- LV2 plays two filters to compare as a project or preset holds them, but has
+  no control to switch between them ([two filters in one
+  preset]({docs}/presets.md#two-filters-in-one-preset)).
 - <!-- previews --> This is a preview. Its own files were checked only
   automatically, on macOS, Windows and Linux test machines: nobody has used
-  them in a host yet ([what was checked on 1.4.99, the last full
-  release]({base}/blob/{tag}/docs/archive/reviews/2026-12-26-release-evidence-1.4.99.md)).
+  them in a host yet ([what was checked on 1.5.0, the last full
+  release]({base}/blob/{tag}/docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md)).
   What nobody has checked by hand on either version includes the whole
-  window with VoiceOver, any of it with Narrator, the 32-bit Windows package,
-  Audacity, and the Linux packages in a desktop host.
+  window with VoiceOver, what is new in this version with Narrator, the 32-bit
+  Windows package, and the Linux packages in a desktop host.
 - <!-- full releases --> Not verified on this release's files, and to follow
   it: an independent walkthrough of the guides by someone outside the
-  project; long listening in any host;
-  VoiceOver on macOS and a screen reader on Windows other than Narrator; Audacity on macOS; the stereo and crossover journeys in a host;
+  project; long listening in any host; this release's Windows and Linux
+  packages in a host, by hand;
+  VoiceOver on macOS and a screen reader on Windows; Audacity; the stereo and crossover journeys in a host;
   a 7.1.4 or 9.1.6 track in a host (12 or 16 channels, checked only by
   automated tests); the window's Processing time figures in a host;
   every place the keyboard reaches in the window, in a host, on macOS;
   the window resized by dragging, in REAPER on macOS; the window near the bottom of the screen, on macOS;
   Routing's columns after a move to a monitor with another scale;
-  closing the window while Response is still working out a filter; the 32-bit Windows plug-in in a host, by hand; the gain reduction meter in Studio One; foobar2000, Pedalboard and
+  closing the window while Response is still working out a filter; the gain reduction meter in Studio One; foobar2000, Pedalboard and
   Qtractor with this release's packages, as their fixes were checked on
   test builds; and GarageBand's Latency changes and recent files ([checks
   left]({base}/blob/{tag}/docs/project/status.md#checks-left-before-publication)).
@@ -184,6 +190,14 @@ pre-commit runs it whenever the file changes.
   Response's **Plot options**, though the data is copied and "Copied" shows
   beside the button.
 - <!-- generated -->
+- On Windows, REAPER lets you make its FX window smaller than Convolver needs.
+  It then adds scroll bars of its own, and **Bypass** and Latency can be out of
+  sight until you make the window larger ([REAPER]({docs}/plugin-hosts.md#reaper)).
+- In hosts built on the JUCE framework, VST3's Gain can stay at an earlier
+  value after automation, if a filter loads or Bypass changes just as the
+  automation ends. The next change to Gain puts it right. Mix and Bypass can do
+  the same ([hosts built on
+  JUCE]({docs}/plugin-hosts.md#hosts-built-on-juce)).
 - In Ardour, a crossover cannot play in the VST3
   plug-in; on Linux use the LV2 plug-in on a Flexible-I/O track
   ([Ardour]({docs}/plugin-hosts.md#ardour)).
@@ -198,47 +212,22 @@ pre-commit runs it whenever the file changes.
 
 ## Checks and earlier versions
 
-- Checks of the changes since 1.4.99 include automated tests, on GitHub's
-  test machines for macOS, Windows and Linux: each speaker's mute, solo,
-  trim, delay, polarity and name set from the window on macOS and Windows,
-  and saved settings restored in all three plug-in formats, and a project with
-  none of them keeping its earlier saved form; Bypass, Mix and **Never play
-  unfiltered sound** with crossovers that have as many inputs as outputs;
-  filters replaced during playback, sample by sample against playback that
-  was never interrupted, with a mute or lower trim holding until the old
-  crossover has gone; Manual taking over a calculated gain, with host
-  replies in each order; the empty window, the plot's height and the late
-  notice at 560 × 640; the plug-in unloaded, and its log written, as a
-  process ends; the installer stopping at a folder it cannot list; and each
-  Windows package upgraded from the previous release and run beside the other;
-  and the Linux window's controls, keyboard and spoken results with Qt 6 and
-  GTK 4, and the Linux plug-in scanned and played with no display.
-- <!-- full releases --> On macOS, on this release's own packages, by the
-  host's meters and the Mac's recorded output: **Solo** and a trim in REAPER
-  and GarageBand; in REAPER, Bypass silent with **Never play unfiltered
-  sound** ticked, and the trim, delay and that tick back with a saved project;
-  and Undo after choosing Manual going back to the earlier Gain in REAPER. In
-  Logic Pro that Undo was not tried.
-- <!-- full releases --> The x64 Windows installer and its VST3 plug-in were
-  also tried by hand, on Windows 11 on Arm at 200% scaling: an upgrade from
-  1.4.99; in 64-bit REAPER 7.86 the window's keys, Undo, a refused filter,
-  **Solo**, a trim and a delay, silent Bypass with **Never play unfiltered
-  sound** ticked, those settings back with a saved project, and Narrator; an
-  example played in 64-bit Audacity 3.7.9; and the installed Convolver Doctor.
-  These add to the automatic checks; they are not the full host test that the
-  Mac installers had, so the known limitations still list Windows as without
-  one.
-- The Linux window was used on an Ubuntu 26.04 desktop in a virtual machine, in REAPER 7.86 and
-  Ardour 9.0, with Qt 6 and with GTK 4, in a build of this release's source
-  for 64-bit Arm rather than the x86-64 package: the keyboard, Undo in REAPER,
-  125% and 200% scaling, and Orca, which names a refused file but does not go
-  on to read out the cause. Before the packages were made, builds of the
-  source were also used in Carla 2.5.10 there, and driven by a script in
-  REAPER 7.86 and Ardour 8.4 on an x86-64 test machine with no screen ([Linux
-  hosts]({base}/blob/{tag}/docs/project/host-compatibility.md#linux-hosts)).
-- To build the Linux window from this release's source with GCC 16, use an
-  earlier GCC, such as 15: GCC 16.2 stops at `::_exit` in its Qt 6 program.
-  The package is not affected.
+- Checks of the changes since 1.5.0 include automated tests, on GitHub's
+  test machines for macOS, Windows and Linux: two filters compared, switched,
+  matched and removed from the window on each system, saved with the project
+  and restored in all three plug-in formats, with every sample compared as the
+  switch is made; on macOS and Windows, the blind test, a file saved again
+  while it plays, stepping through a folder, a left and a right file, a folder
+  of sample rates, **Save Aligned Copy…**, and Speakers beside Response with
+  the input's peak; the Linux window's controls, keyboard and spoken results
+  with Qt 6 and GTK 4, and the window opened by pluginval; filters written by `--combine`
+  against an independent calculation in double precision; the null test from
+  the installed package; and each Windows package upgraded from the previous
+  release and run beside the other.
+- What was used by hand on 1.5.0, its own files on macOS and on Windows 11 on
+  Arm and a build of its source on an Ubuntu desktop, is in [its
+  record]({base}/blob/{tag}/docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md).
+  This version changes the window on each of them.
 - <!-- previews --> The packages also ran on test machines that had never
   built Convolver. The Windows and macOS ones were installed, run and
   removed on Windows Server 2025, on Windows 11 on Arm, where the x64
@@ -246,7 +235,10 @@ pre-commit runs it whenever the file changes.
   Windows 11 machine for x86-64), and on macOS 15 on Apple silicon and
   Intel. The Linux ZIP was unpacked and run on Ubuntu 22.04 and 24.04,
   Debian 12 and Fedora.
-- Opening a project in an earlier version: a project or preset saved with a
+- Opening a project in an earlier version: a project or preset that holds two
+  filters to compare, was saved after A was removed and B kept, or holds a
+  filter that fits only as 16-bit or 24-bit samples cannot be opened by 1.5.0 or earlier ([two filters in one
+  preset]({docs}/presets.md#two-filters-in-one-preset)). One saved with a
   speaker's mute, trim, delay, polarity or name, or with **Never play
   unfiltered sound**, cannot be opened by 1.4.99 or earlier ([an older
   Convolver]({docs}/line-up-speakers.md#when-the-filter-changes)); one with
@@ -266,7 +258,8 @@ pre-commit runs it whenever the file changes.
   versions]({docs}/plugins.md#projects-from-earlier-versions)).
 - Coming from an earlier version: what was checked
   on which version, and what changes for projects saved with earlier
-  versions, is in [1.4.99's notes]({base}/releases/tag/v1.4.99),
+  versions, is in [1.5.0's notes]({base}/releases/tag/v1.5.0),
+  [1.4.99's notes]({base}/releases/tag/v1.4.99),
   [1.4.82's notes]({base}/releases/tag/v1.4.82),
   [1.4.71's notes]({base}/releases/tag/v1.4.71),
   [1.4.53's notes]({base}/releases/tag/v1.4.53),

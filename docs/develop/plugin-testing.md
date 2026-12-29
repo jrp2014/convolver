@@ -519,6 +519,18 @@ each read back from the plug-in; what is typed out of range, and Escape; each
 question answered both ways; and the box. It keeps pictures of the panel
 (`…-outputs`, `…-solo` and `…-adjusted` beside `vst3-editor`).
 
+EDGE-2 and EDGE-20: `speakers_beside()`, in both windows' tests, puts Speakers
+beside Response with the same crossover: the box where both fit, each control
+inside its own column and apart from the others, down to the width where both
+just fit (on Windows at five display scales), one selection in both, the focus
+and the scroll position across that width and back, the sign on the bar, the
+input's peak and the next window. It keeps pictures (`…-beside`,
+`…-beside-least` and `…-beside-over`, and `…-wide` for what a wide plot
+marks), and the macOS test prints that width.
+`au.editor` takes the same window through sizes of the host's own. Where the
+words on a wide plot go is `wide_mark_places()`, tested in
+`native.response_view`.
+
 `aligned_copy()`, in both windows' tests, saves the alignment to a new `.cfg`
 from the Choose Filter menu, answers the question after it each way, has a
 refusal explained, closes the window under each dialog, and uses the copy. On
@@ -1490,7 +1502,7 @@ one passes and says so, and anything else fails:
 The job runs only when the LV2 workflow is started by hand, which the
 [overnight full CI](ci.md#overnight-full-ci) and the release tag runs do,
 and on its Monday run; never for pull requests or pushes to `main` (jrp,
-15 December 2026). The ten cases take about 7 seconds. A pull request that
+15 December 2026). The seventeen cases take about 12 seconds. A pull request that
 changes the test builds nothing for it (`HOST_CHECKS` in
 `scripts/ci_scope.py`); to check such a change before merging, start the
 LV2 workflow by hand on the branch. To

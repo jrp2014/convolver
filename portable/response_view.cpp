@@ -4,12 +4,14 @@
 #include "comparison_edit.hpp"
 #include "decimal_text.hpp"
 #include "host_log.hpp"
+#include "output_settings.hpp"
 #include "outputs_view.hpp"
 #include "recent_files.hpp"
 #include "replace_file.hpp"
 #include "response_comparison.hpp"
 #include "window_model.hpp"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <charconv>
@@ -18,6 +20,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <ranges>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -31,6 +34,8 @@ constexpr double long_decay_s = 0.5;
 // EDGE-4: the strip under Frequency's plot (about 50 points of its 180), and
 // the least difference worth a mark.
 constexpr double difference_share = 0.3, least_marked_db = 0.5;
+// Of the points a wide plot adds, and of its lines on the speakers' settings.
+constexpr std::size_t most_wide_marks = 4;
 constexpr const char* minus = "\u2212";
 
 std::string number(double v, int places) {
@@ -590,6 +595,8 @@ ResponsePreferences read_response_preferences(const std::filesystem::path& file)
             p.bands = flag(value);
         } else if (key == "decay times") {
             p.decay_times = flag(value);
+        } else if (key == "speakers beside") {
+            p.beside = flag(value);
         } else if (key == "width" || key == "height") {
             int number = 0;
             const auto [end, error] =
@@ -631,7 +638,8 @@ bool write_response_preferences(const std::filesystem::path& file,
                 line("impulse", p.impulse == ImpulseScale::whole ? words::whole : words::start) +
                 line("filter only", flag(p.filter_only)) + line("cursor", flag(p.cursor)) +
                 line("difference", flag(p.difference)) + line("paths", flag(p.paths)) +
-                line("bands", flag(p.bands)) + line("decay times", flag(p.decay_times));
+                line("bands", flag(p.bands)) + line("decay times", flag(p.decay_times)) +
+                line("speakers beside", flag(p.beside));
         if (p.window_width > 0)
             text += line("width", std::to_string(p.window_width));
         if (p.window_height > 0)
@@ -794,6 +802,25 @@ DecayFinding decay_finding(const PairResponse& p, int sample_rate) {
     if (curve.noise_floor == NoiseFloor::found)
         return {none + "the fade meets the filter's noise before it has faded far enough.", ""};
     return {none + "the filter ends before it has faded far enough.", ""};
+}
+
+std::size_t input_reaching(const ResponseSource& source, std::size_t input, std::size_t output) {
+    if (!source.response)
+        return input;
+    const auto& pairs = source.response->pairs;
+    if (std::ranges::any_of(
+            pairs, [&](const PairResponse& p) { return p.input == input && p.output == output; }))
+        return input;
+    const auto first = std::ranges::find(pairs, output, &PairResponse::output);
+    return first == pairs.end() ? input : first->input;
+}
+
+std::size_t output_reached(const ResponseSource& source, std::size_t input, std::size_t output) {
+    if (input_reaching(source, input, output) == input) // It reaches it, or none does.
+        return output;
+    const auto& pairs = source.response->pairs;
+    const auto first = std::ranges::find(pairs, input, &PairResponse::input);
+    return first == pairs.end() ? output : first->output;
 }
 
 ResponseContent response_content(const ResponseSource& source, const ResponseChoices& choices) {
@@ -1169,6 +1196,76 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
                  "Largest cut " + level(sel[*e.cut]) + " at " + hertz_text(cells.centre[*e.cut])});
         if (panel.marks.size() > 4)
             panel.marks.resize(4);
+        // EDGE-2: a wider plot adds the other speakers' and what each speaker's
+        // settings do. A speaker heard as another is adds nothing.
+        std::vector<std::pair<double, PlotMark>> others; // With its size.
+        const auto add = [&](std::size_t output, std::size_t i, double size, double y,
+                             const std::string& words) {
+            const auto same = [&](const PlotMark& m) {
+                return m.y && m.x == cells.centre[i] && std::abs(*m.y - y) < 0.05;
+            };
+            if (std::isfinite(y) && std::ranges::none_of(panel.marks, same) &&
+                std::ranges::none_of(others, [&](auto& o) { return same(o.second); }))
+                others.push_back(
+                    {std::abs(size),
+                     {cells.centre[i], y,
+                      entry(output).label + ": " + words + " at " + hertz_text(cells.centre[i])}});
+        };
+        for (const auto* p : pairs) {
+            if (p->output == c.output || !silenced(p->output).empty())
+                continue;
+            const auto& v = levels[p->output];
+            if (const auto d = differences.find(p->output); d != differences.end()) {
+                const auto i = d->second.largest;
+                if (i && std::abs(d->second.db[*i]) >= least_marked_db)
+                    add(p->output, *i, d->second.db[*i],
+                        std::isfinite(v[*i]) ? v[*i] : other_levels[p->output][*i],
+                        about.name + " is " + level_text_plain(d->second.db[*i]) +
+                            (d->second.db[*i] > 0 ? " louder" : " quieter"));
+                continue;
+            }
+            if (c.compared || p->silent)
+                continue;
+            if (cells.cells.empty())
+                continue;
+            // A flat curve has no place of its own to mark.
+            const auto span = std::ranges::minmax(
+                cells.cells | std::views::transform([&](std::size_t i) { return v[i]; }));
+            if (span.max - span.min < 1)
+                continue;
+            const auto theirs = extremes(v, cells);
+            if (theirs.boost)
+                add(p->output, *theirs.boost, v[*theirs.boost], v[*theirs.boost],
+                    "largest boost " + level(v[*theirs.boost]));
+            if (theirs.cut)
+                add(p->output, *theirs.cut, v[*theirs.cut], v[*theirs.cut],
+                    "largest cut " + level(v[*theirs.cut]));
+        }
+        std::ranges::stable_sort(others, std::ranges::greater{},
+                                 [](const auto& o) { return o.first; });
+        for (std::size_t k = 0; k < std::min(others.size(), most_wide_marks); ++k)
+            panel.wide_marks.push_back(std::move(others[k].second));
+        if (effective && source.speakers.settings) {
+            std::vector<std::string> lines;
+            for (const auto* p : pairs) {
+                const auto words = convolver::detail::output_words(p->output, source.speakers, 0);
+                if (words.empty() || !silenced(p->output).empty())
+                    continue;
+                const auto& s = (*source.speakers.settings)[p->output];
+                lines.push_back(entry(p->output).label + ": " +
+                                (s.trim_db != 0   ? "trim "
+                                 : s.delay_ms > 0 ? "delay "
+                                                  : "") +
+                                words);
+            }
+            if (lines.size() > most_wide_marks) {
+                const auto more = lines.size() - most_wide_marks + 1;
+                lines.resize(most_wide_marks - 1);
+                lines.push_back("and " + std::to_string(more) + " more");
+            }
+            for (auto& words : lines)
+                panel.wide_marks.push_back({0, std::nullopt, std::move(words)});
+        }
         PlotPanel strip;
         strip.x = panel.x;
         c.panels.push_back(std::move(panel));
@@ -1697,6 +1794,118 @@ std::vector<std::optional<double>> axis_label_places(const std::vector<double>& 
     return at;
 }
 
+std::vector<bool> level_labels(const PlotAxis& axis, double height, double line) {
+    std::vector<bool> shown(axis.ticks.size());
+    std::vector<std::size_t> labelled;
+    std::size_t from = 0;
+    double apart = std::numeric_limits<double>::infinity();
+    height = std::max(height, 0.0);
+    for (std::size_t i = 0; i < axis.ticks.size(); ++i) {
+        const auto& tick = axis.ticks[i];
+        if (tick.label.empty())
+            continue;
+        if (!labelled.empty())
+            apart = std::min(apart, std::abs(axis.fraction(tick.value) -
+                                             axis.fraction(axis.ticks[labelled.back()].value)) *
+                                        height);
+        if (tick.heavy)
+            from = labelled.size();
+        labelled.push_back(i);
+    }
+    const auto all = static_cast<double>(std::max<std::size_t>(labelled.size(), 1));
+    const auto step = static_cast<std::size_t>(
+        apart > 0 ? std::clamp(std::ceil(line / apart - 1e-9), 1.0, all) : all);
+    for (std::size_t k = from % step; k < labelled.size(); k += step)
+        shown[labelled[k]] = true;
+    return shown;
+}
+
+std::vector<std::optional<PlotBox>> wide_mark_places(const PlotPanel& panel, const PlotBox& plot,
+                                                     std::vector<PlotBox> taken,
+                                                     const std::vector<double>& widths, double line,
+                                                     double gap) {
+    const double right = plot.left + plot.width, bottom = plot.top + plot.height;
+    const auto across = [&](double x) { return plot.left + panel.x.fraction(x) * plot.width; };
+    const auto down = [&](double y) {
+        return std::clamp(bottom - panel.y.fraction(y) * plot.height, plot.top, bottom);
+    };
+    struct Point {
+        double x, y;
+        int weight; // The selected speaker's curve is the last to cover.
+    };
+    std::vector<Point> points;
+    for (const auto& k : panel.curves)
+        for (std::size_t i = 0; i < k.x.size(); ++i)
+            if (std::isfinite(k.y[i]))
+                points.push_back({across(k.x[i]), down(k.y[i]), k.faint ? 1 : 4});
+    const auto free = [&](const PlotBox& box) {
+        return std::ranges::none_of(taken, [&](const PlotBox& t) {
+            return t.left < box.left + box.width && box.left < t.left + t.width &&
+                   t.top < box.top + box.height && box.top < t.top + t.height;
+        });
+    };
+    // How much of the curves `box` covers; nothing where it may not go.
+    const auto covers = [&](const PlotBox& box) -> std::optional<int> {
+        if (box.left < plot.left || box.left + box.width > right || box.top < plot.top ||
+            box.top + box.height > bottom || !free(box))
+            return std::nullopt;
+        int covered = 0;
+        for (const auto& p : points)
+            if (p.x >= box.left && p.x <= box.left + box.width && p.y >= box.top &&
+                p.y <= box.top + box.height)
+                covered += p.weight;
+        return covered;
+    };
+    const auto best = [&](const std::array<PlotBox, 4>& places) {
+        std::optional<PlotBox> chosen;
+        int least = 0;
+        for (const auto& box : places)
+            if (const auto n = covers(box); n && (!chosen || *n < least)) {
+                chosen = box;
+                least = *n;
+            }
+        return chosen;
+    };
+    const auto& marks = panel.wide_marks;
+    std::vector<std::optional<PlotBox>> at(marks.size());
+    double widest = 0;
+    std::size_t lines = 0;
+    for (std::size_t i = 0; i < marks.size(); ++i) {
+        if (!marks[i].y) {
+            widest = std::max(widest, widths[i]);
+            ++lines;
+            continue;
+        }
+        const double x = across(marks[i].x), y = down(*marks[i].y), w = widths[i];
+        const PlotBox ring{x - gap / 2, y - gap / 2, gap, gap};
+        if (!free(ring))
+            continue;
+        at[i] = best({{{x + gap, y - line - 2, w, line},
+                       {x - gap - w, y - line - 2, w, line},
+                       {x + gap, y + 2, w, line},
+                       {x - gap - w, y + 2, w, line}}});
+        if (at[i]) {
+            taken.push_back(*at[i]);
+            taken.push_back(ring);
+        }
+    }
+    if (lines == 0)
+        return at;
+    const double high = static_cast<double>(lines) * line, low = bottom - gap - high,
+                 end = right - gap - widest;
+    const auto corner = best({{{plot.left + gap, low, widest, high},
+                               {end, low, widest, high},
+                               {plot.left + gap, plot.top + gap, widest, high},
+                               {end, plot.top + gap, widest, high}}});
+    double top = corner ? corner->top : 0;
+    for (std::size_t i = 0; i < marks.size(); ++i)
+        if (corner && !marks[i].y) {
+            at[i] = PlotBox{corner->left, top, widths[i], line};
+            top += line;
+        }
+    return at;
+}
+
 double end_label_room(double widest, double width) {
     return std::min(widest, std::max(110.0, width / 4));
 }
@@ -1780,6 +1989,59 @@ double least_plot_height(const ResponseContent& c) {
     return c.compared && c.view == ResponseView::frequency && c.panels.size() > 1
                ? least_difference_plot
                : least_plot;
+}
+
+namespace {
+constexpr double over_panels = 4, between_panels = 10, over_axis_labels = 6;
+// The part of the panels' height that `p` has.
+double panel_weight(const ResponseContent& c, const PlotPanel& p) {
+    double shares = 0;
+    for (const auto& each : c.panels)
+        shares += each.share;
+    return shares > 0 ? p.share / shares : 1.0 / static_cast<double>(c.panels.size());
+}
+// What of a plot's height is none of its panels'.
+double round_panels(const ResponseContent& c, double line) {
+    return over_panels + between_panels * static_cast<double>(c.panels.size() - 1) + line +
+           over_axis_labels;
+}
+} // namespace
+
+std::vector<PanelSpan> panel_spans(const ResponseContent& c, double height, double line) {
+    std::vector<PanelSpan> spans;
+    if (c.panels.empty())
+        return spans;
+    const double room = height - round_panels(c, line);
+    double y = over_panels;
+    for (const auto& p : c.panels) {
+        const double high = room * panel_weight(c, p);
+        spans.push_back({y + line, high - line});
+        y += high + between_panels;
+    }
+    return spans;
+}
+
+double shortest_plot_height(const ResponseContent& c, double line) {
+    if (!c.message.empty() || c.panels.empty()) {
+        if (c.message.empty() && c.view == ResponseView::routing)
+            return 0;
+        // Some 70 letters fit a line at the least width in ordinary text.
+        const double across = 70 * 15 / line;
+        return 8 + line * (1 + std::floor(static_cast<double>(c.message.size()) / across));
+    }
+    const bool compared = least_plot_height(c) == least_difference_plot;
+    double room = 0;
+    for (const auto& p : c.panels) {
+        const bool strip = compared && &p != &c.panels.front();
+        room = std::max(room, (strip ? 2 : 3) * line / panel_weight(c, p));
+    }
+    return std::ceil(room + round_panels(c, line));
+}
+
+std::string plot_below(const ResponseContent& c, double room, double line, double fade) {
+    if (room < line + fade)
+        return {};
+    return c.message.empty() ? words::plot_below : words::more_below;
 }
 
 bool plot_options_shown(const ResponseContent& c) {

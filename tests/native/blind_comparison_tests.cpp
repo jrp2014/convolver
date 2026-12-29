@@ -83,7 +83,8 @@ std::string told(Window& w, bool bypassed) {
     require(decode_report(encode_report(r)) == r, "as bytes");
     auto m = *w.core.meters();
     m.processing = {}; // By the clock: never the same twice.
-    require(m.hidden && decode_meters(encode_meters(m)) == m, "the levels as bytes");
+    require(m.hidden && m.inputs.empty() && decode_meters(encode_meters(m)) == m,
+            "the levels as bytes");
     return encode_report(r) + encode_meters(m);
 }
 void require_hidden(Window& w, const std::string& what) {
@@ -184,7 +185,9 @@ void hidden() {
 // What the window shows, and what Reveal says.
 void rounds() {
     const auto w = two();
-    require(!w->core.meters()->hidden && w->core.meters()->outputs.size() == 2, "the levels");
+    require(!w->core.meters()->hidden && w->core.meters()->outputs.size() == 2 &&
+                w->core.meters()->inputs.size() == 2,
+            "the levels");
     require(w->compared().blind_refused.empty(), "it can start");
     does(*w, Do::blind_start, 0, true);
     require(w->heard() == 0 && w->compared().sides[0].plays && !w->compared().sides[1].plays,
@@ -593,8 +596,15 @@ void in_a_bank() {
         require(w->filter().slot().letter == letters[0] && w->filter().refused_slot() == F,
                 "the host ends it");
         require_text(slot_refusal(w->filter()), "a blind comparison is going on; A plays");
+        does(*w, Do::play, 1);
+        w->settled();
         does(*w, Do::blind_no_preference);
+        const auto requests = w->playing().requests();
         does(*w, Do::blind_again);
+        // Also where the same filter plays on, now called 1: one that the host
+        // chooses in the same moment must be ordered against the change.
+        require(w->playing().requests() > requests || test_of(*w).letters == letters,
+                "the slots change places unasked");
         w->settled();
     }
     does(*w, Do::blind_reveal);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "host_report_codec.hpp"
+#include "bytes.hpp"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -19,8 +20,7 @@ constexpr std::uint64_t report_encoding = 16; // The first number; bump on any c
 class ReportWriter {
   public:
     bool number(std::uint64_t n) {
-        for (int i = 0; i < 8; ++i)
-            bytes += static_cast<char>((n >> (8 * i)) & 0xff);
+        detail::append_le64(bytes, n);
         return true;
     }
     bool text(const std::string& t) {
@@ -151,9 +151,7 @@ class ReportReader {
     bool number(std::uint64_t& n) {
         if (rest_.size() < 8)
             return false;
-        n = 0;
-        for (std::size_t i = 0; i < 8; ++i)
-            n |= static_cast<std::uint64_t>(static_cast<unsigned char>(rest_[i])) << (8 * i);
+        n = detail::read_le64(rest_);
         rest_.remove_prefix(8);
         return true;
     }
@@ -395,7 +393,7 @@ std::optional<HostReport> decode_report(std::string_view bytes) {
 }
 
 namespace {
-constexpr std::uint64_t meters_encoding = 4; // The first number; bump on any change.
+constexpr std::uint64_t meters_encoding = 5; // The first number; bump on any change.
 } // namespace
 
 std::string encode_meters(const HostMeters& m) {
@@ -416,6 +414,11 @@ std::string encode_meters(const HostMeters& m) {
     w.number(p.offline ? 1 : 0);
     w.number(m.waiting ? *m.waiting + 1 : 0); // EDGE-4, encoding 3.
     w.number(m.hidden ? 1 : 0);               // EDGE-4, encoding 4.
+    w.number(m.inputs.size());                // EDGE-20, encoding 5.
+    for (const auto& i : m.inputs) {
+        w.number(std::bit_cast<std::uint32_t>(i.peak));
+        w.number(i.full);
+    }
     return std::move(w.bytes);
 }
 
@@ -443,8 +446,12 @@ std::optional<HostMeters> decode_meters(std::string_view bytes) {
         !reader.number(p.overruns) || !reader.number(p.frames) || !reader.number(block) ||
         block > max_block_frames || !reader.number(offline) || offline > 1 ||
         !reader.number(waiting) || !std::in_range<std::size_t>(waiting) || !reader.number(hidden) ||
-        hidden > 1)
+        hidden > 1 || !reader.number(count) || count > max_channel_count)
         return std::nullopt;
+    m.inputs.resize(static_cast<std::size_t>(count));
+    for (auto& i : m.inputs)
+        if (!magnitude(i.peak) || !reader.number(i.full))
+            return std::nullopt;
     p.block = static_cast<std::size_t>(block);
     p.offline = offline != 0;
     m.hidden = hidden != 0;

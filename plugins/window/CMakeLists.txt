@@ -34,9 +34,9 @@ set_target_properties(convolver_window_program PROPERTIES POSITION_INDEPENDENT_C
 convolver_warnings(convolver_window_program)
 convolver_sanitize(convolver_window_messages convolver_window_program)
 
-# What every face shares: the program's side of the conversation. No
-# Convolver code but the messages.
-add_library(convolver_window_face STATIC face.cpp)
+# What every face shares: the program's side of the conversation, and the
+# status symbols. No Convolver code but the messages.
+add_library(convolver_window_face STATIC face.cpp mark.cpp)
 target_link_libraries(convolver_window_face PUBLIC convolver_window_messages)
 convolver_warnings(convolver_window_face)
 convolver_sanitize(convolver_window_face)

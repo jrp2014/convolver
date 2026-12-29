@@ -48,6 +48,20 @@ class DocumentationLinks(unittest.TestCase):
         self.assertIn('README.md:6', result.stderr)
         self.assertNotIn('missing-example', result.stderr)
 
+    def test_backtick_in_info_string_does_not_open_a_fence(self):
+        # CommonMark: a backtick code fence's info string cannot hold backticks,
+        # so an inline triple-backtick code span on a line is not an unclosed fence.
+        text = '# Home\n```inline code```\n[Missing](absent.md)\n'
+        result = self.run_check({'README.md': text})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('README.md:3', result.stderr)
+        self.assertIn('absent.md', result.stderr)
+
+    def test_list_indented_fenced_code_block_is_ignored(self):
+        text = '# Home\n1. Step:\n\n    ```sh\n    [Not a link](absent.md)\n    ```\n'
+        result = self.run_check({'README.md': text})
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_missing_target_and_fragment_are_both_reported(self):
         result = self.run_check(
             {

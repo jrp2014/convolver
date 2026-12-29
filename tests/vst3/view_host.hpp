@@ -11,6 +11,7 @@
 #include "processor.hpp"
 #include "public.sdk/source/common/memorystream.h"
 #include "public.sdk/source/vst/hosting/hostclasses.h"
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -123,18 +124,22 @@ struct SurroundCrossover {
         require(p.setBusArrangements(&six, 1, &six, 1) == kResultOk, "mix note buses");
         p.activateBus(kAudio, kInput, 0, true);
         p.activateBus(kAudio, kOutput, 0, true);
+        restore({0, 1, 0, 1, 0, 1});
+        ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+        require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
+                "mix note activate");
+    }
+    // The saved crossover with each output fed by the input given for it.
+    void restore(const std::array<std::size_t, 6>& inputs) {
         HostState saved;
         Configuration x{48000, 2, 6, 0, {}, {}, {}};
         for (std::size_t o = 0; o < 6; ++o)
-            x.paths.push_back({{1.f}, {{o % 2, 1}}, {{o, 1}}});
+            x.paths.push_back({{1.f}, {{inputs[o], 1}}, {{o, 1}}});
         saved.configuration = x;
         MemoryStream state;
         require(write_state(&state, saved), "mix note state");
         state.seek(0, IBStream::kIBSeekSet, nullptr);
-        ProcessSetup setup{kRealtime, kSample32, 512, 48000};
-        require(p.setState(&state) == kResultOk && p.setupProcessing(setup) == kResultOk &&
-                    p.setActive(true) == kResultOk,
-                "mix note activate");
+        require(p.setState(&state) == kResultOk, "mix note restore");
     }
     SurroundCrossover(const SurroundCrossover&) = delete;
     SurroundCrossover& operator=(const SurroundCrossover&) = delete;

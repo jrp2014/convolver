@@ -9,6 +9,7 @@ tag, commit, URL and checksum of each archive."""
 import argparse
 import gzip
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -96,18 +97,27 @@ def assemble(policy_path, cache, output, *, fetch=False, revision='HEAD', lock=N
         }
         (source / 'source-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
         output.parent.mkdir(parents=True, exist_ok=True)
-        with output.open('xb') as raw, gzip.GzipFile(
-            fileobj=raw, mode='wb', mtime=0, filename=''
-        ) as compressed, tarfile.open(fileobj=compressed, mode='w') as tar:
-            for path in sorted(source.rglob('*')):
-                info = tar.gettarinfo(str(path), arcname='Convolver-source/' + path.relative_to(source).as_posix())
-                info.uid = info.gid = info.mtime = 0
-                info.uname = info.gname = ''
-                if path.is_file():
-                    with path.open('rb') as stream:
-                        tar.addfile(info, stream)
-                else:
-                    tar.addfile(info)
+        if output.exists():
+            raise FileExistsError(f'output already exists: {output}')
+        tmp = output.parent / f'.{output.name}.tmp-{os.getpid()}'
+        try:
+            with tmp.open('xb') as raw, gzip.GzipFile(
+                fileobj=raw, mode='wb', mtime=0, filename=''
+            ) as compressed, tarfile.open(fileobj=compressed, mode='w') as tar:
+                for path in sorted(source.rglob('*')):
+                    info = tar.gettarinfo(str(path), arcname='Convolver-source/' + path.relative_to(source).as_posix())
+                    info.uid = info.gid = info.mtime = 0
+                    info.uname = info.gname = ''
+                    if path.is_file():
+                        with path.open('rb') as stream:
+                            tar.addfile(info, stream)
+                    else:
+                        tar.addfile(info)
+            tmp.replace(output)
+        except BaseException:
+            if tmp.exists():
+                tmp.unlink()
+            raise
     resolve.report(resolve.markdown(policy['dependencies'], 'Dependencies in the corresponding source'))
     print(json.dumps({'archive': output.name, 'sha256': sha256(output), 'source_commit': commit}))
 

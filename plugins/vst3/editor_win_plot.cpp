@@ -240,21 +240,11 @@ std::vector<RECT> ResponsePlot::panel_rects(HDC dc, const RECT& all) const {
     right = static_cast<int>(std::ceil(
                 end_label_room(right / scale_, (all.right - all.left) / scale_) * scale_ - 1e-6)) +
             2 * round_px(6 * scale_) + round_px(end_label_sample * scale_);
-    const int gap = round_px(10 * scale_), top = round_px(4 * scale_),
-              bottom = text_line + round_px(6 * scale_);
-    const RECT inside{all.left + left, all.top + top, all.right - right, all.bottom - bottom};
-    double shares = 0;
-    for (const auto& p : content_.panels)
-        shares += p.share;
-    const int gaps = gap * static_cast<int>(content_.panels.size() - 1);
-    double y = inside.top;
-    for (const auto& p : content_.panels) {
-        const double weight =
-            shares > 0 ? p.share / shares : 1.0 / static_cast<double>(content_.panels.size());
-        const double h = (inside.bottom - inside.top - gaps) * weight;
-        rects.push_back(RECT{inside.left, round_px(y) + text_line, inside.right, round_px(y + h)});
-        y += h + gap;
-    }
+    for (const auto& span :
+         panel_spans(content_, (all.bottom - all.top) / scale_, text_line / scale_))
+        rects.push_back(RECT{all.left + left, all.top + round_px(span.top * scale_),
+                             all.right - right,
+                             all.top + round_px((span.top + span.height) * scale_)});
     return rects;
 }
 
@@ -309,11 +299,13 @@ void ResponsePlot::paint(HDC dc, const RECT& all) const {
         label(wide(p.y.title), r.left, r.top - text_line - 1, grey, false);
         {
             Selected pen(dc, GetStockObject(DC_PEN));
-            for (const auto& t : p.y.ticks) {
+            const auto levels = level_labels(p.y, h, text_line);
+            for (std::size_t i = 0; i < p.y.ticks.size(); ++i) {
+                const auto& t = p.y.ticks[i];
                 const int y = py(t.value);
                 SetDCPenColor(dc, t.heavy ? blend(text_colour, back, 0.45) : grid);
                 line(dc, r.left, y, r.right, y);
-                if (!t.label.empty()) {
+                if (levels[i]) {
                     const auto words = wide(t.label);
                     label(words, r.left - round_px(6 * scale_) - text_width(dc, words),
                           y - text_line / 2, grey, false);
@@ -400,6 +392,24 @@ void ResponsePlot::paint(HDC dc, const RECT& all) const {
         // The landmarks: a dashed line with its words at the top for a
         // crossover; a ring at the point with its words beside it.
         int mark_row = r.top + round_px(2 * scale_);
+        std::vector<PlotBox> taken; // The words and rings drawn.
+        const auto put = [&](const std::wstring& words, int left, int top, int width) {
+            label(words, left, top, text_colour, true);
+            taken.push_back({static_cast<double>(left), static_cast<double>(top),
+                             static_cast<double>(width), static_cast<double>(text_line)});
+        };
+        const auto put_ring = [&](int x, int y) {
+            const int ring = round_px(3 * scale_);
+            const Pen pen(text_colour, std::max(1, round_px(1.5 * scale_)), {}, scale_);
+            Selected chosen(dc, pen.get());
+            Selected hollow(dc, GetStockObject(HOLLOW_BRUSH));
+            Ellipse(dc, x - ring, y - ring, x + ring + 1, y + ring + 1);
+            taken.push_back({static_cast<double>(x - ring), static_cast<double>(y - ring),
+                             2. * ring + 1, 2. * ring + 1});
+        };
+        const auto level_at = [&](double y) {
+            return std::clamp(py(y), static_cast<int>(r.top), static_cast<int>(r.bottom));
+        };
         for (const auto& m : p.marks) {
             const int x = px(m.x);
             const auto words = wide(m.text);
@@ -410,25 +420,37 @@ void ResponsePlot::paint(HDC dc, const RECT& all) const {
                 line(dc, x, r.top, x, r.bottom);
                 const int gap = round_px(4 * scale_);
                 const int left = x + gap + tw > r.right ? x - gap - tw : x + gap;
-                label(words, left, mark_row, text_colour, true);
+                put(words, left, mark_row, tw);
                 mark_row += text_line;
                 continue;
             }
-            const int y = std::clamp(py(*m.y), static_cast<int>(r.top), static_cast<int>(r.bottom));
-            const int ring = round_px(3 * scale_);
-            {
-                const Pen pen(text_colour, std::max(1, round_px(1.5 * scale_)), {}, scale_);
-                Selected chosen(dc, pen.get());
-                Selected hollow(dc, GetStockObject(HOLLOW_BRUSH));
-                Ellipse(dc, x - ring, y - ring, x + ring + 1, y + ring + 1);
-            }
+            const int y = level_at(*m.y);
+            put_ring(x, y);
             // Clear of the ring at every scale, its background too.
             const int gap = round_px(6 * scale_);
             const int left = x + gap + tw > r.right ? x - gap - tw : x + gap;
             const int top =
                 std::clamp(y - text_line - round_px(2 * scale_), static_cast<int>(r.top),
                            static_cast<int>(r.bottom) - text_line);
-            label(words, left, top, text_colour, true);
+            put(words, left, top, tw);
+        }
+        // EDGE-2: and those a wide plot has room for.
+        if (w < wide_marks_width * scale_)
+            continue;
+        std::vector<double> widths;
+        for (const auto& m : p.wide_marks)
+            widths.push_back(text_width(dc, wide(m.text)));
+        const auto places =
+            wide_mark_places(p, {static_cast<double>(r.left), static_cast<double>(r.top), w, h},
+                             taken, widths, text_line, 6 * scale_);
+        for (std::size_t i = 0; i < places.size(); ++i) {
+            if (!places[i])
+                continue;
+            const auto& m = p.wide_marks[i];
+            if (m.y)
+                put_ring(px(m.x), level_at(*m.y));
+            label(wide(m.text), round_px(places[i]->left), round_px(places[i]->top), text_colour,
+                  true);
         }
     }
     // The cursor, across every panel.
@@ -498,18 +520,28 @@ LRESULT ResponsePlot::handle(UINT message, WPARAM w, LPARAM l) {
             break;
         if (message == WM_LBUTTONDOWN && !content_.panels.empty()) {
             SetFocus(hwnd_);
+            if (!hwnd_)
+                return 0;
             SetCapture(hwnd_); // The drag follows the pointer past the plot's edge.
         }
         const bool dragging = message == WM_MOUSEMOVE && GetCapture() == hwnd_;
-        HDC dc = GetDC(hwnd_);
-        std::optional<Selected> font;
-        if (font_)
-            font.emplace(dc, font_);
-        RECT all;
-        GetClientRect(hwnd_, &all);
-        const auto rects = panel_rects(dc, all);
-        font.reset();
-        ReleaseDC(hwnd_, dc);
+        struct DcGuard {
+            HWND window;
+            HDC dc;
+            ~DcGuard() {
+                if (dc)
+                    ReleaseDC(window, dc);
+            }
+        } dc_guard{hwnd_, GetDC(hwnd_)};
+        std::vector<RECT> rects;
+        if (dc_guard.dc) {
+            std::optional<Selected> font;
+            if (font_)
+                font.emplace(dc_guard.dc, font_);
+            RECT all;
+            GetClientRect(hwnd_, &all);
+            rects = panel_rects(dc_guard.dc, all);
+        }
         const POINT at{static_cast<short>(LOWORD(l)), static_cast<short>(HIWORD(l))};
         // While dragging, the panel nearest the pointer, wherever it is.
         std::size_t nearest = 0;

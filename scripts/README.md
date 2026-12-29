@@ -18,7 +18,7 @@ opening comment, and has a test under [`tests/`](../tests/).
 | [`check_repository.py`](check_repository.py) | Checks the repository-wide rules in [automated checks](../docs/develop/workflow.md#automated-checks) | `tests/repository_checks_tests.py` |
 | [`trademarks.py`](trademarks.py) | Checks, or writes with `--fix`, the VST trademark wording | `tests/trademarks_tests.py` |
 | [`build_user_site.py`](build_user_site.py) | Builds the [user-guide website](../docs/develop/documentation.md#the-user-guide-website) from `docs/use/` (`--check` keeps nothing); the site workflow publishes what it builds | `tests/user_site_tests.py` |
-| [`fold_changes.py`](fold_changes.py) | Checks the change fragments (`--check`), or folds them into the shared records ([change fragments](../docs/develop/workflow.md#change-fragments)) | `tests/fold_changes_tests.py` |
+| [`fold_changes.py`](fold_changes.py) | Checks the change fragments (`--check`), or folds them into the shared records and the list of what to look at in a host ([change fragments](../docs/develop/workflow.md#change-fragments)) | `tests/fold_changes_tests.py` |
 | [`run_tests_parallel.py`](run_tests_parallel.py) | Runs one Python test file's tests side by side, one process for each processor; the slowest hooks use it | `tests/run_tests_parallel_tests.py` |
 
 ## CI
@@ -42,7 +42,8 @@ not run it to try it out.
 | Script | What it does | Test |
 | --- | --- | --- |
 | [`reaper_check.py`](reaper_check.py) | Runs the REAPER checks on a Mac against an unzipped package ([host testing](../docs/develop/host-testing.md)), with the ReaScripts in [`reaper/`](reaper/), which must stay beside it | `tests/reaper_check_tests.py` |
-| [`mac_smoke.sh`](mac_smoke.sh) | Guides the Mac smoke test of a signed release candidate: installers, REAPER, GarageBand and the Intel package under Rosetta ([smoke test for a release](../docs/develop/host-testing.md#smoke-test-for-a-release)) | `tests/mac_smoke_tests.py` |
+| [`mac_smoke.sh`](mac_smoke.sh) | Guides the Mac smoke test of a signed release candidate: installers, REAPER, GarageBand and the Intel package under Rosetta; [`smoke/reaper_part.py`](smoke/reaper_part.py) answers in REAPER the questions a script can, [`smoke/window_part.py`](smoke/window_part.py) works and pictures Convolver's window in a host of its own, and [`smoke/window_compare.py`](smoke/window_compare.py) compares what that window says with the last release's; part L asks each entry of [what to look at in a host](../docs/project/host-look.md) ([smoke test for a release](../docs/develop/host-testing.md#smoke-test-for-a-release)) | `tests/mac_smoke_tests.py`, `tests/smoke_trial_tests.py` |
+| [`smoke_trial.sh`](smoke_trial.sh) | Runs the trial of an unattended smoke test once on a Mac, asking nothing, with [`smoke/`](smoke/) (the trial and its two small tools) and [`reaper/serve.lua`](reaper/serve.lua) ([trial of an unattended run](../docs/develop/host-testing.md#trial-of-an-unattended-run)) | `tests/smoke_trial_tests.py` |
 
 ## Tools
 

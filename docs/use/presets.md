@@ -79,10 +79,21 @@ convolver-preset --name "Living room" impulse.wav living.aupreset
   ```
 
   A preset made this way holds one filter, so it plays only at its own
-  rate. Choosing the list itself in the window keeps the whole list, which
-  follows the host's rate ([configuration lists](plugin-filters.md#configuration-lists));
-  a `.vstpreset` a host saved from it holds the whole list too, and converts
-  to an `.aupreset` but not to an LV2 preset.
+  rate.
+- **A whole list:** `--whole-list` keeps every entry a plug-in could play, as
+  choosing the list in Convolver's window does, so that one preset plays the
+  entry for the host's sample rate and channels
+  ([configuration lists](plugin-filters.md#configuration-lists)):
+
+  ```sh
+  convolver-preset --whole-list room.txt room.vstpreset room.aupreset
+  ```
+
+  It is not for an LV2 preset, whose plug-in has fixed channel counts, nor
+  together with the options that choose an entry. With an IR file or a `.cfg`
+  it changes nothing. A `.vstpreset` a host saved from a list holds the whole
+  list too, and converts to an `.aupreset` but not to an LV2 preset. Convolver
+  1.0 and earlier refuse such a preset.
 - **Name:** `--name` sets the preset's name. Hosts show it for AU and LV2
   presets, and every format stores it with the filter, so Convolver's window
   shows it as the heading once the preset is loaded (`Stereo echo`). Without
@@ -273,7 +284,8 @@ for all users).
 ## When a preset does not fit
 
 A preset holds one filter at one sample rate, with fixed input and output
-channel counts. Its rate and outputs must match the host's, and the host must
+channel counts, unless it was made with `--whole-list` or saved from a
+configuration list. Its rate and outputs must match the host's, and the host must
 give at least its inputs: a filter reads the first ones and ignores the rest
 ([channels](plugins.md#channels)). A preset that does not fit never plays
 unfiltered audio in its place. In VST3 and the Audio Unit, a preset loaded
@@ -304,6 +316,7 @@ The problems, with what lies behind them:
 | `NAME: it is not a VST3 preset`, `… is damaged` | Only a `.vstpreset` that holds a Convolver filter can be converted: one saved from Convolver's VST3 plug-in, or made by this tool |
 | `NAME: a VST3 preset, not a filter …`, `… an Audio Unit preset (.aupreset), not a filter …` | `convolver` and the plug-in windows take an IR file, `.cfg` or configuration list as the filter. Load a `.vstpreset` through the host's preset menu (or Convolver's window, for one whose name ends in `.vstpreset`), and an `.aupreset` through the host's Audio Unit preset menu |
 | `--sample-rate, --input-channels and --output-channels cannot choose from a .vstpreset` | A `.vstpreset` is converted as it is, one filter or a whole list: leave out those options |
+| `--whole-list cannot be used with --sample-rate, …` | Those options choose one entry; leave out either them or `--whole-list` |
 | `--bank needs two or more --slot options`, `two --slot options have the same letter` | [Two or more filters in one preset](#two-or-more-filters-in-one-preset) shows the command |
 | `filters A and C cannot play on the same track`, `the filters to compare are not for the same sample rate and channels …` | No host plays them all. Choose filters made for the same rate and channels |
 | `NAME holds filters to compare already` | Each `--slot` takes a file with one filter |

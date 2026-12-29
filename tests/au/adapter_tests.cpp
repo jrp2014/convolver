@@ -2010,6 +2010,9 @@ void meters_property() {
     require(m && m->outputs.size() == 2 && m->frames == 8 * 512 && m->sample_rate == 48000 &&
                 m->outputs[0].peak > 0 && m->outputs[1].peak > 0,
             "meters after rendering");
+    // EDGE-20: the input as it came in.
+    require(m->inputs.size() == 2 && m->inputs[0].peak > 0 && m->inputs[1].peak > 0,
+            "the input's peak after rendering");
     // EDGE-23: each render was timed, against the largest slice (512 frames).
     require(m->processing.calls == 8 && m->processing.frames == 8 * 512 &&
                 m->processing.block == 512 && !m->processing.offline &&
@@ -2048,7 +2051,7 @@ void meters_property() {
           "Clear Peaks");
     m = read();
     require(m && m->frames == 0 && m->outputs[0].peak == 0 && m->outputs[1].overs == 0 &&
-                m->processing.calls == 0,
+                m->inputs[0].peak == 0 && m->processing.calls == 0,
             "meters after Clear Peaks");
     // EDGE-23: the time spent pulling the input (the host's graph before the
     // unit) is not Convolver's.
@@ -2499,6 +2502,12 @@ void window_steps() {
     shows("c.wav", 3, 0);
     require(choose(unit, (folder / "Halls").string(), au::next_property), "the folder's first");
     shows("a.wav", 1, 0);
+    // ROBUST-66: with nothing else that suits, the window hears why at once.
+    const auto alone = make("Alone/a.wav", 48000, 2);
+    make("Alone/b.wav", 44100, 2);
+    require(choose(unit, alone), "the only one that suits");
+    require(!choose(unit, "", au::next_property), "stepped to a filter that does not suit");
+    shows("a.wav", 1, 1);
     make("Room/Room 44k.wav", 44100, 2);
     make("Room/Room 48k.wav", 48000, 2);
     require(choose(unit, (folder / "Room").string()), "a folder of rates");

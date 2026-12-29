@@ -28,3 +28,11 @@
   `native.comparison_view` and `native.file_versions`,
   `comparison_among_eight` in both windows' tests, `compared-among` in the Linux
   window's, and every edit in `fuzz_host_transitions`.
+
+## Host look
+
+- EDGE-4: In REAPER, with the echo playing and two filters compared in
+  Convolver's window, choose Add Filter to Compare in the Choose Filter menu
+  and pick a third. Press Compare with, under the filter that does not play, to
+  bring back the second, then Play. Did the filter you heard stay where it was
+  until you pressed Play, and did the sound then change without a gap?

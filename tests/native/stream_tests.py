@@ -609,6 +609,10 @@ class Stream(unittest.TestCase):
             '{"outputs":true}',
             '{"soloed":[1]}',
             '{"soloed":[-1]}',
+            '{"soloed":[00]}',
+            '{"soloed":[0,]}',
+            '{"load":01}',
+            '{"load":18446744073709551616}',
             '{"soloed":[0.0]}',
             '{"soloed":[0 0]}',
             '{"soloed":0}',
@@ -641,6 +645,45 @@ class Stream(unittest.TestCase):
                 self.fail('still running 10 s after Ctrl-C:\n' + proc.stderr.read().decode(errors='replace'))
             self.assertEqual(code, 130)
             self.assertNotIn(b'Traceback', proc.stderr.read())
+
+    @unittest.skipUnless(POSIX, 'runs a script as the player')
+    def test_stop_while_a_request_waits(self):
+        # ROBUST-66: a player that never answers, and one that ignores the
+        # request to end as well, which the script then kills after 5 s.
+        for ignores in (False, True):
+            with self.subTest(ignores=ignores), tempfile.TemporaryDirectory() as folder:
+                engine, asked = Path(folder) / 'player', Path(folder) / 'asked'
+                engine.write_text(
+                    f'#!{sys.executable}\n'
+                    'import pathlib, signal, socket, sys, time\n'
+                    f'if {ignores}: signal.signal(signal.SIGTERM, signal.SIG_IGN)\n'
+                    "control = socket.socket(fileno=int(sys.argv[sys.argv.index('--control-fd') + 1]))\n"
+                    'control.recv(1)\n'
+                    f'pathlib.Path({str(asked)!r}).touch()\n'
+                    'time.sleep(60)\n',
+                    encoding='utf-8',
+                )
+                engine.chmod(0o755)
+                cmd = [sys.executable, SCRIPT, '--engine', engine, *self.args]
+                with subprocess.Popen(cmd, **PIPES) as proc:
+                    try:
+                        url = urlsplit(proc.stderr.readline().decode().strip())
+                        headers = {
+                            'Origin': f'http://{url.netloc}',
+                            'Content-Type': 'application/json',
+                            'X-Control': url.fragment,
+                        }
+                        conn = http.client.HTTPConnection(url.hostname, url.port, timeout=20)
+                        self.addCleanup(conn.close)
+                        conn.request('POST', '/control', '{"status":true}', headers)
+                        until = time.monotonic() + 10
+                        while not asked.exists():
+                            self.assertLess(time.monotonic(), until, 'the player was never asked')
+                            time.sleep(0.01)
+                        proc.send_signal(signal.SIGINT)
+                        self.assertEqual(proc.wait(timeout=15), 130)
+                    finally:
+                        proc.kill()
 
     @unittest.skipUnless(POSIX, 'sends Ctrl-C to one thread')
     def test_ctrl_c_that_does_not_wake_the_wait(self):
@@ -772,6 +815,16 @@ class Stream(unittest.TestCase):
                 step(0, set={'gain': '0', 'never': False}, submit=True)
                 self.assertEqual({page['gain'] for page in settle()}, {0})
 
+    def test_a_new_revision_cancels_an_unsent_load(self):
+        step = self.pages(2)
+        step(0, set={'load': '1'})
+        step(1, set={'gain': '-6'}, submit=True)
+        before = self.last(2)
+        shown = step(0, refresh=True)
+        self.assertEqual((shown['gain'], shown['load']), (-6, ''))
+        step(0, submit=True)
+        self.assertEqual(self.last(2), before)
+
     def test_a_page_keeps_what_is_typed(self):
         # Its own changes at once leave the rest of the form alone, but for the
         # Gain that a removal sets, once.
@@ -822,6 +875,15 @@ class Stream(unittest.TestCase):
         for revision in [0, 2, -1, 0.5, '1', None]:
             self.assertFalse(self.ask(gain_db=0, revision=revision)['ok'], revision)
             self.assertFalse(self.ask(load=1, slot='B', revision=revision)['ok'], revision)
+        # These round to 1 in double precision. Neither is the revision sent.
+        # Nothing has changed since, so the reply must not say that it has.
+        for token in (b'1.00000000000000001', b'0.99999999999999999', b'1.0', b'01', b'-1', b'"1"'):
+            self.sock.sendall(b'{"revision":' + token + b',"gain_db":0}\n')
+            reply = json.loads(self.reader.readline())
+            self.assertEqual(
+                reply, {'ok': False, 'error': 'Send the revision as the exact whole number from a reply'}, token
+            )
+        self.assertEqual(self.ask(gain_db=0, revision=0)['error'], 'Settings changed since that revision')
         self.assertFalse(self.ask(revision=1)['ok'])
         self.assertEqual(self.last(), 0.125)
         # It does not count as another field of a group that goes alone.

@@ -4,8 +4,7 @@
 #include "bounded_read.hpp"
 #include "cli_entry.hpp"
 #include "cli_files.hpp"
-#include "combine_cli.hpp"
-#include "compare_cli.hpp"
+#include "cli_modes.hpp"
 #include "config_parse.hpp"
 #include "convolver/engine.hpp"
 #include "convolver/io.hpp"
@@ -14,7 +13,6 @@
 #include "denormals.hpp"
 #include "dither_advice.hpp"
 #include "file.hpp"
-#include "inspection_cli.hpp"
 #include "partitions.hpp"
 #include "sound_files.hpp"
 #include "utf8.hpp"
@@ -29,7 +27,6 @@
 #include <iostream>
 #include <limits>
 #include <locale>
-#include <memory>
 #include <optional>
 #include <span>
 #include <sstream>
@@ -320,9 +317,7 @@ std::string_view container_text(convolver::Container container) {
 // DIAG-14: the container an output's extension names, if it names one.
 std::optional<convolver::Container> named_container(const std::filesystem::path& path) {
     using convolver::Container;
-    auto extension = utf8_string(path.extension());
-    for (auto& c : extension)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const auto extension = convolver::detail::ascii_lower(utf8_string(path.extension()));
     constexpr std::pair<std::string_view, Container> extensions[]{
         {".wav", Container::wav},   {".wave", Container::wav}, {".rf64", Container::rf64},
         {".w64", Container::w64},   {".aif", Container::aiff}, {".aiff", Container::aiff},
@@ -623,12 +618,11 @@ class PipedFilter {
 // The input, opened. IO-17: when a pipe cannot be read, say that the pipe is
 // the likely reason: libsndfile reads WAV and AIFF from a pipe, but most
 // other formats only from a file it can go back in.
-std::unique_ptr<convolver::AudioReader> open_input(const std::filesystem::path& input,
-                                                   std::optional<convolver::RawSpec> raw,
-                                                   convolver::RawEncoding encoding) {
+convolver::AudioReader open_input(const std::filesystem::path& input,
+                                  std::optional<convolver::RawSpec> raw,
+                                  convolver::RawEncoding encoding) {
     try {
-        return std::make_unique<convolver::AudioReader>(convolver::cli::readable_path(input), raw,
-                                                        encoding);
+        return convolver::AudioReader(convolver::cli::readable_path(input), raw, encoding);
     } catch (const std::exception& error) {
         if (raw || !convolver::cli::is_stream(input))
             throw;
@@ -691,13 +685,15 @@ void use_wisdom(const std::filesystem::path& path) {
 }
 } // namespace
 int run(int argc, char** argv) {
-    if (convolver::cli::is_comparison(argc, argv))
-        return convolver::cli::run_comparison(argc, argv);
-    if (convolver::cli::is_combination(argc, argv))
-        return convolver::cli::run_combination(argc, argv);
-    if (convolver::cli::is_inspection(argc, argv))
-        return convolver::cli::run_inspection(argc, argv);
     try {
+        const std::string_view first = argc > 1 ? argv[1] : "";
+        if (first == "--compare")
+            return convolver::cli::run_comparison(argc, argv);
+        if (first == "--combine")
+            return convolver::cli::run_combination(argc, argv);
+        if (convolver::cli::is_inspection(argc, argv))
+            return convolver::cli::run_inspection(argc, argv);
+
         std::filesystem::path filter, input, output;
         std::filesystem::path wisdom, tune;
         convolver::FftOptions fft_options;
@@ -1019,10 +1015,10 @@ int run(int argc, char** argv) {
             bad_option("writing audio to standard output ('-') needs a raw output format",
                        "A file header cannot be completed on a pipe.",
                        "Add a raw output format, such as --output-format raw-float.");
-        if (same_file(input, output) || same_file(filter, output) ||
-            (input == "-" && same_stdin(output)))
+        const bool replaces_filter = same_file(filter, output);
+        if (replaces_filter || same_file(input, output) || (input == "-" && same_stdin(output)))
             refuse("the output is the same file as the " +
-                       std::string(same_file(filter, output) ? "filter" : "input"),
+                       std::string(replaces_filter ? "filter" : "input"),
                    "Convolver writes the output while it still reads the input and filter, "
                    "so writing over either would destroy it.",
                    "Choose another output name.");
@@ -1033,8 +1029,7 @@ int run(int argc, char** argv) {
             use_wisdom(wisdom);
             fft_options.wisdom_only = true;
         }
-        const auto opened = open_input(input, raw, raw_encoding);
-        auto& reader = *opened;
+        auto reader = open_input(input, raw, raw_encoding);
         const auto info = reader.info();
         if (format_chosen && output != "-") // DIAG-14: once the input has opened.
             std::cerr << named_type_warning(output, format);

@@ -1,9 +1,16 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # The Outputs panel: design
 
+> **Archived 29 December 2026 as done.** PRs #901, #913, #918 and #943 built
+> it (EDGE-20). The [window guide](../../use/plugin-window.md),
+> [line up speakers](../../use/line-up-speakers.md) and the
+> [adapter contract](../../develop/plugin-contract.md#output-settings)
+> describe it now. The full panel in the Linux window is parked as EDGE-28
+> in [TODO](../../../TODO.md).
+
 For whoever builds the panel, and for jrp, who settled its choices
 (TODO EDGE-20). It completes the Outputs section of the
-[filter banks, Outputs and display design](2026-12-12-filter-banks-outputs-and-display.md),
+[filter banks, Outputs and display design](../../project/plans/2026-12-12-filter-banks-outputs-and-display.md),
 whose window layout, saved state and earlier decisions it builds on. It
 changes no code.
 
@@ -56,7 +63,7 @@ The layout is the Speakers workspace agreed on 19 December 2026
 ([Windows](https://github.com/jrp2014/convolver/blob/v1.4.99/docs/archive/test-results/2026-12-19-option-e-design/windows/E-560-speakers-windows.png),
 [macOS](https://github.com/jrp2014/convolver/blob/v1.4.99/docs/archive/test-results/2026-12-19-option-e-design/macos/E-560-speakers-light.png),
 [eight speakers](https://github.com/jrp2014/convolver/blob/v1.4.99/docs/archive/test-results/2026-12-19-option-e-design/windows/E-960-eight-speakers-windows.png)),
-in [the window's frame](2026-12-12-filter-banks-outputs-and-display.md#layout-and-sizes):
+in [the window's frame](../../project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-and-sizes):
 
 - **A row for each output:** its name and output number, a level bar with the
   level now, the peak so far, its adjustments in words, **Mute** and
@@ -305,7 +312,7 @@ quiet. It also needs no saved layout signature, no "held" state and no
 
 EDGE-9 asked for a fractional delay baked into the filter. jrp decided on
 26 December 2026 to build whole samples for now, so EDGE-9 is a
-[deferred item](../deferred.md#longer-horizon-and-specialist-features) until
+[deferred item](../../project/deferred.md#longer-horizon-and-specialist-features) until
 someone's measurement shows that the rounding matters.
 
 Rounding is wrong by at most half a sample. For one driver against another:
@@ -365,7 +372,7 @@ user confirms it.
   Convolver first notes what each filter plays at: its Gain mode's gain, its
   own offset and any **Match levels** reduction. Gain becomes the highest of
   these, and each other filter keeps the rest as its
-  [own offset](2026-12-12-filter-banks-outputs-and-display.md#level-matching-and-blind-mode),
+  [own offset](../../project/plans/2026-12-12-filter-banks-outputs-and-display.md#level-matching-and-blind-mode),
   a reduction that version 7 already saves. With A at −6 dB and B at −12 dB in
   Clip-safe, Gain becomes −6 dB and B's own offset −6 dB, so B still plays at
   −12 dB. **Match levels** is turned off if it was on, because it would work
@@ -430,7 +437,7 @@ Linux with a muted tweeter and no control that shows it.
 
 The line, the button and the box come first, and the full panel is the next
 step of the Linux window. They are
-[built as this](2026-12-22-linux-plugin-window.md#the-speakers-in-the-small-window),
+[built as this](../../project/plans/2026-12-22-linux-plugin-window.md#the-speakers-in-the-small-window),
 the button with the name it has in the other windows, **Reset All
 Alignment…**.
 
@@ -478,8 +485,7 @@ Built: every step.
 
 **Where the panel differs from this page** as built:
 
-- The input's own peak is not shown above the rows: the plug-in does not
-  measure its input. It stays open in [TODO](../../../TODO.md).
+- The input's own peak is a line of words under the summary, without a bar.
 - **Reset All Peaks** kept today's name, **Clear Peaks**.
 - A speaker is named in a **Name** box in Adjust, not by a **Rename
   Speaker…** dialog.
@@ -538,7 +544,7 @@ All on 26 December 2026:
 | What Linux gets first | The settings in words, Reset and the box, then the full panel. Told to jrp as going ahead unless he objects |
 
 **Already decided** (12 to 19 December 2026,
-[decisions 9, 14, 16, 17, 19, 22 and 23](2026-12-12-filter-banks-outputs-and-display.md#jrps-decisions)):
+[decisions 9, 14, 16, 17, 19, 22 and 23](../../project/plans/2026-12-12-filter-banks-outputs-and-display.md#jrps-decisions)):
 settings per instance; alignment stays on during Bypass; Delay 0 to 50 ms;
 Mute saved, Solo not, Mute over Solo; names up to 64 bytes; the panel's name
 and layout; Reset asks first; host automation deferred.

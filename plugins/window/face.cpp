@@ -2,7 +2,6 @@
 #include "face.hpp"
 #include <algorithm>
 #include <charconv>
-#include <cstring>
 #include <fcntl.h>
 #include <string_view>
 
@@ -85,6 +84,8 @@ Session::Update Session::read() {
         shown_.description = summary->description;
         shown_.status = summary->status;
         shown_.status_help = summary->status_help;
+        shown_.mark = summary->mark;
+        shown_.tone = summary->tone;
         shown_.bypass_help = summary->bypass_help;
         shown_.headline = summary->headline;
         // As the Windows window orders them: the fix before the cause.

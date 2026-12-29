@@ -24,6 +24,39 @@ std::string longest(const std::vector<std::string>& texts) {
 std::optional<view::TopMessage> message_of(const view::WindowContent& content) {
     return view::outputs_message(view::top_message(content), content, true);
 }
+Mark mark_of(view::StatusSymbol symbol) {
+    using Symbol = view::StatusSymbol;
+    switch (symbol) {
+    case Symbol::none:
+        break;
+    case Symbol::active:
+        return Mark::active;
+    case Symbol::failed:
+        return Mark::failed;
+    case Symbol::waiting:
+        return Mark::waiting;
+    case Symbol::fault:
+        return Mark::fault;
+    case Symbol::bypassed:
+        return Mark::bypassed;
+    case Symbol::empty:
+        return Mark::empty;
+    }
+    return Mark::none;
+}
+Tone tone_of(view::StatusTone tone) {
+    switch (tone) {
+    case view::StatusTone::plain:
+        break;
+    case view::StatusTone::positive:
+        return Tone::positive;
+    case view::StatusTone::failure:
+        return Tone::failure;
+    case view::StatusTone::warning:
+        return Tone::warning;
+    }
+    return Tone::plain;
+}
 std::uint32_t entry_of(const SettingNow& now) {
     if (now.entries.empty() || !(now.value > 0))
         return 0;
@@ -136,6 +169,8 @@ Summary summary_of(const HostReport* report, const SettingsNow& settings, bool b
         s.description += (s.description.empty() ? "" : " · ") + aligned;
     s.status = content.status_name;
     s.status_help = content.status_help;
+    s.mark = mark_of(content.symbol);
+    s.tone = tone_of(content.tone);
     s.bypass_help = content.bypass_help;
     if (const auto top = message_of(content)) {
         s.headline = top->kind == view::TopKind::notice

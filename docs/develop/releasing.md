@@ -119,7 +119,8 @@ the plug-in formats its package holds (the policy's `formats`).
 ### What a package holds
 
 Every package holds the VST® 3 plug-in (`VST3/Convolver.vst3`), the tools in
-`bin/` (`convolver`, `convolver-preset`, `convolver-equalizer-apo`), the
+`bin/` (`convolver`, `convolver-preset`, `convolver-equalizer-apo`, plus
+`convolver-doctor.exe` in Windows packages), the
 example filters and their presets in `examples/`, with the first-use examples in `examples/first-use/`
 and the smoke test's listening clip at 48 and 44.1 kHz in `examples/host-audio/`,
 the [null test](../use/null-test.md)'s files, which the build makes, in
@@ -214,7 +215,8 @@ tests (HOST-1, AU-4) or the independent walkthrough (REL-3).
 
 Each candidate also uploads `symbols-<platform>`: the debugging symbols of the
 packaged binaries (the VST3 plug-in, the Audio Unit on macOS, the LV2
-plug-in on Linux, the `convolver` CLI, `convolver-preset` and `convolver-equalizer-apo`), kept outside the
+plug-in on Linux, the `convolver` CLI, `convolver-preset`,
+`convolver-equalizer-apo` and, on Windows, `convolver-doctor`), kept outside the
 package and its inventory
 (DIAG-1, jrp's review of 24 October 2026). The candidate build sets
 `CONVOLVER_DEBUG_SYMBOLS` ([build options](build.md#build-options)): Release
@@ -438,7 +440,9 @@ done list and the decisions log and deletes them, so that the tag carries
 the whole changelog, and makes the edits to `TODO.md` that the fold lists
 as left by hand. Just before jrp merges it, it merges `main` and folds
 again, so that fragments merged meanwhile are in the tag's changelog too
-and `changes/` holds only its README. Then
+and `changes/` holds only its README. The fold also gathers what to look
+at in a host, which the same pull request puts in order
+([the look list](#the-look-list)). Then
 [`packaging/release-notes.md`](../../packaging/release-notes.md), which
 [`prepare_release.py`](../../scripts/release/prepare_release.py) reads for
 the words that change between releases, names the preview published before
@@ -639,8 +643,10 @@ full releases only. Its merge makes the tag.
    contains. If `main` holds fragments that the tag holds too (compare
    `git ls-tree --name-only vX.Y.Z changes/` with `changes/`), merged after
    the release-notes pull request's last fold, fold them in the same pull
-   request and move their entries under that heading. The change
-   touches no source, so it gets no new version.
+   request and move their entries under that heading. In the same pull
+   request, take out of [the look list](#the-look-list) every entry the
+   tester answered ok. The change touches no source, so it gets no new
+   version.
 7. Keep the release's files for later builds (COMPAT-1), for a formal
    release such as 1.0.0, and for a preview only when it changes the saved
    state; every folder already kept stays (jrp, 4 December 2026,
@@ -776,7 +782,9 @@ final file hashes:
   installer installed, in REAPER (VST3) and GarageBand (the Audio Unit) on Apple
   silicon, with the Intel package under Rosetta, including a project saved
   by the previous release reopened (parts B and E of the smoke test, which
-  [`scripts/mac_smoke.sh`](../../scripts/mac_smoke.sh) guides). The fuller
+  [`scripts/mac_smoke.sh`](../../scripts/mac_smoke.sh) guides; a script
+  also works those parts in REAPER, [beside the person's answers until
+  its own stand](host-testing.md#smoke-test-for-a-release)). The fuller
   [production qualification](host-testing.md#production-qualification)
   is not yet required.
 - A final dependency and licence review, and jrp's explicit authorization.
@@ -785,7 +793,10 @@ Choose the [Mac walkthrough](host-testing.md#choose-the-run) for each candidate.
 
 - Always run **core**, including the upgrade from the previous published
   release. Use `CONVOLVER_SMOKE=core bash mac_smoke.sh . RUN_ID` for that alone.
-- When the plug-in windows change, run **window** (the default) and the
+- When the plug-in windows change, or
+  [the look list](#the-look-list) has an entry, run **window** (the
+  default): only window and extended ask the list. With window changes,
+  also do the
   [Windows host checks](host-testing.md#the-windows-window-in-a-host).
   Window includes core. Run it once.
 - For changes to lists, routing, saved projects or window preferences,
@@ -940,13 +951,19 @@ the candidate's hashes and linked to a section of that page:
 
 Use the finished `smoke-results.tsv` from the [Mac walkthrough](host-testing.md#choose-the-run).
 It supplies the machine, host versions, installer hashes, automatic results,
-omitted steps and the answers. The version, commit and both installer
-SHA-256s must match the candidate. The installed binary must match the
-expected version and the tester must confirm the version shown by the host.
-Each row also needs a verified package receipt and a binary with the
-right architecture and a valid signature. A missing, failed or skipped
-requirement leaves out the affected rows. **Missing evidence** lists every
-failed check and answer, even one that no row requires.
+omitted steps, the answers and what the smoke test's script found in
+REAPER. The version, commit and both installer SHA-256s must match the
+candidate. The installed binary must match the expected version and the
+version shown by the host must be confirmed: by the tester, or, once the
+script's answers stand for a person's (the results' `script_answers` says
+`stand`), by its reading of the Convolver log for that host where the
+tester was not asked. Each row also needs a verified package receipt and
+a binary with the right architecture and a valid signature. A missing,
+failed or skipped requirement leaves out the affected rows; while the
+script only runs beside the tester (`beside`), the tester's answer
+decides a row and a finding of the script that failed is listed.
+**Missing evidence** lists every failed check and answer, even one that
+no row requires.
 
 | Installed format | Automatic checks | Required host observations |
 | --- | --- | --- |
@@ -973,6 +990,88 @@ lists the workloads run and every attempt of the responsiveness job; add
 its row to the [reviews index](../archive/reviews/README.md). The script
 needs an authenticated `gh`. A candidate run made before REL-47 printed no
 record and ran no clean machine, so its evidence is still written by hand.
+
+### The window by script
+
+The smoke test's part W leaves `window-look.zip`: the pictures its own
+host drew of Convolver's window in each state, what accessibility says of
+each, and its findings
+([what it does](host-testing.md#smoke-test-for-a-release)). Whoever
+drafts the evidence reviews it before any entry is marked `passed`:
+
+1. **Compare what the window says with the last release.** From the
+   repository's top folder, with the ZIP copied into it:
+
+   ```sh
+   python3 scripts/smoke/window_compare.py tests/smoke/window-text.txt window-look.zip --keep
+   ```
+
+   It prints, for each state, the lines of accessibility text that are
+   new, gone or changed since the text kept in
+   [`tests/smoke/window-text.txt`](../../tests/smoke/window-text.txt), and each
+   picture that is new, gone or of another size. What changes at every
+   run is left out first: levels, times, Processing time's figures,
+   version numbers, the folders in front of a file's name, scroll bars,
+   and the notice that Convolver has run late, which a busy Mac brings
+   and which the script names where it showed. The processor the plug-in
+   was built for, its FFT backend and its CPU kernels are compared.
+   `--keep` then replaces the kept text with this release's, so the
+   evidence pull request shows the differences as its own diff. It keeps
+   nothing from a run that lacks a state or a picture kept before, as a
+   run that ended early does. Each
+   difference is either what an entry in the changelog since the last
+   release says would change, or a finding: a control or a label that
+   went, moved or lost its name is one. The script judges nothing and
+   ends with status 1 when anything differs.
+2. **Read every picture.** Light and Dark of each view, the refusal, the
+   small and the large window, and the list at each rate. Look for text
+   that is cut off or overlaps, a control that is missing or out of
+   place, anything unreadable in Dark, a plot without its axes or
+   legend, and a state that does not say what plays. Where the last
+   release's ZIP is at hand, look at the two side by side.
+3. **Report.** Say in the evidence pull request what differed and why,
+   and what the pictures showed. A finding is a new open item in
+   `TODO.md`, and jrp decides whether it holds the release.
+
+The text was first kept from a rehearsal on a macOS 26 runner (29
+December 2026), so the first comparison with a smoke test on jrp's Mac
+also shows what differs between the two Macs: the pictures' sizes in
+pixels, which a Retina display makes larger, and the large window,
+which is as tall as the screen allows. The window opens there as a new
+installation's does, whatever the tester's own choices in the Response
+view are. The review reads the window in the smoke test's own host
+only. The window in REAPER and GarageBand, a click, Choose File… and
+VoiceOver stay with the tester's answers.
+
+### The look list
+
+[What to look at in a host](../project/host-look.md) holds one entry for
+each change merged since the last release that alters what a plug-in host
+shows and that no script or test shows in a real host. Entries arrive
+from the **Host look** sections of
+[change fragments](workflow.md#change-fragments) when they are folded,
+and the smoke test's part L asks each one of the tester
+([what it does](host-testing.md#smoke-test-for-a-release)).
+
+1. **Before the tag,** the release-notes pull request reads the list
+   after its fold. It puts the common journeys first, puts entries on one
+   journey into one entry, and takes out an entry that a script, a test
+   or a later change has made unnecessary, saying which in the pull
+   request. Ten entries at most go to the tester: the fold says when
+   there are more. Each entry still starts with its TODO IDs and ends
+   with its question, in plain text.
+2. **After the smoke test,** each answer is in `smoke-results.tsv` under
+   L1, L2 and so on with the entry's words, and `evidence.py` lists them
+   among the guided answers. An entry answered fail is named under the
+   record's **Missing evidence**, like any failed answer.
+3. **After publishing,** the pull request that records the published
+   version takes out of the page every entry the tester answered ok (the
+   tag's list is `git show vX.Y.Z:docs/project/host-look.md`, and its
+   entries are L1 onwards in that order), so that the next release asks
+   only what is left and what merged since. An entry that was not asked,
+   because the run was core or part L was skipped, stays. So does one
+   answered skip or fail, unless it goes to `TODO.md` as an open item
+   because it should not wait for the next release.
 
 ## Licences and corresponding source
 

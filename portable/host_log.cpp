@@ -227,10 +227,7 @@ ListChoices list_choices(const HostFilter& filter, const HostFailure& failure,
 }
 
 std::string either(const std::vector<std::string>& parts) {
-    std::string text;
-    for (std::size_t i = 0; i < parts.size(); ++i)
-        text += (i == 0 ? "" : i + 1 == parts.size() ? " or " : ", ") + parts[i];
-    return text;
+    return detail::join_words(parts, "or");
 }
 
 #ifdef __linux__

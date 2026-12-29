@@ -52,8 +52,12 @@ runs:
         if ((${#needed[@]})); then
           scripts/apt_install.sh --no-install-recommends "${needed[@]}"
         fi
-        python tests/plugins/ardour_build.py build --prefix "${{ steps.newest.outputs.prefix }}" \
-          --tag "${{ steps.newest.outputs.tag }}" --revision "${{ steps.newest.outputs.revision }}"
+        python tests/plugins/ardour_build.py build --prefix "$ARDOUR_PREFIX" \
+          --tag "$ARDOUR_TAG" --revision "$ARDOUR_REVISION"
+      env:
+        ARDOUR_PREFIX: ${{ steps.newest.outputs.prefix }}
+        ARDOUR_TAG: ${{ steps.newest.outputs.tag }}
+        ARDOUR_REVISION: ${{ steps.newest.outputs.revision }}
     - name: Keep its build
       if: steps.cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6

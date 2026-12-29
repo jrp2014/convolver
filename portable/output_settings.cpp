@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "output_settings.hpp"
 #include "advice.hpp"
+#include "bytes.hpp"
 #include "decimal_text.hpp"
 #include "host_common.hpp"
 #include "utf8.hpp"
@@ -189,22 +190,12 @@ Advice output_edit_error(const OutputEdit& edit) {
 namespace {
 constexpr char edit_encoding = 1; // The first byte; bump on any change.
 constexpr std::size_t edit_head = 1 + 1 + 1 + 8 + 8;
-void put_word(std::string& bytes, std::uint64_t n) {
-    for (int i = 0; i < 8; ++i)
-        bytes += static_cast<char>((n >> (8 * i)) & 0xff);
-}
-std::uint64_t word_at(std::string_view bytes, std::size_t at) {
-    std::uint64_t n = 0;
-    for (std::size_t i = 0; i < 8; ++i)
-        n |= static_cast<std::uint64_t>(static_cast<unsigned char>(bytes[at + i])) << (8 * i);
-    return n;
-}
 } // namespace
 
 std::string encode_output_edit(const OutputEdit& edit) {
     std::string bytes{edit_encoding, static_cast<char>(edit.kind), edit.on ? '\1' : '\0'};
-    put_word(bytes, edit.output);
-    put_word(bytes, std::bit_cast<std::uint64_t>(edit.value));
+    detail::append_le64(bytes, edit.output);
+    detail::append_le64(bytes, std::bit_cast<std::uint64_t>(edit.value));
     return bytes + edit.name;
 }
 
@@ -215,11 +206,11 @@ std::optional<OutputEdit> decode_output_edit(std::string_view bytes) {
     const auto kind = static_cast<unsigned char>(bytes[1]);
     if (kind > static_cast<unsigned char>(OutputEdit::Kind::note_read))
         return std::nullopt;
-    const auto output = word_at(bytes, 3);
+    const auto output = detail::read_le64(bytes.substr(3));
     if (output >= max_host_outputs)
         return std::nullopt;
     return OutputEdit{static_cast<OutputEdit::Kind>(kind), static_cast<std::size_t>(output),
-                      bytes[2] != 0, std::bit_cast<double>(word_at(bytes, 11)),
+                      bytes[2] != 0, std::bit_cast<double>(detail::read_le64(bytes.substr(11))),
                       std::string(bytes.substr(edit_head))};
 }
 
@@ -326,7 +317,7 @@ std::string outputs_changed_line(const HostOutputs& before, const HostOutputs& a
         lines.push_back(after.soloed.empty()
                             ? std::string("Solo cleared.")
                             : "Soloed: " + soloed_words(after) + ". Every other output is silent.");
-    if (before.never_unfiltered != after.never_unfiltered)
+    if (before.never_unfiltered.value_or(false) != after.never_unfiltered.value_or(false))
         lines.push_back(std::string("Never play unfiltered sound: ") +
                         (after.never_unfiltered.value_or(false) ? "on." : "off."));
     return joined(lines, " ");

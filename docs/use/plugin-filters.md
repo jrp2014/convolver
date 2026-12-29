@@ -175,7 +175,9 @@ To try it, choose `examples/first-use/formats/formats.txt` from the
 package: on a 48 kHz stereo track the stereo example plays, at 96 kHz its
 96 kHz copy (the same echoes), and on a track that gives the plug-in two
 inputs and six outputs at 48 kHz the crossover example, each named in
-Technical details as the List entry. Its `input.wav` and `expected.wav`
+Technical details as the List entry. Where the plug-in shows no window, load
+`first-use-formats.vstpreset` beside it, the same list as a preset
+([a whole list](presets.md#make-a-preset)). The folder's `input.wav` and `expected.wav`
 are at 96 kHz; the stereo and crossover folders hold the 48 kHz ones.
 
 With Auto-Reload on, an edit to any file the list names, or to an IR of an
@@ -391,9 +393,10 @@ How each format reports a refusal:
   its own way, or not at all. The plug-in's **Status** parameter says in one
   line what is wrong, and the [Convolver log](plugin-status.md#the-convolver-log)
   explains it in full.
-- **LV2:** the host's restore fails, the `status` output shows Load failed
-  until a filter loads, and the host's log explains what differs and what to
-  change.
+- **LV2:** a Filter parameter choice that does not fit is refused (the
+  `status` output shows Load failed when no earlier filter is kept); a
+  restored session or preset whose filter does not fit is kept as Mismatch,
+  and the host's log explains what differs and what to change.
 
 ## Replacing a filter
 

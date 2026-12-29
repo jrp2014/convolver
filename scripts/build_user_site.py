@@ -23,7 +23,6 @@ Needs MkDocs NG (`pip install mkdocs-ng`).
 """
 
 import argparse
-import hashlib
 import json
 import re
 import shutil
@@ -33,7 +32,9 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT / 'scripts/release'))
+from helpers import markdown_lines, sha256, sub_outside_code  # noqa: E402
 from package_docs import DEFAULT_REPOSITORY, rewrite  # noqa: E402
 
 MANIFEST = '.convolver-site.json'
@@ -42,7 +43,6 @@ SITE = ROOT / 'docs/site'
 CONFIG = SITE / 'mkdocs.yml'
 ASSETS = ('platform-tabs.css', 'platform-tabs.js', 'diagrams.mjs')
 NAV_PAGE = re.compile(r'^\s+- [^:]+: (\S+\.md)$', re.MULTILINE)
-FENCE = re.compile(r'^\s*(`{3,}|~{3,})')
 HEADING = re.compile(r'^(#{2,6}) (.+?)\s*$')
 SYSTEMS = ('macOS', 'Windows', 'Linux')
 # Lines that belong to the heading after them (an old anchor kept for links).
@@ -75,19 +75,9 @@ def check_nav(config_text, pages):
 
 def headings(lines):
     """(line index, level, title) of each heading outside code fences."""
-    found, fence = [], None
-    for index, line in enumerate(lines):
-        opening = FENCE.match(line)
-        if opening:
-            marker = opening.group(1)
-            if fence is None:
-                fence = marker
-                continue
-            # A fence closes only on its own character, at least as long.
-            if marker[0] == fence[0] and len(marker) >= len(fence) and not line.strip()[len(marker) :]:
-                fence = None
-                continue
-        match = None if fence else HEADING.match(line)
+    found = []
+    for index, (line, in_fence) in enumerate(markdown_lines('\n'.join(lines))):
+        match = None if in_fence else HEADING.match(line)
         if match:
             found.append((index, len(match.group(1)), match.group(2)))
     return found
@@ -149,7 +139,11 @@ def stage(source, target, base):
             shutil.copyfile(path, destination)
             continue
         text = rewrite(path.read_text(encoding='utf-8'), f'{PAGES}/{name}', shipped, base, (f'{PAGES}/',))
-        text = platform_tabs(INDEX_LINK.sub(lambda m: f'](index.md{m.group(1) or ""})', text))
+        text = '\n'.join(
+            line if in_fence else sub_outside_code(line, INDEX_LINK, lambda m: f'](index.md{m.group(1) or ""})')
+            for line, in_fence in markdown_lines(text)
+        )
+        text = platform_tabs(text)
         destination.write_text(text, encoding='utf-8')
     for asset in ASSETS:
         (target / 'site-assets').mkdir(exist_ok=True)
@@ -177,7 +171,7 @@ def site_manifest(root):
             elif not path.is_file():
                 sys.exit(f'Unexpected file in the site: {path}')
             elif name != MANIFEST:
-                files[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+                files[name] = sha256(path)
     return json.dumps(files, sort_keys=True).encode()
 
 

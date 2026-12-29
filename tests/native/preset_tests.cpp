@@ -431,6 +431,23 @@ int main() {
             require(rejects([&] { presets::PresetData(three, all, "Room"); }, "3->3 in LV2")
                             .find("no LV2 plug-in takes") != std::string::npos,
                     "PresetData does not give the LV2 layout's refusal");
+            // EDGE-4: "No filter" that plays, compared with a filter.
+            const auto beside_none = [](const HostState& with) {
+                auto bank = std::make_shared<HostBank>();
+                bank->slots.resize(2);
+                bank->slots[0].kind = HostSlot::Kind::no_filter;
+                bank->slots[1].letter = 1;
+                bank->slots[1].filter = std::make_shared<Configuration>(*with.configuration);
+                bank->partner = 1;
+                HostState state;
+                state.bank = std::move(bank);
+                return state;
+            };
+            for (const auto format : {Format::vst3, Format::au})
+                rejects([&] { presets::check_writable(format, beside_none(routed(17, 17)), "R"); },
+                        "17 channels beside No filter");
+            require(presets::lv2_preset(beside_none(stereo), "Room").plugin_uri == lv2.plugin_uri,
+                    "No filter and a stereo filter are not for the stereo LV2 plug-in");
             std::filesystem::remove_all(folder);
         }
         std::cout << "Preset containers: VST3, AU and LV2 from one host state\n";

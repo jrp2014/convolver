@@ -2,7 +2,7 @@
 #pragma once
 // EDGE-20: what the Speakers workspace shows and what a user's action there
 // means, apart from how a system draws it, so that every window says and does
-// the same (docs/project/plans/2026-12-26-outputs-panel.md). A window draws a
+// the same (docs/archive/plans/2026-12-26-outputs-panel.md). A window draws a
 // row for each output and one Adjust box for the selected row, and sends each
 // OutputEdit given here to its plug-in. Control thread only (a window's main
 // thread).
@@ -47,6 +47,9 @@ struct OutputRow {
 struct OutputsContent {
     std::string summary; // The meters', or what to expect while nothing is measured.
     bool over = false;   // Samples went over full scale: clip_advice() applies.
+    // Under the summary, above the rows: OutputMeterContent's.
+    std::string input, input_help;
+    bool input_over = false;
     std::vector<OutputRow> rows;
     // "Not used by this filter: Out 7: muted."; empty for none.
     std::string unused;
@@ -72,12 +75,14 @@ struct OutputsUpdate {
 OutputsUpdate outputs_update(const std::optional<OutputsContent>& shown, const OutputsContent& now);
 // The view bar's Speakers button: its name ("Outputs" while no output has a
 // speaker's), after a warning sign while samples are over full scale or a dot
-// while an output is muted, and the tooltip that says which.
+// while an output is muted, and the tooltip that says which. `beside`: Speakers
+// has no button, as it stands beside Response, whose button then has the sign,
+// also while Details hides them both.
 struct SpeakersTab {
     std::string title, help;
     bool operator==(const SpeakersTab&) const = default;
 };
-SpeakersTab speakers_tab(const HostWindowFacts&, const OutputsContent&);
+SpeakersTab speakers_tab(const HostWindowFacts&, const OutputsContent&, bool beside = false);
 
 // The Adjust box.
 enum class DelayUnit { ms, samples };

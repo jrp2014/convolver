@@ -134,9 +134,9 @@ one choice plays them at every rate, and how to check the package first.
   ([replacing a filter](plugin-filters.md#replacing-a-filter)). The host
   is told the exact latency, and Mix delays the dry signal to line up with
   the filtered one ([settings](plugin-settings.md#settings)). In VST3 and
-  the Audio Unit, a Status parameter and the Convolver log say why audio is
-  silent and what to do
-  ([status and log](plugin-status.md)).
+  the Audio Unit, a Status parameter and the Convolver log — and in LV2,
+  its `status` output port and the host's log — say why audio is silent and
+  what to do ([status and log](plugin-status.md)).
 
 Also:
 

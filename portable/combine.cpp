@@ -186,6 +186,8 @@ float rounded(double tap) {
 Configuration combine(std::span<const Configuration> filters) {
     if (filters.size() < 2)
         throw std::invalid_argument("combine() needs two filters or more");
+    for (const auto& f : filters)
+        validate_configuration(f);
     for (std::size_t k = 1; k < filters.size(); ++k)
         if (filters[k].sample_rate != filters[0].sample_rate ||
             filters[k].input_channels != filters[k - 1].output_channels)
@@ -203,6 +205,7 @@ Configuration combine(std::span<const Configuration> filters) {
     result.channel_mask = last.channel_mask;
     result.input_delays.resize(result.input_channels);
     result.output_delays = last.output_delays;
+    result.output_delays.resize(result.output_channels);
     std::size_t frames = 0;
     for (const auto& r : series)
         frames = std::max(frames, r.frames());

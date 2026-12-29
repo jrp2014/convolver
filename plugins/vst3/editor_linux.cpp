@@ -729,8 +729,6 @@ void Editor::change(std::uint64_t number, const window::Edit& edit) {
     }
     // The window was told that the setting takes no changes: one made
     // before it showed that is dropped, and an open edit of it ends.
-    if (!opening_)
-        return;
     if ((edit.setting == window::Setting::gain && !opening_->gain_takes) ||
         (edit.setting == window::Setting::mix && !opening_->mix_takes)) {
         edits_.hold(i);

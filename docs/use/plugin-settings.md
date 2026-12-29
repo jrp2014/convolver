@@ -332,7 +332,7 @@ Bypass and Mix then pass the input only in the first of these cases:
 | --- | --- |
 | No filter loaded yet, on a track with as many inputs as outputs | Pass the input |
 | A filter is kept but does not suit the track (Mismatch: for example another sample rate) | Silent, as after a failed load: you cannot miss the mismatch behind Mix, and a crossover never sends full-range audio. To hear the track meanwhile, switch the effect off in the host, which takes Convolver out of the signal path (see below) |
-| A load failed and no earlier filter is kept: a missing or unreadable file or preset, a filter too large to save, an Ambisonic B-format file on a stereo track, a first filter or configuration list whose rate or channel counts do not suit the track in LV2 (VST3 and Audio Unit keep that one, as in the row above), or a project saved after such a failure | Silent: Convolver cannot tell that the failed filter was not a crossover |
+| A load failed and no earlier filter is kept: a missing or unreadable file or preset, a filter too large to save, an Ambisonic B-format file on a stereo track, a first filter or configuration list chosen through LV2's Filter parameter whose rate or channel counts do not suit the track (a restored LV2 session or preset, and VST3 and Audio Unit, keep that one as in the row above), or a project saved after such a failure | Silent: Convolver cannot tell that the failed filter was not a crossover |
 | The track's inputs and outputs differ | Silent |
 | The filter could not be started when the host started the plug-in (out of memory) | Silent: nothing runs to pass the input |
 | **Never play unfiltered sound** is ticked | Silent |

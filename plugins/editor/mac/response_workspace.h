@@ -78,6 +78,18 @@ typedef void (^ConvolverResponseStop)(void);
 // The output the user last chose here or in Speakers; set there, the next
 // showAnswer: shows it.
 @property(nonatomic) std::size_t output;
+// The row of `output` was chosen in Speakers: with an Input that reaches it
+// (input_reaching()).
+- (void)speakerChosen:(std::size_t)output;
+// `output` becomes the one shown here, as Speakers comes beside it
+// (output_reached()).
+- (void)takeOutputShown;
+// A new filter keeps `output`, with an Input that reaches it.
+@property(nonatomic) BOOL keepsOutput;
+// Another speaker, or an Input that shows another, was chosen here.
+@property(copy, nonatomic, nullable) void (^speakerChanged)(void);
+// EDGE-2: Speakers beside Response, remembered with what is chosen here.
+@property(nonatomic) BOOL speakersBeside;
 // Something the user chose changed the workspace's height.
 @property(copy, nonatomic, nullable) void (^heightChanged)(void);
 // EDGE-2: the workspace's width, as the window's changes (the width made at
@@ -85,6 +97,14 @@ typedef void (^ConvolverResponseStop)(void);
 // window shares out its height (frame_layout()).
 - (void)setWidth:(CGFloat)wide;
 @property(nonatomic) CGFloat plotHeight;
+// PLUG-134: the least height the plot stands whole at (shortest_plot_height()).
+@property(readonly, nonatomic) CGFloat shortestPlot;
+// PLUG-136: the room left over the plot while all of it stands under the
+// workspace's edge (FrameLayout::before_plot), and the words there.
+@property(nonatomic) CGFloat beforePlot;
+// The height of the cue those words stand clear of (FrameLayout::fade); set first.
+@property(nonatomic) CGFloat fade;
+@property(readonly, nonatomic) NSTextField* plotBelowField;
 // PLUG-119: the height of the words on what is heard, for which the plot
 // gives the room; 0 while they are not shown.
 @property(readonly, nonatomic) CGFloat captionHeight;

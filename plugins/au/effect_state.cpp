@@ -18,7 +18,6 @@
 #include <bit>
 #include <cmath>
 #include <exception>
-#include <filesystem>
 #include <new>
 #include <optional>
 #include <span>
@@ -457,6 +456,7 @@ OSStatus Effect::load_file(const std::string& path, FileLoad how) {
         {
             const Locked lock(*this);
             core_.filter.stepped(std::move(request));
+            update_status();
         }
         notify_status();
         return kAudioUnitErr_InvalidPropertyValue;

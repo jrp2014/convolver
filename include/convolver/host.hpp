@@ -977,6 +977,16 @@ struct HostOutputMeter {
     bool operator==(const HostOutputMeter&) const = default;
 };
 inline constexpr double output_meter_fall_db = 20;
+// EDGE-20: what one input received since the same reset, before the filter,
+// so that a recording that already clips is not blamed on it. The largest
+// positive sample of a 16-bit file is input_full_scale, so a recording
+// clipped at any depth has samples at it or beyond.
+inline constexpr float input_full_scale = 32767.f / 32768;
+struct HostInputMeter {
+    float peak = 0;         // The largest magnitude.
+    std::uint64_t full = 0; // Samples whose magnitude is input_full_scale or more.
+    bool operator==(const HostInputMeter&) const = default;
+};
 // EDGE-23: Convolver's own time per host callback since the meters were
 // last reset, measured by the adapter (VST3's process(), the Audio Unit's
 // render after it has pulled its input) with the monotonic clock and
@@ -996,6 +1006,7 @@ struct HostProcessingTime {
 };
 struct HostMeters {
     std::vector<HostOutputMeter> outputs; // One for each output the processor writes.
+    std::vector<HostInputMeter> inputs;   // One for each input the processor reads.
     HostProcessingTime processing;        // EDGE-23.
     // Frames measured since the reset, so a reader can say how long the
     // peak was held and tell that the host has stopped calling process():
@@ -1006,7 +1017,7 @@ struct HostMeters {
     // heard yet, and the one before plays on.
     std::optional<std::size_t> waiting;
     // EDGE-4: during a blind comparison, whose filters the levels would tell
-    // apart: `outputs` and `waiting` are empty.
+    // apart: `outputs`, `inputs` and `waiting` are empty.
     bool hidden = false;
     // The output with the highest peak (the first of equals; 0 with none),
     // and the samples over full scale on every output.

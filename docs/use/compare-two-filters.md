@@ -28,8 +28,8 @@ equally loud and with no gap.
   ([Before and Now](#compare-a-file-before-and-after-an-edit)).
 
 **Status:** the window has these controls on macOS (VST® 3 and Audio Unit),
-Windows (VST3) and Linux (VST3), but on Linux no blind test. LV2 has no window: switch there with the
-host's [Filter Slot](#switch-from-the-host), between the
+Windows (VST3) and Linux (VST3), but on Linux no blind test. LV2 has no window:
+switch there with the host's [Filter Slot](#switch-from-the-host), between the
 filters of a [preset that holds them](presets.md#two-or-more-filters-in-one-preset).
 
 ## Before you start
@@ -254,8 +254,13 @@ automation.
   whichever two the window shows. Add them in the window
   ([compare more than two](#compare-more-than-two)) or make a preset with
   [`convolver-preset --bank`](presets.md#two-or-more-filters-in-one-preset).
-- **Before and Now** share one letter: Filter Slot plays the one that played
-  last.
+- **Before and Now**
+  ([above](#compare-a-file-before-and-after-an-edit)) share the letter the file
+  had, so Filter Slot shows one filter, whichever of them plays. Coming back to
+  it from another filter plays the one of the two that played last.
+- **During a blind test** Filter Slot calls the two `Blind 1` and `Blind 2`, so
+  that it does not tell which is which. It can switch between them, but to no
+  other filter until you click **Reveal**.
 - **Two filters run at a time:** the one you hear and the one you heard before
   it, so going back and forth is immediate. Any other first catches up with
   the music while the one before plays on: for about a fifteenth of its own
@@ -269,6 +274,13 @@ automation.
   at most 256 MiB of memory once they are ready to play, which is about five
   stereo reverbs of 30 seconds at 48 kHz. Beyond that Filter Slot changes
   nothing, the message says so, and the window still switches.
+  - The 256 MiB is for each instance of Convolver and counts only its filters
+    made ready to play, with the music kept for them to catch up. It is not a
+    ceiling on all the memory Convolver uses: the filters as they were loaded
+    and saved, and the window, come on top.
+  - The [64 MiB a project can hold](plugin-filters.md#when-a-filter-does-not-fit)
+    is a separate limit: all the filters together must fit in that too, as they
+    are saved.
 - **Projects** record the filter you chose last. Opened again, they play that
   one, and Filter Slot follows it.
 
@@ -293,7 +305,10 @@ automation.
   filter.
 - The project saves every filter, the one that plays, their names, the mark and
   the two boxes. Convolver 1.5.0 and earlier cannot open such a project's
-  filters, nor 1.6 and earlier those of more than two. Together they must fit in the
+  filters, nor 1.6 and earlier those of more than two. 1.5.0 and earlier cannot
+  open one saved after you removed A and kept B either, even if
+  you have chosen another file since: update Convolver on every computer that
+  opens it. All of them together must fit in the
   [64 MiB a project can hold](plugin-filters.md#when-a-filter-does-not-fit).
 - To make such a preset without a window, use
   [`convolver-preset --bank`](presets.md#two-or-more-filters-in-one-preset).

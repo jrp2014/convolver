@@ -92,8 +92,8 @@ class ResponseAnalysis {
     // it when nothing is. Whether it is still being analysed is in the state.
     Result ask(const std::shared_ptr<const Configuration>& filter, std::uint64_t identity,
                bool start);
-    void run();
-    std::unique_ptr<Shared> shared_;
+    static void run(std::shared_ptr<Shared> shared);
+    std::shared_ptr<Shared> shared_;
     std::thread thread_;
     ResponseAnalysis* previous_ = nullptr; // In the registry's list.
     ResponseAnalysis* next_ = nullptr;

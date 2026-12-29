@@ -787,6 +787,19 @@ Contents: [direction](#direction) · [releases](#releases) ·
 
 ## Releases
 
+- **28 December 2026.** The release smoke test is to run unattended where
+  a script can measure what a question asks, with a person looking only
+  at what a release changed. jrp chose "Trial on the Mac, then build it":
+  one short trial run on his Mac, then the unattended run built in steps,
+  each its own pull request. `scripts/mac_smoke.sh` stays the script he
+  runs, and his Mac smoke of every release stays. See the
+  [plan](plans/2026-12-28-unattended-smoke-test.md).
+- **28 December 2026.** The unattended run uses no macOS permission to
+  control other programs (Accessibility; from macOS 27.3 System & App
+  Protection Override). jrp asked for that when the trial first ran on
+  macOS 27.3.1: Convolver's window is worked in a host of the run's own,
+  from inside that program, and a click on the window in REAPER or
+  GarageBand stays with the person.
 - **28 December 2026.** The filter banks and the loudness settings are
   released separately from the release of the weekend of 2 and 3 January
   2027, as a review jrp sent that day advised. Their pull requests (banks
@@ -2087,9 +2100,9 @@ Contents: [direction](#direction) · [releases](#releases) ·
   withholding them on a reload could lift a protective mute or attenuation.
   These replace the trim range, the layout rule and the trim's part in
   Clip-safe of 12 December 2026. See
-  [speaker safety](plans/2026-12-26-outputs-panel.md#speaker-safety)
+  [speaker safety](../archive/plans/2026-12-26-outputs-panel.md#speaker-safety)
   and
-  [when the filter changes](plans/2026-12-26-outputs-panel.md#when-the-filter-changes).
+  [when the filter changes](../archive/plans/2026-12-26-outputs-panel.md#when-the-filter-changes).
 - **26 December 2026.** The rest of the Outputs panel's design. A preset or
   undo that holds no output settings leaves the present ones alone, with a
   prominent notice: a protective mute comes before an exact undo. Solo lasts
@@ -2099,7 +2112,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   over, Gain mode becomes Manual and every loaded filter keeps the gain it was
   playing at, or the change is refused. Output delays are whole samples, and
   EDGE-9 is deferred. See
-  [the plan](plans/2026-12-26-outputs-panel.md#jrps-choices).
+  [the plan](../archive/plans/2026-12-26-outputs-panel.md#jrps-choices).
 - **26 December 2026.** Response's first view at 560 × 640 (PLUG-119) keeps
   the plot, its main controls and one finding: **Plot shows** moves into
   **Plot options**, the caption shows only when it adds something, and the
@@ -2177,6 +2190,21 @@ Contents: [direction](#direction) · [releases](#releases) ·
 - **28 December 2026.** LV2's status port gains Mismatch as a sixth value
   (LV2-12), leaving the five existing values where they are. See
   [LV2 ports](../use/plugin-lv2.md#lv2-ports).
+- **28 December 2026.** Narrator's silence after **Copy Data** is recorded as
+  "a Narrator compatibility limitation under PLUG-111", and Convolver does not
+  "introduce an arbitrary delay" to work round it (jrp's recommendation after
+  testing 1.5.0). See the
+  [record](../archive/reviews/2026-12-28-reaper-size-and-narrator-after-menus.md).
+- **28 December 2026.** jrp agreed the design of EDGE-19's three imports:
+  Previous and Next buttons that step through the folder of the filter
+  playing, a left and a right file as one filter, and a folder of sample
+  rates as one list, with no new setting, host parameter or saved-state
+  version, and nothing written beside the files. The Linux window, LV2, the
+  command-line tools, conversion and export are left out for now. A mono file
+  on a stereo track is asked about only when its name says that it is one side
+  of a pair and the other side is missing ("Agree, warn only for one side"),
+  not for every mono file. See
+  [pairs and folders](../develop/plugin-contract.md#pairs-and-folders).
 
 ## Identities and file formats
 

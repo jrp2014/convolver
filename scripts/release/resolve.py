@@ -95,8 +95,13 @@ def download(url, target, attempts=3):
             with urllib.request.urlopen(request, timeout=300) as response, target.open('wb') as output:  # noqa: S310
                 shutil.copyfileobj(response, output)
                 promised = response.headers.get('Content-Length')
-                if promised is not None and output.tell() != int(promised):
-                    raise OSError(f'the download stopped after {output.tell()} of {promised} bytes')
+                if promised is not None:
+                    try:
+                        expected_bytes = int(promised)
+                    except ValueError as bad:
+                        raise OSError(f'invalid Content-Length header: {promised!r}') from bad
+                    if output.tell() != expected_bytes:
+                        raise OSError(f'the download stopped after {output.tell()} of {promised} bytes')
         except (OSError, http.client.HTTPException) as failure:
             error = failure
         else:
@@ -109,6 +114,13 @@ def download(url, target, attempts=3):
 def _sidecar(path):
     """The text of a cache sidecar file, or None if there is none."""
     return path.read_text(encoding='utf-8').strip() if path.is_file() else None
+
+
+def _remove_cached(archive):
+    """Remove a cached archive and its .url/.sha256 sidecars after a checksum mismatch."""
+    for target in (archive, archive.with_name(archive.name + '.url'), archive.with_name(archive.name + '.sha256')):
+        if target.exists():
+            target.unlink()
 
 
 def fetch_archive(url, cache, name, fetcher=download):
@@ -184,7 +196,7 @@ def _record(rule, version, tag, revision, chosen, cache, fetcher, digest):
         except UnreadDigestError as error:
             against = _unchecked(error)
         if published and published != actual:
-            archive.unlink()
+            _remove_cached(archive)
             raise ValueError(f'{url} has checksum {actual}, but GitHub publishes {published} for it')
         if published:
             against = 'the digest GitHub publishes for the asset'
@@ -501,7 +513,7 @@ def resolve_tool(
         actual = sha256(path)
         if expected and actual != expected:
             failures.append(f'{url}: checksum {actual} differs from {against} ({expected})')
-            path.unlink()
+            _remove_cached(path)
             continue
         record = {
             'version': version,

@@ -235,6 +235,12 @@ def main():
             first, second = d / 'first.fifo', d / 'second.fifo'
             os.mkfifo(first)
             os.mkfifo(second)
+            # No writer yet. A bad argument or unusable regular file must
+            # be reported before trying to open either pipe.
+            for other, code in [('-', 2), ('--json', 2), (d / 'missing.wav', 1)]:
+                for pair in [(first, other), (other, second)]:
+                    p = subprocess.run([EXE, '--compare', *pair], capture_output=True, timeout=10, check=False)
+                    assert p.returncode == code and p.stderr and not p.stdout, (pair, p)
 
             def produce():
                 for fifo in (first, second):
@@ -282,6 +288,7 @@ def main():
             (['--compare', str(expected)], '--compare needs two files, and one is given'),
             (['--compare', 'a', 'b', 'c'], '--compare takes two files, and 3 are given'),
             (['--compare', 'a', 'b', '--tolerance', '0.1'], 'unknown option: --tolerance'),
+            (['--compare', 'a', '--json'], 'unknown option: --json'),
             (['--compare', '--json'], 'unknown option: --json'),
             # Only a word after two dashes is an option; other names are files.
             (['--compare', '-3dB.wav', 'b', 'c'], '--compare takes two files, and 3 are given'),

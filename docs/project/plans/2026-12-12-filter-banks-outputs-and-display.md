@@ -402,10 +402,9 @@ inside the load** that restores or builds it:
   alone decides, worked out at no Latency. Some banks within it open more
   slowly than the load-timing limits on slow machines (five 30 s reverbs in
   0.3 to 0.4 s, [measurements](../../archive/reviews/2026-12-28-banks-of-filters.md#opening)),
-  about half of it for the two that run in any case. The budget starts at 256 MiB
-  (jrp, 13 December 2026); step 4 measures preparation time, memory and the
-  worst-case switching cost for banks at the limits and fixes both
-  constants before host switching ships. Larger banks keep switching from
+  about half of it for the two that run in any case. The budget is 256 MiB an
+  instance, fixed by jrp on 28 December 2026 from those measurements, with no
+  limit on length or on what a switch resets. Larger banks keep switching from
   the window. A bank of room corrections
   fits easily (a 65,536-tap correction prepares in about a millisecond and
   takes a few MiB). Two 30 s true-stereo reverbs at 48 kHz fit the
@@ -1209,7 +1208,7 @@ these details:
 
 Each output's level, peak, Mute, Solo, Trim, Delay and Polarity, for the
 instance and not for a slot. The design, with what Clip-safe guarantees and
-jrp's choices, is in [its own plan](2026-12-26-outputs-panel.md),
+jrp's choices, is in [its own plan](../../archive/plans/2026-12-26-outputs-panel.md),
 which replaced this section on 26 December 2026.
 
 ## The filter display
@@ -1244,8 +1243,10 @@ It follows this section except in these details:
   take the width (jrp, 21 December 2026: "readability the constraint on
   the contents, and available screen space the constraint on the
   window"); the size the user gave is remembered
-  with the display preferences. Speakers beside Response (decision 21)
-  and the other speakers' annotations a larger window adds are not built.
+  with the display preferences. Speakers beside Response (decision 21) and
+  the other speakers' annotations are built too: `shown_workspaces()` in
+  `portable/window_model.hpp` and `wide_mark_places()` in
+  `portable/response_view.hpp`.
 
 ### What it shows
 
@@ -2008,7 +2009,7 @@ sees the measured sizes.
 | **560 × 640** (working target), the smallest | The complete window: the comparison, the problems area, the three workspaces and playback. In Response, **▸ More about this difference** and **▸ Decay times by band** are disclosures, and **Plot options** is a menu (PLUG-111) |
 | **760 × 680** (working target) | All of the above, with a larger plot and the cursor readout under it (frequency, the selected speaker, both slots' levels and their difference) |
 | **960 × 680** (working target) | All of the above, with a wider plot |
-| **Speakers beside Response**, where both columns fit (about 950 points on macOS) and the user chooses it | **Speakers beside Response**, a check box at the end of the workspace bar shown only where both fit, puts Speakers in a column of its own width beside Response, which takes all the width left; the bar then offers Response and Details. The choice is remembered with the display preferences; where the window becomes too narrow, Speakers is a workspace again, the workspace the user was in stays, and widening brings the column back (decision 21) |
+| **Speakers beside Response**, where both columns fit (about 1,050 units on Windows, 1,070 points on macOS) and the user chooses it | **Speakers beside Response**, a check box at the end of the workspace bar shown only where both fit, puts Speakers in a column of its own width beside Response, which takes all the width left; the bar then offers Response and Details. The choice is remembered with the display preferences; where the window becomes too narrow, Speakers is a workspace again, the workspace the user was in stays, and widening brings the column back (decision 21) |
 
 **Measured so far** (13 December 2026, macOS 26 and Windows at 96 DPI,
 before the decisions above): at 560 × 640 the everyday comparison needed
