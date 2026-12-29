@@ -363,8 +363,9 @@ yet.
   578 points on a runner where no host had shown the window, 560 by 584
   after the smoke test's REAPER parts, and 1489 by 988 on jrp's Mac in
   the trial. Pictures are compared from release to release, so the
-  script now sets 560 by 580 before the first one and puts the size
-  back at the end.
+  script now sets 560 by 580 before the first one. (The size it leaves
+  is kept beside the host's own log since the review, not with the
+  person's settings.)
 - **The large size is as large as the screen allows:** 1400 by 900 was
   asked for and the runner's screen gave 1400 by 642 and 648; jrp's gave
   1400 by 900 in the trial.
@@ -379,13 +380,38 @@ yet.
   that was busy: the comparison leaves that notice and every scroll bar
   out, and names the states that showed the notice. The text of the
   first of those runs is what `tests/smoke/window-text.txt` starts with.
+- **What the independent review changed.** Four findings could not
+  fail: sound was judged by a pattern that took "silence;" for a level,
+  and Technical details, the sizes, Light and Dark and the Show bar by
+  the fact that a command had been sent. Each now judges what the window
+  then was, and the script's last finding says that it reached its end:
+  the smoke test counts the window as looked at only with that finding
+  and a clean exit, where before two passes and a crash had counted. The
+  review also found that an interruption while the host closed could
+  leave Convolver's own lists changed, and that the host's lines in the
+  Convolver log would have satisfied part J's check that a host wrote
+  there. The host is now given a Convolver log of its own
+  (`CONVOLVER_LOG`), and Convolver keeps its lists and the Response
+  view's choices beside its log: none of the person's is read or
+  written, the window opens as a new installation's does, and the unit's
+  own log is searched for Audio fault. The comparison no longer leaves
+  out the FFT backend, the processor or a run with no blocks measured,
+  and keeps nothing from a run that ended early. A rehearsal of these
+  changes (run 52481392954, the whole smoke test on a macOS 26 runner):
+  89 findings passed and the script reached its end; the unit wrote its
+  log and its Recent Filters list in the work folder; neither the
+  Convolver log that part J collects nor the runner's own held a line of
+  this host; and a second run straight after said the same in all eight
+  states. The text kept in `tests/smoke/window-text.txt` is that run's.
 - **Seen in the pictures and the text, not judged here:** with the list
   at 44.1 kHz, where the window says no entry fits, the plot at 560 by
   580 points is a strip some 40 points high with "Largest cut" written
   over an axis label, and "Reloads when … changes." is shortened in its
   middle (`window-list-44100.png`, run 52472100657). The picture beside
   Status is named "selected" to accessibility, and the one in a refusal
-  "error".
+  "error". The triangle that opens Technical details has no name in the
+  text the host reads, and its caption stands beside it as text of its
+  own; whether VoiceOver reads it so was not tried.
 
 ## Steps
 

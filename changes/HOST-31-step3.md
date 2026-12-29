@@ -15,8 +15,9 @@
   another sample rate and a list of filters, and draws each view in light
   and in dark, Technical details, the refusal and two sizes into
   `window-look.zip` beside the results, with what accessibility says of
-  each. A finding that failed is a failed check; no question leaves the
-  smoke test. `scripts/smoke/window_compare.py` compares that text with
+  each. The unit there is given a Convolver log of its own, so none of
+  the tester's lists, settings or log is read or written. A finding that
+  failed is a failed check; no question leaves the smoke test. `scripts/smoke/window_compare.py` compares that text with
   what `tests/smoke/window-text.txt` keeps from the last release, and the
   releasing guide says how the pictures and the differences are
   [reviewed](../docs/develop/releasing.md#the-window-by-script). See
