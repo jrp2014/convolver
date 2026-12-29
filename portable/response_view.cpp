@@ -2025,9 +2025,9 @@ double shortest_plot_height(const ResponseContent& c, double line) {
     if (!c.message.empty() || c.panels.empty()) {
         if (c.message.empty() && c.view == ResponseView::routing)
             return 0;
-        constexpr std::size_t across = 70; // Letters in a line at the least width.
-        const std::size_t lines = 1 + c.message.size() / across;
-        return 8 + line * static_cast<double>(lines);
+        // Some 70 letters fit a line at the least width in ordinary text.
+        const double across = 70 * 15 / line;
+        return 8 + line * (1 + std::floor(static_cast<double>(c.message.size()) / across));
     }
     const bool compared = least_plot_height(c) == least_difference_plot;
     double room = 0;

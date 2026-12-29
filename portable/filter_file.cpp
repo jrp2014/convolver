@@ -92,9 +92,19 @@ void report_sources(std::vector<std::string>* files,
 // entry (HostFilter) with the original files gone. One entry kept is kept as
 // a filter read on its own would be, true stereo for a host with two
 // channels.
+void report_raw(std::vector<RawFilter>* all, const std::vector<std::filesystem::path>& files,
+                int sample_rate) {
+    if (!all)
+        return;
+    for (const auto& file : files)
+        if (const RawFilter raw{file, sample_rate}; std::ranges::find(*all, raw) == all->end())
+            all->push_back(raw);
+}
+
 std::optional<HostState> read_list(const std::string& path, const std::optional<HostLayout>& known,
                                    const detail::SoundFiles& reader, FilterFileFailure& failure,
-                                   std::vector<std::string>* files, std::size_t list_channels) {
+                                   std::vector<std::string>* files, std::size_t list_channels,
+                                   std::vector<RawFilter>* raw_filters) {
     try {
         std::vector<std::filesystem::path> sources;
         auto entries = detail::import_configuration_list(detail::utf8_path(path), reader,
@@ -110,6 +120,8 @@ std::optional<HostState> read_list(const std::string& path, const std::optional<
                      std::to_string(max_list_entries) + " of them with the project.",
                  .fix = "Split the list into smaller lists, for fewer sample rates or channel "
                         "counts."});
+        for (const auto& e : entries)
+            report_raw(raw_filters, e.raw_filters, e.filter.sample_rate);
         HostState state;
         if (entries.size() == 1) {
             auto& e = entries.front();
@@ -156,19 +168,21 @@ std::optional<HostLayout> named_settings(const HostLayout& host, detail::NamedSe
 std::optional<HostState> read_for(const std::string& path, const std::optional<HostLayout>& known,
                                   const detail::SoundFiles& reader, FilterFileFailure& failure,
                                   std::vector<std::string>* files, bool settled,
-                                  std::size_t list_channels) {
+                                  std::size_t list_channels, std::vector<RawFilter>* raw_filters) {
     failure.kind = HostFailureKind::filter_file;
     failure.carried.reset();
     failure.host.reset();
     if (files)
         files->clear();
+    if (raw_filters)
+        raw_filters->clear();
     if (configuration_list(path, reader))
-        return read_list(path, known, reader, failure, files, list_channels);
+        return read_list(path, known, reader, failure, files, list_channels, raw_filters);
     // PLUG-27: while the host is not playing, a single filter is read as it
     // is, to be kept and checked when the host starts.
     if (!known || !settled) {
         try {
-            std::vector<std::filesystem::path> sources;
+            std::vector<std::filesystem::path> sources, raw;
             // EDGE-3: a four-channel IR file plays as true stereo only when
             // read for two channels, so with the channels the host last
             // started with, a file is read for them where they fit, the rate
@@ -192,9 +206,12 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
                     }
                     sources.clear();
                 }
-            auto state = fitted ? std::move(*fitted)
-                                : filter_file_state(detail::utf8_path(path), {}, reader,
-                                                    {.chosen_paths = &sources, .plugin = true});
+            auto state = fitted
+                             ? std::move(*fitted)
+                             : filter_file_state(
+                                   detail::utf8_path(path), {}, reader,
+                                   {.raw_filters = &raw, .chosen_paths = &sources, .plugin = true});
+            report_raw(raw_filters, raw, state.configuration->sample_rate);
             report_sources(files, sources);
             return state;
         } catch (const std::exception& e) {
@@ -269,18 +286,17 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
 }
 } // namespace
 
-std::optional<HostState> read_filter_file(const std::string& path,
-                                          const std::optional<HostLayout>& known,
-                                          const detail::SoundFiles& reader,
-                                          FilterFileFailure& failure,
-                                          std::vector<std::string>* files, bool settled,
-                                          bool keep_unsuited, std::size_t list_channels) {
-    auto state = read_for(path, known, reader, failure, files, settled, list_channels);
+std::optional<HostState>
+read_filter_file(const std::string& path, const std::optional<HostLayout>& known,
+                 const detail::SoundFiles& reader, FilterFileFailure& failure,
+                 std::vector<std::string>* files, bool settled, bool keep_unsuited,
+                 std::size_t list_channels, std::vector<RawFilter>* raw_filters) {
+    auto state = read_for(path, known, reader, failure, files, settled, list_channels, raw_filters);
     // PLUG-42: a single filter refused only for the host's rate or channels
     // (`carried` holds its own) is read as it is, for HostFilter::load() to
     // keep until a start suits it.
     if (state || !keep_unsuited || !settled || !failure.carried)
         return state;
-    return read_for(path, known, reader, failure, files, false, list_channels);
+    return read_for(path, known, reader, failure, files, false, list_channels, raw_filters);
 }
 } // namespace convolver

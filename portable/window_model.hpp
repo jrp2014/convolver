@@ -236,7 +236,7 @@ struct FrameNeeds {
     // cue fade (more_fade), gives up height down to this; with less room
     // still, it starts under the edge.
     double above_plot = 0;
-    double plot_whole = 0;
+    double plot_whole = 0; // Also while held, where the plot held is shorter.
     // EDGE-20: in Speakers, the list of outputs stands in the plot's place:
     // no taller than its rows, as it scrolls them itself. False for a plot,
     // which takes all the room there is.
@@ -365,7 +365,6 @@ struct FrameKey {
     int view = 0;
     std::size_t input = 0;
     double caption = 0; // PLUG-119: the height of the words under the plot.
-    double plot = 0;    // PLUG-134: the least height the plot stands whole at.
     std::size_t outputs = 0;
     bool operator==(const FrameKey&) const = default;
 };

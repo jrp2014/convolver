@@ -1335,6 +1335,14 @@ void add_every_source(const std::filesystem::path& path, const SoundFiles& files
         if (std::ranges::find(sources, source) == sources.end())
             sources.push_back(source);
 }
+
+// Adds each file of `decoded` that was read as headerless raw samples, once.
+void add_raw(const std::vector<detail::DecodedIr>& decoded,
+             std::vector<std::filesystem::path>& raw_filters) {
+    for (const auto& ir : decoded)
+        if (ir.raw && std::ranges::find(raw_filters, ir.resolved) == raw_filters.end())
+            raw_filters.push_back(ir.resolved);
+}
 } // namespace
 
 Configuration load_configuration(const std::filesystem::path& path,
@@ -1391,12 +1399,8 @@ Configuration load_configuration(const std::filesystem::path& path,
         auto cfg = detail::configuration_graph(parsed);
         const auto decoded = detail::decode_impulses(*leaf.document, cfg, budget, files,
                                                      selection.raw_filter_encoding, who);
-        if (load.raw_filters) {
-            for (const auto& ir : decoded)
-                if (ir.raw &&
-                    std::ranges::find(*load.raw_filters, ir.resolved) == load.raw_filters->end())
-                    load.raw_filters->push_back(ir.resolved);
-        }
+        if (load.raw_filters)
+            add_raw(decoded, *load.raw_filters);
         selected = lay_out(std::move(cfg), *layout);
         return true;
     };
@@ -1527,7 +1531,8 @@ std::vector<ImportedEntry> import_configuration_list(const std::filesystem::path
             } else {
                 (*leaf.choose)();
                 e.filter = configuration_graph(leaf.document->configuration);
-                decode_impulses(*leaf.document, e.filter, budget, files, {}, Chooser::host);
+                add_raw(decode_impulses(*leaf.document, e.filter, budget, files, {}, Chooser::host),
+                        e.raw_filters);
             }
             imported.push_back(std::move(e));
             return false;

@@ -589,6 +589,13 @@ def whole_list_tests(root):
             'convert raw filters in other sample types to WAV first'
             for rate in rates
         ], said
+    # A list with one entry a plug-in can play is that filter, though another
+    # that no plug-in plays, whose IR is missing, comes first.
+    (raws / 'wide.cfg').write_text('44100 20 1 0\n' + '0 ' * 20 + '\n0\nabsent.raw\n0\n0\n0\n', encoding='utf-8')
+    (raws / 'one.txt').write_text('wide.cfg\n48000.cfg\n', encoding='utf-8')
+    said = run('--whole-list', raws / 'one.txt', raws / 'one.vstpreset').stderr
+    assert "'48000.raw' read as mono f32le at 48000 Hz" in said and said.count('raw filter') == 2, said
+    assert decode_state(read_vstpreset(raws / 'one.vstpreset'))['configuration']['rate'] == 48000
     shutil.rmtree(raws)
     # A filter that is no list is the same with it as without.
     for options in ((), ('--whole-list',)):

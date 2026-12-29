@@ -554,18 +554,30 @@ void frame_tests() {
                     "held: the plot " + std::to_string(held.plot) + " after " +
                         std::to_string(held.before_plot));
         }
-        // PLUG-134: a plot that needs more now (Show Difference) takes the
-        // room again, here under the edge.
-        h.workspace = 300;
-        h.height = 380;
-        h.held = &whole;
-        h.refill = true;
-        h.plot_least = 160;
-        h.plot_whole = 135;
+        // PLUG-134: Show Difference with the layout held. Off where there is
+        // room, nothing moves; on, a plot too low for it takes the room again,
+        // here under the edge; and off again, it is back.
+        const auto toggled = [&](const FrameLayout& before, bool difference, double height) {
+            h.workspace = 300;
+            h.height = height;
+            h.held = &before;
+            h.plot_least = difference ? 160 : least_plot;
+            h.plot_whole = difference ? 135 : 70;
+        };
+        FrameLayout roomy;
+        roomy.plot = 160;
+        toggled(roomy, false, 510);
+        within(160, 0, 260);
+        roomy.plot = 140;
+        toggled(roomy, true, 510); // Raised to what it is given at least.
+        within(160, 0, 260);
+        toggled(roomy, true, 460);
+        within(150, 0, 210); // As far as the cue leaves.
+        toggled(whole, true, 380);
         within(135, 90, 130);
-        h.refill = false;
-        h.plot_least = least_plot;
-        h.plot_whole = 70;
+        const FrameLayout under = f;
+        toggled(under, false, 380);
+        within(70, 0, 130);
         // Forced, the workspace is whole and the body scrolls: nothing cuts it.
         h.held = nullptr;
         h.height = 280;
@@ -717,8 +729,6 @@ void frame_tests() {
     require(changed([](FrameKey& k) { k.input = 1; }) == FrameChange::choice, "another Input");
     require(changed([](FrameKey& k) { k.caption = 34; }) == FrameChange::choice,
             "words on what is heard came, for which the plot gives the room");
-    require(changed([](FrameKey& k) { k.plot = 135; }) == FrameChange::choice,
-            "the difference shown, for which the plot needs more room");
 
     // PLUG-119: the notice of late blocks: three within ten seconds, until
     // ten seconds pass without one, read twice a second.

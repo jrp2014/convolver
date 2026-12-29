@@ -1245,7 +1245,6 @@ bool buttons_under(const TopMessage& m) {
                        .view = static_cast<int>(response.view),
                        .input = response.input,
                        .caption = plot ? _responseWorkspace.captionHeight : 0,
-                       .plot = plot ? _responseWorkspace.shortestPlot : 0,
                        .outputs = speakers ? _speakersWorkspace.rows.count : 0};
     const FrameChange change = frame_change(laidKey_, key);
     const BOOL held = laid_ && keeps_layout(change);

@@ -2883,7 +2883,6 @@ int Editor::arrange(bool place_controls, bool defer) {
                        .view = static_cast<int>(response_.view),
                        .input = response_.input,
                        .caption = static_cast<double>(m.caption_h),
-                       .plot = shortest_plot,
                        .outputs = m.on_speakers ? output_rows() : 0};
     const FrameChange change = frame_change(laid_key_, key);
     const bool held = laid_ && keeps_layout(change);

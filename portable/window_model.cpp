@@ -357,14 +357,19 @@ FrameLayout frame_layout(const FrameNeeds& n) {
         f.explanation = std::clamp(n.held->explanation, keep,
                                    std::max(keep, std::min(wanted, room - shortest_workspace)));
         f.workspace = room - f.explanation;
-        if (n.refill) {
+        // PLUG-134: what the plot shows (Show Difference) can need more height
+        // than the plot held has, or bring back one held under the edge.
+        const bool cut = n.held->plot + 1 < n.plot_whole || n.held->before_plot > 0;
+        if (n.refill || cut) {
             fill(f.workspace);
         } else {
-            const double least = n.plot_whole > 0 ? n.plot_whole : plot_least;
+            // Raised to its least, but not into the cue at the edge.
+            const double left = f.workspace - n.above_plot - more_fade;
+            const double least =
+                n.plot_whole > 0 ? std::clamp(left, n.plot_whole, plot_least) : plot_least;
             if (n.plot > 0)
                 f.plot = within(std::max(least, n.held->plot > 0 ? n.held->plot : n.plot));
-            f.before_plot = n.held->before_plot;
-            f.content = n.workspace - n.plot + f.before_plot + f.plot;
+            f.content = n.workspace - n.plot + f.plot;
         }
         f.body = n.height - n.top_line;
         return f;
@@ -476,7 +481,7 @@ FrameChange frame_change(const std::optional<FrameKey>& laid, const FrameKey& no
         laid->drawn != now.drawn)
         return FrameChange::content;
     if (laid->view != now.view || laid->input != now.input || laid->caption != now.caption ||
-        laid->plot != now.plot || laid->outputs != now.outputs)
+        laid->outputs != now.outputs)
         return FrameChange::choice;
     return FrameChange::display;
 }
