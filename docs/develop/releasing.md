@@ -119,7 +119,8 @@ the plug-in formats its package holds (the policy's `formats`).
 ### What a package holds
 
 Every package holds the VST® 3 plug-in (`VST3/Convolver.vst3`), the tools in
-`bin/` (`convolver`, `convolver-preset`, `convolver-equalizer-apo`), the
+`bin/` (`convolver`, `convolver-preset`, `convolver-equalizer-apo`, plus
+`convolver-doctor.exe` in Windows packages), the
 example filters and their presets in `examples/`, with the first-use examples in `examples/first-use/`
 and the smoke test's listening clip at 48 and 44.1 kHz in `examples/host-audio/`,
 the [null test](../use/null-test.md)'s files, which the build makes, in
@@ -214,7 +215,8 @@ tests (HOST-1, AU-4) or the independent walkthrough (REL-3).
 
 Each candidate also uploads `symbols-<platform>`: the debugging symbols of the
 packaged binaries (the VST3 plug-in, the Audio Unit on macOS, the LV2
-plug-in on Linux, the `convolver` CLI, `convolver-preset` and `convolver-equalizer-apo`), kept outside the
+plug-in on Linux, the `convolver` CLI, `convolver-preset`,
+`convolver-equalizer-apo` and, on Windows, `convolver-doctor`), kept outside the
 package and its inventory
 (DIAG-1, jrp's review of 24 October 2026). The candidate build sets
 `CONVOLVER_DEBUG_SYMBOLS` ([build options](build.md#build-options)): Release
@@ -776,7 +778,9 @@ final file hashes:
   installer installed, in REAPER (VST3) and GarageBand (the Audio Unit) on Apple
   silicon, with the Intel package under Rosetta, including a project saved
   by the previous release reopened (parts B and E of the smoke test, which
-  [`scripts/mac_smoke.sh`](../../scripts/mac_smoke.sh) guides). The fuller
+  [`scripts/mac_smoke.sh`](../../scripts/mac_smoke.sh) guides; a script
+  also works those parts in REAPER, [beside the person's answers until
+  its own stand](host-testing.md#smoke-test-for-a-release)). The fuller
   [production qualification](host-testing.md#production-qualification)
   is not yet required.
 - A final dependency and licence review, and jrp's explicit authorization.
@@ -940,13 +944,19 @@ the candidate's hashes and linked to a section of that page:
 
 Use the finished `smoke-results.tsv` from the [Mac walkthrough](host-testing.md#choose-the-run).
 It supplies the machine, host versions, installer hashes, automatic results,
-omitted steps and the answers. The version, commit and both installer
-SHA-256s must match the candidate. The installed binary must match the
-expected version and the tester must confirm the version shown by the host.
-Each row also needs a verified package receipt and a binary with the
-right architecture and a valid signature. A missing, failed or skipped
-requirement leaves out the affected rows. **Missing evidence** lists every
-failed check and answer, even one that no row requires.
+omitted steps, the answers and what the smoke test's script found in
+REAPER. The version, commit and both installer SHA-256s must match the
+candidate. The installed binary must match the expected version and the
+version shown by the host must be confirmed: by the tester, or, once the
+script's answers stand for a person's (the results' `script_answers` says
+`stand`), by its reading of the Convolver log for that host where the
+tester was not asked. Each row also needs a verified package receipt and
+a binary with the right architecture and a valid signature. A missing,
+failed or skipped requirement leaves out the affected rows; while the
+script only runs beside the tester (`beside`), the tester's answer
+decides a row and a finding of the script that failed is listed.
+**Missing evidence** lists every failed check and answer, even one that
+no row requires.
 
 | Installed format | Automatic checks | Required host observations |
 | --- | --- | --- |

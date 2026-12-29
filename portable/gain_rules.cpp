@@ -111,12 +111,14 @@ void ManualGainNote::read(std::uint64_t filter, GainMode reported,
         note_.clear();
     const auto before = std::exchange(before_, std::nullopt);
     if (before && std::isfinite(gain_db) && std::isfinite(before->gain_db) &&
-        std::isfinite(before->mode) && before->mode >= 0 &&
+        std::isfinite(before->mode) && before->mode >= -0.5 &&
         before->mode < static_cast<double>(gain_mode_count) &&
         !(before->mode == mode && same_gain(before->gain_db, gain_db))) {
-        note_ = kept_gain_note(gain_db, static_cast<GainMode>(std::lround(before->mode)),
-                               before->gain_db);
-        for_ = now_;
+        const auto rounded = std::lround(before->mode);
+        if (rounded >= 0 && rounded < static_cast<long>(gain_mode_count)) {
+            note_ = kept_gain_note(gain_db, static_cast<GainMode>(rounded), before->gain_db);
+            for_ = now_;
+        }
     }
 }
 

@@ -152,12 +152,19 @@ void compares_two() {
     require(b.request(slow, 9, one, 1).state == State::analysing, "the slow one starts");
     const auto until = std::chrono::steady_clock::now() + 60s;
     auto answer = b.request(slow, 9, one, 1);
-    while (answer.state == State::analysing && std::chrono::steady_clock::now() < until) {
+    while ((answer.state == State::analysing || answer.other.state == State::analysing) &&
+           std::chrono::steady_clock::now() < until) {
         std::this_thread::sleep_for(2ms);
         answer = b.request(slow, 9, one, 1);
+        require(answer.state != State::analysing || answer.other.state == State::analysing,
+                "the playing filter's is done first");
     }
-    require(answer.state == State::ready, "and is answered");
-    require(b.finished() == 1, "in one go: " + std::to_string(b.finished()));
+    require(answer.state == State::ready && answer.other.state == State::ready,
+            "both are answered");
+    // The request that finds the slow one ready starts the other's at once, so
+    // count when both are done: a cancelled analysis would count as well.
+    wait_idle(b);
+    require(b.finished() == 2, "each in one go: " + std::to_string(b.finished()));
 }
 
 void newest_request_first() {

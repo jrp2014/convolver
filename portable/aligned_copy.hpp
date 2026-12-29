@@ -2,7 +2,7 @@
 #pragma once
 // EDGE-20: an aligned copy of a .cfg, which holds the trims, delays and
 // polarities set in Speakers as its own route gains and output delays
-// (docs/project/plans/2026-12-26-outputs-panel.md#keeping-an-alignment-in-a-cfg).
+// (docs/archive/plans/2026-12-26-outputs-panel.md#keeping-an-alignment-in-a-cfg).
 // Control or worker thread only: it reads and writes files.
 #include "alignment.hpp"
 #include "host_instance.hpp"

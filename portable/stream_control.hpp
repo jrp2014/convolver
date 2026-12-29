@@ -49,7 +49,9 @@ class StreamControl {
     HostProcessor& processor_;
     HostLayout layout_;
     std::vector<std::filesystem::path> files_;
-    State active_, queued_;
+    // Only the control thread writes these, while the pump is idle between
+    // updates. Until the pump clears pending_, status reports previous_.
+    State previous_, queued_;
     std::optional<HostProcessor::Replacement> replacement_;
     std::size_t replaced_ = 0;               // The slot it is for.
     std::optional<HostPlayback> left_alone_; // What stays when the other is removed.

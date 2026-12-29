@@ -231,8 +231,16 @@ inline std::string join_words(const std::vector<std::string>& parts,
                               std::string_view conjunction = "and") {
     std::string text;
     for (std::size_t i = 0; i < parts.size(); ++i) {
-        if (i)
-            text += i + 1 == parts.size() ? " " + std::string(conjunction) + " " : ", ";
+        if (i) {
+            // Appended piece by piece: GCC 12 warns wrongly on " " + a temporary (CI-118).
+            if (i + 1 == parts.size()) {
+                text += ' ';
+                text += conjunction;
+                text += ' ';
+            } else {
+                text += ", ";
+            }
+        }
         text += parts[i];
     }
     return text;

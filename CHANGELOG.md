@@ -27,6 +27,41 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Added
 
+- The plug-in window on macOS and Windows (EDGE-20): Speakers shows the peak of
+  the sound coming into Convolver, and warns when it is over full scale before
+  the filter, or only reaches it and may already be clipped. When both the
+  input and an output are over, the advice is to lower the level coming in, not
+  the Gain. **Copy Diagnostics** has the figure too. See
+  [the input's peak](docs/use/plugin-window.md#input-peak).
+- The plug-in window on macOS and Windows (EDGE-2): **Speakers beside
+  Response**, a check box at the end of the **Show** bar in a window wide
+  enough for both, keeps the levels and each speaker's settings next to the
+  plot. A speaker chosen in one is chosen in the other, and the next window
+  remembers the box. See
+  [Speakers beside Response](docs/use/plugin-window.md#speakers-beside-response).
+- Response in the plug-in window on macOS and Windows (EDGE-2): a plot wider
+  than about 700 points marks the other speakers' largest boost and cut too,
+  and lists the trim, delay and polarity set for each speaker. See
+  [the window](docs/use/plugin-window.md#what-the-window-shows).
+- Plug-in window on macOS and Windows (EDGE-4): **Start Blind Test**, while you
+  compare two filters, calls them 1 and 2 at random and hides which is which.
+  Say which you prefer, or **No Preference**, in as many rounds as you like;
+  **Reveal** then names them and counts your answers. See
+  [choose without knowing which is which](docs/use/compare-two-filters.md#3-choose-without-knowing-which-is-which).
+- Plug-ins (EDGE-19): on macOS and Windows, two arrows beside **Choose
+  Filter** load the previous and the next filter in the folder of the one
+  that plays, skipping those that do not suit the track. See
+  [stepping through a folder](docs/use/plugin-filters.md#stepping-through-a-folder).
+- Plug-ins (EDGE-19): on macOS and Windows, a left and a right IR file dropped
+  or chosen together load as one filter, two stereo files as true stereo, with
+  no `.cfg` to write. Convolver asks when the names do not say which is which,
+  and when only one side was chosen. See
+  [a left and a right file](docs/use/plugin-filters.md#a-left-and-a-right-file).
+- Plug-ins (EDGE-19): on macOS and Windows, a folder that holds one filter at
+  several sample rates loads as one configuration list, dropped on the window
+  or with **Choose Folder of Rates…**. Before, a folder was refused. **Details**
+  has a table of a list's files, with a tick at the one that plays. See
+  [a folder of sample rates](docs/use/plugin-filters.md#a-folder-of-sample-rates).
 - Plug-in window on macOS and Windows (EDGE-4): when **Auto-Reload While Window
   Is Open** reads a filter you saved again, the version before stays beside it.
   Switch between **Before** and **Now**, equally loud, and click **Keep Before**
@@ -113,6 +148,9 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Changed
 
+- Plug-ins (EDGE-19): two or more files dropped together on the window are one
+  pair or are refused with the reason. Before, the first was loaded and the
+  others ignored.
 - VST3 plug-in on Windows (VST3-53): after a menu of Convolver's window
   closes, Narrator is told that the focus is back on the button it came from,
   such as **Plot options**, and reads it, where it used to say nothing (tried
@@ -180,6 +218,59 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Host testing (HOST-31, step 2): the release smoke test has a script
+  answer in REAPER what a script can. In parts B, E and H of
+  `scripts/mac_smoke.sh`, `scripts/smoke/reaper_part.py` starts REAPER with
+  settings of its own, saves a project with the previous release, opens
+  it in the new one, plays Auto (Estimated), bypasses it, and loads the
+  Intel VST3 and Audio Unit under Rosetta. It compares each render with
+  the command-line tool's and each bypassed render with the clip itself,
+  reads the version, sample rate and processor from the Convolver log,
+  and uses no macOS permission to control other programs. For now every
+  question is asked as well and the results hold the script's finding
+  beside the person's answer: its answers stand for a person's
+  (`SCRIPT_STANDS` in `mac_smoke.sh`) only after its first run on jrp's
+  Mac has agreed with him, by a change he agrees. A finding that failed
+  is a failed check either way. `scripts/release/evidence.py` lists the
+  findings beside the answers, and once they stand takes a passed one
+  under a question's key as that question's answer and leaves out a
+  host test whose finding failed. The window run gains part N, one step by hand for each feature
+  merged since the previous release that nobody has tried in a real
+  host, and a preset of two filters to compare is checked by the script
+  through a save and a reopening. See
+  [smoke test for a release](docs/develop/host-testing.md#smoke-test-for-a-release)
+  and the [plan](docs/project/plans/2026-12-28-unattended-smoke-test.md).
+- Tests (TEST-37): `native.response_worker` counts the analyses of two
+  compared filters once both are done. It counted as soon as the playing
+  filter's was ready, which is also when the other's starts, so on the macOS
+  runner of 29 December 2026 the other, a one-sample filter, was finished
+  first and the overnight run failed with "in one go: 2". The test still fails
+  if the playing filter's analysis is cancelled for the other's or
+  the other's is done first. The plug-ins are unchanged.
+- Host testing (HOST-31): a trial of an unattended release smoke test.
+  `scripts/smoke_trial.sh` runs once on a Mac, asks nothing and needs no
+  macOS permission to control other programs: REAPER does a script's
+  commands one at a time (`scripts/reaper/serve.lua`), so renders at 48 and
+  96 kHz, a reopened project, six outputs and Undo are measured instead
+  of asked about, and its window with Convolver is pictured; and
+  `scripts/smoke/trial_host.m`, a host of the trial's own for the installed
+  Audio Unit, works Convolver's window from inside its own process (the
+  views, a dropped filter, the Gain box's keys, a list at three sample
+  rates). jrp's run on macOS 27.3.1 passed 66 checks and failed none
+  with no permission given; three pictures were skipped. The smoke test itself is unchanged. See
+  the [plan](docs/project/plans/2026-12-28-unattended-smoke-test.md) and
+  [trial of an unattended run](docs/develop/host-testing.md#trial-of-an-unattended-run).
+- EDGE-20: `HostMeters::inputs` holds each input's peak and its samples at full
+  scale, and the encoding of the meters is 5.
+- Tests (EDGE-2): `au.editor` takes the window through sizes of the host's own,
+  across the width where Speakers fits beside Response, and checks that the
+  view never answers with a size of its own.
+- EDGE-4: a blind comparison is kept with the filters held and in no saved state,
+  and `host_report()` itself hides what would tell the two apart. The encoding of
+  a comparison's edits is 3, the report's is 14 and the levels' is 4. See
+  [comparing from the window](docs/develop/plugin-contract.md#comparing-from-the-window).
+- Tests (EDGE-4): `native.blind_comparison`, and `blind_comparison` in both
+  windows' tests.
 - VST3-53: `ScreenReaders::menu_closed()` raises the focus event, which
   `vst3.editor` listens for. What Narrator says after a menu, with and without
   a delay, was measured
@@ -1175,7 +1266,7 @@ yet folded in are in [`changes/`](changes/README.md).
   of the plot's height at 560 × 640. See
   [simpler first use](docs/project/plans/2026-12-26-simpler-first-use.md).
 - Plans (EDGE-20): the Outputs panel has
-  [a plan of its own](docs/project/plans/2026-12-26-outputs-panel.md):
+  [a plan of its own](docs/archive/plans/2026-12-26-outputs-panel.md):
   speaker safety for each control, the signal path, what a change of filter
   does, saving, Linux, tests and steps.
 - Plans (EDGE-4, VST3-2, EDGE-12): the

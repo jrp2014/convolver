@@ -96,7 +96,7 @@ ResponseAnalysis::Registry& ResponseAnalysis::registry() noexcept {
     return r.get();
 }
 
-ResponseAnalysis::ResponseAnalysis() : shared_(std::make_unique<Shared>()) {
+ResponseAnalysis::ResponseAnalysis() : shared_(std::make_shared<Shared>()) {
     auto& r = registry();
     const std::lock_guard lock(r.mutex);
     next_ = r.head;
@@ -211,7 +211,7 @@ ResponseAnalysis::Result ResponseAnalysis::ask(const std::shared_ptr<const Confi
         thread_.join();
     try {
         shared_->running = true;
-        thread_ = std::thread([this] { run(); });
+        thread_ = std::thread([shared = shared_] { run(shared); });
     } catch (const std::exception&) { // No thread: say so rather than wait for ever.
         shared_->running = false;
         shared_->pending.reset();
@@ -238,9 +238,9 @@ std::uint64_t ResponseAnalysis::finished() const {
     return shared_->finished;
 }
 
-void ResponseAnalysis::run() {
+void ResponseAnalysis::run(std::shared_ptr<Shared> shared) {
     lower_priority();
-    auto& s = *shared_;
+    auto& s = *shared;
     std::unique_lock lock(s.mutex);
     while (s.pending && !s.stopping) {
         const auto filter = std::exchange(s.pending, nullptr);

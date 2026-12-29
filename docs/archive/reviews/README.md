@@ -8,6 +8,7 @@ how the project reached its present state.
 
 | Record | Original scope | Successor |
 | --- | --- | --- |
+| [Convolver 1.6.6 review, 28 December 2026](2026-12-28-command-and-stream-audit.md) | Command handling, pipe comparisons, live controls, code duplication and build targets | [Implementation map](../../develop/architecture.md) |
 | [4.3 local review](4.3-local-review.md) | SourceForge 4.3 archive and a separate local patched source snapshot | [Implementation map](../../develop/architecture.md) |
 | [4.3 branch review](4.3-branch-review.md) | Python model of 4.3 and initial review-branch fixes | [Current review entry point](../../review-2026-10/convolver-review.md) |
 | [Original modernization assessment](2026-10-17-modernization.md) | Initial architecture/options assessment at `b3b479f`, with incremental early-port updates | [Status: direction](../../project/status.md#direction) |

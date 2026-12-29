@@ -225,10 +225,14 @@ Advice save_aligned_copy(const AlignedCopySource& source, const std::string& pat
         return p.has_parent_path() ? p.parent_path() : std::filesystem::path(".");
     };
     std::error_code ec;
-    if (!std::filesystem::equivalent(folder_of(to), folder_of(original), ec))
+    if (!std::filesystem::equivalent(folder_of(to), folder_of(original), ec)) {
+        std::string fix = "Save it in ";
+        fix += detail::utf8_string(folder_of(original));
+        fix += '.';
         return {.problem = "the copy must be in the same folder as “" + name + "”",
                 .cause = "It names its IR files by where they are from its own folder.",
-                .fix = "Save it in " + detail::utf8_string(folder_of(original)) + "."};
+                .fix = std::move(fix)};
+    }
     detail::write_new_file(to, std::as_bytes(std::span(text)));
     return {};
 } catch (const std::exception& e) {

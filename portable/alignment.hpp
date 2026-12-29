@@ -3,7 +3,7 @@
 // EDGE-20: the trims, delays and polarities set in Speakers against a filter
 // that may hold them already, an aligned copy of its .cfg (aligned_copy.hpp),
 // so that they never apply twice
-// (docs/project/plans/2026-12-26-outputs-panel.md#keeping-an-alignment-in-a-cfg).
+// (docs/archive/plans/2026-12-26-outputs-panel.md#keeping-an-alignment-in-a-cfg).
 #include "convolver/host.hpp"
 #include <cstddef>
 #include <optional>
