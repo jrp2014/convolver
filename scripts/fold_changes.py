@@ -173,7 +173,10 @@ def look_problem(entry):
     if not text.endswith('?'):
         return 'must end with the question a person answers ok, fail or skip, such as "… Does the echo play on?"'
     if any(mark in text for mark in ('](', '`', '*', '<')):
-        return 'is shown in a terminal as it is written: use plain text, with no link, code span, emphasis or HTML'
+        return (
+            'is shown in a terminal as it is written: use plain text, with no link or code span '
+            'and neither * nor < (write "below" or "less than")'
+        )
     if len(text) > LOOK_LONGEST:
         return f'is {len(text)} characters long; say what to do and what to see in {LOOK_LONGEST} at most'
     return ''
@@ -388,6 +391,8 @@ def check(root):
     parsed = [(path, parse(path)) for path in fragment_paths(root)]
     decisions = None
     listed = page_look_entries(read_page(root, LOOK)) if (root / LOOK).exists() else None
+    if listed is None and (root / LOOK).exists():
+        raise FragmentError(f'{LOOK}: no "## {LOOK_SECTION}" section, which the release smoke test reads')
     for entry in listed or ():
         problem = look_problem(entry)
         if problem:
@@ -395,8 +400,7 @@ def check(root):
     for path, sections in parsed:
         for section, _ in sections:
             if section == HOST_LOOK and listed is None:
-                read_page(root, LOOK)  # Says so when the page itself is missing.
-                raise FragmentError(f'{LOOK}: no "## {LOOK_SECTION}" section to fold into')
+                read_page(root, LOOK)  # Says that the page is missing.
             if section.startswith(DECISION_PREFIX):
                 decisions = decisions if decisions is not None else read_page(root, DECISIONS)
                 target = section[len(DECISION_PREFIX) :]

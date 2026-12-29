@@ -428,6 +428,10 @@ class FoldChanges(unittest.TestCase):
         self.write('docs/project/host-look.md', SPDX_MD + '# What to look at in a host\n\n## Something else\n')
         for mode in (('--check',), ()):
             self.assertIn('no "## To look at" section', self.run_fold(*mode, ok=False).stderr)
+        # The smoke test reads that section, so the page needs it with no fragment about too.
+        (self.root / 'changes/PLUG-3.md').rename(self.root / 'kept.md')
+        self.assertIn('no "## To look at" section', self.run_fold('--check', ok=False).stderr)
+        (self.root / 'kept.md').rename(self.root / 'changes/PLUG-3.md')
         (self.root / 'docs/project/host-look.md').unlink()
         self.assertIn('docs/project/host-look.md: missing', self.run_fold('--check', ok=False).stderr)
         self.assertTrue((self.root / 'changes/PLUG-3.md').exists())
@@ -483,9 +487,10 @@ class FoldChanges(unittest.TestCase):
             '- PLUG-140: Close the window and open it again.\n'
             '    Is it the size you left it?\n'
             '- PLUG-141: Press Space.\n  Does the other filter play,\n   at once?\n'
-            'Prose straight after an entry.\n'
+            'Prose straight after an entry ends it.\n'
+            '  So this indented line is no part of it.\n'
             '- PLUG-142: Open the menu.\n\n  A line after a blank one is no part of it.\n'
-            ' One space is not a continuation.\n'
+            '- PLUG-145: Open the other menu.\n One space is not a continuation.\n'
             '- PLUG-143: The last one. Is it asked?\n\n## Elsewhere\n\n- PLUG-144: Not this?\n'
         )
         self.write('page.md', page)
@@ -502,6 +507,7 @@ class FoldChanges(unittest.TestCase):
                 'PLUG-140: Close the window and open it again. Is it the size you left it?',
                 'PLUG-141: Press Space. Does the other filter play, at once?',
                 'PLUG-142: Open the menu.',
+                'PLUG-145: Open the other menu.',
                 'PLUG-143: The last one. Is it asked?',
             ],
         )

@@ -69,8 +69,9 @@ already on `main`. A pull request with several IDs has one file for each
     each entry in a terminal and asks ok, fail or skip, so an entry starts
     with its TODO ID and a colon, says what to do in a host that already
     plays the smoke test's echo, ends with the question, and is plain
-    text of 600 characters at most: no link, code span, emphasis or
-    HTML. One entry for a journey, not one for each control. A change that a script
+    text of 600 characters at most: no link or code span, and neither
+    `*` nor `<` (write "below" or "less than"). One entry for a journey,
+    not one for each control. A change that a script
     or test already shows in a host needs none.
 - Write links relative to the fragment, as in any page
   (`../docs/use/plugins.md`), so that they work where the fragment is read.
