@@ -510,6 +510,56 @@ void frame_tests() {
     require(f.plot == least_difference_plot && f.content == 280,
             "EDGE-4: with the difference between two filters under it, the plot keeps more");
     n.plot_least = least_plot;
+    // PLUG-134, PLUG-136: a plot the workspace's edge would cut gives up more
+    // height to stand whole in it; with too little room it starts under the edge.
+    {
+        FrameNeeds h{.height = 400,
+                     .top_line = 40,
+                     .top = 60,
+                     .workspace = 300,
+                     .plot = 180,
+                     .above_plot = 40,
+                     .plot_whole = 70,
+                     .playback = 150}; // 150 between them.
+        const auto within = [&](double plot, double before, double shown) {
+            f = frame_layout(h);
+            require(f.plot == plot && f.before_plot == before && f.workspace == shown &&
+                        f.content == 120 + before + plot && !f.forced,
+                    std::to_string(h.height) + ": the plot " + std::to_string(f.plot) + " after " +
+                        std::to_string(f.before_plot) + " in " + std::to_string(f.workspace));
+        };
+        within(90, 0, 150); // Whole, clear of the cue at the edge.
+        h.height = 420;
+        within(110, 0, 170); // Just whole at its least.
+        h.height = 380;
+        within(70, 0, 130);
+        const FrameLayout whole = f;
+        h.height = 379;
+        within(110, 89, 129); // Whole once scrolled to.
+        const FrameLayout below = f;
+        h.height = 340;
+        within(90, 50, 90);
+        h.height = 310;
+        within(70, 20, 60);
+        h.height = 640; // Nothing to cut.
+        within(270, 0, 390);
+        // Neither place moves while only the workspace's content changes.
+        for (const auto& [height, before] : {std::pair{380., whole}, std::pair{379., below}}) {
+            h.height = height;
+            h.workspace = 340;
+            h.held = &before;
+            const FrameLayout held = frame_layout(h);
+            require(held.plot == before.plot && held.before_plot == before.before_plot &&
+                        held.content == 160 + before.before_plot + before.plot,
+                    "held: the plot " + std::to_string(held.plot) + " after " +
+                        std::to_string(held.before_plot));
+        }
+        // Forced, the workspace is whole and the body scrolls: nothing cuts it.
+        h.held = nullptr;
+        h.height = 280;
+        f = frame_layout(h);
+        require(f.forced && f.plot == least_plot && f.before_plot == 0, "forced");
+    }
     // The least height leaves the workspace its least with a problem of a
     // two-line headline and three lines of explanation, and is never
     // forced: the top line 40, the bar 24, a box of 26 round headline
@@ -885,6 +935,43 @@ void watch_note_tests() {
                 watch_note("/irs/Hall", {"/irs/Hall/44k.wav", "/irs/Hall/48k.wav"}, true) ==
                     "Reloads when its files change.",
             "watch note of a file, a pair and a folder");
+
+    // PLUG-137: in a line too short for it only the name gives way, a letter
+    // here being a column.
+    const auto within = [](std::size_t columns) {
+        return [columns](const std::string& text) {
+            const auto letters = std::ranges::count_if(
+                text, [](char c) { return (static_cast<unsigned char>(c) & 0xC0U) != 0x80U; });
+            return static_cast<std::size_t>(letters) <= columns;
+        };
+    };
+    const auto fitted = [&](const StepNote& note, std::size_t columns, const std::string& wanted) {
+        const auto got = fitted_note(note, within(columns));
+        require(got == wanted, std::to_string(columns) + " columns: '" + got + "'");
+    };
+    const auto note = watched_note(long_file, {}, true);
+    const std::string whole =
+        "Reloads when very-long-room-correction-filter-name-48000.cfg changes.";
+    require(note.text == whole && note.help == whole, note.text);
+    fitted(note, whole.size(), whole);
+    fitted(note, 42, "Reloads when very-long-\u202648000.cfg changes.");
+    fitted(note, 41, "Reloads when very-long\u202648000.cfg changes.");
+    fitted(note, 31, "Reloads when very\u2026.cfg changes.");
+    fitted(note, 30, "Reloads when changed.");
+    fitted(watched_note("/filters/room.cfg", {}, true), 25, "Reloads when changed.");
+    // Between letters: a composed one, and one with its accent apart.
+    fitted(
+        watched_note("/\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9.cfg", {}, true),
+        31, "Reloads when \u00e9\u00e9\u00e9\u00e9\u2026.cfg changes.");
+    fitted(watched_note("/aaaaaaaae\u0301e\u0301e\u0301e\u0301", {}, true), 35,
+           "Reloads when aaaa\u2026e\u0301e\u0301e\u0301e\u0301 changes.");
+    // One without a name to cut stays whole for the window to end.
+    fitted(watched_note("/irs/Hall", {"/irs/Hall/44k.wav"}, true), 5,
+           "Reloads when its files change.");
+    // Room for it: all, or up to half the line beside a long description.
+    require(note_width(500, 200, 150) == 150 && note_width(500, 300, 220) == 220 &&
+                note_width(500, 400, 300) == 250 && note_width(500, 200, 300) == 290,
+            "the note's width");
 }
 
 // PLUG-73: what both windows take from the model rather than writing

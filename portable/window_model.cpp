@@ -337,7 +337,19 @@ FrameLayout frame_layout(const FrameNeeds& n) {
     const auto fill = [&](double shown) {
         if (n.plot > 0)
             f.plot = within(std::max(n.plot_least, n.plot + shown - n.workspace));
-        f.content = n.workspace - n.plot + f.plot;
+        // Above the cue at the workspace's lower edge, which would fade the
+        // axis's labels.
+        const double left = shown - n.above_plot - more_fade;
+        if (n.plot_whole > 0 && shown > 0 && n.workspace - n.plot + f.plot > shown &&
+            f.plot > left) {
+            if (left >= n.plot_whole) {
+                f.plot = left;
+            } else {
+                f.plot = std::clamp(shown, n.plot_whole, std::max(n.plot_whole, n.plot_least));
+                f.before_plot = std::max(shown - n.above_plot, 0.0);
+            }
+        }
+        f.content = n.workspace - n.plot + f.before_plot + f.plot;
     };
     if (n.held && !n.held->forced && n.height > 0 && room - keep >= shortest_workspace) {
         // Only the workspace's content changed: what is in view stays.
@@ -347,9 +359,12 @@ FrameLayout frame_layout(const FrameNeeds& n) {
         if (n.refill) {
             fill(f.workspace);
         } else {
+            const double least =
+                n.plot_whole > 0 ? std::min(n.plot_whole, n.plot_least) : n.plot_least;
             if (n.plot > 0)
-                f.plot = within(std::max(n.plot_least, n.held->plot > 0 ? n.held->plot : n.plot));
-            f.content = n.workspace - n.plot + f.plot;
+                f.plot = within(std::max(least, n.held->plot > 0 ? n.held->plot : n.plot));
+            f.before_plot = n.held->before_plot;
+            f.content = n.workspace - n.plot + f.before_plot + f.plot;
         }
         f.body = n.height - n.top_line;
         return f;
@@ -556,6 +571,55 @@ std::string watch_note(const std::string& path, const std::vector<std::string>& 
     return "Reloads when " + file_name(path) + " changes.";
 }
 
+StepNote watched_note(const std::string& path, const std::vector<std::string>& files,
+                      bool watching) {
+    StepNote note;
+    note.text = note.help = watch_note(path, files, watching);
+    if (const std::string before = "Reloads when ", name = file_name(path);
+        note.text == before + name + " changes.") {
+        note.name = name;
+        note.name_at = before.size();
+        note.brief = "Reloads when changed.";
+    }
+    return note;
+}
+
+std::string fitted_note(const StepNote& note, const std::function<bool(const std::string&)>& fits) {
+    if (note.name.empty() || fits(note.text))
+        return note.text;
+    // Where each letter starts, a combining accent (U+0300 to U+036F) with its
+    // own, as macOS writes them in file names.
+    std::vector<std::size_t> letters;
+    for (std::size_t i = 0; i < note.name.size(); ++i) {
+        const auto byte = static_cast<unsigned char>(note.name[i]);
+        const auto next =
+            i + 1 < note.name.size() ? static_cast<unsigned char>(note.name[i + 1]) : 0U;
+        if ((byte & 0xC0U) != 0x80U && byte != 0xCCU && !(byte == 0xCDU && next < 0xB0U))
+            letters.push_back(i);
+    }
+    const std::string before = note.text.substr(0, note.name_at),
+                      after = note.text.substr(note.name_at + note.name.size());
+    const auto cut = [&](std::size_t keep) { // Half at either end.
+        return before + note.name.substr(0, letters[(keep + 1) / 2]) + "\u2026" +
+               note.name.substr(letters[letters.size() - keep / 2]) + after;
+    };
+    // Less than four letters at either end say nothing of the name.
+    constexpr std::size_t least = 8;
+    if (letters.size() <= least + 1 || !fits(cut(least)))
+        return note.brief;
+    std::size_t kept = least, over = letters.size();
+    while (over - kept > 1) {
+        const auto half = (kept + over) / 2;
+        (fits(cut(half)) ? kept : over) = half;
+    }
+    return cut(kept);
+}
+
+double note_width(double full, double description, double note) {
+    const double kept = std::min(note, full / 2) + note_gap;
+    return std::min(note, full - std::min(description, full - kept) - note_gap);
+}
+
 StepControls step_controls(const HostWindowFacts& facts) {
     const auto& why = facts.step_refused;
     if (!why.empty()) {
@@ -577,14 +641,20 @@ StepNote step_note(const HostWindowFacts& facts) {
     const auto& step = facts.step;
     if (!step.position)
         return {};
-    StepNote note{std::to_string(step.position) + " of " + std::to_string(step.count) +
-                      (step.folder.empty() ? "" : " in " + step.folder),
-                  {}};
+    StepNote note;
+    note.brief = note.text = std::to_string(step.position) + " of " + std::to_string(step.count);
+    if (!step.folder.empty()) {
+        note.text += " in ";
+        note.name_at = note.text.size();
+        note.text += note.name = step.folder;
+    }
     if (step.skipped.empty()) {
         note.help = note.text;
         return note;
     }
-    note.text += " · " + std::to_string(step.skipped.size()) + " skipped";
+    const std::string skipped = " · " + std::to_string(step.skipped.size()) + " skipped";
+    note.text += skipped;
+    note.brief += skipped;
     // A tooltip as long as the folder would not fit the screen.
     constexpr std::size_t most = 12;
     note.help = note.text + "\nSkipped, as they do not suit the track:"; // A narrow line cuts it.

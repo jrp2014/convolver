@@ -20,3 +20,8 @@
   the list's first, for stereo at 96 kHz, though the notes for 1.2.7 said
   that it held the whole list, so at any other rate it was refused. Your
   projects are not changed; load the new preset to have the others.
+
+## Done
+
+- [x] **PLUG-135 — A preset that keeps the whole list.** 29 December 2026,
+  PR #957 ([presets](../docs/use/presets.md)).

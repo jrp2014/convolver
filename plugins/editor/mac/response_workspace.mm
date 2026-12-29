@@ -408,11 +408,13 @@ NSString* legend_title(const LegendEntry& e) {
         draw_label(ns(p.y.title), NSMakePoint(NSMinX(r), NSMinY(r) - line - 1), secondary_text(),
                    NO);
         // The grid: hairlines, heavier at 0 dB.
-        for (const auto& t : p.y.ticks) {
+        const auto levels = level_labels(p.y, NSHeight(r), line);
+        for (std::size_t i = 0; i < p.y.ticks.size(); ++i) {
+            const auto& t = p.y.ticks[i];
             const CGFloat y = py(t.value);
             draw_line(NSMakePoint(NSMinX(r), y), NSMakePoint(NSMaxX(r), y), t.heavy ? 1 : hairline,
                       t.heavy ? [NSColor tertiaryLabelColor] : [NSColor separatorColor]);
-            if (!t.label.empty()) {
+            if (levels[i]) {
                 const CGFloat w = text_width(t.label);
                 draw_label(ns(t.label), NSMakePoint(NSMinX(r) - 6 - w, y - line / 2),
                            secondary_text(), NO);
@@ -654,6 +656,7 @@ NSString* legend_title(const LegendEntry& e) {
 @implementation CONVOLVER_RESPONSE_WORKSPACE {
     Widths widths_; // EDGE-2: what follows the workspace's width.
     NSLayoutConstraint* plotHeight_;
+    NSLayoutConstraint* beforePlot_;
     NSLayoutConstraint* routingHeight_;
     // PLUG-111, PLUG-119: Plot options' submenus.
     NSMenu* shows_;
@@ -761,6 +764,14 @@ NSString* legend_title(const LegendEntry& e) {
     widths_.view(legend_, wide);
     _legendButtons = @[];
     [self add:legend_ after:6];
+
+    // PLUG-136: where to find a plot that stands under the workspace's edge.
+    _plotBelowField = label(small_font(), secondary_text());
+    widths_.view(_plotBelowField, wide);
+    beforePlot_ = [_plotBelowField.heightAnchor constraintEqualToConstant:0];
+    beforePlot_.active = YES;
+    _plotBelowField.hidden = YES;
+    [self add:_plotBelowField after:0];
 
     // The plot, or the Routing view's table in its place.
     _plot = [[CONVOLVER_RESPONSE_PLOT alloc] initWithFrame:NSMakeRect(0, 0, wide, plot_height)];
@@ -1054,6 +1065,18 @@ NSString* legend_title(const LegendEntry& e) {
     plotHeight_.constant = routingHeight_.constant = height;
 }
 
+- (CGFloat)beforePlot {
+    return _plotBelowField.hidden ? 0 : beforePlot_.constant;
+}
+
+- (void)setBeforePlot:(CGFloat)height {
+    // Words with no room for a line of them would be cut like the plot.
+    const CGFloat line = ceil([_plotBelowField.cell cellSize].height);
+    _plotBelowField.stringValue = height >= line ? @(words::plot_below) : @"";
+    beforePlot_.constant = height;
+    _plotBelowField.hidden = height <= 0;
+}
+
 - (CGFloat)captionHeight {
     return _captionField.hidden ? 0 : captionRoom_.constant;
 }
@@ -1226,7 +1249,8 @@ NSString* legend_title(const LegendEntry& e) {
     _moreField.stringValue = ns(more);
     // EDGE-4: what the disclosure is about; its button carries the name.
     moreCaption_.stringValue = ns(f.more_title);
-    _moreButton.accessibilityLabel = _moreField.accessibilityLabel = moreCaption_.stringValue;
+    name_control(_moreButton, moreCaption_.stringValue);
+    _moreField.accessibilityLabel = moreCaption_.stringValue;
     moreRow_.hidden = more.empty() || routing;
     _moreField.hidden = moreRow_.hidden || _moreButton.state != NSControlStateValueOn;
     std::string times;
@@ -1253,7 +1277,7 @@ NSString* legend_title(const LegendEntry& e) {
     [legend_ addArrangedSubview:row];
     for (const auto& e : content_.legend) {
         NSImageView* mark = [NSImageView imageViewWithImage:swatch(e.colour, 0, e.dash)];
-        mark.accessibilityElement = NO; // The button names the speaker.
+        leave_out_picture(mark); // The button names the speaker.
         NSButton* b = [NSButton radioButtonWithTitle:legend_title(e)
                                               target:self
                                               action:@selector(legendChosen:)];

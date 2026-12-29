@@ -309,11 +309,13 @@ void ResponsePlot::paint(HDC dc, const RECT& all) const {
         label(wide(p.y.title), r.left, r.top - text_line - 1, grey, false);
         {
             Selected pen(dc, GetStockObject(DC_PEN));
-            for (const auto& t : p.y.ticks) {
+            const auto levels = level_labels(p.y, h, text_line);
+            for (std::size_t i = 0; i < p.y.ticks.size(); ++i) {
+                const auto& t = p.y.ticks[i];
                 const int y = py(t.value);
                 SetDCPenColor(dc, t.heavy ? blend(text_colour, back, 0.45) : grid);
                 line(dc, r.left, y, r.right, y);
-                if (!t.label.empty()) {
+                if (levels[i]) {
                     const auto words = wide(t.label);
                     label(words, r.left - round_px(6 * scale_) - text_width(dc, words),
                           y - text_line / 2, grey, false);

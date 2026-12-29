@@ -658,6 +658,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     int icon_size_ = 0;
     HWND copied_ = nullptr; // The copy button whose confirmation label shows for copied_ms.
     HWND description_ = nullptr, watch_note_ = nullptr;
+    std::string noted_; // The whole of the watch note.
     // EDGE-4: the filters compared, and what they show (comparison_view.hpp).
     struct ComparisonControls {
         HWND question = nullptr, levels = nullptr, timing = nullptr;
@@ -709,7 +710,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     struct ResponseControls {
         HWND view_label = nullptr, view = nullptr, input_label = nullptr, input = nullptr;
         HWND start = nullptr, whole = nullptr, bands = nullptr, plot = nullptr;
-        HWND routing = nullptr, cursor = nullptr;
+        HWND routing = nullptr, cursor = nullptr, plot_below = nullptr;
         HWND options = nullptr, copied = nullptr, caption = nullptr; // PLUG-111, PLUG-118.
         HWND headline = nullptr, try_line = nullptr, advisory = nullptr;
         HWND more_toggle = nullptr, more = nullptr, decay_toggle = nullptr, decay = nullptr;
@@ -1242,6 +1243,7 @@ void Editor::forget_controls() {
     headline_ = message_ = problem_fix_ = problem_fix_copied_ = problem_example_ = nullptr;
     problem_choose_ = nullptr;
     description_ = watch_note_ = show_label_ = nullptr;
+    noted_.clear();
     workspace_buttons_ = {};
     beside_ = nullptr;
     outputs_.detach();
@@ -2090,6 +2092,8 @@ void Editor::create_controls() {
     colours_[r_.copied] = grey_;
     r_.options = make(L"BUTTON", options_title, WS_TABSTOP | BS_PUSHBUTTON, win::response_options);
     screen_readers_.menu_button(r_.options, wide(words::plot_options));
+    r_.plot_below = make(L"STATIC", wide(words::plot_below), label, win::response_plot_below);
+    colours_[r_.plot_below] = grey_;
     r_.plot = make(win::plot_class, L"", WS_TABSTOP, win::response_plot);
     plot_.attach(r_.plot, {[this](std::size_t output) {
                                response_output_ = output;
@@ -2540,7 +2544,7 @@ void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
                              r_.try_line, r_.advisory, problem_example_})
             font(control, body_);
         for (HWND control : {r_.start, r_.whole, r_.cursor, r_.options, r_.copied, r_.caption,
-                             r_.more_toggle, r_.more, r_.decay_toggle, r_.decay})
+                             r_.plot_below, r_.more_toggle, r_.more, r_.decay_toggle, r_.decay})
             font(control, small_);
         font(r_.headline, strong_);
         for (HWND button : r_.legend)
@@ -2731,6 +2735,7 @@ struct Editor::Pass {
     std::vector<std::pair<HWND, HDWP>> batches;
     bool batch_failed = false;
     int explanation_h = 0, plot_h = 0, list_h = 0;
+    int before_plot = 0;  // PLUG-136: the room kept over the plot.
     int playback_top = 0; // In the body.
     // Where each part ends: the top line in the window; the top of the
     // body (the description, the bar, the problem), the workspace's content
@@ -2738,6 +2743,7 @@ struct Editor::Pass {
     int top_line_end = 0, top_end = 0, content_end = 0, playback_end = 0;
     // The workspace's own height, and Speakers' beside it, in content_end.
     int main_end = 0, column_end = 0;
+    int plot_top = 0; // Response's plot, in the workspace.
 
     void move(HWND control, int x, int y, int w, int h, UINT flags) {
         if (!control)
@@ -2889,6 +2895,8 @@ int Editor::arrange(bool place_controls, bool defer) {
                       .workspace = p.main_end / scale_,
                       .plot = p.plot_h / scale_,
                       .plot_least = m.on_response ? least_plot_height(response_) : least_plot,
+                      .above_plot = p.plot_top / scale_,
+                      .plot_whole = m.on_response ? shortest_plot_height(response_) : 0,
                       .list = list,
                       .playback = playback_h / scale_,
                       .held = held ? &*laid_ : nullptr,
@@ -2902,8 +2910,10 @@ int Editor::arrange(bool place_controls, bool defer) {
         p.explanation_h = std::clamp(down(f.explanation), m.least_keep, m.explanation_needs);
     if (list)
         p.plot_h = p.list_h = down(f.plot);
-    else if (p.plot_h > 0)
-        p.plot_h = std::max(down(f.plot), down(least_plot_height(response_)));
+    else if (p.plot_h > 0) {
+        p.plot_h = down(f.plot);
+        p.before_plot = static_cast<int>(std::ceil(f.before_plot * scale_ - 1e-6));
+    }
     lay(p, m);
     const int body_h = std::max(height_given - p.top_line_end, 0);
     int workspace_h = 0;
@@ -2951,6 +2961,7 @@ int Editor::arrange(bool place_controls, bool defer) {
     laid_ = f;
     laid_->explanation = p.explanation_h / scale_;
     laid_->plot = p.plot_h / scale_;
+    laid_->before_plot = p.before_plot / scale_;
     laid_key_ = key;
     // The panes: the body under the top line, the workspace in its sheet;
     // each sheet as tall as what it holds, where its pane is scrolled to.
@@ -3271,15 +3282,31 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
     // under it never moves.
     {
         const std::wstring description = description_text();
-        const std::wstring watched = wide(line_note().text);
-        const int watch_needs = watched.empty() ? 0 : extent(small_, watched).cx + px(2);
-        const int keep = watched.empty() ? 0 : std::min(watch_needs, full / 2) + px(10);
-        const int description_wide = std::min(extent(body_, description).cx + px(2), full - keep);
-        const int watch_wide =
-            watched.empty() ? 0 : std::min(watch_needs, full - description_wide - px(10));
+        const auto note = line_note();
+        const auto needs = [&](const std::string& text) {
+            return extent(small_, wide(text)).cx + px(2);
+        };
+        const int described = extent(body_, description).cx + px(2);
+        const bool watched = !note.text.empty();
+        const int room = !watched ? 0
+                                  : static_cast<int>(note_width(full / scale_, described / scale_,
+                                                                needs(note.text) / scale_) *
+                                                         scale_ +
+                                                     1e-6);
+        // PLUG-137: cut to the width it now has, its name alone in the
+        // middle; a screen reader and the tooltip have all of it.
+        const auto fitted =
+            fitted_note(note, [&](const std::string& text) { return needs(text) <= room; });
+        const int watch_wide = watched ? std::min(needs(fitted), room) : 0;
+        const int description_wide = watched ? std::min(described, full - watch_wide - px(note_gap))
+                                             : std::min(described, full);
+        if (p.placing) {
+            set_text(watch_note_, wide(fitted));
+            screen_readers_.name(watch_note_, wide(note.text));
+        }
         p.put(description_, left, y, description_wide, line, !description.empty());
         p.put(watch_note_, left + full - watch_wide, y + line - small_line, watch_wide, small_line,
-              !watched.empty());
+              watched);
         y += line + px(layout::under_description);
     }
 
@@ -3477,6 +3504,12 @@ int Editor::lay_response(Pass& p, const Measures& m, int y) {
     }
     if (legend)
         y += row_h + px(6);
+    if (on)
+        p.plot_top = y;
+    // PLUG-136: where to find a plot that stands under the workspace's edge,
+    // where there is room for the words.
+    p.put(r_.plot_below, left, y, full, small_line, on && p.before_plot >= small_line);
+    y += p.before_plot;
     // The plot, or the Routing table in its place.
     p.put(r_.plot, left, y, full, p.plot_h, on && !routing);
     p.put(r_.routing, left, y, full, p.plot_h, on && routing);
@@ -5725,21 +5758,20 @@ StepNote Editor::line_note() const {
     const auto aligned = bypass_note(content_, bypassed);
     if (!aligned.empty() || content_.comparison.newer) {
         const auto note = aligned.empty() ? newer_note(content_) : aligned;
-        return {note, note};
+        return {.text = note, .help = note};
     }
     if (auto stepped = step_note(content_); !stepped.text.empty())
         return stepped;
-    const auto watched = watch_note(watch_.path(), watch_.files(), watching_);
-    return {watched, watched};
+    return watched_note(watch_.path(), watch_.files(), watching_);
 }
 
 void Editor::show_line_note() {
-    const auto now = line_note();
-    const std::wstring note = wide(now.text);
+    auto now = line_note();
     set_tip(watch_note_, crlf(wide(now.help)));
-    if (window_text(watch_note_) == note)
+    if (now.text == noted_)
         return;
-    set_text(watch_note_, note);
+    noted_ = std::move(now.text);
+    // relayout() writes it, cut to the width it has (PLUG-137).
     if (!arrange_held_)
         relayout();
 }

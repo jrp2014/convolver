@@ -273,6 +273,21 @@ bool buttons_under(const TopMessage& m) {
 }
 @end
 
+#ifndef CONVOLVER_NOTE_CELL
+#error "CONVOLVER_NOTE_CELL names the watch note's cell; each format's CMakeLists.txt defines it."
+#endif
+// PLUG-137: the watch note's cell, which VoiceOver reads whole while the line
+// shows it with its file's name cut (fitted_note()).
+@interface CONVOLVER_NOTE_CELL : NSTextFieldCell
+@property(copy, nonatomic) NSString* whole;
+@end
+
+@implementation CONVOLVER_NOTE_CELL
+- (id)accessibilityValue {
+    return _whole ? _whole : self.stringValue;
+}
+@end
+
 #ifndef CONVOLVER_EDGE_CUE
 #error "CONVOLVER_EDGE_CUE names the scroll cue's class; each format's CMakeLists.txt defines it."
 #endif
@@ -417,6 +432,8 @@ bool buttons_under(const TopMessage& m) {
     ChooseRequests choose_;            // The pending Choose File… request,
     BOOL chooseBeside_;                // which is for one to compare with (EDGE-4).
     ComparisonNote comparisonNote_;
+    StepNote note_; // The watch note, whole.
+    NSLayoutConstraint* watchNoteWidth_;
     std::vector<ComparisonItem> comparisonItems_; // As the menu lists them.
     NSSavePanel* panel_;                          // Its dialog, while one is open.
     // EDGE-19: Details' heading and table of a list's entries, and those shown.
@@ -575,7 +592,7 @@ bool buttons_under(const TopMessage& m) {
     _statusSymbol = [[NSImageView alloc] init];
     _statusSymbol.translatesAutoresizingMaskIntoConstraints = NO;
     _statusSymbol.imageScaling = NSImageScaleProportionallyUpOrDown;
-    _statusSymbol.accessibilityElement = NO; // The status word says it.
+    leave_out_picture(_statusSymbol); // The status word says it.
     [NSLayoutConstraint activateConstraints:@[
         [_statusSymbol.widthAnchor constraintEqualToConstant:symbol_size],
         [_statusSymbol.heightAnchor constraintEqualToConstant:symbol_size]
@@ -664,7 +681,7 @@ bool buttons_under(const TopMessage& m) {
     problemSymbol_ = [[NSImageView alloc] init];
     problemSymbol_.translatesAutoresizingMaskIntoConstraints = NO;
     problemSymbol_.imageScaling = NSImageScaleProportionallyUpOrDown;
-    problemSymbol_.accessibilityElement = NO; // The words say what it is.
+    leave_out_picture(problemSymbol_); // The words say what it is.
     [NSLayoutConstraint activateConstraints:@[
         [problemSymbol_.widthAnchor constraintEqualToConstant:symbol_size],
         [problemSymbol_.heightAnchor constraintEqualToConstant:symbol_size]
@@ -798,15 +815,19 @@ bool buttons_under(const TopMessage& m) {
     _descriptionField = label(body_font(), [NSColor labelColor]);
     _descriptionField.accessibilityLabel = @"Filter description";
     stretches(_descriptionField);
-    _watchNoteField = label(small_font(), secondary_text());
-    _watchNoteField.lineBreakMode = NSLineBreakByTruncatingMiddle;
-    _watchNoteField.usesSingleLineMode = YES;
-    _watchNoteField.maximumNumberOfLines = 1;
+    // A label (label()) with a cell of its own, whose words fitWatchNote cuts.
+    CONVOLVER_NOTE_CELL* noteCell = [[CONVOLVER_NOTE_CELL alloc] initTextCell:@""];
+    noteCell.font = small_font();
+    noteCell.textColor = secondary_text();
+    noteCell.selectable = YES;
+    noteCell.lineBreakMode = NSLineBreakByTruncatingTail;
+    noteCell.usesSingleLineMode = YES;
+    _watchNoteField = [[NSTextField alloc] initWithFrame:NSZeroRect];
+    _watchNoteField.cell = noteCell;
+    _watchNoteField.translatesAutoresizingMaskIntoConstraints = NO;
     _watchNoteField.accessibilityElement = NO;
-    [_watchNoteField
-        setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow - 1
-                                 forOrientation:NSLayoutConstraintOrientationHorizontal];
-    descriptionRow_ = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 10);
+    watchNoteWidth_ = [_watchNoteField.widthAnchor constraintEqualToConstant:0];
+    descriptionRow_ = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, note_gap);
     [descriptionRow_ addView:_descriptionField inGravity:NSStackViewGravityLeading];
     [descriptionRow_ addView:_watchNoteField inGravity:NSStackViewGravityTrailing];
     descriptionRow_.alignment = NSLayoutAttributeFirstBaseline;
@@ -1180,6 +1201,7 @@ bool buttons_under(const TopMessage& m) {
         _problemFixCopiedField.hidden = YES;
     scrollHeight_.constant = 0;
     [stack_ layoutSubtreeIfNeeded]; // The texts at the width they now have.
+    [self fitWatchNote];
     const CGFloat top = ceil(stack_.fittingSize.height) + layout::above_workspace;
     if (explained && copied_was_shown)
         _problemFixCopiedField.hidden = NO;
@@ -1190,6 +1212,7 @@ bool buttons_under(const TopMessage& m) {
     // The workspace whole, its plot at its own height.
     const BOOL plot = !_responseWorkspace.hidden;
     _responseWorkspace.plotHeight = plot_height;
+    _responseWorkspace.beforePlot = 0;
     // EDGE-20: Speakers' list stands in the plot's place, its rows all in
     // view where there is room. It keeps its height here, as a list made
     // taller for a moment would lose the place the reader scrolled it to.
@@ -1201,6 +1224,10 @@ bool buttons_under(const TopMessage& m) {
     const CGFloat workspace =
         list ? ceil(_speakersWorkspace.fittingSize.height) + rows - _speakersWorkspace.listHeight
              : ceil(workspaces_.fittingSize.height);
+    const CGFloat above_plot =
+        plot ? NSMinY([_responseWorkspace.plot convertRect:_responseWorkspace.plot.bounds
+                                                    toView:workspaceDocument_])
+             : 0;
     const CGFloat playback = [self playbackHeight];
     const auto response = _responseWorkspace.content;
     const BOOL drawn = plot && response.message.empty();
@@ -1238,14 +1265,17 @@ bool buttons_under(const TopMessage& m) {
                                  .workspace = workspace,
                                  .plot = plot ? plot_height : rows,
                                  .plot_least = plot ? least_plot_height(response) : least_plot,
+                                 .above_plot = above_plot,
+                                 .plot_whole = plot ? shortest_plot_height(response) : 0,
                                  .list = list == YES,
                                  .playback = playback,
                                  .held = held ? &*laid_ : nullptr,
                                  .refill = refill == YES});
     scrollHeight_.constant = explained ? floor(f.explanation) : 0;
-    if (plot)
+    if (plot) {
         _responseWorkspace.plotHeight = floor(f.plot);
-    else if (list)
+        _responseWorkspace.beforePlot = ceil(f.before_plot);
+    } else if (list)
         _speakersWorkspace.listHeight = floor(f.plot);
     if (plot && f.forced)
         [self fitSpeakersBeside:0];
@@ -1292,6 +1322,7 @@ bool buttons_under(const TopMessage& m) {
     laid_->plot = plot       ? _responseWorkspace.plotHeight
                   : speakers ? _speakersWorkspace.listHeight
                              : 0;
+    laid_->before_plot = plot ? _responseWorkspace.beforePlot : 0;
     laidKey_ = key;
 }
 
@@ -2506,8 +2537,7 @@ bool buttons_under(const TopMessage& m) {
 
 // PLUG-76: at the end of the description's line while Auto-Reload While
 // Window Is Open is on, the single-line watch note ("Reloads when
-// room.cfg changes."), with the full text in its tooltip and accessibility
-// label.
+// room.cfg changes."), with the full text in its tooltip and for VoiceOver.
 - (void)showWatchNote {
     // EDGE-20: while Bypass is on, that the alignment made here still applies.
     const bool bypassed = bypass_ ? bypass_.readValue() >= 0.5
@@ -2519,23 +2549,46 @@ bool buttons_under(const TopMessage& m) {
     if (!comparisonNote_.text().empty())
         note = {};
     else if (!aligned.empty())
-        note = {aligned, aligned};
+        note.text = note.help = aligned;
     else if (shown_ && shown_->comparison.newer)
         note.text = note.help = newer_note(*shown_);
     else if (shown_ && shown_->step.position)
         note = step_note(*shown_);
     else
-        note.text = note.help = watch_note(watch_.path(), watch_.files(),
-                                           loader_ && _watchItem.state == NSControlStateValueOn);
-    NSString* shown = ns(note.text);
-    _watchNoteField.toolTip = shown.length ? ns(note.help) : nil;
-    if ([_watchNoteField.stringValue isEqualToString:shown])
+        note = watched_note(watch_.path(), watch_.files(),
+                            loader_ && _watchItem.state == NSControlStateValueOn);
+    _watchNoteField.toolTip = note.text.empty() ? nil : ns(note.help);
+    if (note == note_)
         return;
-    _watchNoteField.stringValue = shown;
+    note_ = std::move(note);
     // DIAG-30: VoiceOver reads its whole text once (the value); a label the
     // same as the value was read twice.
-    _watchNoteField.accessibilityElement = shown.length > 0;
+    static_cast<CONVOLVER_NOTE_CELL*>(_watchNoteField.cell).whole = ns(note_.text);
+    _watchNoteField.accessibilityElement = !note_.text.empty();
+    [self fitWatchNote];
     [self fit];
+}
+
+// PLUG-137: the watch note in the width its line has for it beside the
+// description, only its file's name cut.
+- (void)fitWatchNote {
+    const auto needs = [&](const std::string& text) {
+        // What the cell adds at its ends, and up to a whole point.
+        return ceil([ns(text) sizeWithAttributes:@{NSFontAttributeName : _watchNoteField.font}]
+                        .width) +
+               5;
+    };
+    const bool shown = !note_.text.empty();
+    const CGFloat room =
+        shown ? floor(note_width(NSWidth(descriptionRow_.frame),
+                                 ceil([_descriptionField.cell cellSize].width), needs(note_.text)))
+              : 0;
+    const auto fitted =
+        fitted_note(note_, [&](const std::string& text) { return needs(text) <= room; });
+    watchNoteWidth_.constant = shown ? std::max(std::min(needs(fitted), room), 0.0) : 0;
+    watchNoteWidth_.active = shown;
+    if (NSString* words = ns(fitted); ![_watchNoteField.stringValue isEqualToString:words])
+        _watchNoteField.stringValue = words;
 }
 
 // PLUG-23: Mix has no effect without a dry signal: its label and controls

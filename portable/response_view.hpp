@@ -356,6 +356,11 @@ std::vector<double> spread_labels(const std::vector<double>& wanted, double gap,
 std::vector<std::optional<double>> axis_label_places(const std::vector<double>& centres,
                                                      const std::vector<double>& widths, double gap,
                                                      double low, double high);
+// PLUG-134: which of a panel's level labels have room beside it, `height` high
+// with lines of text `line` high: all of them, or every second, third and so on,
+// counted from the heavy line (0 dB) or else from the lowest. In the ticks'
+// order; every line of the grid is drawn all the same.
+std::vector<bool> level_labels(const PlotAxis& axis, double height, double line);
 // EDGE-2: where the words of a panel's wide_marks go in a plot drawn at `plot`,
 // `widths` wide and `line` high: beside a point, or together in a corner, where
 // they cover the least of the curves and none of `taken` (the words and rings
@@ -416,6 +421,9 @@ inline constexpr const char* more_about_difference = "More about this difference
 inline constexpr const char* decay_times_by_band = "Decay times by band";
 inline constexpr const char* try_label = "Try:";
 inline constexpr const char* scale = "Scale:";
+// PLUG-136: where the plot would stand, while a long problem leaves no room
+// for the whole of it (FrameLayout::before_plot).
+inline constexpr const char* plot_below = "Scroll down for the plot, or make the window taller.";
 inline constexpr const char* start = "Start";
 inline constexpr const char* whole = "Whole";
 } // namespace words
@@ -423,8 +431,14 @@ inline constexpr const char* whole = "Whole";
 // 100% on Windows): its curves keep more than the plan's least of 110
 // points beside the axes' labels.
 inline constexpr double plot_height = 180;
-// The least height it can be drawn at: more with the difference under it.
+// The least height it is given while the workspace has more under it: more
+// with the difference under it.
 double least_plot_height(const ResponseContent&);
+// PLUG-134, PLUG-136: the least it gives up height to, so as to stand whole
+// in a workspace too short for that (FrameNeeds::plot_whole): its title, its
+// axis's labels and curves some 35 points high; more for two panels. 0 for the
+// Routing table, which scrolls and may be cut.
+double shortest_plot_height(const ResponseContent&);
 // PLUG-123: before each curve's end label, a sample of its line (12 points,
 // then 4 of space), so that the label can be in the text colour: the faded
 // curve colours of 1.4.71's labels fell to 2.3:1 against the plot.

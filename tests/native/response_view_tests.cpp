@@ -968,6 +968,8 @@ void compared_frequency() {
                 plain.finding.headline == headline,
             "Show Difference off");
     require(least_plot_height(plain) == least_plot, "and gives up height as it does alone");
+    require(shortest_plot_height(c) == 130 && shortest_plot_height(plain) == 70,
+            "and more of it where the window has little room");
     ch.preferences.difference = true;
     const auto menu = plot_menu(c, ch.preferences);
     const auto item = std::ranges::find(menu, PlotOption::difference, &PlotMenuItem::option);
@@ -1362,6 +1364,23 @@ void window_layout() {
     require(axis_label_places({0, 409, 455}, {28, 33, 33}, 4, -4, 459) == Places{-4, {}, 426},
             "an axis label that would touch the last is left out");
     require(axis_label_places({}, {}, 4, 0, 100).empty(), "no axis labels");
+    // PLUG-134: the labels beside a panel, thinned evenly where they would touch.
+    PlotAxis level;
+    level.from = -9;
+    level.to = 3;
+    for (const double v : {-9., -6., -3., 0., 3.})
+        level.ticks.push_back({v, std::to_string(v), v == 0});
+    using Shown = std::vector<bool>;
+    require(level_labels(level, 52, 13) == Shown{true, true, true, true, true}, "all fit");
+    require(level_labels(level, 51, 13) == Shown{false, true, false, true, false},
+            "every second, 0 dB among them");
+    require(level_labels(level, 20, 13) == Shown{true, false, false, true, false}, "every third");
+    require(level_labels(level, 1, 13) == Shown{false, false, false, true, false}, "0 dB alone");
+    level.ticks[3].heavy = false;
+    level.ticks[1].label.clear(); // As level_axis() leaves some.
+    require(level_labels(level, 40, 13) == Shown{true, false, false, true, false},
+            "from the lowest, a line without a label left out");
+    require(level_labels({}, 40, 13).empty(), "no lines");
     // PLUG-132: a name keeps its own width where a quarter of the plot, or
     // 110 points, has room for it.
     require(end_label_room(48, 520) == 48, "a short name takes more than its width");

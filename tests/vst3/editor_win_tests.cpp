@@ -6311,6 +6311,129 @@ void window_resizing() {
 }
 } // namespace
 
+// PLUG-134, PLUG-136: in a low window, whatever stands over it, the plot is
+// whole in the workspace or whole under its edge, where words say how to reach
+// it. PLUG-137: of the reload line only a long file name is shortened, and
+// its tooltip and a screen reader have all of it.
+void small_window(const fs::path& picture) {
+    std::error_code ignored;
+    fs::remove(convolver::view::response_preferences_path(), ignored);
+    const auto folder = fs::absolute("vst3-window-small");
+    fs::remove_all(folder, ignored);
+    TwoFilters session(folder);
+    IPlugView* view = session.c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "small: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "small: attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "small: no window");
+    play(session.p, .25f, 4, 2);
+    show_and_wait_for_response(shown);
+    const double scale = size.getWidth() / 560.0;
+    const auto units = [&](double u) { return static_cast<int>(std::lround(u * scale)); };
+    const auto high = [](const RECT& r) { return static_cast<int>(r.bottom - r.top); };
+    HWND pane = item(shown, win::workspace_pane), plot = item(shown, win::response_plot),
+         words = item(shown, win::response_plot_below), noted = item(shown, win::watch_note);
+    const auto resize = [&](int w, int h) {
+        ViewRect given(0, 0, units(w), units(h));
+        require(view->onSize(&given) == kResultTrue, "small: onSize");
+        pump();
+    };
+    // Whether the plot is in view: whole, or not at all.
+    const auto seen = [&](const std::string& when) {
+        RECT room{};
+        GetClientRect(pane, &room);
+        MapWindowPoints(pane, nullptr, reinterpret_cast<POINT*>(&room), 2);
+        const RECT at = own_rect(plot);
+        const auto where = "small: " + when + ": the plot from " +
+                           std::to_string(at.top - room.top) + ", " + std::to_string(high(at)) +
+                           " high, in " + std::to_string(high(room));
+        // With its axis's labels above the cue that there is more.
+        const bool in =
+            in_view(plot, pane) &&
+            (!scrolls(pane) || room.bottom - at.bottom >= units(convolver::view::more_fade) - 1);
+        require(in || at.top >= room.bottom, where + ", is cut");
+        require(high(at) >= units(70) - 1 && high(at) <= std::max(high(room), units(110)),
+                where + ", cannot be seen whole");
+        const bool said = IsWindowVisible(words);
+        require(!said || (!in && in_view(words, pane)), where + ", the words not in view");
+        const RECT line = own_rect(words); // Placed though hidden.
+        require(in || said || room.bottom - line.top < high(line), where + ", without the words");
+        return in;
+    };
+    // Down to where a host's lower window has the whole body scroll instead.
+    const auto body_scrolls = [&] { return scrolls(item(shown, win::body_pane)); };
+    for (int h = 640; h >= 420; h -= 20) {
+        resize(560, h);
+        if (body_scrolls())
+            break;
+        require(seen(std::to_string(h) + " high"), "small: no plot at " + std::to_string(h));
+    }
+    if (!picture.empty())
+        keep_picture(host, beside(picture, "-small"));
+
+    // A list with nothing for the host's rate: a notice of several lines.
+    write_impulse_wav(folder / "at 48.wav", 48000, 2, 4800);
+    write_impulse_wav(folder / "at 96.wav", 96000, 2, 9600);
+    std::ofstream(folder / "rates.txt") << "at 48.wav\nat 96.wav\n";
+    drop(shown, folder / "rates.txt");
+    require(text(item(shown, win::filter_name)) == L"rates.txt", "small: the list");
+    session.p.setActive(false);
+    ProcessSetup setup{kRealtime, kSample32, 512, 44100};
+    require(session.p.setupProcessing(setup) == kResultOk && session.p.setActive(true) == kResultOk,
+            "small: 44100 Hz");
+    play(session.p, .25f, 4, 2);
+    tick(shown, win::refresh_timer);
+    require(IsWindowVisible(item(shown, win::problem_headline)),
+            "small: no notice at 44100 Hz: " + utf8(text(item(shown, win::status))));
+    bool below = false;
+    for (int h = 760; h >= 420; h -= 20) {
+        resize(560, h);
+        if (body_scrolls())
+            break;
+        const bool now_below = !seen("the notice, " + std::to_string(h) + " high");
+        if (now_below && !below && !picture.empty())
+            keep_picture(host, beside(picture, "-small-notice"));
+        below = now_below || below;
+    }
+    require(below, "small: the notice left room at every height");
+    resize(560, 580);
+
+    // The reload line.
+    const std::wstring whole =
+        L"Reloads when a measured room correction for the listening seat at 48000.wav changes.";
+    const auto file = folder / "a measured room correction for the listening seat at 48000.wav";
+    write_impulse_wav(file, 48000, 2, 4800);
+    drop(shown, file);
+    const auto line = [&] {
+        const auto now = text(noted);
+        require(needs(noted).cx <= own_rect(noted).right - own_rect(noted).left &&
+                    tip_text(shown, noted) == whole &&
+                    (under_wine() || spoken_name(noted) == whole),
+                "small: the reload line: " + utf8(now) + " | " + utf8(tip_text(shown, noted)));
+        return now;
+    };
+    const auto cut = line();
+    require(cut != whole && cut.starts_with(L"Reloads when a me") &&
+                cut.ends_with(L".wav changes.") && cut.find(L'\u2026') != std::wstring::npos,
+            "small: the reload line's own words: " + utf8(cut));
+    if (!picture.empty())
+        keep_picture(host, beside(picture, "-small-note"));
+    resize(1100, 640);
+    require(line() == whole, "small: room for the whole name: " + utf8(line()));
+    resize(560, 640);
+    require(line() == cut, "small: back at the least width: " + utf8(line()));
+
+    require(view->removed() == kResultOk, "small: remove");
+    view->release();
+    DestroyWindow(host);
+    session.close();
+    fs::remove_all(folder, ignored);
+}
+
 int main(int argc, char** argv) {
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     int status = 0;
@@ -6346,6 +6469,7 @@ int main(int argc, char** argv) {
         step("gain_note_in_opening_size", gain_note_in_opening_size);
         step("gain_from_the_window", gain_from_the_window);
         step("window_resizing", window_resizing);
+        step("small_window", [&] { small_window(picture); });
         std::cout << "VST3 window checks passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

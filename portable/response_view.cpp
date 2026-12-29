@@ -1794,6 +1794,31 @@ std::vector<std::optional<double>> axis_label_places(const std::vector<double>& 
     return at;
 }
 
+std::vector<bool> level_labels(const PlotAxis& axis, double height, double line) {
+    std::vector<bool> shown(axis.ticks.size());
+    std::vector<std::size_t> labelled;
+    std::size_t from = 0;
+    double apart = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < axis.ticks.size(); ++i) {
+        const auto& tick = axis.ticks[i];
+        if (tick.label.empty())
+            continue;
+        if (!labelled.empty())
+            apart = std::min(apart, std::abs(axis.fraction(tick.value) -
+                                             axis.fraction(axis.ticks[labelled.back()].value)) *
+                                        height);
+        if (tick.heavy)
+            from = labelled.size();
+        labelled.push_back(i);
+    }
+    const double every = apart > 0 ? std::ceil(line / apart - 1e-9) : 1;
+    const auto step = static_cast<std::size_t>(
+        std::clamp(every, 1.0, static_cast<double>(std::max<std::size_t>(labelled.size(), 1))));
+    for (std::size_t k = from % step; k < labelled.size(); k += step)
+        shown[labelled[k]] = true;
+    return shown;
+}
+
 std::vector<std::optional<PlotBox>> wide_mark_places(const PlotPanel& panel, const PlotBox& plot,
                                                      std::vector<PlotBox> taken,
                                                      const std::vector<double>& widths, double line,
@@ -1963,6 +1988,12 @@ double least_plot_height(const ResponseContent& c) {
     return c.compared && c.view == ResponseView::frequency && c.panels.size() > 1
                ? least_difference_plot
                : least_plot;
+}
+
+double shortest_plot_height(const ResponseContent& c) {
+    if (c.message.empty() && c.view == ResponseView::routing)
+        return 0;
+    return least_plot_height(c) == least_difference_plot ? 130 : c.panels.size() > 1 ? 110 : 70;
 }
 
 bool plot_options_shown(const ResponseContent& c) {
