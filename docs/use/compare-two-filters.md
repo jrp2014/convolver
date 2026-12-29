@@ -260,7 +260,8 @@ automation.
   it from another filter plays the one of the two that played last.
 - **During a blind test** Filter Slot calls the two `Blind 1` and `Blind 2`, so
   that it does not tell which is which. It can switch between them, but to no
-  other filter until you click **Reveal**.
+  other filter until you click **Reveal**. Of Before and Now it says
+  `Blind comparison`, and it cannot switch them.
 - **Two filters run at a time:** the one you hear and the one you heard before
   it, so going back and forth is immediate. Any other first catches up with
   the music while the one before plays on: for about a fifteenth of its own

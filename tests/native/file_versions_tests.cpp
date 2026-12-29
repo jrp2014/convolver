@@ -743,6 +743,31 @@ void restored() {
             }
 }
 
+// Output settings that a restore changes act on what plays, at once, if the
+// version restored is the one that plays, and otherwise wait for the other.
+void restored_outputs() {
+    for (const bool before : {true, false})
+        for (const bool same : {true, false}) {
+            const std::string what = std::string(before ? "before" : "now") + " restored over " +
+                                     (same ? "itself" : "the other");
+            const auto w = two();
+            play(*w, before);
+            w->settled();
+            const auto bytes = encode_host_state(w->filter().snapshot(w->settings, 2).view());
+            play(*w, before == same);
+            w->settled();
+            const auto published = w->playing().publications();
+            auto s = decode_host_state(bytes);
+            s.outputs.emplace(2);
+            (*s.outputs)[0].trim_db = -6;
+            w->load(std::move(s));
+            require(w->filter().versions(), what + ": the comparison");
+            require((w->playing().publications() == published) == same,
+                    what + (same ? ": prepared again" : ": the old filter had the new settings"));
+            is(w->settled(), .25 * std::pow(10, -6 / 20.), what);
+        }
+}
+
 // The host's undo of something older than the save: that state holds no
 // comparison, and Match levels is not turned off to fit it in.
 void restored_from_before_the_save() {
@@ -824,6 +849,19 @@ void one_filter_slot() {
         versions(*w, before, noon, noon + 60, what + ", the slot again");
         shows(what + ", again");
     }
+    // The same while nothing plays, as a project may be saved then.
+    play(*w, true);
+    w->core.stop(true);
+    const auto stopped = [&](std::uint32_t number, bool before) {
+        w->core.ask_slot(number);
+        const HostInstance::Locked lock(w->core);
+        require((w->filter().slot().letter == letter_of(*w, true)) == before,
+                "stopped, slot " + std::to_string(number));
+    };
+    stopped(A, true); // What it shows.
+    stopped(B, true);
+    stopped(A, true); // The one that played last.
+    w->start(w->host);
     play(*w, true);
     keep(*w, true);
     shows("Before kept");
@@ -852,6 +890,7 @@ int main(int argc, char** argv) {
             {"another_file_ends_it", another_file_ends_it},
             {"refused_edits", refused_edits},
             {"restored", restored},
+            {"restored_outputs", restored_outputs},
             {"restored_from_before_the_save", restored_from_before_the_save},
             {"timing", timing},
             {"its_name", its_name},

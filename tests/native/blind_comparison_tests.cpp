@@ -10,6 +10,7 @@
 #include "require.hpp"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -18,6 +19,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -621,6 +623,45 @@ void in_a_bank() {
     require_text(detail::advice_line(w->edit(Do::blind_start, 0, true).refused),
                  "more than 2 seconds apart");
 }
+// The host asks for a third filter over and over while tests start and end:
+// once one has started, what plays is one of its two.
+void a_third_meanwhile() {
+    auto w = two();
+    auto bank = *w->filter().bank();
+    bank.slots.push_back(slot(F, level(.4f), "third.wav"));
+    w->load(state(std::move(bank)));
+    w->settled();
+    for (int i = 0; i < 200; ++i) {
+        std::atomic<bool> asking{true};
+        std::thread host([&] {
+            while (asking.load(std::memory_order_relaxed))
+                w->playing().host_select(F);
+        });
+        const auto started = w->edit(Do::blind_start, 0, true);
+        asking = false;
+        host.join();
+        require(started.refused.empty(), "refused: " + detail::advice_line(started.refused));
+        const auto& head = w->filter().comparison();
+        const auto chosen = static_cast<std::uint32_t>(w->playing().chosen_slot());
+        require(host_may_choose(head, slot_number(head, chosen)),
+                "the third plays in a blind comparison, after " + std::to_string(i));
+        does(*w, Do::blind_reveal);
+    }
+}
+// Reveal's own load failed, for want of memory: the next edit gives Filter Slot
+// the letters back.
+void reveal_not_loaded() {
+    for (int round = 0; round < 8; ++round) {
+        auto w = two();
+        does(*w, Do::blind_start, 0, true);
+        w->filter().reveal({});
+        w->does(Do::rename, B, false, "Night");
+        const auto labels = w->report().slot_labels;
+        require(!w->filter().comparison().blind && labels[A] == "A · revised.wav" &&
+                    labels[B] == "B · Night",
+                labels[A] + ", " + labels[B]);
+    }
+}
 void refused() {
     const auto why = [](Window& w, const std::string& part) {
         const auto done = w.edit(Do::blind_start, 0, true);
@@ -651,6 +692,8 @@ int main(int argc, char** argv) {
                                                        {"replaced_after", replaced_after},
                                                        {"trouble", trouble},
                                                        {"in_a_bank", in_a_bank},
+                                                       {"a_third_meanwhile", a_third_meanwhile},
+                                                       {"reveal_not_loaded", reveal_not_loaded},
                                                        {"refused", refused}},
                                                       argc, argv);
     if (failed)

@@ -770,7 +770,8 @@ HostSwitching HostFilter::host_switching(const HostLayout& host) const {
 }
 
 bool HostFilter::follow(const HostProcessor* processor, const std::optional<HostLayout>& host,
-                        std::optional<std::uint32_t> asked) noexcept {
+                        std::optional<std::uint32_t> asked,
+                        std::optional<std::uint32_t> chosen) noexcept {
     asked_ = processor ? std::optional(processor->requests()) : std::nullopt;
     const auto elsewhere = [&] { return asked && held_.chosen.filter && *asked != shown_number(); };
     // Whether the host may choose the slot it asks for, as far as is known.
@@ -787,7 +788,8 @@ bool HostFilter::follow(const HostProcessor* processor, const std::optional<Host
     if (processor) {
         const auto now = processor->slots();
         moved = follow_slots(now.plays, now.beside, host);
-    } else if (host && elsewhere() && may_play()) {
+    } else if (host && asked && held_.chosen.filter &&
+               chosen.value_or(*asked) != playing_number() && may_play()) {
         moved = follow_slots(*asked, playing_number(), host);
     }
     const auto refused = elsewhere() && !may_play() ? asked : std::nullopt;
@@ -1041,6 +1043,8 @@ std::shared_ptr<const HostBank> HostFilter::bank() const {
         add(*partner_, partner_->slot.source);
     for (const auto& other : others_)
         add(other, other.slot.source);
+    if (!blind_) // Reveal could not be loaded: the next edit gives the letters back.
+        bank->blind.reset();
     std::ranges::sort(bank->slots, {}, &HostSlot::letter);
     return bank;
 }
@@ -2362,8 +2366,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     if (!opening && !kept_failure)
                         mark_held(playback, held_now, *host);
                     // EDGE-20: outputs that change would do so for what plays.
-                    if (playback.held && *playback.held != held_.slot.letter &&
-                        speakers != outputs_)
+                    if (playback.held && *playback.held != playing_number() && speakers != outputs_)
                         playback.held.reset();
                     arrives(playback);
                     install(playback);

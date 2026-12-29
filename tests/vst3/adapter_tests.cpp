@@ -5804,12 +5804,22 @@ void window_comparison_edits(bool offers_dirty) {
     require(send({.kind = Kind::blind_start, .on = true}).empty() && now().blind &&
                 now().sides[0].plays && now().sides[0].title == "1" && now().sides[1].title == "2",
             "a blind comparison");
+    // The host's control tells no more than the window.
+    const auto slot_is = [&](std::uint32_t slot, const std::string& name) {
+        String128 value{};
+        require(filter_slot(c.getParamNormalized(slot_id)) == slot &&
+                    c.getParamStringByValue(slot_id, normalized_slot(slot), value) == kResultOk &&
+                    utf8(value) == name,
+                "Filter Slot is not at " + name + ": " + utf8(value));
+    };
+    slot_is(0, "A · Blind 1");
     require(p.process(block.data) == kResultOk, "comparison edits render in the silence");
     require(!send({.kind = Kind::rename, .letter = 1, .name = "Day"}).empty(),
             "a name during a blind comparison");
     require(!c.load_file({}, convolver::FileLoad::next) && now().blind,
             "a step through the folder during a blind comparison");
     require(send({.kind = Kind::play, .letter = 1}).empty() && now().sides[1].plays, "2");
+    slot_is(1, "B · Blind 2");
     const auto during = saved_state(p, "save a blind comparison");
     require(during.bank && during.bank->slots.size() == 2 && during.bank->slots[1].name == "Night",
             "a blind comparison lost what the project holds");
@@ -5819,6 +5829,10 @@ void window_comparison_edits(bool offers_dirty) {
                 now().revealed.starts_with("You preferred ") &&
                 now().sides[0].was + now().sides[1].was == 3,
             "Reveal: " + now().revealed);
+    if (now().sides[1].plays)
+        slot_is(1, "B · Night");
+    else
+        slot_is(0, "A · one.wav");
     p.setActive(false);
     disconnect_and_terminate(p, c);
     require(!c.edit_comparison({.kind = Kind::remove, .letter = 0}).empty(),
