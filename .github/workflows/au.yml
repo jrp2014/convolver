@@ -128,13 +128,18 @@ jobs:
           # goes past part A and fetches this branch's scripts.
           for receipt in "$RUNNER_TEMP"/run/*/macos-*-candidate.json; do
             python3 - "$receipt" "$GITHUB_SHA" <<'PY'
-          import json, sys
+          import json, os, sys
           path, commit = sys.argv[1:]
-          record = json.load(open(path, encoding='utf-8'))
-          print(path, record['version'], record['source_commit'], record.get('platform'))
+          text = open(path, encoding='utf-8').read()
+          record = json.loads(text.replace('-unsigned.pkg', '.pkg'))
+          print(path, record['version'], record['source_commit'], [asset['name'] for asset in record['assets']])
           record['source_commit'] = commit
           record.setdefault('platform', {}).update(signed=True, notarized=True)
           json.dump(record, open(path, 'w', encoding='utf-8'))
+          folder = os.path.dirname(path)
+          for name in os.listdir(folder):
+              if name.endswith('-unsigned.pkg'):
+                  os.rename(os.path.join(folder, name), os.path.join(folder, name.replace('-unsigned.pkg', '.pkg')))
           PY
           done
           mkdir -p "$RUNNER_TEMP/bin"

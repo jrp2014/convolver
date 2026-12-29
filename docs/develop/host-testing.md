@@ -324,7 +324,8 @@ instead ([while working](workflow.md#while-working)).
 and its macOS files are signed, run
 [`scripts/mac_smoke.sh`](../../scripts/mac_smoke.sh) on an Apple silicon Mac
 that has REAPER, GarageBand and Rosetta. It does the automatic checks
-itself, pauses at each step in a host and asks what you saw, and leaves
+itself, has a script work REAPER where a script can answer, pauses at
+each step left for you in a host and asks what you saw, and leaves
 `smoke-results.tsv`, `smoke-log.txt` and the session's Convolver log to send
 back. The script writes each message directly to the terminal and log.
 If either write fails, it withholds the completion record and still
@@ -391,6 +392,28 @@ What it takes care of, and what you do:
   **Copy Diagnostics**. A host can bypass the Audio Unit without sending
   `kAudioUnitProperty_BypassEffect`. In that case expect Loaded and check
   bypass by ear and at the host's power button.
+- **What a script answers.** In parts B, E and H REAPER starts by itself,
+  works for about a minute and quits: leave it alone. It runs with
+  settings of its own, so yours are not touched, and the script sends it
+  no key and presses nothing in it, so macOS is asked for no permission
+  ([`scripts/smoke/reaper_part.py`](../../scripts/smoke/reaper_part.py),
+  HOST-31). It saves the project with the previous release (B1), opens
+  it in the new one and reads the version, the echo and the gain (E1),
+  plays Auto (Estimated) and Bypass (E2), and under Rosetta loads the
+  Intel VST3 and Audio Unit (H1, H2). Sound is compared with the
+  command-line tool's render of the same clip; the version, the sample
+  rate and the processor are read from what the plug-in wrote in the
+  Convolver log for that REAPER. Each finding is a check in
+  `smoke-results.tsv` under the question's key. A question is asked only
+  when the script could not answer it in that run: REAPER was open, a
+  script could not be fetched, REAPER would not do a step by script, or
+  what it found failed. A finding that failed stays a failed check
+  whatever you then answer, so that the difference is looked at. Quit
+  REAPER before the script starts, and it has nothing to ask.
+- **What is new (part N).** In the window run, part N has one step for
+  each feature merged since the previous release that nobody has tried in
+  a real host, the common journeys first. A step leaves the list once a
+  script checks its feature or a release has passed with it.
 - **Audio fault.** If the window or Status ever shows Audio fault (orange),
   note when; the script asks at the end, and checks the hosts' lines in
   the Convolver log for it, leaving out `auval`'s, which come from calls
@@ -404,7 +427,7 @@ Choose the run using [the release guide](releasing.md#production-gates).
 
 - With no window changes or outstanding window checks,
   `CONVOLVER_SMOKE=core bash mac_smoke.sh . RUN_ID` leaves out E3,
-  Q1–Q9, M1–M2 and three of the pictures. It still checks the previous project,
+  Q1–Q9, M1–M2, part N and three of the pictures. It still checks the previous project,
   both installers, both formats, the audible list switch and Downloads.
 - For changes to lists, routing, project storage or window preferences,
   or a suspect reopened render, use

@@ -776,7 +776,8 @@ final file hashes:
   installer installed, in REAPER (VST3) and GarageBand (the Audio Unit) on Apple
   silicon, with the Intel package under Rosetta, including a project saved
   by the previous release reopened (parts B and E of the smoke test, which
-  [`scripts/mac_smoke.sh`](../../scripts/mac_smoke.sh) guides). The fuller
+  [`scripts/mac_smoke.sh`](../../scripts/mac_smoke.sh) guides, and where a
+  script can answer in REAPER has it answer). The fuller
   [production qualification](host-testing.md#production-qualification)
   is not yet required.
 - A final dependency and licence review, and jrp's explicit authorization.
