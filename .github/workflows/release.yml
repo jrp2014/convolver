@@ -712,16 +712,6 @@ jobs:
             cat "$RUNNER_TEMP/upgrade/results.tsv" || echo '(no results were written)'
             echo '```'
           } >>"$GITHUB_STEP_SUMMARY" 2>&1
-      # TEMPORARY, removed before this pull request is marked ready: the
-      # window's picture in the job log, made small, for the one look the
-      # first rehearsal needs from a session that cannot fetch artifacts.
-      - name: The window's picture in the log (temporary)
-        if: always() && runner.os == 'Linux'
-        run: |
-          convert "$RUNNER_TEMP/upgrade/window/window.png" -resize 60% -colors 48 "$RUNNER_TEMP/window-small.png"
-          echo PICTURE-BEGIN
-          base64 -w 120 "$RUNNER_TEMP/window-small.png"
-          echo PICTURE-END
       - uses: actions/upload-artifact@v7
         if: always()
         with:

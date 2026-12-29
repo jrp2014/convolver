@@ -543,6 +543,24 @@ none, so there the scripts stand alone and nothing is asked of anyone.
   REAPER was shown the folder the bundle is installed in; REAPER finding
   the plug-in through a link, as on a Mac and on Linux, is also first
   tried on a Windows runner.
+- **On GitHub's runners, 29 December 2026** (candidates run
+  52617887357, started by hand on the step's branch with REAPER; Ubuntu
+  24.04 and Windows Server 2025 images, the newest REAPER from its
+  download page): both packages went from the published 1.5.0 to the
+  run's own 1.6.19 with every finding passing, the preset of two
+  filters included, in 12 seconds on Linux and 18 on Windows. On
+  Windows Convolver's own installers ran without questions, 1.5.0 and
+  then 1.6.19 over it, REAPER unpacked by 7-Zip ran with no sound
+  device, and it found the plug-in through the link in its own
+  settings folder, each version read from the plug-in's log. On Linux
+  `convolver-window-qt6` ran from the installed bundle and ended with
+  the window; the picture showed Convolver's window with the echo's
+  name, Active, 2 in and 2 out at 48000 Hz and its settings, beside
+  REAPER's notice of its evaluation licence. Seen in the picture and
+  not judged here: an empty band between the window's top line and its
+  Gain row. The Mac rehearsal with REAPER passed in the same run with
+  the scripts as this step changed them (17 findings by script in
+  REAPER, the window's 89).
 
 ## Steps
 
