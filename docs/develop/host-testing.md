@@ -1381,6 +1381,10 @@ cases; no measured DAW deadline envelope is advertised.
    and record the rates and channel counts covered, failures and any
    untested case in the report. REAPER can also be started under Rosetta
    from Terminal (`arch -x86_64 /Applications/REAPER.app/Contents/MacOS/REAPER`).
+   The first time REAPER's Intel build starts on a Mac it asks for an
+   administrator's password, to link its ReWire device into `/Library`,
+   and runs no script until that is answered (REAPER 7.86 on a CI Mac,
+   29 December 2026).
 4. Attach the [host evidence](releasing.md#production-gates) for each tested
    file and format, giving `host_execution` as `rosetta`. A run on an Intel Mac
    instead records `native-intel`. Native Intel CI continues to check AVX2

@@ -1318,12 +1318,13 @@ FAKE_PART_REAPER = textwrap.dedent(
         elif verb == 'list_effects':
             answer(number, 'ok', 'false')
         elif verb == 'state_to':
-            # An Audio Unit's state as REAPER keeps it: numbers of its own, the
-            # property list's length, the list, and a little more.
+            # An Audio Unit's state as REAPER 7.86 keeps it (seen on a Mac): twelve
+            # numbers of its own, the property list's length, the list, and a
+            # little more.
             held = plistlib.dumps({'data': b'none'}, fmt=plistlib.FMT_BINARY)
             if 'FAKE_PART_AU_STATE' in os.environ:
                 held = os.environ['FAKE_PART_AU_STATE'].encode()
-            data = struct.pack('<9I', 1001, 0, 2, 1, 0, 2, 0, 2, 0) + struct.pack('<I', len(held)) + held + bytes(9)
+            data = struct.pack('<13I', 1001, 0, 2, 1, 0, 2, 0, 2, 1, 0, 2, 0, len(held)) + held + bytes(9)
             text = base64.b64encode(data).decode()
             lines = ['<TRACK', '  <FXCHAIN', '    <AU "AU: Convolver (Convolver)" "Convolver: Convolver" "" 1 2 3']
             lines += ['      ' + text[at:at + 40] for at in range(0, len(text), 40)]
@@ -1332,9 +1333,9 @@ FAKE_PART_REAPER = textwrap.dedent(
         elif verb == 'state_from':
             lines = open(arguments[1], encoding='utf-8').read().split('\n')
             data = b''.join(base64.b64decode(line.strip()) for line in lines[3:lines.index('    >')])
-            length, = struct.unpack_from('<I', data, 36)
-            taken = plistlib.loads(data[40:40 + length])
-            if len(data) == 40 + length + 9 and 'FAKE_PART_AU_DEAF' not in os.environ:
+            length, = struct.unpack_from('<I', data, 48)
+            taken = plistlib.loads(data[52:52 + length])
+            if len(data) == 52 + length + 9 and 'FAKE_PART_AU_DEAF' not in os.environ:
                 state['preset'] = taken['name']
                 loaded()
             answer(number, 'ok', 'true')
@@ -1588,7 +1589,7 @@ class ReaperPart(unittest.TestCase):
         self.assertIn('loaded no filter (true; No filter)', results['H1'][1])
 
     def saved_track(self, held, more=b'\x01\x00\x00\x00\x00', width=60):
-        data = struct.pack('<9I', 1001, 0, 2, 1, 0, 2, 0, 2, 0) + struct.pack('<I', len(held)) + held + more
+        data = struct.pack('<12I', 1001, 0, 2, 1, 0, 2, 0, 2, 1, 0, 2, 0) + struct.pack('<I', len(held)) + held + more
         text = base64.b64encode(data).decode()
         lines = ['<TRACK', '  NAME "clip"', '  <FXCHAIN', '    BYPASS 0 0 0', '    <AU "AU: Convolver (Convolver)" 1 2']
         lines += ['      ' + text[at : at + width] for at in range(0, len(text), width)]
@@ -1609,11 +1610,11 @@ class ReaperPart(unittest.TestCase):
             with self.subTest(kind=kind):
                 before = plistlib.dumps({'name': 'Untitled', 'data': b'none'}, fmt=kind)
                 data = self.audio_unit_data(reaper_part.audio_unit_state(self.saved_track(before), preset))
-                (length,) = struct.unpack_from('<I', data, 36)
-                self.assertEqual(data[:36], struct.pack('<9I', 1001, 0, 2, 1, 0, 2, 0, 2, 0))
-                self.assertEqual(data[40 + length :], b'\x01\x00\x00\x00\x00')
-                self.assertEqual(data[40:48] == b'bplist00', kind == plistlib.FMT_BINARY)
-                self.assertEqual(plistlib.loads(data[40 : 40 + length]), plistlib.loads(preset))
+                (length,) = struct.unpack_from('<I', data, 48)
+                self.assertEqual(data[:48], struct.pack('<12I', 1001, 0, 2, 1, 0, 2, 0, 2, 1, 0, 2, 0))
+                self.assertEqual(data[52 + length :], b'\x01\x00\x00\x00\x00')
+                self.assertEqual(data[52:60] == b'bplist00', kind == plistlib.FMT_BINARY)
+                self.assertEqual(plistlib.loads(data[52 : 52 + length]), plistlib.loads(preset))
 
     def test_a_saved_state_of_another_shape_is_refused_with_what_it_holds(self):
         preset = plistlib.dumps({'name': 'echo'})
@@ -1634,7 +1635,7 @@ class ReaperPart(unittest.TestCase):
     def short_track(self, held):
         """A saved state whose number before the property list is larger
         than what follows it."""
-        data = struct.pack('<9I', 1001, 0, 2, 1, 0, 2, 0, 2, 0) + struct.pack('<I', len(held) + 50) + held
+        data = struct.pack('<12I', 1001, 0, 2, 1, 0, 2, 0, 2, 1, 0, 2, 0) + struct.pack('<I', len(held) + 50) + held
         text = base64.b64encode(data).decode()
         return '\n'.join(['<TRACK', '    <AU "AU: Convolver (Convolver)" 1 2', '      ' + text, '    >', '>', ''])
 

@@ -935,7 +935,7 @@ if [ -n "$ROSETTA" ]; then
   printf '#!/bin/bash\nexec arch -x86_64 "%s" "$@"\n' "$REAPER_APP" >"$WRAPPER"
   chmod +x "$WRAPPER"
   if [ -n "$CHECKER" ] && [ -x "$REAPER_APP" ]; then
-    say "REAPER now starts under Rosetta; set it back to 48 kHz if asked, and answer any rescan dialog."
+    say "REAPER now starts under Rosetta; set it back to 48 kHz if asked, and answer any rescan dialog (the first time on a Mac it asks for an administrator's password, for its ReWire link)."
     check H.render "HOST vst3 x86_64 rosetta: REAPER render, save and reopen match (reaper_check.py)" /usr/bin/python3 "$CHECKER" --package "$X86" --zip "$X86_PKG" --reaper "$WRAPPER"
     result=$(find "$X86" -maxdepth 2 -name result.md -path '*reaper-check-*' | sort | tail -n 1)
     if [ -n "$result" ]; then cat "$result" >>"$LOG" || LOG_FAILED=1; fi
