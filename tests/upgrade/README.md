@@ -307,7 +307,11 @@ difference again 1.8% of the bound (the same render).
 Every file of 1.6.19's, its Audio Unit state included, matches 1.5.0's byte
 for byte, its records and 1.5.0's REAPER project apart, but for the examples
 that changed: their README describes the null test, and
-`first-use-formats.vstpreset` holds its whole list since PLUG-135.
+`first-use-formats.vstpreset` holds its whole list since PLUG-135. A GCC 13.3
+Release build with PFFFT of `main` at f07de146 (1.6.20) passed
+`upgrade.cli`, `vst3.upgrade` and `lv2.upgrade` on them, the largest
+difference again 1.8% of the bound (0.13.12's first-use stereo CLI render in
+blocks of 256).
 
 ## Rules
 
