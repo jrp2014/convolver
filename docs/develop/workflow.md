@@ -340,6 +340,11 @@ checklist says so:
   [change fragment](#change-fragments), not in `CHANGELOG.md` itself.
   Affected product claims and
   their summaries follow the [claims rule](documentation.md#current-claims-and-dated-evidence).
+- **Host look:** a change that alters what a plug-in host shows (the
+  window, the host's own controls, a project or preset reopened) and that
+  no script or test shows in a real host has a **Host look** entry in its
+  fragment: one journey, ending with the question the tester answers
+  ([the form](../../changes/README.md#the-form)).
 - **TODO:** a finished item's ticked line is in the fragment's **Done**
   section, or the pull request says what the item's **Remains** should now
   read; `TODO.md` itself is not edited, but for a new open item
@@ -611,10 +616,14 @@ used to conflict there whenever one merged. Instead, each pull request adds
 its own file under [`changes/`](../../changes/README.md), named after its
 TODO ID (`changes/<ID>.md`, such as PLUG-40.md), with a section for each record it adds to:
 the changelog groups (**Added**, **Changed**, **Fixed**, **For
-contributors** and the rest), **Done** for the item's ticked TODO line and
-**Decisions:** *section* for a decision of jrp's. The
+contributors** and the rest), **Done** for the item's ticked TODO line,
+**Decisions:** *section* for a decision of jrp's, and **Host look** for
+what a person should see once in a real host when the change alters what
+a host shows, which folding gathers on
+[what to look at in a host](../project/host-look.md) for the release
+smoke test to ask. The
 [form](../../changes/README.md#the-form) shows an example. New entries
-reach those three pages only through fragments
+reach those pages only through fragments
 ([decision](../project/decisions.md#documentation)). The pages are still
 edited directly for work on what they already hold: a fold, the heading for
 a published release ([releasing](releasing.md)), moving the done list to
@@ -650,6 +659,9 @@ python3 scripts/fold_changes.py
   top), and each open item that a folded fragment advanced, whose
   **Remains** is rewritten from what its pull request said. Check the
   result with `python3 scripts/check_repository.py`.
+- A fold leaves the list of what to look at in a host as folded, however
+  long it is: the release-notes pull request puts it in order and
+  shortens it ([the look list](releasing.md#the-look-list)).
 - A fold pull request's review checks that the entries moved unchanged
   apart from their links, that each item removed has its **Done** line, and
   that each rewritten **Remains** says what its pull request said.
