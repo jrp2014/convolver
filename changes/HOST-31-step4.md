@@ -15,3 +15,10 @@
   [the form](README.md#the-form),
   [the look list](../docs/develop/releasing.md#the-look-list) and the
   [plan](../docs/project/plans/2026-12-28-unattended-smoke-test.md).
+- Tests (HOST-31): `tests/smoke_trial_tests.py` no longer fails when its
+  temporary folder's name happens to hold 48 or 96 between letters. The
+  stand-in hosts read a filter's sample rate out of the whole path, so a
+  folder named `tmpx8m48dv6` made the 44.1 kHz echo pass for a 48 kHz
+  filter and `test_the_host_part_alone` failed once in Lint on `main`.
+  They now read the filter's own name, and every test's folder has such a
+  name on purpose.
