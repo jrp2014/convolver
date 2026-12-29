@@ -1,0 +1,43 @@
+---
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Temporary (PLUG-138, PLUG-139): what accessibility reads of AppKit's controls.
+name: Temporary probe
+on:  # yamllint disable-line rule:truthy
+  push:
+    branches: [claude/project-thread-fe3o1d]
+    paths: [.github/workflows/temporary-probe.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - shell: bash
+        run: |
+          base64 -d <<'P' | gunzip > p.mm
+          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
+          yDit6R7tJFlrfhD/hW+xcJcOcFAxMAAA==
+          P
+          clang++ -std=c++20 -fobjc-arc -Wno-deprecated-declarations p.mm -framework Cocoa -o p
+          ./p & pid=$!; sleep 8; ./p "$pid"; wait "$pid" || echo "PROBE ended $?"
