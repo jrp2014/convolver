@@ -205,22 +205,30 @@ jobs:
           printf '#!/bin/bash\nexec arch -x86_64 /Applications/REAPER.app/Contents/MacOS/REAPER "$@"\n' \
             >"$run/work/rosetta.sh"
           chmod +x "$run/work/rosetta.sh"
-          # As the smoke test does before its Rosetta session.
-          arch -x86_64 auval -v aufx Conv CONV | tail -n 3
+          # The smoke test has auval pass under Rosetta before its session; just after the
+          # installer macOS does not yet know the Intel Audio Unit (52436546055).
+          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            if arch -x86_64 auval -v aufx Conv CONV >"$run/work/auval.txt" 2>&1; then break; fi
+            echo "auval under Rosetta, attempt $attempt: $(tail -n 1 "$run/work/auval.txt")"
+            sleep 5
+          done
+          tail -n 3 "$run/work/auval.txt"
           /usr/bin/python3 "$part" intel --package "$run/work/x86_64" --folder "$run/work/script-intel" \
             --version "$version" --window-tool "$tool" --reaper "$run/work/rosetta.sh" &
-          sleep 40
-          echo "== where REAPER under Rosetta is after 40 s"
-          sample REAPER 1 -mayDie 2>&1 | grep -m 12 'Main_\|Rewire\|Authorization\|Code Type\|RunLoop' |
-            cut -c1-200 || true
           wait || echo "status $?"
-          ls -l "/Library/Application Support/Propellerhead Software/ReWire" || true
+          # 52436546055: REAPER under Rosetta listed Apple's Audio Units and no Convolver.
+          echo "== Audio Units by name, under Rosetta and not"
+          arch -x86_64 auval -a | grep -i 'convolver' || echo "auval -a under Rosetta lists no Convolver"
+          auval -a | grep -i 'convolver' || echo "auval -a lists no Convolver"
+          lipo -archs "$HOME/Library/Audio/Plug-Ins/Components/Convolver.component/Contents/MacOS/Convolver"
+          /usr/bin/python3 "$part" intel --package "$run/work/x86_64" --folder "$run/work/script-again" \
+            --version "$version" --window-tool "$tool" --reaper "$run/work/rosetta.sh" || echo "status $?"
           pkill -x REAPER || true
       - name: What it found
         if: always() && github.event_name == 'workflow_dispatch'
         run: |
           cd "$RUNNER_TEMP/run"
-          for part in native intel; do
+          for part in native intel again; do
             echo "== script-$part"; cut -c1-900 "work/script-$part/results.tsv" || true
             echo "== script-$part: REAPER's output"; cat "work/script-$part/reaper-serve.log" || true
             echo "== script-$part: start-up"; tail -n 8 "work/script-$part/reaper-serve-start.log" || true
