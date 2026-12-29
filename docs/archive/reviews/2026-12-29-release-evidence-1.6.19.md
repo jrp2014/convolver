@@ -227,7 +227,7 @@ To stay on the page, or to become an open item: L1 (skip).
 ### The Linux package in REAPER and Ardour
 
 Added after the draft release was made. On 29 December 2026, from 22:24 to
-22:29 UTC, and again at about 22:45 UTC for the renders without a display, a cloud
+22:29 UTC, and at 22:38 UTC for the renders without a display, a cloud
 machine with no screen (Ubuntu 24.04.5, Openbox on a virtual display) ran the
 draft's `Convolver-1.6.19-linux-x86_64.zip`, whose SHA-256 is the one under
 [Files](#files) and is the published file's too. All 293 files matched the
@@ -249,8 +249,16 @@ The first of them still expected 1.5.0's window of 560 by 420 and so printed
   compared with no filter, with **Match levels** on. With B playing, Manual
   chosen in the window left the peak at −26.02 dBFS and Gain at 6.0 dB. With
   the concert hall in Clip-safe the peak stayed at −64.55 dBFS, and Gain took
-  −39.9 dB. A few readings, from before anything was touched too, were
-  4.94 dB low, which was not looked into.
+  −39.9 dB. A few readings, some from before anything was touched, had one
+  channel or both about 5 dB (4.94 to 5.06) low; why was not looked into.
+- **What those scripts printed.** With the tone, 9 of 12 checks passed with
+  the Qt program and 10 of 12 with the GTK one; with noise, 5 of 6 and 6 of
+  6. The rest are read here as passes or as the check's own fault: "filter
+  loads" for the half filter in both, whose log line has no name to look for,
+  though its level and picture show it loaded; "as loud" for the hall in
+  both, and with noise in Qt, explained below; and, in Qt, "Manual keeps the
+  level" for the hall, where the left channel gave one of the low readings
+  (−69.48 beside −64.55 dBFS) and the right channel did not move.
 - **As loud.** With the half filter A and B read the same. With the hall and
   noise the medians of the meter's peaks were 1.5 dB apart; with the
   single tone 12 dB, as a room's response at one frequency differs from its

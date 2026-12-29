@@ -16,7 +16,8 @@ finished items are listed under [done](#done).
 before it. It compares two filters by ear (EDGE-4), steps through folders and
 pairs files (EDGE-19) and shows Speakers beside Response (EDGE-2, EDGE-20).
 Banks of up to eight filters (EDGE-4, #932 and #945) and Match loudness, Width and
-Report filter delay (#936) are for the release after it. The open items are
+Report filter delay (#936) are built, not merged, and for the release after
+it. The open items are
 [grouped](#execution-priorities) by what they share and what they wait for:
 groups that can be built unattended, decisions for jrp, checks by a person,
 and what is held. CLAP (#766), resampling (IO-2), Windows signing (REL-42) and

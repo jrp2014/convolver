@@ -12,6 +12,6 @@
   [candidate runs](../docs/archive/releases/2026-11-30-candidate-runs.md).
 - Plug-in window on Linux (VST3-56): the published 1.6.19 x86-64 package
   passed in REAPER 7.86 and Ardour 8.4.0 on a machine with no screen, with the
-  Qt 6 and the GTK 4 window program. In REAPER, choosing Manual while the
-  second of two filters played left the level where it was
+  Qt 6 and the GTK 4 window program. In REAPER, choosing Manual while
+  **No filter** played in a comparison left the level where it was
   ([record](../docs/archive/reviews/2026-12-29-release-evidence-1.6.19.md#the-linux-package-in-reaper-and-ardour)).
