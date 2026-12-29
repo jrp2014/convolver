@@ -393,7 +393,7 @@ std::optional<double> manual_takeover_db(const HostFilter& filter, const HostSet
     const auto* other = filter.partner();
     const std::array none{filter.slot().kind == HostSlotHead::Kind::no_filter,
                           other && other->kind == HostSlotHead::Kind::no_filter};
-    if (filter.comparison().match_levels && levels[0].level_db && levels[1].level_db &&
+    if (other && filter.comparison().match_levels && levels[0].level_db && levels[1].level_db &&
         levels[0].gain_db && levels[1].gain_db) {
         // Both are heard at the same level, but for rounding: the figure of
         // the first letter, so that it is the same whichever plays.
