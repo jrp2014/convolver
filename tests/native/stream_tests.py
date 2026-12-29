@@ -837,9 +837,14 @@ class Stream(unittest.TestCase):
             self.assertFalse(self.ask(gain_db=0, revision=revision)['ok'], revision)
             self.assertFalse(self.ask(load=1, slot='B', revision=revision)['ok'], revision)
         # These round to 1 in double precision. Neither is the revision sent.
-        for token in (b'1.00000000000000001', b'0.99999999999999999'):
+        # Nothing has changed since, so the reply must not say that it has.
+        for token in (b'1.00000000000000001', b'0.99999999999999999', b'1.0', b'01', b'-1', b'"1"'):
             self.sock.sendall(b'{"revision":' + token + b',"gain_db":0}\n')
-            self.assertFalse(json.loads(self.reader.readline())['ok'], token)
+            reply = json.loads(self.reader.readline())
+            self.assertEqual(
+                reply, {'ok': False, 'error': 'Send the revision as the exact whole number from a reply'}, token
+            )
+        self.assertEqual(self.ask(gain_db=0, revision=0)['error'], 'Settings changed since that revision')
         self.assertFalse(self.ask(revision=1)['ok'])
         self.assertEqual(self.last(), 0.125)
         # It does not count as another field of a group that goes alone.

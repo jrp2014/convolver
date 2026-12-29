@@ -9,6 +9,7 @@
 #include <charconv>
 #include <cmath>
 #include <iomanip>
+#include <limits>
 #include <map>
 #include <sstream>
 #include <utility>
@@ -282,7 +283,9 @@ std::string StreamControl::request(std::string_view line) {
         if (const auto seen = fields.extract("revision")) {
             if (fields.empty())
                 throw std::invalid_argument("A revision goes with a change");
-            if (seen.mapped() != std::to_string(queued_.revision))
+            if (index(seen.mapped(), std::numeric_limits<std::size_t>::max(),
+                      "Send the revision as the exact whole number from a reply") !=
+                queued_.revision)
                 throw std::invalid_argument("Settings changed since that revision");
         }
         State proposed = queued_;
