@@ -156,6 +156,8 @@ void compares_two() {
            std::chrono::steady_clock::now() < until) {
         std::this_thread::sleep_for(2ms);
         answer = b.request(slow, 9, one, 1);
+        require(answer.state != State::analysing || answer.other.state == State::analysing,
+                "the playing filter's is done first");
     }
     require(answer.state == State::ready && answer.other.state == State::ready,
             "both are answered");
