@@ -55,6 +55,8 @@ function(convolver_window_face_program name)
         RUNTIME_OUTPUT_DIRECTORY "${convolver_window_face_dir}")
     target_link_libraries(convolver_window_${name} PRIVATE convolver_window_face)
     convolver_warnings(convolver_window_${name})
+    # Before plugins/vst3 copies the program into the bundle (REL-67).
+    convolver_keep_symbols(convolver_window_${name})
     if(CONVOLVER_SANITIZERS)
         # The shared code is instrumented; the program links its runtime,
         # and reports no leaks of its toolkit's at exit (face_leaks.cpp).
