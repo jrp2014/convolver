@@ -10,6 +10,9 @@ import tempfile
 import wave
 from pathlib import Path
 
+if not __debug__:
+    sys.exit('This test needs Python assertions. Run without -O or -OO and unset PYTHONOPTIMIZE.')
+
 exe = str(Path(sys.argv[1]).resolve())
 
 

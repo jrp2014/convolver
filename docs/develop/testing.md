@@ -303,7 +303,9 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   shaping choices, and the errors for removed options. A mono 24-bit WAV of
   five frames written by Python's `wave` module, which leaves out the final
   padding byte (the test checks that it did), renders as a filter and as an
-  input (IO-10).
+  input (IO-10). The `python_assertions` case checks that `native.fft_planning`
+  and `native.pipewire_config` refuse to run when Python would skip their
+  assertions. Run them without `-O` or `-OO` and with `PYTHONOPTIMIZE` unset.
 - `native.stream`: `convolver-stream` and its browser launcher as
   subprocesses. Change groups apply together at one block or not at all,
   each output's settings and a mute lifted with a new filter included, a
