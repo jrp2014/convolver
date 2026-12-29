@@ -39,8 +39,9 @@ pre-commit runs it whenever the file changes.
   click switches between them with no gap. **Match levels** turns the louder
   one down, so that neither seems better only because it is louder. On macOS
   and Windows, **Start Blind Test** hides which is which until you ask, and
-  Response draws both filters and the difference between them. When you remove
-  one, the other plays on as loud as it was. The window on Linux compares two
+  Response draws both filters and the difference between them. Both run while
+  you compare, so they take the processor time of both. When you remove one,
+  the other plays on as loud as it was. The window on Linux compares two
   filters too, without the blind test and Response ([compare two filters by
   ear]({docs}/compare-two-filters.md)).
 - **Hear what an edit did, on macOS and Windows.** With **Auto-Reload While
@@ -49,12 +50,13 @@ pre-commit runs it whenever the file changes.
   **Now**, equally loud, until you keep one ([before and after an
   edit]({docs}/compare-two-filters.md#compare-a-file-before-and-after-an-edit)).
 - **Projects this version saves that 1.5.0 and earlier cannot open.** They are
-  a project or preset that holds two filters to compare, and one with a filter
-  too large for earlier versions to save. The older version plays silence, and
-  saving the project there loses its filter, so update every computer that
-  opens it. While you compare Before and Now, the project saves only the one
-  that plays, but 1.5.0 cannot open that either if **Match levels** is turning
-  it down ([filters and
+  a project or preset that holds two filters to compare; one saved after you
+  removed A and kept B, even if you have chosen another file since; and one
+  with a filter too large for earlier versions to save. The older version plays
+  silence, and saving the project there loses its filter, so update every
+  computer that opens it. While you compare Before and Now, the project saves
+  only the one that plays, but 1.5.0 cannot open that either if **Match
+  levels** is turning it down ([filters and
   projects]({docs}/compare-two-filters.md#names-other-filters-and-projects)).
 - **Load filters without writing a list, on macOS and Windows.** Two arrows
   beside **Choose Filter** step through the filters in a folder, passing over
@@ -69,7 +71,9 @@ pre-commit runs it whenever the file changes.
 - **Take a speaker alignment to another program.** **Save Aligned Copy…**, on
   macOS and Windows, writes the trims, delays and polarities you set under
   **Speakers** into a new `.cfg` beside the original, and never replaces a
-  file. **Use the Copy** goes on with it at the same sound ([save an aligned
+  file. It needs a `.cfg` filter, and a muted speaker plays in the copy, as a
+  `.cfg` cannot hold a mute. **Use the Copy** goes on with it here at the same
+  sound ([save an aligned
   copy]({docs}/line-up-speakers.md#4-take-the-alignment-to-another-program)).
 - **Watch the curves while you adjust a speaker, on macOS and Windows.** In a
   window about 1,070 points wide or more, **Speakers beside Response** shows
@@ -93,11 +97,12 @@ pre-commit runs it whenever the file changes.
   recording, a reverb and the exact result, and a guide shows how to compare
   Convolver's output with it: the difference is about −130 dB ([test that the
   output is correct]({docs}/null-test.md)). Another new guide gives the
-  processor time and memory that twelve common filters take on four computers
+  processor time that twelve common filters take on four computers, and their
+  memory
   ([what one plug-in can handle]({docs}/supported-workloads.md)).
-- **Larger filters fit in a project.** Impulse responses recorded with 16-bit
-  or 24-bit samples now need less room there, so some that were refused as too
-  large are accepted ([when a filter does not
+- **Some larger filters fit in a project.** A filter that was refused as too
+  large to save is now accepted if its impulse responses have 16-bit or 24-bit
+  samples and fit in 64 MiB at that size ([when a filter does not
   fit]({docs}/plugin-filters.md#when-a-filter-does-not-fit)).
 - **LV2's `status` has a sixth value, 5, Mismatch**, for a filter that is kept
   but silent because it does not fit the session's sample rate or channels. It
@@ -176,9 +181,13 @@ pre-commit runs it whenever the file changes.
   Response's **Plot options**, though the data is copied and "Copied" shows
   beside the button.
 - <!-- generated -->
+- On Windows, REAPER lets you make its FX window smaller than Convolver needs.
+  It then adds scroll bars of its own, and **Bypass** and Latency can be out of
+  sight until you make the window larger ([REAPER]({docs}/plugin-hosts.md#reaper)).
 - In hosts built on the JUCE framework, VST3's Gain can stay at an earlier
   value after automation, if a filter loads or Bypass changes just as the
-  automation ends. The next change to Gain puts it right ([hosts built on
+  automation ends. The next change to Gain puts it right. Mix and Bypass can do
+  the same ([hosts built on
   JUCE]({docs}/plugin-hosts.md#hosts-built-on-juce)).
 - In Ardour, a crossover cannot play in the VST3
   plug-in; on Linux use the LV2 plug-in on a Flexible-I/O track
@@ -202,12 +211,12 @@ pre-commit runs it whenever the file changes.
   while it plays, stepping through a folder, a left and a right file, a folder
   of sample rates, **Save Aligned Copy…**, and Speakers beside Response with
   the input's peak; the Linux window's controls, keyboard and spoken results
-  with Qt 6 and GTK 4, also under pluginval; filters written by `--combine`
+  with Qt 6 and GTK 4, and the window opened by pluginval; filters written by `--combine`
   against an independent calculation in double precision; the null test from
   the installed package; and each Windows package upgraded from the previous
   release and run beside the other.
-- What was used by hand on 1.5.0's own files, on macOS, on Windows 11 on Arm
-  and on an Ubuntu desktop, is in [its
+- What was used by hand on 1.5.0, its own files on macOS and on Windows 11 on
+  Arm and a build of its source on an Ubuntu desktop, is in [its
   record]({base}/blob/{tag}/docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md).
   This version changes the window on each of them.
 - <!-- previews --> The packages also ran on test machines that had never
@@ -218,8 +227,8 @@ pre-commit runs it whenever the file changes.
   Intel. The Linux ZIP was unpacked and run on Ubuntu 22.04 and 24.04,
   Debian 12 and Fedora.
 - Opening a project in an earlier version: a project or preset that holds two
-  filters to compare, or a filter that fits only as 16-bit or 24-bit samples,
-  cannot be opened by 1.5.0 or earlier ([two filters in one
+  filters to compare, was saved after A was removed and B kept, or holds a
+  filter that fits only as 16-bit or 24-bit samples cannot be opened by 1.5.0 or earlier ([two filters in one
   preset]({docs}/presets.md#two-filters-in-one-preset)). One saved with a
   speaker's mute, trim, delay, polarity or name, or with **Never play
   unfiltered sound**, cannot be opened by 1.4.99 or earlier ([an older
