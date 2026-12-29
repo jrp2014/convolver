@@ -2320,8 +2320,10 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     source_of(before->slot.letter);
         }
         if (partner)
-            second = second_after(accepted.slot.letter, partner->slot.letter, comparison,
-                                  edited || request.beside || in_place);
+            second = in_place && partner_ && !comparison.is_version(accepted.slot.letter)
+                         ? plays_second_
+                         : second_after(accepted.slot.letter, partner->slot.letter, comparison,
+                                        edited || request.beside);
         if (edited && !again && comparison_.before && !comparison.before && filter)
             for (auto* const kept : everyone()) {
                 // The version kept takes the slot both stood for. The file

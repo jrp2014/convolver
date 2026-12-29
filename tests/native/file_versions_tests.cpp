@@ -520,6 +520,16 @@ void replaced_on_its_side() {
             require(w->filter().slot().letter == B && w->filter().plays_second() == second,
                     "another file changed sides");
         }
+    // Nor while the two versions are compared with each other.
+    for (const bool before : {false, true}) {
+        const auto w = among();
+        play(*w, before);
+        const bool second = w->filter().plays_second();
+        require(w->filter().versions() && second != before, "the versions are compared");
+        choose(*w, state(level(.02f)), noon, "/music/other.wav");
+        require(!w->filter().comparison().before && w->filter().plays_second() == second,
+                "another file in the place of both versions changed sides");
+    }
 }
 
 // No filter, held where it cannot play, is in the way of no edit but the one that
