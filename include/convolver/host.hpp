@@ -192,10 +192,38 @@ struct HostBankHead {
     std::optional<std::uint32_t> partner = std::nullopt;
     bool match_levels = false, match_timing = false; // Never with one slot.
     bool delays_known = false; // False: each delay is 0, for the load to work out.
+    // The two are versions of one file, which Auto-Reload read again: the
+    // letter of the version before, whose slot both stand for; the other holds
+    // the version now. Never saved: a state holds the version that plays, in
+    // that slot.
+    std::optional<std::uint32_t> before = std::nullopt;
     bool operator==(const HostBankHead&) const = default;
 };
 struct HostBank : HostBankHead {
     std::vector<HostSlot> slots{}; // 1 to max_bank_slots, in letter order.
+};
+// EDGE-4 (jrp, 26 December 2026): a blind comparison of the two filters held, in
+// rounds that each end with the side the user prefers or with none. Only for as
+// long as the instance holds the same two: never saved.
+struct HostBlind {
+    std::array<std::uint32_t, 2> letters{};          // The slots called 1 and 2 in this round.
+    std::uint32_t rounds = 0;                        // How many have ended.
+    std::array<std::uint32_t, 2> preferred{};        // How often each was, in letter order.
+    bool answered = false;                           // This round has ended.
+    bool match_levels = false, match_timing = false; // As they were before it.
+    // The two settings as they were, as the test ends or a state is saved.
+    void put_back(HostBankHead&) const noexcept;
+    void put_back(HostBank&) const noexcept;
+    bool operator==(const HostBlind&) const = default;
+};
+// What Reveal says of one: a line short enough for a window, the whole of it with
+// the filters' names, and which slots its last round called 1 and 2, `replaced`
+// once a file read again took the place of one.
+struct HostRevealed {
+    static constexpr std::uint32_t replaced = UINT32_MAX;
+    std::string line{}, whole{};
+    std::array<std::uint32_t, 2> letters{};
+    bool operator==(const HostRevealed&) const = default;
 };
 // One output's settings, applied after the filter (EDGE-20).
 struct HostOutputSettings {
@@ -689,6 +717,7 @@ enum class HostFailureKind {
     activation,       // The processor could not be built when the host activated.
     saved_failure,    // The restored state records an earlier failed load.
     too_large,        // The filter is too large to save in the plug-in's state (PLUG-12).
+    several_filters,  // The folder chosen holds several filters, not one (EDGE-19).
 };
 // Where a filter came from. Plug-ins cannot tell a preset from a saved
 // session: both arrive as state.
@@ -726,6 +755,27 @@ struct HostFileStamp {
     std::string target{}; // CFG-5: where a symbolic link leads, even at equal time and size.
     bool operator==(const HostFileStamp&) const = default;
 };
+// How a window loads a file: one the user chose, one to compare with
+// (HostRequest::beside), or the one it chose before, read again by Reload or
+// by Auto-Reload (HostRequest::followed). EDGE-19: or the next or previous
+// filter in the folder of the one that plays, as if the user chose it.
+enum class FileLoad : std::uint8_t { chosen, beside, reload, follow, next, previous };
+// EDGE-19: the place a filter reached by stepping through its folder has
+// there, among the filters of its kind.
+struct HostStep {
+    std::size_t position = 0, count = 0; // From 1; 0 for one never stepped from or to.
+    std::string folder;                  // Its name, without the folders it is in.
+    // The ones passed over on the way, which do not suit the host.
+    struct Skipped {
+        std::string name, reason;
+        bool operator==(const Skipped&) const = default;
+    };
+    std::vector<Skipped> skipped;
+    // Not reached by a step: the filter the user chose, from which a step
+    // found no other to go to.
+    bool chosen = false;
+    bool operator==(const HostStep&) const = default;
+};
 struct HostRequest {
     HostFilterSource source = HostFilterSource::state;
     std::string path; // The filter file, for HostFilterSource::file.
@@ -757,6 +807,9 @@ struct HostRequest {
     //   processor and the controller did before they paired. Both order
     //   changes between two objects, not requests to one HostFilter.
     std::uint64_t number = 0;
+    // EDGE-4: the number under which the file was read, once an edit of a
+    // comparison has given what plays a later one; 0 until then.
+    std::uint64_t read_as = 0;
     // VST3-11: every file an accepted file's filter was read from (the file
     // itself, then for a .cfg or list the lists and configurations visited
     // and the IRs of each entry kept, but not the IRs of list entries passed
@@ -786,8 +839,18 @@ struct HostRequest {
     // PLUG-119: a chosen_file read again by the window's Reload or
     // Auto-Reload, not chosen anew: it never changes Gain mode.
     bool reloaded = false;
+    // EDGE-4: a `reloaded` one that Auto-Reload made: the version that plays is
+    // kept beside the new one to compare with (HostBankHead::before).
+    bool followed = false;
     // In files order, before the first read of each source.
     std::vector<HostFileStamp> stamps{};
+    // EDGE-4: when the newest of `files` was changed, in seconds since 1970;
+    // 0 when unknown.
+    std::int64_t changed = 0;
+    // EDGE-4: the user kept this version, and the file holds one changed then,
+    // which was set aside. `files` and `stamps` are that one's, so Auto-Reload
+    // takes it as seen; Reload compares it with this one.
+    std::optional<std::int64_t> newer{};
     // EDGE-4: a chosen_file for the slot compared with, which it fills or
     // takes over; what plays plays on.
     bool beside = false;
@@ -797,6 +860,16 @@ struct HostRequest {
     std::optional<HostSettings> before{};
     bool bypassed = false;
     bool aligned = false; // EDGE-20: HostFilter::load() found it to be that copy.
+    // EDGE-19: how stepping reached the file, kept as it is read again; and
+    // whether the system hides the folder it is in from this program.
+    HostStep step{};
+    bool folder_hidden = false;
+    bool is_folder = false; // EDGE-19: the path is a folder, read as one list.
+    void loaded_as(FileLoad how) noexcept {
+        followed = how == FileLoad::follow;
+        reloaded = followed || how == FileLoad::reload;
+        beside = how == FileLoad::beside;
+    }
 };
 inline constexpr std::size_t max_filter_name_bytes = 1024;
 // PLUG-53: the filter file's name a request gives its filter, which is saved
@@ -875,6 +948,16 @@ struct HostOutputMeter {
     bool operator==(const HostOutputMeter&) const = default;
 };
 inline constexpr double output_meter_fall_db = 20;
+// EDGE-20: what one input received since the same reset, before the filter,
+// so that a recording that already clips is not blamed on it. The largest
+// positive sample of a 16-bit file is input_full_scale, so a recording
+// clipped at any depth has samples at it or beyond.
+inline constexpr float input_full_scale = 32767.f / 32768;
+struct HostInputMeter {
+    float peak = 0;         // The largest magnitude.
+    std::uint64_t full = 0; // Samples whose magnitude is input_full_scale or more.
+    bool operator==(const HostInputMeter&) const = default;
+};
 // EDGE-23: Convolver's own time per host callback since the meters were
 // last reset, measured by the adapter (VST3's process(), the Audio Unit's
 // render after it has pulled its input) with the monotonic clock and
@@ -894,6 +977,7 @@ struct HostProcessingTime {
 };
 struct HostMeters {
     std::vector<HostOutputMeter> outputs; // One for each output the processor writes.
+    std::vector<HostInputMeter> inputs;   // One for each input the processor reads.
     HostProcessingTime processing;        // EDGE-23.
     // Frames measured since the reset, so a reader can say how long the
     // peak was held and tell that the host has stopped calling process():
@@ -903,6 +987,9 @@ struct HostMeters {
     // EDGE-4: HostProcessor::waiting_frames(): the filter loaded last is not
     // heard yet, and the one before plays on.
     std::optional<std::size_t> waiting;
+    // EDGE-4: during a blind comparison, whose filters the levels would tell
+    // apart: `outputs`, `inputs` and `waiting` are empty.
+    bool hidden = false;
     // The output with the highest peak (the first of equals; 0 with none),
     // and the samples over full scale on every output.
     std::size_t loudest() const noexcept {
@@ -1090,6 +1177,14 @@ class HostFilter {
     const HostSlotHead* partner() const noexcept {
         return partner_ ? &partner_->slot : nullptr;
     }
+    // Its filter (of a list, the entry for the host; for No filter, the input
+    // unchanged) and that one's filter_identity(); null and 0 without one.
+    std::shared_ptr<const Configuration> partner_filter() const noexcept {
+        return partner_ ? partner_->chosen.filter : nullptr;
+    }
+    std::uint64_t partner_identity() const noexcept {
+        return partner_ ? partner_->chosen.identity : 0;
+    }
     // Why partner() cannot play on the host as last checked, or empty.
     const Advice& partner_unsuited() const noexcept {
         return partner_ ? partner_->unsuited : held_.unsuited; // Only a partner has one.
@@ -1109,7 +1204,9 @@ class HostFilter {
     // What filter() and partner() play at under `settings`, as the processor
     // works it out; the second is empty without a partner.
     std::array<HostSideLevel, 2> levels(const HostSettings& settings,
-                                        std::size_t inputs) const noexcept;
+                                        std::size_t inputs) const noexcept {
+        return levels(settings, inputs, comparison_.match_levels);
+    }
     // Why No filter cannot be compared with filter(), or where it is one of the
     // two, cannot play; empty when it can.
     Advice no_filter_refusal() const;
@@ -1118,17 +1215,46 @@ class HostFilter {
     const HostPutBack* put_back() const noexcept {
         return put_back_ ? &*put_back_ : nullptr;
     }
+    // The blind comparison going on, which any accepted load ends but a
+    // ComparisonEdit's own; and what Reveal said of the last one, until
+    // anything else is accepted but a file read again.
+    const std::optional<HostBlind>& blind() const noexcept {
+        return blind_;
+    }
+    const std::optional<HostRevealed>& revealed() const noexcept {
+        return revealed_;
+    }
+    // After an edit was accepted. A round's meters and faults start afresh in
+    // `counting`, whether or not another filter plays.
+    void set_blind(const HostBlind& blind) noexcept;
+    void reveal(HostRevealed) noexcept;
+    void count_afresh(HostProcessor* counting) noexcept;
     // Another once filters have come that a window may not have shown yet: any
-    // accepted load but the user's own edits and a file read again.
+    // accepted load but the user's own edits and a file read again; and once a
+    // blind comparison or a round of it begins or ends.
     std::uint64_t filters_number() const noexcept {
         return filters_number_;
     }
     // What this instance holds as a bank, whether or not saving needs one.
     // Only with a filter. May throw std::bad_alloc.
     std::shared_ptr<const HostBank> bank() const;
+    // EDGE-4: whether filter() and partner() are two versions of one file
+    // (HostBankHead::before), and the one read last, whichever plays.
+    bool versions() const noexcept {
+        return partner_ && comparison_.before;
+    }
+    const HostRequest& version_now() const noexcept {
+        return versions() && held_.slot.letter == *comparison_.before ? partner_->from : accepted_;
+    }
+    const HostRequest& version_before() const noexcept {
+        return versions() && held_.slot.letter != *comparison_.before ? partner_->from : accepted_;
+    }
     // PERF-26: what a host saves now: filter(), the accepted preset name
     // with it, and failed(), without copying the filter.
-    HostSnapshot snapshot() const;
+    // EDGE-4: of two versions() the one that plays, with what Match levels
+    // takes off it under `now` on `inputs` channels, so an adapter whose window
+    // follows files gives both; the defaults do for any other.
+    HostSnapshot snapshot(const HostSettings& now = {}, std::size_t inputs = 0) const;
     // worst_case_peak() of filter(), found when it was accepted; 0 without one.
     double filter_peak() const noexcept {
         return held_.chosen.peak;
@@ -1220,7 +1346,10 @@ class HostFilter {
     // Why the instance plays silence or rejected its last load (PLUG-8).
     // A failure found at activation comes first; it clears at the next
     // activation that suits the filter. A rejected request's failure stays
-    // until a later request succeeds, also across activations.
+    // until a later request succeeds, also across activations; that of a file
+    // read again outlasts an edit of the comparison while that file is the one
+    // the window follows, version_now() (EDGE-4), and that of one refused during
+    // a blind comparison outlasts its steps, Reveal included.
     const std::optional<HostFailure>& failure() const noexcept {
         return start_failure_ ? start_failure_ : load_failure_;
     }
@@ -1262,6 +1391,9 @@ class HostFilter {
     const std::optional<HostFailure>& rejection() const noexcept {
         return load_failure_;
     }
+    // EDGE-19: `asked`, a step, found no other filter: its place says so of the
+    // accepted one, unless it went from another file (a refused one).
+    void stepped(HostRequest asked) noexcept;
     // The request that supplied the accepted filter (or the saved failure);
     // number 0 before any was accepted.
     const HostRequest& accepted() const noexcept {
@@ -1512,6 +1644,10 @@ class HostFilter {
     HeldFilter held_;
     std::optional<HeldFilter> partner_;
     HostBankHead comparison_;
+    // Of versions(): Match levels was off at some moment of the comparison.
+    bool unmatched_ = false;
+    std::optional<HostBlind> blind_;
+    std::optional<HostRevealed> revealed_;
     HostLag lag_; // Empty for one filter alone.
     std::optional<HostPutBack> put_back_;
     std::uint64_t filters_number_ = 0;
@@ -1550,7 +1686,20 @@ class HostFilter {
     // EDGE-4: a filter chosen from a file as the bank it is saved in, when it
     // joins a comparison or keeps what its slot says; null when neither. A
     // preset may hold a bank of one, which it takes from the state.
-    std::shared_ptr<const HostBank> in_its_slot(HostState&, const HostRequest&) const;
+    std::shared_ptr<const HostBank> in_its_slot(HostState&, HostRequest&) const;
+    // EDGE-4: whether a file read again is kept beside the version before it,
+    // or takes the place of the newer of two versions(); false for one that
+    // replaces what plays as any chosen file does.
+    bool keeps_versions(const HostState&, const HostRequest&) const;
+    // The slots with the one of two versions() that `state`, restored by the
+    // host, holds chosen to play as it was saved; null when it holds neither.
+    std::shared_ptr<const HostBank> restored_version(const HostState&,
+                                                     const std::optional<HostLayout>&) const;
+    std::array<HostSideLevel, 2> levels(const HostSettings&, std::size_t inputs,
+                                        bool matched) const noexcept;
+    // host_state_size_error() of `state`, or for two versions of a file of
+    // each alone, as only one is ever saved.
+    static Advice size_error(const HostState& state);
     // Whether what is held needs a bank to be saved.
     bool in_a_bank() const noexcept;
     // Chooses what `other` plays on `host` beside `one`, or says why nothing,
@@ -1828,6 +1977,12 @@ class HostProcessor {
     // the other: each keeps its own through a crossfade, and the match follows
     // Gain and Gain mode at the same frame. Ramps over 1.33 ms.
     void set_match_levels(bool) noexcept;
+    // EDGE-4, any thread: all that is heard ramps to silence over 1.33 ms, stays
+    // silent for `frames`, and longer until everything asked for by then is what
+    // plays, and ramps back. A filter published or selected after this call
+    // takes over in the silence, so nobody hears whether anything changed.
+    // reset() ends it.
+    void pause(std::size_t frames) noexcept;
     // replace() in two steps, so an adapter can check between them that the
     // request is still the newest (LV2-2). prepare() builds and plans the
     // filter off the audio thread and may throw; publish() hands it to the

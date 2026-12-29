@@ -2,7 +2,9 @@
 #import "diagnostic_view.h"
 #include "aligned_copy.hpp"
 #include "example_paths.hpp"
+#include "filter_set.hpp"
 #include "recent_files.hpp"
+#include "sound_files.hpp"
 #import "view_layout.h"
 #include "window_model.hpp"
 #include <algorithm>
@@ -242,14 +244,25 @@ NSString* readable_path(NSURL* url) {
     return url.path;
 }
 
-// The first file dropped on the window, as if chosen.
-NSURL* dropped_file(id<NSDraggingInfo> sender) {
-    NSArray<NSURL*>* urls =
-        [sender.draggingPasteboard readObjectsForClasses:@[ [NSURL class] ]
-                                                 options:@{
-                                                     NSPasteboardURLReadingFileURLsOnlyKey : @YES
-                                                 }];
-    return urls.firstObject;
+// The files and folders dropped on the window, as if chosen.
+NSArray<NSURL*>* dropped_files(id<NSDraggingInfo> sender) {
+    return [sender.draggingPasteboard readObjectsForClasses:@[ [NSURL class] ]
+                                                    options:@{
+                                                        NSPasteboardURLReadingFileURLsOnlyKey : @YES
+                                                    }];
+}
+NSArray<NSString*>* readable_paths(NSArray<NSURL*>* urls) {
+    NSMutableArray<NSString*>* paths = [NSMutableArray array];
+    for (NSURL* url in urls)
+        if (NSString* path = url.fileURL ? readable_path(url) : nil)
+            [paths addObject:path];
+    return paths;
+}
+
+// Whether the problem's two buttons stand under its words: with nothing
+// loaded (PLUG-119), and for a folder of several filters (EDGE-19).
+bool buttons_under(const TopMessage& m) {
+    return m.start || m.action == WindowAction::step_through;
 }
 
 } // namespace
@@ -321,7 +334,15 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSStackView* bar_;
     NSScrollView* workspaceScroll_;
     CONVOLVER_FLIPPED_VIEW* workspaceDocument_;
-    NSStackView* workspaces_; // Response, Speakers and Details, one shown.
+    NSStackView* workspaces_; // Response and Details, one shown at most.
+    // EDGE-2: Speakers stands in the document itself, from its left edge or
+    // beside Response, and stays there, so that it never loses the focus.
+    NSLayoutConstraint* speakersLeft_;
+    CGFloat speakersLeast_;
+    CGFloat segmentWide_;
+    Workspace chosen_;        // The workspace the user chose,
+    ShownWorkspaces showing_; // and what that gives.
+    BOOL showingAny_;
     NSStackView* playback_;
     NSLayoutConstraint* workspaceHeight_; // Only below the least height: the workspace whole.
     NSLayoutConstraint* playbackBottom_;  // Otherwise: playback keeps the bottom edge.
@@ -330,8 +351,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSLayoutConstraint* latencySlot_;     // (gain_note_texts()).
     NSTextField* gainNoteField_;
     NSTextField* latencyNoteField_;
-    std::array<CGFloat, workspaces.size()> scrolled_; // Each workspace's scroll position,
-    std::array<NSView*, workspaces.size()> focused_;  // and the control it had focused.
+    // Each workspace's scroll position (-1: not shown yet) and the control it
+    // had focused; the last for Response with Speakers beside it.
+    std::array<CGFloat, workspaces.size() + 1> scrolled_;
+    std::array<NSView*, workspaces.size() + 1> focused_;
     NSScrollView* scroll_; // The problems area's explanation, scrolling past its height.
     NSLayoutConstraint* scrollHeight_;
     NSStackView* audio_; // The Audio facts' rows, rebuilt when they change.
@@ -384,7 +407,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     std::optional<convolver::HostReport> read_;
     NSString* logPath_;
     NSStackView* problemFixColumn_; // PLUG-118: fix button + confirmation label.
-    NSStackView* startRow_;         // PLUG-119: with nothing loaded, both buttons, under the words.
+    NSStackView* startRow_;         // PLUG-119: both buttons, under the words (buttons_under()).
     NSStackView* wordsColumn_;
     CGFloat wordsWidth_; // The words' width beside a fix, at the width made.
     CONVOLVER_EDGE_CUE* cueAbove_;
@@ -396,6 +419,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     ComparisonNote comparisonNote_;
     std::vector<ComparisonItem> comparisonItems_; // As the menu lists them.
     NSSavePanel* panel_;                          // Its dialog, while one is open.
+    // EDGE-19: Details' heading and table of a list's entries, and those shown.
+    NSTextField* listHeading_;
+    NSScrollView* listScroll_;
+    NSLayoutConstraint* listHeight_;
+    std::vector<convolver::HostListRow> list_;
     // Reload: the playing filter's file and the files it was read from
     // (FileWatch in window_model.hpp); timer ticks, for the checks.
     FileWatch watch_;
@@ -426,7 +454,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         return nil;
     building_ = YES;
     widths_.start(inner);
-    scrolled_.fill(0);
+    scrolled_.fill(-1);
+    chosen_ = chosen_workspace();
     focused_.fill(nil);
     watch_.enable(false); // Start with the first window attachment.
     _pasteboard = [NSPasteboard generalPasteboard];
@@ -481,6 +510,40 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                                        action:@selector(chooseFilter:)
                                                 keyEquivalent:@""];
     choose.target = self;
+    // EDGE-19.
+    _folderItem = [_chooseButton.menu addItemWithTitle:@(words::choose_folder)
+                                                action:@selector(chooseFolder:)
+                                         keyEquivalent:@""];
+    _folderItem.target = self;
+    _folderItem.toolTip = @(folder_help);
+    _previousItem = [_chooseButton.menu addItemWithTitle:@(words::previous_filter)
+                                                  action:@selector(stepChosen:)
+                                           keyEquivalent:@""];
+    _nextItem = [_chooseButton.menu addItemWithTitle:@(words::next_filter)
+                                              action:@selector(stepChosen:)
+                                       keyEquivalent:@""];
+    _previousItem.target = _nextItem.target = self;
+    _previousItem.enabled = _nextItem.enabled = NO;
+    const auto chevron = [](NSString* symbol, const char* name) {
+        return [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:@(name)];
+    };
+    _stepButtons = [NSSegmentedControl segmentedControlWithImages:@[
+        chevron(@"chevron.left", words::previous_filter),
+        chevron(@"chevron.right", words::next_filter)
+    ]
+                                                     trackingMode:NSSegmentSwitchTrackingMomentary
+                                                           target:self
+                                                           action:@selector(stepClicked:)];
+    _stepButtons.translatesAutoresizingMaskIntoConstraints = NO;
+    _stepButtons.accessibilityLabel = @"Filters in this folder";
+    for (NSInteger i = 0; i < 2; ++i) {
+        [_stepButtons setWidth:layout::step_button forSegment:i];
+        [_stepButtons setEnabled:NO forSegment:i];
+    }
+    [_stepButtons setContentHuggingPriority:NSLayoutPriorityRequired
+                             forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [_stepButtons setContentCompressionResistancePriority:NSLayoutPriorityRequired
+                                           forOrientation:NSLayoutConstraintOrientationHorizontal];
     // PLUG-45: the examples, a submenu filled as the menu opens.
     _tryItem = [_chooseButton.menu addItemWithTitle:@(words::try_an_example)
                                              action:nil
@@ -548,7 +611,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSStackView* top_line = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 8);
     if (loader_) {
         [top_line addView:_chooseButton inGravity:NSStackViewGravityLeading];
-        [top_line setCustomSpacing:layout::after_choose afterView:_chooseButton];
+        [top_line addView:_stepButtons inGravity:NSStackViewGravityLeading];
+        [top_line setCustomSpacing:layout::before_steps afterView:_chooseButton];
+        [top_line setCustomSpacing:layout::after_choose afterView:_stepButtons];
         [self registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
     }
     [top_line addView:_filterNameField inGravity:NSStackViewGravityLeading];
@@ -674,7 +739,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     static_cast<NSPopUpButtonCell*>(_exampleButton.cell).altersStateOfSelectedItem = NO;
     _exampleButton.accessibilityLabel = @(words::try_an_example);
     _exampleButton.toolTip = @(example_help);
-    startRow_ = stack(@[ _exampleButton ], NSUserInterfaceLayoutOrientationHorizontal, 10);
+    _problemChooseButton = [NSButton buttonWithTitle:@(words::choose_file)
+                                              target:self
+                                              action:@selector(chooseFilter:)];
+    startRow_ = stack(@[ _exampleButton, _problemChooseButton ],
+                      NSUserInterfaceLayoutOrientationHorizontal, 10);
     startRow_.hidden = YES;
     [words_column setCustomSpacing:10 afterView:scroll_];
     [words_column addArrangedSubview:startRow_];
@@ -754,6 +823,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _comparisonRow.edited = ^(const convolver::ComparisonEdit& edit) {
       [weakOwner sendComparison:edit];
     };
+    _comparisonRow.blindStarts = ^(const convolver::ComparisonEdit& edit) {
+      [weakOwner startBlind:edit];
+    };
     [stack_ insertArrangedSubview:_comparisonRow atIndex:0];
 
     // The workspace bar (decision 22): "Show:" and a native segmented
@@ -775,10 +847,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         segment = std::max(
             segment,
             ceil([name sizeWithAttributes:@{NSFontAttributeName : _workspaceBar.font}].width));
-    for (NSInteger i = 0; i < _workspaceBar.segmentCount; ++i) {
-        [_workspaceBar setWidth:segment + symbol_size + 20 forSegment:i];
-        [_workspaceBar setImageScaling:NSImageScaleProportionallyDown forSegment:i];
-    }
+    segmentWide_ = segment + symbol_size + 20;
+    [self sizeSegments];
     NSTextField* show = label(body_font(), [NSColor labelColor]);
     show.stringValue = @(words::show);
     show.selectable = NO;
@@ -788,6 +858,19 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [bar addView:_workspaceBar inGravity:NSStackViewGravityCenter];
     widths_.view(bar, inner);
     bar_ = bar;
+    // EDGE-2: the box at the end of its line, outside the stack, so that the
+    // bar stays in the middle and ticking it moves nothing under the pointer.
+    _besideButton = [NSButton checkboxWithTitle:@(beside_title(true).c_str())
+                                         target:self
+                                         action:@selector(besideToggled:)];
+    _besideButton.toolTip = @(beside_help);
+    _besideButton.hidden = YES;
+    _besideButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [bar addSubview:_besideButton];
+    [NSLayoutConstraint activateConstraints:@[
+        [_besideButton.trailingAnchor constraintEqualToAnchor:bar.trailingAnchor],
+        [_besideButton.centerYAnchor constraintEqualToAnchor:_workspaceBar.centerYAnchor],
+    ]];
     // PLUG-110: above the problem, so one coming or going moves the bar not
     // at all.
     [stack_ insertArrangedSubview:bar atIndex:2];
@@ -857,6 +940,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _responseWorkspace.heightChanged = ^{
       [weakView fit];
     };
+    _responseWorkspace.speakerChanged = ^{
+      [weakView responseSpeakerChanged];
+    };
     [workspaces_ addArrangedSubview:_responseWorkspace];
 
     // Speakers (PLUG-10, PLUG-102, EDGE-20): the outputs with their levels
@@ -871,7 +957,14 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _speakersWorkspace.clearPeaks = ^{
       [weakView clearPeaks:nil];
     };
-    [workspaces_ addArrangedSubview:_speakersWorkspace];
+    [workspaceDocument_ addSubview:_speakersWorkspace];
+    speakersLeft_ =
+        [_speakersWorkspace.leadingAnchor constraintEqualToAnchor:workspaceDocument_.leadingAnchor];
+    [NSLayoutConstraint activateConstraints:@[
+        [_speakersWorkspace.topAnchor constraintEqualToAnchor:workspaceDocument_.topAnchor],
+        speakersLeft_,
+    ]];
+    speakersLeast_ = _speakersWorkspace.leastWidth;
 
     // Details: which instance this is, Host and signal, and the folded
     // Technical details. The problem is in the problems area only.
@@ -880,6 +973,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _titleField = label(small_font(), secondary_text());
     stretches(_titleField);
     [details addArrangedSubview:_titleField];
+    [self addListTo:details];
     [details addArrangedSubview:heading(words::host_and_signal)]; // DIAG-28
     audio_ = stack(@[], NSUserInterfaceLayoutOrientationVertical, 3);
     widths_.view(audio_, inner);
@@ -1010,7 +1104,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
             widths_.prose_text(value); // The notes under Gain and beside Latency.
     [self setContentWidth:opening_width - 2 * margin];
 
-    [self selectWorkspace:chosen_workspace()];
+    [self updateWorkspaces];
     [self refresh];
     // PLUG-110: the opening size, now that the least height can be measured.
     // A size the screen or the least height limits is not the user's, so
@@ -1099,11 +1193,14 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // EDGE-20: Speakers' list stands in the plot's place, its rows all in
     // view where there is room. It keeps its height here, as a list made
     // taller for a moment would lose the place the reader scrolled it to.
+    // Beside Response (EDGE-2) it has its own height, set below.
     const BOOL speakers = !_speakersWorkspace.hidden;
+    const BOOL list = speakers && !plot;
     const CGFloat rows = speakers ? _speakersWorkspace.naturalListHeight : 0;
-    [workspaces_ layoutSubtreeIfNeeded];
-    const CGFloat workspace = ceil(workspaces_.fittingSize.height) +
-                              (speakers ? rows - _speakersWorkspace.listHeight : 0);
+    [workspaceDocument_ layoutSubtreeIfNeeded];
+    const CGFloat workspace =
+        list ? ceil(_speakersWorkspace.fittingSize.height) + rows - _speakersWorkspace.listHeight
+             : ceil(workspaces_.fittingSize.height);
     const CGFloat playback = [self playbackHeight];
     const auto response = _responseWorkspace.content;
     const BOOL drawn = plot && response.message.empty();
@@ -1114,7 +1211,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                        .scale = 1,
                        .top = top,
                        .message = messageCount_,
-                       .workspace = static_cast<std::size_t>(_workspaceBar.selectedSegment),
+                       .workspace = static_cast<std::size_t>(showing_.workspace),
+                       .beside = showing_.beside,
                        .filter = plot && !response.nothing,
                        .drawn = drawn == YES,
                        .view = static_cast<int>(response.view),
@@ -1139,20 +1237,23 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                  .least_keep = e.least_keep,
                                  .workspace = workspace,
                                  .plot = plot ? plot_height : rows,
-                                 .list = speakers == YES,
+                                 .plot_least = plot ? least_plot_height(response) : least_plot,
+                                 .list = list == YES,
                                  .playback = playback,
                                  .held = held ? &*laid_ : nullptr,
                                  .refill = refill == YES});
     scrollHeight_.constant = explained ? floor(f.explanation) : 0;
     if (plot)
         _responseWorkspace.plotHeight = floor(f.plot);
-    else if (speakers)
+    else if (list)
         _speakersWorkspace.listHeight = floor(f.plot);
+    if (plot && f.forced)
+        [self fitSpeakersBeside:0];
     // Playback keeps the bottom edge, or below the least the workspace is
     // whole and the body scrolls.
     if (f.forced) {
         playbackBottom_.active = NO;
-        workspaceHeight_.constant = ceil(f.content);
+        workspaceHeight_.constant = std::max<CGFloat>(ceil(f.content), [self workspaceNeeds]);
         workspaceHeight_.active = YES;
     } else {
         workspaceHeight_.active = NO;
@@ -1165,15 +1266,17 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // goes to the plot, while the workspace does not scroll, or to the list
     // while it does.
     if ((plot || rows > 0) && (!held || refill) && !f.forced && !f.workspace_scrolls()) {
-        [workspaces_ layoutSubtreeIfNeeded];
-        const CGFloat left =
-            NSHeight(workspaceScroll_.contentView.bounds) - ceil(workspaces_.fittingSize.height);
+        [workspaceDocument_ layoutSubtreeIfNeeded];
+        const CGFloat left = NSHeight(workspaceScroll_.contentView.bounds) -
+                             ceil((plot ? workspaces_ : _speakersWorkspace).fittingSize.height);
         if (!plot)
             _speakersWorkspace.listHeight =
                 std::min(std::max(_speakersWorkspace.listHeight + left, 0.0), rows);
-        else if (_responseWorkspace.plotHeight + left >= least_plot)
+        else if (_responseWorkspace.plotHeight + left >= least_plot_height(response))
             _responseWorkspace.plotHeight = _responseWorkspace.plotHeight + left;
     }
+    if (plot && !f.forced)
+        [self fitSpeakersBeside:NSHeight(workspaceScroll_.contentView.bounds)];
     [self sizeWorkspaceDocument];
     if (f.forced) {
         // The body as tall as what it holds, so all of it can be reached.
@@ -1192,12 +1295,34 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     laidKey_ = key;
 }
 
+// EDGE-2: the list of the Speakers beside Response, in a workspace `room` high:
+// from the room alone, so that what Response opens or closes moves nothing in
+// Speakers (column_list_height()).
+- (void)fitSpeakersBeside:(CGFloat)room {
+    const CGFloat rows = _speakersWorkspace.naturalListHeight;
+    if (_speakersWorkspace.hidden || rows == 0)
+        return;
+    [_speakersWorkspace layoutSubtreeIfNeeded];
+    const CGFloat rest =
+        ceil(_speakersWorkspace.fittingSize.height) - _speakersWorkspace.listHeight;
+    _speakersWorkspace.listHeight = floor(column_list_height(room, rest, rows));
+}
+
+// The height of the workspaces shown, the taller of two side by side.
+- (CGFloat)workspaceNeeds {
+    [workspaceDocument_ layoutSubtreeIfNeeded];
+    CGFloat most = 0;
+    if (!_responseWorkspace.hidden || !_detailsWorkspace.hidden)
+        most = ceil(workspaces_.fittingSize.height);
+    if (!_speakersWorkspace.hidden)
+        most = std::max<CGFloat>(most, ceil(_speakersWorkspace.fittingSize.height));
+    return most;
+}
+
 // The workspace's document as tall as the workspace shown, at the place
 // the reader had (keepPlace:): a refresh never scrolls it.
 - (void)sizeWorkspaceDocument {
-    [workspaces_ layoutSubtreeIfNeeded];
-    [workspaceDocument_
-        setFrameSize:NSMakeSize(widths_.now(), ceil(workspaces_.fittingSize.height))];
+    [workspaceDocument_ setFrameSize:NSMakeSize(widths_.now(), [self workspaceNeeds])];
     [self keepPlace:workspaceScroll_];
     [self showCues];
 }
@@ -1306,10 +1431,29 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     widths_.set(wide);
     [self measureSlot];
     [_comparisonRow setWidth:wide];
-    [_responseWorkspace setWidth:wide];
-    [_speakersWorkspace setWidth:wide];
+    [self setColumns];
     if (shown_)
         [self showAudio:shown_->audio];
+}
+
+// EDGE-2: Response's width and Speakers': the workspace's, or side by side
+// Speakers its least and Response the rest.
+- (void)setColumns {
+    const CGFloat wide = widths_.now();
+    const BOOL beside = [self shownNow].beside;
+    const CGFloat response = wide - (beside ? speakersLeast_ + layout::column_gap : 0);
+    [_responseWorkspace setWidth:response];
+    speakersLeft_.constant = beside ? response + layout::column_gap : 0;
+    _speakersWorkspace.beside = beside;
+    [_speakersWorkspace setWidth:beside ? speakersLeast_ : wide];
+}
+
+- (BOOL)besideFits {
+    return speakers_fit_beside(widths_.now(), speakersLeast_);
+}
+
+- (ShownWorkspaces)shownNow {
+    return shown_workspaces(chosen_, _responseWorkspace.speakersBeside, [self besideFits] == YES);
 }
 
 // PLUG-110: the slots of fixed height for the notes under Gain and Mix and
@@ -1368,21 +1512,30 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         return;
     [self setContentWidth:window_width(size.width) - 2 * margin];
     [self fitTopLine:size.width];
+    // EDGE-2: the width where Speakers can stand beside Response was crossed.
+    const ShownWorkspaces was = showing_;
+    const BOOL changed = [self updateWorkspaces];
     [self fit];
+    if (changed)
+        [self restorePlaceFrom:was clicked:NO];
 }
 
 // PLUG-110: what of the top line a window `width` wide has room for, Bypass
-// always: the status, then Choose Filter, hidden while they do not fit
-// (top_line_fit()).
+// always: Previous and Next, then the status, then Choose Filter, hidden
+// while they do not fit (top_line_fit()).
 - (void)fitTopLine:(CGFloat)width {
     const CGFloat room = std::max<CGFloat>(width - 2 * margin, 0);
     topWide_.constant = room;
     // The status with the stack's gap between the name and it.
-    const auto fits = top_line_fit(room, loader_ ? _chooseButton.fittingSize.width : 0,
-                                   statusBadge_.fittingSize.width + topLine_.spacing,
-                                   _bypassButton.hidden ? 0 : _bypassButton.fittingSize.width);
+    const auto fits =
+        top_line_fit(room, loader_ ? _chooseButton.fittingSize.width : 0,
+                     loader_ ? layout::before_steps + _stepButtons.fittingSize.width : 0,
+                     statusBadge_.fittingSize.width + topLine_.spacing,
+                     _bypassButton.hidden ? 0 : _bypassButton.fittingSize.width);
     if (loader_ && _chooseButton.hidden == fits.choose)
         _chooseButton.hidden = !fits.choose;
+    if (loader_ && _stepButtons.hidden == fits.steps)
+        _stepButtons.hidden = !fits.steps;
     // The name goes with the status, as on Windows: squeezed to nothing it
     // would still be there for VoiceOver.
     if (statusBadge_.hidden == fits.status)
@@ -1408,38 +1561,92 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     write_response_preferences(file, p);
 }
 
-// PLUG-102: shows `workspace` and hides the others. EDGE-2: leaving
-// Response stops an analysis it started; showing it reads the analysis.
-// PLUG-110: each workspace keeps its scroll position and the control it had
-// focused; a control left focused in a workspace being hidden gives the
-// focus to the bar.
-- (void)selectWorkspace:(Workspace)workspace {
-    const auto at = std::ranges::find(workspaces, workspace);
-    if (at == workspaces.end())
-        return;
-    // The one shown until now (the bar has already moved on a click).
-    std::size_t before = workspaces.size();
-    for (std::size_t i = 0; i < workspaces.size(); ++i)
-        if (![self workspaceView:workspaces[i]].hidden)
-            before = i;
-    const std::size_t after = static_cast<std::size_t>(at - workspaces.begin());
-    if (before < workspaces.size() && before != after) {
-        NSView* leaving = [self workspaceView:workspaces[before]];
-        scrolled_[before] = NSMinY(workspaceScroll_.contentView.bounds);
-        focused_[before] = nil;
-        NSView* focus = [self focusedView];
-        if ([focus isDescendantOf:leaving]) {
-            focused_[before] = focus;
-            [self.window makeFirstResponder:_workspaceBar];
-        }
+// The segments' widths, which a change of their number forgets.
+- (void)sizeSegments {
+    for (NSInteger i = 0; i < _workspaceBar.segmentCount; ++i) {
+        [_workspaceBar setWidth:segmentWide_ forSegment:i];
+        [_workspaceBar setImageScaling:NSImageScaleProportionallyDown forSegment:i];
     }
-    _workspaceBar.selectedSegment = static_cast<NSInteger>(after);
-    const BOOL leaving = !_responseWorkspace.hidden && workspace != Workspace::response;
-    _responseWorkspace.hidden = workspace != Workspace::response;
-    _speakersWorkspace.hidden = workspace != Workspace::speakers;
-    _detailsWorkspace.hidden = workspace != Workspace::details;
+}
+
+// The bar's segment for `workspace`, or NSNotFound: Speakers has none while it
+// stands beside Response.
+- (NSInteger)segmentOf:(Workspace)workspace {
+    NSInteger at = 0;
+    for (const auto w : workspaces) {
+        if (w == Workspace::speakers && !showing_.speakers_offered) {
+            if (w == workspace)
+                break;
+            continue;
+        }
+        if (w == workspace)
+            return at;
+        ++at;
+    }
+    return NSNotFound;
+}
+
+// Where scrolled_ and focused_ keep what `shown` had.
+- (std::size_t)placeOf:(const ShownWorkspaces&)shown {
+    return shown.beside ? workspaces.size()
+                        : static_cast<std::size_t>(std::ranges::find(workspaces, shown.workspace) -
+                                                   workspaces.begin());
+}
+
+// PLUG-102: shows the workspaces the bar, the box beside it (EDGE-2) and the
+// window's width give now, and hides the others; returns whether they changed.
+// EDGE-2: leaving Response stops an analysis it started; showing it reads the
+// analysis. PLUG-110: each workspace keeps its scroll position and the control
+// it had focused; a control left focused in a workspace being hidden gives the
+// focus to the bar.
+- (BOOL)updateWorkspaces {
+    const ShownWorkspaces now = [self shownNow], was = showing_;
+    _besideButton.state =
+        _responseWorkspace.speakersBeside ? NSControlStateValueOn : NSControlStateValueOff;
+    const BOOL fits = [self besideFits];
+    if (!fits && !_besideButton.hidden && [self focusedView] == _besideButton)
+        [self.window makeFirstResponder:_workspaceBar];
+    _besideButton.hidden = !fits;
+    if (showingAny_ && now == was) {
+        _workspaceBar.selectedSegment = [self segmentOf:now.workspace];
+        return NO;
+    }
+    if (showingAny_) {
+        const std::size_t before = [self placeOf:was];
+        NSView* focus = [self focusedView];
+        const BOOL inSpeakers = [focus isDescendantOf:_speakersWorkspace];
+        const BOOL inside = inSpeakers || [focus isDescendantOf:[self workspaceView:was.workspace]];
+        if (before != [self placeOf:now]) {
+            scrolled_[before] = NSMinY(workspaceScroll_.contentView.bounds);
+            focused_[before] = inside ? focus : nil;
+        }
+        if (inside && !now.shows(inSpeakers ? Workspace::speakers : was.workspace))
+            [self.window makeFirstResponder:_workspaceBar];
+    }
+    showing_ = now;
+    showingAny_ = YES;
+    const NSInteger count =
+        static_cast<NSInteger>(workspaces.size()) - (now.speakers_offered ? 0 : 1);
+    if (_workspaceBar.segmentCount != count) {
+        _workspaceBar.segmentCount = count;
+        [self sizeSegments];
+        for (const auto workspace : workspaces)
+            if (const NSInteger at = [self segmentOf:workspace]; at != NSNotFound) {
+                [_workspaceBar setLabel:@(workspace_name(workspace, true)) forSegment:at];
+                [_workspaceBar setToolTip:nil forSegment:at];
+            }
+    }
+    _workspaceBar.selectedSegment = [self segmentOf:now.workspace];
+    const BOOL leaving = !_responseWorkspace.hidden && !now.shows(Workspace::response);
+    _responseWorkspace.hidden = !now.shows(Workspace::response);
+    _speakersWorkspace.hidden = !now.shows(Workspace::speakers);
+    _detailsWorkspace.hidden = !now.shows(Workspace::details);
+    [self setColumns];
     if (leaving && _responseStop)
         _responseStop();
+    // EDGE-2: Speakers comes beside what Response shows.
+    if (now.beside && !was.beside && was.workspace != Workspace::speakers)
+        [_responseWorkspace takeOutputShown];
     if (!_responseWorkspace.hidden)
         [self showResponse];
     if (shown_) {
@@ -1447,34 +1654,69 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         // A solo is said there in Speakers itself (EDGE-20).
         [self showMessage:[self messageNow] announce:NO];
     }
+    return YES;
 }
 
-// The bar's segment, remembered for the library's session.
-- (void)showWorkspace:(NSInteger)segment {
-    if (segment < 0 || static_cast<std::size_t>(segment) >= workspaces.size())
-        return;
-    const auto index = static_cast<std::size_t>(segment);
-    const BOOL changed =
-        _workspaceBar.selectedSegment != segment || [self workspaceView:workspaces[index]].hidden;
-    chosen_workspace() = workspaces[index];
-    [self selectWorkspace:chosen_workspace()];
-    [self fit];
-    if (!changed)
-        return;
-    // Back where the reader left it, and with a click (not the keyboard,
-    // which is still choosing in the bar) the control they had focused.
-    NSClipView* clip = workspaceScroll_.contentView;
-    [clip scrollToPoint:[clip constrainBoundsRect:NSMakeRect(0, scrolled_[index],
-                                                             NSWidth(clip.bounds),
-                                                             NSHeight(clip.bounds))]
-                            .origin];
-    [workspaceScroll_ reflectScrolledClipView:clip];
-    if (workspaces[index] == Workspace::speakers)
+// After -fit: back where the reader left what is shown now, and `clicked` on
+// the bar (not with the keyboard, which is still choosing in it) to the control
+// they had focused; as a window widens, only from the bar, where the focus
+// waited.
+- (void)restorePlaceFrom:(const ShownWorkspaces&)was clicked:(BOOL)clicked {
+    const std::size_t place = [self placeOf:showing_];
+    if (place != [self placeOf:was]) {
+        NSClipView* clip = workspaceScroll_.contentView;
+        const CGFloat to = scrolled_[place] >= 0                 ? scrolled_[place]
+                           : was.workspace == showing_.workspace ? NSMinY(clip.bounds)
+                                                                 : 0;
+        [clip scrollToPoint:[clip constrainBoundsRect:NSMakeRect(0, to, NSWidth(clip.bounds),
+                                                                 NSHeight(clip.bounds))]
+                                .origin];
+        [workspaceScroll_ reflectScrolledClipView:clip];
+    }
+    if (!was.shows(Workspace::speakers) && showing_.shows(Workspace::speakers))
         [_speakersWorkspace revealSelected];
-    NSView* focus = focused_[index];
+    NSView* focus = place != [self placeOf:was] ? focused_[place] : nil;
     if (focus && focus.window == self.window && !focus.hiddenOrHasHiddenAncestor &&
-        NSApp.currentEvent.type != NSEventTypeKeyDown)
+        (clicked ? NSApp.currentEvent.type != NSEventTypeKeyDown
+                 : [self focusedView] == _workspaceBar))
         [self.window makeFirstResponder:focus];
+}
+
+// The workspace at `index`, remembered for the library's session.
+- (void)showWorkspace:(NSInteger)index {
+    if (index < 0 || static_cast<std::size_t>(index) >= workspaces.size())
+        return;
+    chosen_ = chosen_workspace() = workspaces[static_cast<std::size_t>(index)];
+    const ShownWorkspaces was = showing_;
+    const BOOL changed = [self updateWorkspaces];
+    [self fit];
+    if (changed)
+        [self restorePlaceFrom:was clicked:YES];
+}
+
+// EDGE-2: Speakers beside Response, or not.
+- (void)besideToggled:(NSButton*)box {
+    _responseWorkspace.speakersBeside = box.state == NSControlStateValueOn;
+    const ShownWorkspaces was = showing_;
+    const BOOL changed = [self updateWorkspaces];
+    [self fit];
+    if (changed)
+        [self restorePlaceFrom:was clicked:NO];
+}
+
+// Beside Response, Speakers shows the speaker Response does: an Input chosen
+// that does not reach the one selected shows another.
+- (void)followResponse {
+    const auto content = _responseWorkspace.content;
+    if (!content.legend.empty())
+        _responseWorkspace.output = content.output;
+}
+
+- (void)responseSpeakerChanged {
+    if (!showing_.beside)
+        return;
+    [self followResponse];
+    [self showSpeakers];
 }
 
 - (NSView*)workspaceView:(Workspace)workspace {
@@ -1490,7 +1732,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 }
 
 - (void)workspaceChosen:(NSSegmentedControl*)bar {
-    [self showWorkspace:bar.selectedSegment];
+    for (std::size_t i = 0; i < workspaces.size(); ++i)
+        if ([self segmentOf:workspaces[i]] == bar.selectedSegment)
+            return [self showWorkspace:static_cast<NSInteger>(i)];
 }
 
 // The problems area's button carries out the fix (WindowAction).
@@ -1510,6 +1754,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                     workspaces.begin()];
             [_speakersWorkspace send:notice->edit];
         }
+        break;
+    case WindowAction::step_through:
+        if (shown_ && !shown_->several_filters.empty())
+            [self step:YES in:ns(shown_->several_filters)];
         break;
     case WindowAction::none:
         break;
@@ -1572,6 +1820,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [_speakersWorkspace stopAsking];
     [self stopAskingComparison];
     [self stopAlignedMessage];
+    [self stopAskingFiles];
 }
 
 - (BOOL)takeHostKey:(NSEvent*)event {
@@ -1716,6 +1965,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [_speakersWorkspace stopAsking];
     [self stopAskingComparison];
     [self stopAlignedMessage];
+    [self stopAskingFiles];
     NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
     [center removeObserver:self name:NSWindowWillCloseNotification object:nil];
     [center removeObserver:self name:NSWindowDidChangeOcclusionStateNotification object:nil];
@@ -1762,7 +2012,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (!timer_)
         watch_.follow(c.filter_path, {}, 0, {}, [self examplesFolderPath]);
     else
-        watch_.follow(c.filter_path, c.filter_files, c.filter_request, c.filter_stamps,
+        watch_.follow(c.filter_path, c.filter_files, c.filter_watched, c.filter_stamps,
                       [self examplesFolderPath]);
 }
 
@@ -1916,6 +2166,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         return static_cast<double>(NAN);
     };
     const auto answer = _responseSource ? _responseSource() : convolver::ResponseAnalysis::Answer{};
+    // EDGE-2: with Speakers beside it, a new filter shows the row selected
+    // there, from an Input that reaches it.
+    _responseWorkspace.keepsOutput = showing_.beside;
     const BOOL changed = [_responseWorkspace showAnswer:answer
                                                  report:read_ ? &*read_ : nullptr
                                                    gain:value(ConvolverSettingKind::gain)
@@ -1961,11 +2214,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (!shown_)
         return;
     const auto waiting = metersRead_ ? metersRead_->waiting : std::nullopt;
-    const BOOL before = _comparisonRow.hidden;
+    const CGFloat before = _comparisonRow.fittingSize.height;
+    const BOOL hidden = _comparisonRow.hidden;
     [_comparisonRow showContent:_comparisonEdit
                                     ? comparison_content(*shown_, waiting, shown_->sample_rate)
                                     : ComparisonContent{}];
-    if (_comparisonRow.hidden != before)
+    if (_comparisonRow.hidden != hidden || (!hidden && _comparisonRow.fittingSize.height != before))
         [self fit];
 }
 
@@ -1983,6 +2237,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     CFAutorelease(CFBridgingRetain(self));
     using Kind = convolver::ComparisonEdit::Kind;
     [settings_ endGesture];
+    // One of two versions is kept, by a button that then goes.
+    const BOOL keeps = edit.kind == Kind::remove && shown_ && shown_->comparison.versions;
+    const auto& buttons = _comparisonRow.keepButtons;
+    const BOOL focused =
+        keeps && [buttons containsObject:static_cast<id>(self.window.firstResponder)];
     if (edit.kind == Kind::remove || edit.kind == Kind::clear_matching)
         [settings_ endingComparison];
     const auto refused = _comparisonEdit(edit);
@@ -1991,8 +2250,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         NSBeep();
     [self refresh];
     [self showDescription];
-    if (!refused.empty())
-        say(_comparisonRow, _descriptionField.stringValue, NSAccessibilityPriorityHigh);
+    if (focused && _comparisonRow.hidden) // Where Put Back and Reload are.
+        [self.window makeFirstResponder:_chooseButton];
+    if (const auto said = said_after(edit, refused, keeps, comparisonNote_.whole()); !said.empty())
+        say(_comparisonRow, ns(said), NSAccessibilityPriorityHigh);
 }
 
 // The line under it: what to know about the comparison, or the filter
@@ -2002,7 +2263,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         return;
     const auto& note = comparisonNote_.text();
     NSString* words = ns(note.empty() ? filter_description(*shown_) : note);
-    _descriptionField.toolTip = !note.empty()                 ? words
+    _descriptionField.toolTip = !note.empty()                 ? ns(comparisonNote_.whole())
                                 : shown_->filter_taps.empty() ? nil
                                                               : ns(shown_->filter_taps);
     _descriptionField.accessibilityElement = shown_->facts_shown || !note.empty();
@@ -2023,9 +2284,25 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                                   open:!_speakersWorkspace.hidden];
     // The bar names the workspace Outputs while no output has a speaker's
     // name, after a sign while samples are over full scale or an output is
-    // muted; its segments are as wide as the longest, so nothing moves.
-    const NSInteger at = std::ranges::find(workspaces, Workspace::speakers) - workspaces.begin();
-    const auto tab = _speakersWorkspace.tab;
+    // muted, on Response's segment while Speakers has none; its segments are as
+    // wide as the longest, so nothing moves.
+    const auto& content = _speakersWorkspace.content;
+    const BOOL offered = showing_.speakers_offered;
+    [self setTab:offered || !shown_ || !content ? SpeakersTab{workspace_name(Workspace::response, true), {}}
+                                                : speakers_tab(*shown_, *content, true)
+             for:Workspace::response];
+    [self setTab:_speakersWorkspace.tab for:Workspace::speakers];
+    NSString* title = @(beside_title(content && content->named).c_str());
+    if (![_besideButton.title isEqualToString:title])
+        _besideButton.title = title;
+    if (changed)
+        [self fit];
+}
+
+- (void)setTab:(const SpeakersTab&)tab for:(Workspace)workspace {
+    const NSInteger at = [self segmentOf:workspace];
+    if (at == NSNotFound)
+        return;
     NSString* name = [ns(tab.title) stringByReplacingOccurrencesOfString:@"\u26a0"
                                                               withString:@"\u26a0\ufe0e"];
     if (![[_workspaceBar labelForSegment:at] isEqualToString:name])
@@ -2034,14 +2311,13 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (!(help == [_workspaceBar toolTipForSegment:at] ||
           [help isEqualToString:[_workspaceBar toolTipForSegment:at]]))
         [_workspaceBar setToolTip:help forSegment:at];
-    if (changed)
-        [self fit];
 }
 
 // An output selected in Speakers, for Response's legend too.
 - (void)speakerChosen:(std::size_t)output {
-    _responseWorkspace.output = output;
+    [_responseWorkspace speakerChosen:output];
     [self showSpeakers];
+    [self showResponse]; // Where it stands beside.
 }
 
 - (void)setOutputEdit:(ConvolverOutputEdit)edit {
@@ -2139,7 +2415,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     }
     if (!shown_ || shown_->audio != c.audio)
         [self showAudio:c.audio];
-    comparisonNote_.read(c);
+    [self showList:c];
+    [self showSteps:c];
+    const bool versions = shown_ && shown_->comparison.versions;
+    comparisonNote_.read(c, _watchItem.state == NSControlStateValueOn);
+    if (NSString* help = ns(reload_tip(c)); ![_reloadItem.toolTip isEqualToString:help])
+        _reloadItem.toolTip = help;
     const bool newDetails = !shown_ || shown_->reference != c.reference;
     const bool opened = !shown_; // What a window opens with is not announced.
     shown_ = c;
@@ -2156,6 +2437,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self showComparison]; // and the filters compared.
     fitHeld_ = NO;
     [self fit];
+    // Auto-Reload brings them while the user is elsewhere, so they are said.
+    if (c.comparison.versions && !versions && !opened)
+        say(_comparisonRow, ns(comparisonNote_.text()), NSAccessibilityPriorityMedium);
 }
 
 // PLUG-102: the problems area, set only when the message changes, so a selection in its text and
@@ -2177,18 +2461,21 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _problemHeadlineField.accessibilityLabel = @(kind_word(m->kind));
     [_explanationView.textStorage setAttributedString:message_text(*m)];
     scroll_.hidden = _explanationView.string.length == 0;
-    if (!before || before->start != m->start) {
-        // PLUG-119: with nothing loaded the words take the whole width and
-        // the two buttons stand under them.
-        NSStackView* home = m->start ? startRow_ : problemFixColumn_;
+    const bool under = buttons_under(*m);
+    _exampleButton.hidden = !m->start;
+    _problemChooseButton.hidden = m->action != WindowAction::step_through;
+    if (m->start && (!before || !before->start))
+        [self menuNeedsUpdate:_exampleButton.menu]; // Read again as it opens.
+    if (!before || buttons_under(*before) != under) {
+        // PLUG-119: the words take the whole width and the two buttons stand
+        // under them.
+        NSStackView* home = under ? startRow_ : problemFixColumn_;
         if (![home.arrangedSubviews containsObject:_problemFixButton]) {
-            [m->start ? problemFixColumn_ : startRow_ removeView:_problemFixButton];
+            [under ? problemFixColumn_ : startRow_ removeView:_problemFixButton];
             [home insertArrangedSubview:_problemFixButton atIndex:0];
         }
-        if (m->start)
-            [self menuNeedsUpdate:_exampleButton.menu]; // Read again as it opens.
-        startRow_.hidden = !m->start;
-        const CGFloat wide = m->start ? inner - 2 - 2 * padding - symbol_size - 8 : wordsWidth_;
+        startRow_.hidden = !under;
+        const CGFloat wide = under ? inner - 2 - 2 * padding - symbol_size - 8 : wordsWidth_;
         for (NSView* view in @[ _problemHeadlineField, scroll_, wordsColumn_ ])
             widths_.change(view, wide);
     }
@@ -2197,7 +2484,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         fix_ = m->action;
         _problemFixButton.title = m->button.empty() ? @(fix_title(m->action)) : ns(m->button);
         _problemFixButton.hidden = m->action == WindowAction::none;
-        problemFixColumn_.hidden = m->action == WindowAction::none || m->start;
+        problemFixColumn_.hidden = m->action == WindowAction::none || under;
+        const BOOL steps = m->action == WindowAction::step_through;
+        _problemFixButton.bezelColor = steps ? [NSColor controlAccentColor] : nil;
+        _problemFixButton.toolTip = steps ? @(step_through_help) : nil;
         _problemFixCopiedField.stringValue = @"";
         _problemFixCopiedField.hidden = m->action != WindowAction::copy_diagnostics;
     }
@@ -2224,15 +2514,24 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                   : shown_ && shown_->status == convolver::HostStatus::bypassed;
     const auto aligned = shown_ ? bypass_note(*shown_, bypassed) : std::string();
     // EDGE-4: none beside what to know about the comparison, which needs the line.
-    NSString* shown =
-        ns(!comparisonNote_.text().empty() ? std::string()
-           : aligned.empty()
-               ? watch_note(watch_.path(), loader_ && _watchItem.state == NSControlStateValueOn)
-               : aligned);
+    // EDGE-19: once a step has reached the filter, where in its folder it is.
+    StepNote note;
+    if (!comparisonNote_.text().empty())
+        note = {};
+    else if (!aligned.empty())
+        note = {aligned, aligned};
+    else if (shown_ && shown_->comparison.newer)
+        note.text = note.help = newer_note(*shown_);
+    else if (shown_ && shown_->step.position)
+        note = step_note(*shown_);
+    else
+        note.text = note.help = watch_note(watch_.path(), watch_.files(),
+                                           loader_ && _watchItem.state == NSControlStateValueOn);
+    NSString* shown = ns(note.text);
+    _watchNoteField.toolTip = shown.length ? ns(note.help) : nil;
     if ([_watchNoteField.stringValue isEqualToString:shown])
         return;
     _watchNoteField.stringValue = shown;
-    _watchNoteField.toolTip = shown.length ? shown : nil;
     // DIAG-30: VoiceOver reads its whole text once (the value); a label the
     // same as the value was read twice.
     _watchNoteField.accessibilityElement = shown.length > 0;
@@ -2271,7 +2570,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const auto path = watch_.reload_due([&] { [self refresh]; });
     if (!path)
         return NO;
-    [self loadFile:ns(*path) reloaded:YES];
+    [self loadFile:ns(*path) how:convolver::FileLoad::follow];
     return YES;
 }
 
@@ -2279,13 +2578,15 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     item.state =
         item.state == NSControlStateValueOn ? NSControlStateValueOff : NSControlStateValueOn;
     watch_.enable(item.state == NSControlStateValueOn);
-    [self showWatchNote];
+    if (shown_)
+        comparisonNote_.read(*shown_, item.state == NSControlStateValueOn);
+    [self showDescription];
 }
 
 - (void)reloadFilter:(id)sender {
     static_cast<void>(sender);
     NSString* path = ns(watch_.path());
-    if (path.length == 0 || ![self loadFile:path reloaded:YES])
+    if (path.length == 0 || ![self loadFile:path how:convolver::FileLoad::reload])
         NSBeep();
 }
 
@@ -2462,7 +2763,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // EDGE-4: what can be compared with the filter, and done to the two.
 - (void)addComparison:(NSMenu*)menu {
     comparisonItems_.clear();
-    if (shown_ && _comparisonEdit && _compareLoader)
+    if (shown_ && _comparisonEdit && loader_)
         comparisonItems_ = comparison_items(*shown_);
     [menu itemAtIndex:1].title =
         @(comparisonItems_.empty() ? words::choose_file : choose_file_title(*shown_));
@@ -2488,7 +2789,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const auto chosen = comparisonItems_[i]; // A refresh may list others meanwhile.
     switch (chosen.does) {
     case ComparisonItem::Does::choose_file:
-        [self chooseFile:YES];
+        [self chooseFile:YES folder:NO];
         break;
     case ComparisonItem::Does::ask_name:
     case ComparisonItem::Does::ask_first:
@@ -2557,6 +2858,41 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                   }];
 }
 
+// Start Blind Test, which first offers to match the levels: Return matches
+// them, Escape starts nothing.
+- (void)startBlind:(const convolver::ComparisonEdit&)edit {
+    NSWindow* window = self.window;
+    if (!shown_ || _comparisonQuestion)
+        return;
+    const auto question = blind_question(*shown_);
+    if (!question || !window) {
+        [self sendComparison:edit];
+        return;
+    }
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.messageText = ns(question->title);
+    alert.informativeText = ns(question->text);
+    [alert addButtonWithTitle:@(question->match)];
+    [alert addButtonWithTitle:@(question->leave)].keyEquivalent = @"";
+    [alert addButtonWithTitle:@"Cancel"].keyEquivalent = @"\033";
+    _comparisonQuestion = alert;
+    const auto matched = edit;
+    __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self;
+    __weak NSAlert* asked = alert;
+    [alert beginSheetModalForWindow:window
+                  completionHandler:^(NSModalResponse response) {
+                    CONVOLVER_DIAGNOSTIC_VIEW* view = weakSelf;
+                    // Closed meanwhile (stopAskingComparison), it is no longer the one.
+                    if (!view || !asked || view->_comparisonQuestion != asked)
+                        return;
+                    view->_comparisonQuestion = nil;
+                    auto starts = matched;
+                    starts.on = response == NSAlertFirstButtonReturn;
+                    if (starts.on || response == NSAlertSecondButtonReturn)
+                        [view sendComparison:starts];
+                  }];
+}
+
 - (void)stopAskingComparison {
     NSAlert* alert = _comparisonQuestion;
     _comparisonQuestion = nil;
@@ -2575,6 +2911,188 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     return self.examplesFolder.length > 0
                ? std::filesystem::path(self.examplesFolder.fileSystemRepresentation)
                : std::filesystem::path();
+}
+
+// EDGE-19: the next filter in its folder, or the one before; the first or
+// last of `folder` where one is given.
+- (BOOL)step:(BOOL)next in:(NSString*)folder {
+    // A host told of the new filter may close the window: as sendComparison:.
+    CFAutorelease(CFBridgingRetain(self));
+    const std::string last = shown_ ? last_step(*shown_) : std::string();
+    const BOOL stepped = loader_ && loader_(folder, next ? convolver::FileLoad::next
+                                                         : convolver::FileLoad::previous);
+    [self refresh];
+    if (!stepped || !shown_) {
+        NSBeep(); // The window says why, and the next press goes past it.
+        return NO;
+    }
+    if (shown_->filter_path.empty()) // Closed: its report is gone with it.
+        return YES;
+    if (!is_try_example(shown_->filter_path, [self examplesFolderPath]))
+        convolver::remember_recent_step(shown_->filter_path, last);
+    say(_stepButtons, ns(shown_->filter_name + ", " + step_note(*shown_).text),
+        NSAccessibilityPriorityHigh);
+    return YES;
+}
+
+- (void)stepClicked:(NSSegmentedControl*)buttons {
+    const NSInteger pressed = buttons.selectedSegment;
+    if (pressed >= 0) // -1 is neither, not Previous.
+        [self step:pressed == 1 in:@""];
+}
+
+- (void)stepChosen:(NSMenuItem*)item {
+    [self step:item == _nextItem in:@""];
+}
+
+- (void)showSteps:(const WindowContent&)c {
+    const auto steps = step_controls(c);
+    [_stepButtons setToolTip:ns(steps.previous_help) forSegment:0];
+    [_stepButtons setToolTip:ns(steps.next_help) forSegment:1];
+    for (NSInteger i = 0; i < 2; ++i)
+        [_stepButtons setEnabled:steps.enabled forSegment:i];
+    _stepButtons.accessibilityHelp = steps.enabled ? nil : ns(steps.next_help);
+    _previousItem.enabled = _nextItem.enabled = steps.enabled;
+    _previousItem.toolTip = ns(steps.previous_help);
+    _nextItem.toolTip = ns(steps.next_help);
+}
+
+// Details' table of a list's entries: a tick beside the one that plays, then
+// words::list_columns.
+- (void)addListTo:(NSStackView*)details {
+    listHeading_ = heading(words::rates_in_list);
+    listScroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, inner, 60)];
+    listScroll_.borderType = NSBezelBorder;
+    listScroll_.verticalScrollElasticity = NSScrollElasticityNone; // The workspace scrolls.
+    _listTable = [[NSTableView alloc] initWithFrame:listScroll_.bounds];
+    _listTable.allowsColumnReordering = NO;
+    _listTable.allowsColumnSelection = NO;
+    _listTable.columnAutoresizingStyle = NSTableViewUniformColumnAutoresizingStyle;
+    _listTable.rowHeight = ceil(body_font().boundingRectForFont.size.height) + 2;
+    _listTable.accessibilityLabel = @(words::rates_in_list);
+    NSTableColumn* tick = [[NSTableColumn alloc] initWithIdentifier:@"plays"];
+    tick.title = @"";
+    tick.width = 18;
+    tick.resizingMask = NSTableColumnNoResizing;
+    [_listTable addTableColumn:tick];
+    for (std::size_t i = 0; i < words::list_columns.size(); ++i) {
+        NSTableColumn* column =
+            [[NSTableColumn alloc] initWithIdentifier:[NSString stringWithFormat:@"%zu", i]];
+        column.title = @(words::list_columns[i]);
+        column.resizingMask = i == 0 ? NSTableColumnAutoresizingMask : NSTableColumnNoResizing;
+        [_listTable addTableColumn:column];
+    }
+    _listTable.dataSource = self;
+    _listTable.delegate = self;
+    listScroll_.documentView = _listTable;
+    widths_.view(listScroll_, inner);
+    listHeight_ = [listScroll_.heightAnchor constraintEqualToConstant:60];
+    listHeight_.active = YES;
+    _listNoteField = label(small_font(), secondary_text());
+    for (NSView* view in @[ listHeading_, listScroll_, _listNoteField ]) {
+        view.hidden = YES;
+        [details addArrangedSubview:view];
+    }
+    [details setCustomSpacing:4 afterView:listHeading_];
+    [details setCustomSpacing:5 afterView:listScroll_];
+    [details setCustomSpacing:14 afterView:_listNoteField];
+}
+
+- (void)showList:(const WindowContent&)c {
+    const auto note = list_note(c);
+    _listNoteField.stringValue = ns(note);
+    _listNoteField.hidden = note.empty();
+    if (list_ == c.list)
+        return;
+    list_ = c.list;
+    listHeading_.hidden = listScroll_.hidden = list_.empty();
+    // The columns after the file's as wide as what they hold, and the file's
+    // the rest.
+    NSDictionary* bold = @{
+        NSFontAttributeName : [NSFont systemFontOfSize:[NSFont systemFontSize]
+                                                weight:NSFontWeightSemibold]
+    };
+    for (NSUInteger i = 1; i < words::list_columns.size(); ++i) {
+        CGFloat wide = [@(words::list_columns[i]) sizeWithAttributes:bold].width;
+        for (const auto& row : list_)
+            wide = std::max(wide, [ns(i == 1   ? row.rate
+                                      : i == 2 ? row.channels
+                                               : row.length) sizeWithAttributes:bold]
+                                      .width);
+        _listTable.tableColumns[i + 1].width = ceil(wide) + 12;
+    }
+    [_listTable reloadData];
+    NSString* plays = nil;
+    for (const auto& row : list_)
+        if (row.plays)
+            plays = ns(row.file + " plays now.");
+    _listTable.accessibilityHelp = plays;
+    // All its rows, as the workspace scrolls.
+    const CGFloat rows = static_cast<CGFloat>(list_.size()) *
+                         (_listTable.rowHeight + _listTable.intercellSpacing.height);
+    listHeight_.constant =
+        [NSScrollView
+            frameSizeForContentSize:NSMakeSize(100,
+                                               ceil(rows + NSHeight(_listTable.headerView.frame)))
+            horizontalScrollerClass:nil
+              verticalScrollerClass:nil
+                         borderType:listScroll_.borderType
+                        controlSize:NSControlSizeRegular
+                      scrollerStyle:NSScrollerStyleOverlay]
+            .height;
+    [_listTable sizeToFit];
+}
+
+- (NSInteger)numberOfRowsInTableView:(NSTableView*)table {
+    static_cast<void>(table);
+    return static_cast<NSInteger>(list_.size());
+}
+
+- (nullable NSView*)tableView:(NSTableView*)table
+           viewForTableColumn:(nullable NSTableColumn*)column
+                          row:(NSInteger)row {
+    static_cast<void>(table);
+    if (!column || row < 0 || static_cast<std::size_t>(row) >= list_.size())
+        return nil;
+    const auto& entry = list_[static_cast<std::size_t>(row)];
+    NSTextField* field = label(entry.plays ? [NSFont systemFontOfSize:[NSFont systemFontSize]
+                                                               weight:NSFontWeightSemibold]
+                                           : body_font(),
+                               [NSColor labelColor]);
+    if ([column.identifier isEqualToString:@"plays"]) {
+        field.stringValue = entry.plays ? @"✓" : @"";
+        field.textColor = positive_colour();
+        field.accessibilityLabel = entry.plays ? @"Plays now" : @"";
+    } else {
+        const std::array<const std::string*, 4> cells{&entry.file, &entry.rate, &entry.channels,
+                                                      &entry.length};
+        field.stringValue = ns(*cells.at(static_cast<std::size_t>(column.identifier.integerValue)));
+        field.toolTip = field.stringValue;
+        field.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    }
+    NSTableCellView* cell = [[NSTableCellView alloc] initWithFrame:NSZeroRect];
+    [cell addSubview:field];
+    cell.textField = field;
+    [NSLayoutConstraint activateConstraints:@[
+        [field.centerYAnchor constraintEqualToAnchor:cell.centerYAnchor],
+        [field.leadingAnchor constraintEqualToAnchor:cell.leadingAnchor constant:3],
+        [field.trailingAnchor constraintLessThanOrEqualToAnchor:cell.trailingAnchor constant:-3]
+    ]];
+    return cell;
+}
+
+// The entry that plays, on a faint highlight; the tick says it too.
+- (void)tableView:(NSTableView*)table didAddRowView:(NSTableRowView*)view forRow:(NSInteger)row {
+    static_cast<void>(table);
+    if (row >= 0 && static_cast<std::size_t>(row) < list_.size() &&
+        list_[static_cast<std::size_t>(row)].plays)
+        view.backgroundColor = with_alpha([NSColor controlAccentColor], 0.12);
+}
+
+- (BOOL)tableView:(NSTableView*)table shouldSelectRow:(NSInteger)row {
+    static_cast<void>(table);
+    static_cast<void>(row);
+    return NO;
 }
 
 - (void)clearRecent:(id)sender {
@@ -2615,14 +3133,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 }
 
 - (BOOL)loadFile:(NSString*)path {
-    return [self loadFile:path reloaded:NO];
+    return [self loadFile:path how:convolver::FileLoad::chosen];
 }
 
-- (BOOL)loadFile:(NSString*)path reloaded:(BOOL)reloaded {
-    return [self remember:path accepted:loader_ && path.length > 0 && loader_(path, reloaded)];
-}
-
-- (BOOL)remember:(NSString*)path accepted:(BOOL)accepted {
+- (BOOL)loadFile:(NSString*)path how:(convolver::FileLoad)how {
+    CFAutorelease(CFBridgingRetain(self)); // As step:in:.
+    const BOOL accepted = loader_ && path.length > 0 && loader_(path, how);
     // PLUG-45: not the examples, which Try an Example always lists.
     if (accepted && path.UTF8String && !is_try_example(path.UTF8String, [self examplesFolderPath]))
         convolver::remember_recent_file(path.UTF8String);
@@ -2643,18 +3159,98 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 }
 
 - (BOOL)finishChoosing:(NSUInteger)request URL:(NSURL*)url {
+    return [self finishChoosing:request URLs:url ? @[ url ] : @[]];
+}
+
+- (BOOL)finishChoosing:(NSUInteger)request URLs:(NSArray<NSURL*>*)urls {
     if (!choose_.finish(request))
         return NO; // Forgotten: the window closed, or a newer request replaced it.
     panel_ = nil;
-    if (!url.fileURL || !self.window)
+    if (!self.window)
         return NO;
-    NSString* path = readable_path(url);
-    if (chooseBeside_ ? [self remember:path
-                              accepted:_compareLoader && path.length > 0 && _compareLoader(path)]
-                      : [self loadFile:path])
+    return
+        [self takeFiles:readable_paths(urls)
+                    how:chooseBeside_ ? convolver::FileLoad::beside : convolver::FileLoad::chosen];
+}
+
+- (BOOL)takeFiles:(NSArray<NSString*>*)paths {
+    return [self takeFiles:paths how:convolver::FileLoad::chosen];
+}
+
+- (BOOL)takeFiles:(NSArray<NSString*>*)paths how:(convolver::FileLoad)how {
+    // The plug-in's own reader, so that a question agrees with the load.
+#if defined(CONVOLVER_AU_READER_LIBSNDFILE)
+    const auto& reader = convolver::detail::libsndfile_files();
+#else
+    const auto& reader = convolver::detail::audio_toolbox_files();
+#endif
+    std::vector<std::string> files;
+    for (NSString* path in paths)
+        if (const char* text = path.UTF8String)
+            files.emplace_back(text);
+    if (files.empty())
+        return NO;
+    [self stopAskingFiles]; // An earlier question is about others.
+    const auto choice =
+        choose_filter_files(files, shown_ ? host_layout(*shown_) : std::nullopt, reader);
+    if (!choice.refusal.empty() || !choice.answers.empty()) {
+        [self askFiles:choice how:how];
+        return NO;
+    }
+    if ([self loadFile:ns(choice.path) how:how])
         return YES;
     NSBeep();
     return NO;
+}
+
+// A sheet, as Speakers' questions are: what the files leave open, each answer
+// loading its path, or why they were refused.
+- (void)askFiles:(const convolver::FilterChoice&)choice how:(convolver::FileLoad)how {
+    NSWindow* window = self.window;
+    if (!window) {
+        NSBeep();
+        return;
+    }
+    NSAlert* alert = [[NSAlert alloc] init];
+    NSMutableArray<NSString*>* paths = [NSMutableArray array];
+    if (!choice.refusal.empty()) {
+        const auto message = files_refused(choice.refusal);
+        alert.messageText = ns(message.title);
+        alert.informativeText = ns(message.text);
+        [alert addButtonWithTitle:@(words::ok)];
+    } else {
+        alert.messageText = ns(choice.title);
+        alert.informativeText = ns(choice.text);
+        for (const auto& answer : choice.answers) {
+            NSButton* button = [alert addButtonWithTitle:ns(answer.label)];
+            if (paths.count > 0 || !choice.preset)
+                button.keyEquivalent = @"";
+            [paths addObject:ns(answer.path)];
+        }
+        [alert addButtonWithTitle:@(words::cancel)].keyEquivalent = @"\033";
+    }
+    _filesQuestion = alert;
+    __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self;
+    __weak NSAlert* asked = alert;
+    [alert beginSheetModalForWindow:window
+                  completionHandler:^(NSModalResponse response) {
+                    CONVOLVER_DIAGNOSTIC_VIEW* view = weakSelf;
+                    // Closed meanwhile (stopAskingFiles), it is no longer the one.
+                    if (!view || !asked || view->_filesQuestion != asked)
+                        return;
+                    view->_filesQuestion = nil;
+                    const NSInteger chosen = response - NSAlertFirstButtonReturn;
+                    if (chosen >= 0 && chosen < static_cast<NSInteger>(paths.count) &&
+                        ![view loadFile:paths[static_cast<NSUInteger>(chosen)] how:how])
+                        NSBeep();
+                  }];
+}
+
+- (void)stopAskingFiles {
+    NSAlert* alert = _filesQuestion;
+    _filesQuestion = nil;
+    if (alert && alert.window.sheetParent)
+        [alert.window.sheetParent endSheet:alert.window returnCode:NSModalResponseCancel];
 }
 
 // The system's file dialog, as a sheet on Convolver's window, presented
@@ -2665,11 +3261,18 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // with Convolver's window (jrp's runs of bf7adb6 to abb2edf).
 - (void)chooseFilter:(id)sender {
     static_cast<void>(sender);
-    [self chooseFile:NO];
+    [self chooseFile:NO folder:NO];
 }
 
-// `beside`: one to compare with the filter that plays (EDGE-4).
-- (void)chooseFile:(BOOL)beside {
+// EDGE-19.
+- (void)chooseFolder:(id)sender {
+    static_cast<void>(sender);
+    [self chooseFile:NO folder:YES];
+}
+
+// `beside`: one to compare with the filter that plays (EDGE-4). `folder`: a
+// folder of rates.
+- (void)chooseFile:(BOOL)beside folder:(BOOL)folder {
     NSWindow* own = self.window;
     if (!own)
         return;                // The button is in the window; nothing to attach to otherwise.
@@ -2677,10 +3280,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         beside ? [self startComparing] : [self startChoosing];
     NSOpenPanel* panel = [NSOpenPanel openPanel];
     panel_ = panel;
-    panel.canChooseFiles = YES;
-    panel.canChooseDirectories = NO;
-    panel.allowsMultipleSelection = NO;
-    panel.message = [@(beside ? compare_prompt : choose_prompt) stringByAppendingString:@"."];
+    panel.canChooseFiles = !folder;
+    panel.canChooseDirectories = folder;
+    panel.allowsMultipleSelection = !folder; // Both files of a pair.
+    panel.message = folder
+                        ? @(words::choose_folder_prompt)
+                        : [@(beside ? compare_prompt : choose_prompt) stringByAppendingString:@"."];
     panel.prompt = @(choose_button);
     // Not runModal: a modal loop inside the plug-in would stall the host's
     // own window events (plan, threads rule 4). The view may go before the
@@ -2691,22 +3296,21 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [panel beginSheetModalForWindow:own
                   completionHandler:^(NSModalResponse response) {
                     CONVOLVER_DIAGNOSTIC_VIEW* view = weakSelf;
-                    NSURL* url = response == NSModalResponseOK ? weakPanel.URL : nil;
+                    NSArray<NSURL*>* urls = response == NSModalResponseOK ? weakPanel.URLs : nil;
                     if (view)
-                        [view finishChoosing:request URL:url];
+                        [view finishChoosing:request URLs:urls ? urls : @[]];
                   }];
 }
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
-    return loader_ && dropped_file(sender) ? NSDragOperationCopy : NSDragOperationNone;
+    return loader_ && dropped_files(sender).count ? NSDragOperationCopy : NSDragOperationNone;
 }
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
-    NSURL* file = dropped_file(sender);
-    if (!file)
+    NSArray<NSString*>* files = readable_paths(dropped_files(sender));
+    if (files.count == 0)
         return NO;
-    if (![self loadFile:readable_path(file)])
-        NSBeep();
+    [self takeFiles:files];
     return YES; // Taken, even if refused: the window says why.
 }
 

@@ -179,10 +179,19 @@ class HostInstance {
 
     // PLUG-10, under the control lock: the newest processor's output meters,
     // for the window and Copy Diagnostics; nullopt while none plays.
+    // During a blind comparison they say only that they are hidden (EDGE-4).
     std::optional<HostMeters> meters() const {
-        if (const auto* p = host())
-            return p->meters();
-        return std::nullopt;
+        const auto* p = host();
+        if (!p)
+            return std::nullopt;
+        auto m = p->meters();
+        if (filter.blind()) {
+            m.hidden = true;
+            m.outputs.clear();
+            m.inputs.clear();
+            m.waiting.reset();
+        }
+        return m;
     }
     // PLUG-10, under the control lock: the window's Clear Peaks.
     void reset_meters() noexcept {
@@ -195,9 +204,11 @@ class HostInstance {
     // host), for the window while it shows Response. The first call for a
     // filter starts its analysis on the instance's own low-priority thread
     // and says it is analysing; later calls return it once it is ready.
-    // Nothing a load, a switch or the audio thread waits for.
+    // Nothing a load, a switch or the audio thread waits for. With it, that
+    // of the filter it is compared with (EDGE-4).
     ResponseAnalysis::Answer response() {
-        return analysis_.request(filter.filter(), filter.filter_identity());
+        return analysis_.request(filter.filter(), filter.filter_identity(), filter.partner_filter(),
+                                 filter.partner_identity());
     }
     // The window closed or stopped showing Response: the analysis in
     // progress stops. Any thread; needs no lock.

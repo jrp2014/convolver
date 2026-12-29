@@ -121,6 +121,12 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
   REAPER: Space on a slider starts playback, and Escape in a box with
   nothing typed in it closes the window. The Audio Unit's window is not offered keys this way, so there
   Space can still start playback with a button focused.
+- On Windows, REAPER lets you make its FX window smaller than Convolver's
+  least size: 560 units of 1/96 inch wide, and as tall as its controls need.
+  It then puts scroll bars of its own around Convolver's window, and
+  **Bypass**, the number boxes and Latency can lie outside what you see. Drag
+  the FX window wider or taller until the scroll bars go; they are also gone
+  the next time you open the window (REAPER 7.86).
 - On Linux, click the control in Convolver's window first. Space toggles
   **Bypass** or opens **Choose Filter…** when that button has the focus.
   In the Gain box, Return applies what you typed and Escape discards it.

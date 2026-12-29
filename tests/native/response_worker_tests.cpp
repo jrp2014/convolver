@@ -100,9 +100,64 @@ void keeps_two() {
     require(r1 && r2, "both analysed");
     require(a.request(one, 1).response == r1, "the one before is kept");
     require(wait_for(a, three, 3).response != nullptr, "a third analysed");
-    require(a.request(two, 2).response == r2, "the newest two are kept");
-    require(a.request(one, 1).state == State::analysing, "the oldest is dropped");
-    wait_for(a, one, 1);
+    require(a.request(one, 1).response == r1, "the two asked for last are kept");
+    require(a.request(two, 2).state == State::analysing, "the other is dropped");
+    wait_for(a, two, 2);
+}
+
+// EDGE-4: the filter compared with the one that plays is analysed after it,
+// a switch between them analyses nothing, and a newer version of one leaves
+// the other's kept.
+void compares_two() {
+    ResponseAnalysis a;
+    const auto one = shared(mono(48000, {1}));
+    const auto two = shared(mono(48000, {0, 1}));
+    const auto three = shared(mono(48000, {0, 0, 1}));
+    const auto both = [&](const auto& c, std::uint64_t id, const auto& d, std::uint64_t other) {
+        const auto until = std::chrono::steady_clock::now() + 60s;
+        for (;;) {
+            auto answer = a.request(c, id, d, other);
+            require(answer.identity == id && answer.other.identity == other, "each its own");
+            require(answer.state == State::ready || answer.other.state != State::none,
+                    "the other is not forgotten while the first is analysed");
+            if ((answer.state != State::analysing && answer.other.state != State::analysing) ||
+                std::chrono::steady_clock::now() > until)
+                return answer;
+            std::this_thread::sleep_for(2ms);
+        }
+    };
+    require(a.request(one, 1).other.state == State::none, "none without a comparison");
+    const auto first = both(one, 1, two, 2);
+    require(first.response && first.other.response &&
+                first.other.response->pairs[0].first_arrival_frame == 1,
+            "both analysed");
+    wait_idle(a);
+    require(a.finished() == 2, "each once");
+    const auto switched = a.request(two, 2, one, 1);
+    require(switched.response == first.other.response && switched.other.response == first.response,
+            "a switch swaps them at once");
+    // The second one's file changes: the first is kept beside it.
+    const auto newer = a.request(three, 3, one, 1);
+    require(newer.state == State::analysing && newer.other.response == first.response,
+            "the other shows while the newer version is analysed");
+    const auto after = both(three, 3, one, 1);
+    require(after.response && after.other.response == first.response, "and is still kept after");
+    wait_idle(a);
+    require(a.finished() == 3, "nothing was analysed twice");
+    require(a.request(nullptr, 0, one, 1).other.state == State::none, "none without a filter");
+
+    // A long analysis of the playing filter is never cancelled for the other's.
+    ResponseAnalysis b;
+    const auto slow = shared(long_reverb());
+    require(b.request(slow, 9, one, 1).state == State::analysing, "the slow one starts");
+    const auto until = std::chrono::steady_clock::now() + 60s;
+    auto answer = b.request(slow, 9, one, 1);
+    while (answer.state == State::analysing && std::chrono::steady_clock::now() < until) {
+        std::this_thread::sleep_for(2ms);
+        answer = b.request(slow, 9, one, 1);
+    }
+    require(answer.state == State::ready, "and is answered");
+    require(b.finished() == 1, "in one go: " + std::to_string(b.finished()));
 }
 
 void newest_request_first() {
@@ -246,6 +301,16 @@ void codec_refuses() {
     require(!convolver::decode_response_state(bytes), "a response is not a state");
     require(!convolver::decode_response_state(convolver::encode_response_state(a) + "x"),
             "a state with more bytes");
+    a.other.state = State::ready;
+    a.other.identity = 5;
+    a.other.failure = "x";
+    const auto compared = convolver::encode_response_state(a);
+    const auto both = convolver::decode_response_state(compared);
+    require(both && both->failure == a.failure && both->other.state == State::ready &&
+                both->other.identity == 5 && both->other.failure == "x",
+            "the state of the filter compared with it");
+    for (std::size_t n = 0; n < compared.size(); ++n)
+        require(!convolver::decode_response_state(compared.substr(0, n)), "a truncated state");
     // A series a view would read past its end (PLUG-126): a silent pair's, and
     // a path's own.
     const auto unlike = [&](auto change, const char* what) {
@@ -274,6 +339,64 @@ void codec_refuses() {
         require(!convolver::decode_response(bytes.substr(0, n)), "a truncation");
 }
 
+// EDGE-4: what a window that reads the answer as data reads of it, and when.
+void reads_what_it_lacks() {
+    using Answer = ResponseAnalysis::Answer;
+    const auto analysed = [](std::vector<float> taps) {
+        return std::make_shared<const convolver::FilterResponse>(
+            convolver::analyse_response(mono(48000, std::move(taps))));
+    };
+    Answer plug_in;
+    plug_in.state = plug_in.other.state = State::ready;
+    plug_in.identity = 1;
+    plug_in.other.identity = 2;
+    plug_in.response = analysed({1});
+    plug_in.other.response = analysed({0, 1});
+    std::string reads;
+    const auto read = [&](bool other) {
+        reads += other ? 'o' : 'p';
+        const auto& r = other ? plug_in.other : static_cast<ResponseAnalysis::Result&>(plug_in);
+        return convolver::encode_response(*r.response, r.identity);
+    };
+    const auto look = [&](const Answer& kept) {
+        reads.clear();
+        return convolver::read_answer(kept, convolver::encode_response_state(plug_in), read);
+    };
+    const auto first = look({});
+    require(reads == "po" && same_bits(*first.response, *plug_in.response) &&
+                same_bits(*first.other.response, *plug_in.other.response),
+            "both are read once: " + reads);
+    require(look(first).other.response == first.other.response && reads.empty(), "and kept");
+    std::swap(static_cast<ResponseAnalysis::Result&>(plug_in), plug_in.other);
+    const auto switched = look(first);
+    require(reads.empty() && switched.response == first.other.response &&
+                switched.other.response == first.response && switched.identity == 2,
+            "a switch reads nothing: " + reads);
+    plug_in.other = {};
+    require(!look(switched).other.response && reads.empty(), "the comparison ended");
+    // The other changes between the reads: it is looked for again.
+    plug_in.other.state = State::ready;
+    plug_in.other.identity = 3;
+    const auto stale =
+        convolver::read_answer(switched, convolver::encode_response_state(plug_in), [&](bool) {
+            return convolver::encode_response(*first.response, 4);
+        });
+    require(stale.response == switched.response && stale.other.state == State::analysing &&
+                !stale.other.response,
+            "another filter's response is not taken for it");
+    const auto damaged = convolver::read_answer(switched, convolver::encode_response_state(plug_in),
+                                                [](bool) { return "damaged"; });
+    require(damaged.other.state == State::failed && !damaged.other.failure.empty() &&
+                damaged.state == State::ready,
+            "one that does not read says so, and the first still shows");
+    // Nothing to be had of the playing one: what was shown stays.
+    plug_in.identity = 8;
+    const auto none = convolver::read_answer(switched, convolver::encode_response_state(plug_in),
+                                             [](bool) { return std::string(); });
+    require(none.identity == 2 && none.response == switched.response, "the last answer stays");
+    require(convolver::read_answer(switched, "", read).identity == 2, "as without a state");
+}
+
 void zero_identity_kept() {
     ResponseAnalysis a;
     const auto c = shared(mono(48000, {1, 0.5f}));
@@ -295,6 +418,7 @@ int main(int argc, char** argv) {
             {"no_filter", no_filter},
             {"analyses_and_keeps", analyses_and_keeps},
             {"keeps_two", keeps_two},
+            {"compares_two", compares_two},
             {"newest_request_first", newest_request_first},
             {"destroyed_mid_analysis", destroyed_mid_analysis},
             {"closed_while_leaked", closed_while_leaked},
@@ -302,6 +426,7 @@ int main(int argc, char** argv) {
             {"failure_is_said", failure_is_said},
             {"codec_round_trip", codec_round_trip},
             {"codec_refuses", codec_refuses},
+            {"reads_what_it_lacks", reads_what_it_lacks},
             {"zero_identity_kept", zero_identity_kept},
         };
         const auto failed =

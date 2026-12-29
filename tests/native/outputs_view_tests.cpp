@@ -62,6 +62,15 @@ void rows() {
          "its last line");
     same(c.rows[3].details, "In 2 \u00b7 muted", "and of a muted one");
     same(c.rows[0].details, "In 1", "and with nothing adjusted");
+    require(c.input.empty() && !c.input_over, "no word of the input before it is measured");
+    auto meters = metered(4);
+    meters.input = "Input: no audio";
+    meters.input_help = "help";
+    meters.input_over = true;
+    const auto heard = outputs_content(facts, meters);
+    require(heard.input == meters.input && heard.input_help == "help" && heard.input_over &&
+                !(heard == c),
+            "the input's peak");
     same(c.rows[1].feed + ", " + c.rows[1].level, "In 2, level 2", "what feeds it, and its level");
     require(c.rows[0].active && !c.rows[1].active, "which receive audio");
     require(c.unused.empty(), "every setting is used");
@@ -181,6 +190,11 @@ void tabs() {
     same(tab.title + "|" + tab.help,
          "\u26a0 Speakers|Samples went over full scale: Speakers says what to do. Out 4 is muted.",
          "over full scale comes first");
+    // EDGE-2: Speakers has no button while it stands beside Response.
+    tab = speakers_tab(facts, content, true);
+    same(tab.title + "|" + tab.help,
+         "\u26a0 Response|Samples went over full scale: Speakers says what to do. Out 4 is muted.",
+         "the sign on Response's button");
     facts.speaker_settings = {};
     facts.outputs = {{"Out 1", "", "In 1"}};
     tab = speakers_tab(facts, outputs_content(facts, metered(1)));
@@ -211,13 +225,18 @@ void lines() {
     require(!line.warning, "which is no fault");
     line = outputs_line(facts, content, HostMeters{}, {});
     require(line.text == clip_note() && line.help == clip_advice() && line.warning, "over");
+    content.input_over = true;
+    line = outputs_line(facts, content, HostMeters{}, {});
+    require(line.text == input_clip_note() && line.warning &&
+                line.text.starts_with("The input is over full scale too."),
+            "the input over as well: " + line.text);
     content.over = false;
     same(outputs_line(facts, content, std::nullopt, {}).text,
          "Not used by this filter: Out 4: muted.", "settings of outputs the filter lacks");
     content.unused.clear();
     line = outputs_line(facts, content, std::nullopt, {});
     require(line.text == meter_note() && line.help == meter_help(), "what the levels measure");
-    require(outputs_line_texts().size() == 7, "each has a text to make room for");
+    require(outputs_line_texts().size() == 8, "each has a text to make room for");
 }
 
 void typing() {
@@ -387,6 +406,14 @@ void aligned_copies() {
                 "The file already exists. Cause: Convolver never replaces one. Fix: choose another "
                 "name.",
         message.text);
+    message = files_refused({"only one filter can be loaded at a time",
+                             "Several files were chosen together.", "Choose one file."});
+    require(message.title == "Only one filter can be loaded at a time" && message.button.empty() &&
+                message.text == "Several files were chosen together. Choose one file.",
+            "files refused: " + message.title + ": " + message.text);
+    facts.filter_path = "/filters/main L.wav + main R.wav";
+    require(!aligned_copy_item(facts).enabled, "a left and a right file");
+    facts.filter_path = "/filters/main.cfg";
     // Greyed without a file of the .cfg's own, and with nothing to put in it.
     facts.filter_files.resize(1);
     require(!aligned_copy_item(facts).enabled, "a sound file");

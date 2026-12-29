@@ -67,7 +67,9 @@ and the version-6 `list`, `native.state`'s literal fixture of a configuration
 list) come from the C++ state encoder and are committed as they are. The
 `host_transitions` seeds (`replace-while-playing`, `settings-reset-restore`,
 `nonfinite-and-mute`, `filter-delays-and-empty`) were written by hand,
-byte by byte, to reach each operation; they are committed as they are. The
+byte by byte, to reach each operation; they are committed as they are. So is
+`blind-comparison`, the shortest input libFuzzer found that starts a blind
+comparison and reveals it. The
 `vst3_preset` seeds (`single`, `named` and `list`, written by `convolver-preset`
 from four-sample WAV files, and `controller-state`, a bare `CVCS` state) are
 committed as they are too.

@@ -772,7 +772,8 @@ void window(const std::filesystem::path& picture) {
                 " / " + text(shown.descriptionField.toolTip));
 
     // PLUG-50: the file is now first under Recent in the Choose Filter menu
-    // (after its title, Choose File…, Try an Example (PLUG-45), Reload, the
+    // (after its title, Choose File…, EDGE-19's folder, Previous and Next, Try
+    // an Example (PLUG-45), Reload, the
     // automatic reload and what can be compared), and Reload, named for it, reads it
     // again.
     [shown updateFilterMenu];
@@ -781,7 +782,7 @@ void window(const std::filesystem::path& picture) {
     require(heading > 5 && menu.numberOfItems > heading + 1 &&
                 [menu itemWithTitle:@"Compare With Another Filter…"] &&
                 [menu.itemArray[1].title isEqualToString:@"Choose File…"] &&
-                menu.itemArray[2] == shown.tryItem &&
+                menu.itemArray[2] == shown.folderItem && menu.itemArray[5] == shown.tryItem &&
                 [[menu itemAtIndex:heading + 1].title hasPrefix:@"room.wav — "] &&
                 [[menu itemAtIndex:heading + 1].toolTip isEqualToString:@(file.c_str())] &&
                 [menu.itemArray.lastObject.title isEqualToString:@"Clear Recent Filters"],
@@ -1668,6 +1669,58 @@ void first_view(const std::filesystem::path& picture) {
     p.terminate();
 }
 
+// PLUG-132: the names beside the plot's curves, as Decay's Show Bands draws
+// them for a named output. Each ends before the plot's edge at every width:
+// whole in a wide window, with an ellipsis in one too small for it.
+void curve_names() {
+    convolver::view::ResponseContent content;
+    convolver::view::PlotPanel panel;
+    panel.y.from = -60;
+    panel.y.to = 0;
+    for (const char* label : {"125 Hz 0.5 s", "Front left, all frequencies"}) {
+        convolver::view::PlotCurve k;
+        k.label = label;
+        k.colour = convolver::view::CurveColour::band;
+        k.x = {0, 1};
+        k.y = panel.curves.empty() ? std::vector<double>{-10, -10} : std::vector<double>{-40, -40};
+        panel.curves.push_back(std::move(k));
+    }
+    content.panels.push_back(std::move(panel));
+    for (const CGFloat width : {400, 520, 1200}) {
+        CONVOLVER_RESPONSE_PLOT* plot =
+            [[CONVOLVER_RESPONSE_PLOT alloc] initWithFrame:NSMakeRect(0, 0, width, 200)];
+        plot.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+        [plot showContent:content];
+        NSBitmapImageRep* drawn = [plot bitmapImageRepForCachingDisplayInRect:plot.bounds];
+        [plot cacheDisplayInRect:plot.bounds toBitmapImageRep:drawn];
+        const double scale = static_cast<double>(drawn.pixelsWide) / width;
+        const auto inked = [&](NSInteger x) {
+            const auto inset = static_cast<NSInteger>(2 * scale);
+            for (NSInteger y = inset; y < drawn.pixelsHigh - inset; ++y) {
+                NSColor* c = [[drawn colorAtX:x
+                                            y:y] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+                if (c.redComponent + c.greenComponent + c.blueComponent < 1.9)
+                    return true;
+            }
+            return false;
+        };
+        auto last = drawn.pixelsWide - static_cast<NSInteger>(2 * scale) - 1;
+        while (last > 0 && !inked(last))
+            --last;
+        const double ends = static_cast<double>(last) / scale;
+        NSArray<NSString*>* cut = plot.cutNames;
+        const std::string at = "curve names: at " + std::to_string(width) + " wide, " +
+                               std::to_string(cut.count) + " cut, the last column at " +
+                               std::to_string(ends);
+        std::cout << at << '\n';
+        require(ends < width - 5 && ends > width - 20, at);
+        if (width == 400)
+            require([cut isEqualToArray:@[ @"Front left, all frequencies" ]], at);
+        if (width == 1200)
+            require(cut.count == 0, at);
+    }
+}
+
 // PLUG-22 with PLUG-23: a 2->6 crossover on a six-channel track has no dry
 // signal, so Mix is dimmed with the report's note under it, and stays
 // disabled across refreshes (reading the settings enables the controls).
@@ -2341,6 +2394,314 @@ void outputs_panel(const std::filesystem::path& picture) {
     session.close();
 }
 
+// EDGE-2: Speakers in a column of its own beside Response, where the user asks
+// for it and both fit: from the box at the bar's end, through widths across
+// the one where they fit, with the selection, the focus and the scroll
+// positions kept. EDGE-20: the input's peak.
+void speakers_beside(const std::filesystem::path& picture) {
+    std::error_code ignored;
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    SurroundCrossover session;
+    NSWindow* host = nil;
+    IPlugView* view = nullptr;
+    CONVOLVER_DIAGNOSTIC_VIEW* shown = nil;
+    CONVOLVER_RESPONSE_WORKSPACE* r = nil;
+    CONVOLVER_OUTPUTS_WORKSPACE* s = nil;
+    const auto open = [&] {
+        view = session.c.createView(ViewType::kEditor);
+        require(view && view->setFrame(&session.frame) == kResultTrue, "beside: view");
+        host = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1240, 800)
+                                           styleMask:NSWindowStyleMaskTitled
+                                             backing:NSBackingStoreBuffered
+                                               defer:NO];
+        host.releasedWhenClosed = NO;
+        require(view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+                "beside: attach");
+        shown = find_view(host.contentView);
+        require(shown != nil, "beside: no view");
+        r = shown.responseWorkspace;
+        s = shown.speakersWorkspace;
+        [host orderFrontRegardless];
+    };
+    const auto resize = [&](CGFloat wide, CGFloat high) {
+        // Under the title bar, whose line macOS draws across a taller view.
+        const CGFloat top = NSHeight(shown.superview.bounds);
+        [shown setFrame:NSMakeRect(0, top - high, wide, high)];
+        [shown layoutSubtreeIfNeeded];
+    };
+    const auto at = [&](NSView* v) { return [shown convertRect:v.bounds fromView:v]; };
+    const auto both = [&] { return !r.hidden && !s.hidden; };
+    const auto on = [](NSButton* button) { return button.state == NSControlStateValueOn; };
+    const auto labels = [&] {
+        std::string all;
+        for (NSInteger i = 0; i < shown.workspaceBar.segmentCount; ++i)
+            all += text([shown.workspaceBar labelForSegment:i]) +
+                   (shown.workspaceBar.selectedSegment == i ? "* " : " ");
+        return all;
+    };
+    const auto keep = [&](const char* part) {
+        if (picture.empty())
+            return;
+        auto file = picture;
+        file.replace_filename(picture.stem().string() + part + picture.extension().string());
+        keep_picture(shown, file);
+    };
+    const auto analysed = [&] {
+        for (int i = 0; i < 400 && !(r.content.message.empty() && r.legendButtons.count >= 3);
+             ++i) {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.025, false);
+            [shown refresh];
+        }
+        require(r.content.message.empty() && r.legendButtons.count >= 3,
+                "beside: no curves: " + r.content.message);
+    };
+
+    // Not offered where both do not fit.
+    open();
+    [shown showWorkspace:0];
+    resize(560, 760);
+    analysed();
+    require(shown.besideButton.hidden && labels() == "Response* Outputs Details ",
+            "beside: offered at 560 points: " + labels());
+    resize(1200, 760);
+    require(!shown.besideButton.hidden && !on(shown.besideButton) && !r.hidden && s.hidden,
+            "beside: not offered at 1,200 points");
+    const NSRect box = at(shown.besideButton), alone = at(r.plot);
+    require(text(shown.besideButton.title) == "Outputs beside Response" &&
+                NSMinX(box) > NSMaxX(at(shown.workspaceBar)) && NSMaxX(box) <= 1200,
+            "beside: the box: " + text(shown.besideButton.title) + " at " +
+                text(NSStringFromRect(box)));
+
+    // Ticked: both, each in its own column; the bar without Speakers; the box
+    // where it was.
+    [shown.besideButton performClick:nil];
+    require(on(shown.besideButton) && both() && labels() == "Response* Details " &&
+                NSEqualRects(at(shown.besideButton), box),
+            "beside: ticked: " + labels() + text(NSStringFromRect(at(shown.besideButton))));
+    play(session.p, .25f, 3, 6);
+    [shown refresh];
+    require(text(s.inputField.stringValue) == "Input peak \u221212.0 dBFS on In 1",
+            "beside: the input's peak: " + text(s.inputField.stringValue));
+    // Speakers right of Response, its controls whole, inside it and apart.
+    const auto columns = [&](const std::string& where) {
+        [shown layoutSubtreeIfNeeded];
+        const NSRect left = at(r), right = at(s), room = at(s.enclosingScrollView.contentView);
+        require(both() && NSWidth(left) >= 519 &&
+                    std::abs(NSMaxX(left) + convolver::view::layout::column_gap - NSMinX(right)) <=
+                        1 &&
+                    NSMaxX(at(r.plot)) <= NSMaxX(left) + 1 && NSMaxX(right) <= NSMaxX(room) + 1,
+                "beside: the columns " + where + ": " + text(NSStringFromRect(left)) + " and " +
+                    text(NSStringFromRect(right)) + " in " + text(NSStringFromRect(room)));
+        NSArray<NSView*>* parts = @[
+            s.summaryField, s.clearPeaksButton, s.inputField, s.neverButton, s.clearSoloButton,
+            s.resetAllButton, s.list, s.adjustField, s.resetButton, s.nameField, s.polarityMenu,
+            s.trimField, s.delayField, s.delayUnitMenu, s.delayOtherField, s.lineField
+        ];
+        for (NSUInteger i = 0; i < parts.count; ++i) {
+            // As Auto Layout places it: a label's frame is 2 points wider each side.
+            const NSRect a = [shown convertRect:[parts[i] alignmentRectForFrame:parts[i].frame]
+                                       fromView:parts[i].superview];
+            const std::string what = std::to_string(i) + " (" + text(parts[i].className) + ") at " +
+                                     text(NSStringFromRect(a)) + " " + where;
+            require(NSMinX(a) >= NSMinX(right) - 1 && NSMaxX(a) <= NSMaxX(right) + 1 &&
+                        NSWidth(a) > 0,
+                    "beside: outside its column: part " + what);
+            require(![parts[i] isKindOfClass:[NSButton class]] ||
+                        NSWidth(parts[i].frame) >= parts[i].fittingSize.width - 1,
+                    "beside: cut: part " + what);
+            for (NSUInteger k = 0; k < i; ++k)
+                require(!NSIntersectsRect(NSInsetRect(a, 1, 1), NSInsetRect(at(parts[k]), 1, 1)),
+                        "beside: part " + std::to_string(k) + " overlaps part " + what);
+        }
+    };
+    columns("at 1,200 points");
+    keep("-beside");
+
+    // What Response opens or closes, and another view, move nothing in Speakers.
+    const NSRect adjust = at(s.adjustField), list = at(s.list);
+    const auto choose = [](NSPopUpButton* menu, NSInteger item) {
+        [menu selectItemAtIndex:item];
+        [menu sendAction:menu.action to:menu.target];
+    };
+    [r.moreButton performClick:nil];
+    choose(r.viewMenu, 0);
+    [shown refresh];
+    [shown layoutSubtreeIfNeeded];
+    require(NSEqualRects(at(s.adjustField), adjust) && NSEqualRects(at(s.list), list),
+            "beside: Response moved Speakers: the list from " + text(NSStringFromRect(list)) +
+                " to " + text(NSStringFromRect(at(s.list))));
+    choose(r.viewMenu, 1);
+    [r.moreButton performClick:nil];
+
+    // The two show one selection.
+    [s.rows[4].selectButton performClick:nil];
+    require(text(s.adjustField.stringValue) == "Adjust Out 5" && r.content.output == 4,
+            "beside: a row chosen: " + std::to_string(r.content.output));
+    // A filter whose In 1 does not reach that row: it stays the one in both.
+    const auto after_filter = [&](std::size_t input) {
+        for (int i = 0; i < 400 && !(r.content.message.empty() && r.content.input == input); ++i) {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.025, false);
+            [shown refresh];
+        }
+        require(r.content.message.empty() && r.content.input == input && r.content.output == 4 &&
+                    text(s.adjustField.stringValue) == "Adjust Out 5",
+                "beside: a new filter: In " + std::to_string(r.content.input + 1) + ", Out " +
+                    std::to_string(r.content.output + 1) + ", " + text(s.adjustField.stringValue));
+    };
+    session.restore({0, 0, 1, 1, 1, 1});
+    after_filter(1);
+    choose(r.inputMenu, 0); // Out 1, the first it reaches, in both.
+    require(r.content.output == 0 && text(s.adjustField.stringValue) == "Adjust Out 1",
+            "beside: an Input chosen: " + text(s.adjustField.stringValue));
+    [s.rows[4].selectButton performClick:nil];
+    // An Input chosen while too narrow for both stays as the window widens.
+    resize(700, 760);
+    choose(r.inputMenu, 0);
+    resize(1200, 760);
+    [shown refresh];
+    require(both() && r.content.input == 0 && r.content.output == 0 &&
+                text(s.adjustField.stringValue) == "Adjust Out 1",
+            "beside: an Input chosen while narrow: In " + std::to_string(r.content.input + 1) +
+                ", " + text(s.adjustField.stringValue));
+    [s.rows[4].selectButton performClick:nil];
+    session.restore({0, 1, 0, 1, 0, 1});
+    after_filter(0);
+    [r.legendButtons[1] performClick:nil];
+    require(text(s.adjustField.stringValue) == "Adjust Out 3" && on(s.rows[2].selectButton),
+            "beside: a curve chosen: " + text(s.adjustField.stringValue));
+
+    // Across the width where both fit and back, with the focus in Speakers:
+    // the workspace chosen stays, the focus waits on the bar, and what the
+    // column had comes back with it.
+    const auto focused = [&](NSView* v) {
+        NSResponder* first = host.firstResponder;
+        if ([first isKindOfClass:[NSText class]] && static_cast<NSText*>(first).isFieldEditor)
+            return static_cast<id>(static_cast<NSText*>(first).delegate) == v;
+        return first == v;
+    };
+    require([host makeFirstResponder:s.trimField], "beside: Trim took no focus");
+    resize(700, 760);
+    require(!r.hidden && s.hidden && shown.besideButton.hidden &&
+                labels() == "Response* Outputs Details " && !focused(s.trimField),
+            "beside: too narrow for both: " + labels());
+    require(focused(shown.workspaceBar), "beside: the focus did not wait on the bar");
+    resize(1200, 760);
+    require(both() && labels() == "Response* Details " && focused(s.trimField) &&
+                NSEqualRects(at(shown.besideButton), box) &&
+                text(s.adjustField.stringValue) == "Adjust Out 3",
+            "beside: wide again: " + labels());
+    columns("wide again");
+    // With the focus elsewhere it stays there.
+    require([host makeFirstResponder:shown.settingValues[0]], "beside: Gain took no focus");
+    resize(700, 760);
+    resize(1200, 760);
+    require(focused(shown.settingValues[0]), "beside: resizing took the focus");
+    // The place each is scrolled to.
+    resize(1200, 560);
+    NSClipView* clip = s.enclosingScrollView.contentView;
+    const auto scroll_to = [&](CGFloat y) {
+        [clip scrollToPoint:NSMakePoint(0, y)];
+        [s.enclosingScrollView reflectScrolledClipView:clip];
+    };
+    require(NSHeight(clip.documentView.frame) > NSHeight(clip.bounds) + 20,
+            "beside: nothing to scroll at 560 points high");
+    scroll_to(20);
+    resize(700, 560);
+    scroll_to(0);
+    resize(1200, 560);
+    require(NSMinY(clip.bounds) == 20,
+            "beside: scrolled to " + std::to_string(NSMinY(clip.bounds)) + ", not 20");
+    require(NSMaxY([clip.documentView convertRect:s.bounds
+                                         fromView:s]) <= NSHeight(clip.documentView.frame) + 1,
+            "beside: the end out of reach");
+    resize(1200, 760);
+
+    // Details has the workspace to itself, and the bar stays as it was; the
+    // sign Speakers' segment carries is on Response's meanwhile.
+    [shown showWorkspace:2];
+    require(r.hidden && s.hidden && NSEqualRects(at(shown.besideButton), box) &&
+                labels() == "Response Details* ",
+            "beside: Details: " + labels());
+    play(session.p, 4.f, 3, 6);
+    [shown refresh];
+    require(labels() == "\u26a0\ufe0e Response Details* " &&
+                [[shown.workspaceBar toolTipForSegment:0] containsString:@"over full scale"],
+            "beside: the sign: " + labels());
+    shown.workspaceBar.selectedSegment = 0;
+    [shown.workspaceBar sendAction:shown.workspaceBar.action to:shown.workspaceBar.target];
+    require(
+        both() &&
+            [s.inputField.stringValue hasPrefix:@"\u26a0\ufe0e Input peak +12.0 dBFS on In 1"] &&
+            [s.lineField.stringValue containsString:@"The input is over full scale too."],
+        "beside: the input over: " + text(s.inputField.stringValue) + "; " +
+            text(s.lineField.stringValue));
+    keep("-beside-over");
+    [s.clearPeaksButton performClick:nil];
+
+    // The width where both just fit.
+    CGFloat without = 900, with = 1200;
+    while (with - without > 1) {
+        const CGFloat middle = std::round((with + without) / 2);
+        resize(middle, 760);
+        (both() ? with : without) = middle;
+    }
+    require(without > 900 && with < 1150,
+            "beside: both fit from " + std::to_string(with) + " points");
+    resize(with, 760);
+    std::cout << "Speakers fits beside Response from " << with << " points\n";
+    columns("just fitting");
+    keep("-beside-least");
+    resize(1200, 760);
+
+    // Speakers chosen before the box is ticked comes back in a narrow window.
+    [shown.besideButton performClick:nil];
+    require(!on(shown.besideButton) && !r.hidden && s.hidden &&
+                std::abs(NSMaxX(at(r.plot)) - NSMaxX(alone)) <= 1 &&
+                labels() == "Response* Outputs Details ",
+            "beside: cleared: " + labels());
+    // A plot this wide marks the other speakers too, and says their settings.
+    convolver::OutputEdit trim;
+    trim.kind = convolver::OutputEdit::Kind::trim;
+    trim.output = 0;
+    trim.value = -3;
+    require(session.c.edit_outputs(trim).empty(), "beside: Trim");
+    [shown refresh];
+    {
+        std::string marks;
+        const auto content = r.content;
+        for (const auto& m : content.panels.at(0).wide_marks)
+            marks += m.text + "; ";
+        require(marks == "Out 1: trim \u22123.0 dB; ", "beside: on the wide plot: " + marks);
+    }
+    keep("-wide");
+    [shown showWorkspace:1];
+    [shown.besideButton performClick:nil];
+    require(both() && labels() == "Response* Details ", "beside: ticked from Speakers");
+    resize(700, 760);
+    require(r.hidden && !s.hidden && labels() == "Response Outputs* Details ",
+            "beside: Speakers, chosen, in a narrow window: " + labels());
+
+    // The next window opens so.
+    const auto close = [&] {
+        require(view->removed() == kResultOk, "beside: remove");
+        view->release();
+        [host close];
+    };
+    close();
+    open();
+    resize(1200, 760);
+    require(on(shown.besideButton) && both(), "beside: not remembered");
+    [shown.besideButton performClick:nil];
+    require(
+        !convolver::view::read_response_preferences(convolver::view::response_preferences_path())
+             .beside,
+        "beside: clearing it is not saved");
+    [shown showWorkspace:0];
+    close();
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    session.close();
+}
+
 // EDGE-4: two filters compared in the window a host opens, from the menu that
 // adds the second to the one that removes it: each is heard by pressing its
 // side, what the window says is what the processor reports, a refusal says
@@ -2613,6 +2974,394 @@ void comparison(const std::filesystem::path& picture) {
     session.close();
 }
 
+// EDGE-4: a file saved again while the window is open. Auto-Reload plays the
+// new version and keeps the one before: each is heard by pressing its side and
+// kept by the button under it, and the version set aside can be compared again.
+void file_versions(const std::filesystem::path& picture) {
+    std::error_code ignored;
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    TwoFilters session(std::filesystem::path("vst3-window-versions"));
+    Controller& c = session.c;
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "versions: view");
+    NSWindow* host =
+        [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, size.getWidth(), size.getHeight())
+                                    styleMask:NSWindowStyleMaskTitled
+                                      backing:NSBackingStoreBuffered
+                                        defer:NO];
+    host.releasedWhenClosed = NO;
+    require(view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "versions: attach");
+    CONVOLVER_DIAGNOSTIC_VIEW* shown = find_view(host.contentView);
+    require(shown != nil, "versions: no view");
+    [host orderFrontRegardless];
+    CONVOLVER_COMPARISON_ROW* row = shown.comparisonRow;
+    const auto line = [&] { return text(shown.descriptionField.stringValue); };
+    const auto status = [&](NSUInteger i) { return text(row.playingFields[i].stringValue); };
+    const auto button = [&](NSUInteger i) { return text(row.playButtons[i].title); };
+    const auto listed = [&](NSString* title) {
+        [shown updateFilterMenu];
+        return [shown.chooseButton.menu itemWithTitle:title];
+    };
+    const auto says = [&](const std::string& what) {
+        return "versions: " + what + ": " + status(0) + " | " + button(0) + " | " + status(1) +
+               " | " + button(1) + " | " + line();
+    };
+    const auto keep = [&](const char* part) {
+        if (picture.empty())
+            return;
+        auto file = picture;
+        file.replace_filename(picture.stem().string() + part + picture.extension().string());
+        keep_picture(shown, file);
+    };
+    const auto settle = [&] {
+        play(session.p, .25f, 40, 2);
+        [shown refresh];
+    };
+    // Saved, and read once it has stayed the same for one check.
+    const auto save = [&](int held, int minutes) {
+        const auto before = session.c.report()->filter_watched;
+        session.save_again(held, minutes);
+        // The window's own timer can be the one that finds it.
+        for (int i = 0; i < 2000 && session.c.report()->filter_watched == before; ++i) {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.002, false);
+            [shown checkForChanges];
+        }
+        require(session.c.report()->filter_watched != before, says("not read again"));
+        settle();
+    };
+    // An earlier step can have left another workspace chosen.
+    [shown showWorkspace:0];
+    settle();
+    save(4, 1);
+    require(session.held().versions && status(1).starts_with("✓ Playing Now (") &&
+                row.playButtons[1].hidden && button(0).starts_with("Play Before (") &&
+                !row.playButtons[0].hidden && row.playButtons[0].enabled,
+            says("saved"));
+    require(text(row.keepButtons[0].title) == "Keep Before" &&
+                text(row.keepButtons[1].title) == "Keep Now" &&
+                !row.keepButtons[0].hiddenOrHasHiddenAncestor &&
+                !row.keepButtons[1].hiddenOrHasHiddenAncestor && row.keepButtons[0].toolTip.length,
+            says("the buttons that keep one"));
+    require(line().starts_with("Changed at ") && line().ends_with("Each save replaces Now."),
+            says("why there are two"));
+    require(row.levelsButton.state == NSControlStateValueOn &&
+                text(row.detailFields[1].stringValue).starts_with("matched \u2212"),
+            says("matched: " + text(row.detailFields[1].stringValue)));
+    // Response draws both, and says how they differ in the same words
+    // whichever plays.
+    CONVOLVER_RESPONSE_WORKSPACE* response = shown.responseWorkspace;
+    const auto headline = [&] { return text(response.headlineField.stringValue); };
+    for (int i = 0; i < 400 && headline().find("than Before") == std::string::npos; ++i) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        [shown refresh];
+    }
+    const auto differs = headline();
+    require(differs.starts_with("Front left: Now is ") &&
+                differs.find(" than Before at ") != std::string::npos &&
+                text(response.moreButton.accessibilityLabel) == "More about this difference",
+            "versions: how they differ: " + differs + " | " + response.content.message + " | " +
+                response.content.finding.headline + " | " + text(response.plot.accessibilityLabel) +
+                ", workspace " + std::to_string(shown.workspaceBar.selectedSegment));
+    require(response.content.panels.size() == 2 &&
+                text(response.plot.accessibilityHelp).find("Dashed: Before (") != std::string::npos,
+            "versions: the plot: " + text(response.plot.accessibilityHelp));
+    keep("-versions");
+    {
+        const CGFloat height = NSHeight(response.plot.frame);
+        [response chooseOption:response.differenceItem];
+        [shown layoutSubtreeIfNeeded];
+        require(response.content.panels.size() == 1 && NSHeight(response.plot.frame) == height &&
+                    headline() == differs,
+                "versions: Show Difference off");
+        [response chooseOption:response.differenceItem];
+        [shown layoutSubtreeIfNeeded];
+        require(response.content.panels.size() == 2 && NSHeight(response.plot.frame) == height,
+                "versions: Show Difference on");
+    }
+    // Everything has its room.
+    const auto placed = [&](NSView* v) { return [shown convertRect:v.bounds fromView:v]; };
+    const auto room = [&] {
+        [shown layoutSubtreeIfNeeded];
+        NSMutableArray<NSView*>* views = [NSMutableArray
+            arrayWithArray:@[ row.questionField, row.levelsButton, shown.descriptionField ]];
+        for (NSUInteger i = 0; i < 2; ++i) {
+            [views addObject:row.playButtons[i].hidden ? row.playingFields[i] : row.playButtons[i]];
+            [views addObject:row.detailFields[i]];
+            [views addObject:row.keepButtons[i]];
+        }
+        [views addObject:shown.workspaceBar];
+        for (NSView* v in views) {
+            require(NSContainsRect(NSInsetRect(shown.bounds, 17, 0), placed(v)) &&
+                        NSHeight(v.frame) >= v.fittingSize.height - 1,
+                    "versions: cut: " + text(NSStringFromClass([v class])) + " at " +
+                        text(NSStringFromRect(placed(v))));
+            for (NSView* other in views)
+                require(v == other || !NSIntersectsRect(NSInsetRect(placed(v), 1, 1),
+                                                        NSInsetRect(placed(other), 1, 1)),
+                        "versions: overlap: " + text(NSStringFromRect(placed(v))) + " and " +
+                            text(NSStringFromRect(placed(other))));
+        }
+    };
+    room();
+    const NSRect bar = placed(shown.workspaceBar), kept = placed(row.keepButtons[0]);
+
+    // Before, which plays on as the file is saved again; nothing moves.
+    [row.playButtons[0] performClick:nil];
+    settle();
+    require(status(0).starts_with("✓ Playing Before (") && button(1).starts_with("Play Now ("),
+            says("Before"));
+    require(headline() == differs, "versions: a switch changed the words: " + headline());
+    const auto now = button(1);
+    save(8, 3);
+    require(!row.playingFields[0].hiddenOrHasHiddenAncestor && button(1) != now,
+            says("saved as it plays"));
+    room();
+    require(NSEqualRects(placed(shown.workspaceBar), bar) &&
+                NSEqualRects(placed(row.keepButtons[0]), kept),
+            says("moved"));
+    NSMenuItem* add = listed(@"Compare With Another Filter…");
+    require(add && !add.enabled && [add.toolTip isEqualToString:@"Keep Before or Now first."] &&
+                listed(@"Choose File…") && ![shown chooseComparison:@"Rename A…"],
+            says("the menu"));
+    // Without Auto-Reload it is Reload that replaces it.
+    NSMenu* menu = shown.chooseButton.menu;
+    [menu performActionForItemAtIndex:[menu indexOfItem:shown.watchItem]];
+    require(line().ends_with("Each reload replaces Now."), says("without Auto-Reload"));
+    [menu performActionForItemAtIndex:[menu indexOfItem:shown.watchItem]];
+
+    // Kept. The focus goes where the file can be read again.
+    require([host makeFirstResponder:row.keepButtons[0]], "versions: the button took no focus");
+    [row.keepButtons[0] performClick:nil];
+    settle();
+    require(!session.held().active && row.hidden && line().starts_with("Playing Before (") &&
+                line().ends_with(" is on disk: Reload compares it again.") &&
+                host.firstResponder == shown.chooseButton,
+            says("Keep Before"));
+    keep("-versions-kept");
+    // Not read again by itself, and compared again when asked.
+    for (int i = 0; i < 3; ++i)
+        require(![shown checkForChanges], says("the version set aside came back"));
+    require([shown.reloadItem.toolTip containsString:@"was set aside"], says("what Reload does"));
+    [menu performActionForItemAtIndex:[menu indexOfItem:shown.reloadItem]];
+    settle();
+    require(session.held().versions && !row.hidden && row.playButtons[1].hidden, says("Reload"));
+    [row.keepButtons[1] performClick:nil];
+    settle();
+    require(!session.held().active && !session.held().newer && row.hidden &&
+                line().starts_with("The version now plays on."),
+            says("Keep Now"));
+    require(session.held().put_back.starts_with("Before ("), says("Put Back"));
+    // Two filters of the user's have no such buttons.
+    require([shown finishChoosing:[shown startComparing]
+                              URL:[NSURL fileURLWithPath:@(session.two.c_str())]],
+            "versions: another filter");
+    settle();
+    require(!row.hidden && row.keepButtons[0].hiddenOrHasHiddenAncestor, says("another filter"));
+    require(view->removed() == kResultOk, "versions: remove");
+    view->release();
+    [host close];
+    session.close();
+}
+
+// EDGE-4: a blind comparison, from Start Blind Test to Reveal, with nothing in
+// the window that names a filter in between. blind_comparison() in
+// editor_win_tests.cpp is the Windows window's.
+void blind_comparison(const std::filesystem::path& picture) {
+    std::error_code ignored;
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    TwoFilters session(std::filesystem::path("vst3-window-blind"));
+    Controller& c = session.c;
+    require(c.load_file(session.two.string(), convolver::FileLoad::beside), "blind: the second");
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "blind: view");
+    NSWindow* host =
+        [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, size.getWidth(), size.getHeight())
+                                    styleMask:NSWindowStyleMaskTitled
+                                      backing:NSBackingStoreBuffered
+                                        defer:NO];
+    host.releasedWhenClosed = NO;
+    require(view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "blind: attach");
+    CONVOLVER_DIAGNOSTIC_VIEW* shown = find_view(host.contentView);
+    require(shown != nil, "blind: no view");
+    [host orderFrontRegardless];
+    [shown showWorkspace:0];
+    CONVOLVER_COMPARISON_ROW* row = shown.comparisonRow;
+    NSButton* start = row.blindButton;
+    NSButton *prefer = row.roundButtons[0], *neither = row.roundButtons[1],
+             *again = row.roundButtons[2], *reveal = row.roundButtons[3];
+    const auto line = [&] { return text(shown.descriptionField.stringValue); };
+    const auto says = [&](const std::string& what) { return "blind: " + what + ": " + line(); };
+    const auto settle = [&] {
+        play(session.p, .25f, 60, 2);
+        [shown refresh];
+        [shown layoutSubtreeIfNeeded];
+    };
+    const auto keep = [&](const char* part) {
+        if (picture.empty())
+            return;
+        auto file = picture;
+        file.replace_filename(picture.stem().string() + part + picture.extension().string());
+        keep_picture(shown, file);
+    };
+    settle();
+    require(!start.hiddenOrHasHiddenAncestor && start.enabled &&
+                text(start.title) == "Start Blind Test" && reveal.hiddenOrHasHiddenAncestor,
+            "blind: the button that starts it");
+    const NSRect before = shown.frame;
+
+    // It asks first when the levels are not matched, and Cancel starts nothing.
+    [row.levelsButton performClick:nil];
+    for (const NSUInteger which : {2u, 1u, 0u}) {
+        [start performClick:nil];
+        NSAlert* asked = shown.comparisonQuestion;
+        require(asked != nil && asked.buttons.count == 3, "blind: the question");
+        for (int i = 0; i < 100 && host.attachedSheet != asked.window; ++i)
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        [asked.buttons[which] performClick:nil];
+        for (int i = 0; i < 100 && (shown.comparisonQuestion || host.attachedSheet); ++i)
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        const auto held = session.held();
+        require(held.blind == (which != 2), "blind: answered");
+        if (held.blind)
+            [reveal performClick:nil];
+        require(!session.held().blind && !session.held().match_levels, "blind: put back");
+    }
+    [row.levelsButton performClick:nil];
+    settle();
+
+    [host makeFirstResponder:start];
+    [start performClick:nil]; // Matched, it needs no question.
+    settle();
+    require(session.held().blind && start.hidden && row.levelsButton.hidden &&
+                !prefer.hiddenOrHasHiddenAncestor && prefer.enabled && neither.enabled &&
+                !again.enabled && reveal.enabled &&
+                text(row.playingFields[0].stringValue) == "✓ Playing 1" &&
+                text(row.playButtons[1].title) == "Play 2",
+            says("started"));
+    require(host.firstResponder == row.playButtons[1], "blind: the focus as it starts");
+    require(line() == "Click 1 or 2 to hear it, then say which you prefer.", says("how"));
+    require(![shown.stepButtons isEnabledForSegment:0] &&
+                ![shown.stepButtons isEnabledForSegment:1],
+            "blind: Previous or Next");
+
+    // Nothing in any workspace names a filter, or its file, length or level.
+    const auto hidden = [&](const std::string& when) {
+        for (NSInteger workspace : {1, 2, 0}) {
+            [shown showWorkspace:workspace];
+            settle();
+            NSMutableArray<NSView*>* views = [NSMutableArray arrayWithObject:shown];
+            for (NSUInteger i = 0; i < views.count; ++i) {
+                NSView* v = views[i];
+                [views addObjectsFromArray:v.subviews];
+                if (v.hiddenOrHasHiddenAncestor)
+                    continue;
+                NSMutableArray<NSString*>* words = [NSMutableArray array];
+                if (v.toolTip)
+                    [words addObject:v.toolTip];
+                if (v.accessibilityLabel)
+                    [words addObject:v.accessibilityLabel];
+                if ([v isKindOfClass:[NSButton class]])
+                    [words addObject:static_cast<NSButton*>(v).title];
+                else if ([v isKindOfClass:[NSControl class]])
+                    [words addObject:static_cast<NSControl*>(v).stringValue];
+                else if ([v isKindOfClass:[NSText class]])
+                    [words addObject:static_cast<NSText*>(v).string];
+                for (NSString* said in words)
+                    for (NSString* told in @[
+                             @"one.wav", @"two.wav", @"taps", @"matched", @"Playing A", @"Play A",
+                             @"Play B", @"dBFS"
+                         ])
+                        require(![said containsString:told],
+                                "blind: " + when + ", it says: " + text(said));
+            }
+        }
+        require(!shown.responseWorkspace.content.message.empty() &&
+                    shown.responseWorkspace.content.panels.empty(),
+                "blind: the plot shows");
+    };
+    hidden("on 1");
+    keep("-blind");
+    [shown updateFilterMenu];
+    for (NSMenuItem* item in shown.chooseButton.menu.itemArray)
+        require(![item.title hasPrefix:@"Compare With"] && ![item.title hasPrefix:@"Rename"] &&
+                    ![item.title hasPrefix:@"Remove"],
+                "blind: the menu: " + text(item.title));
+    const auto placed = [&](NSView* v) { return [shown convertRect:v.bounds fromView:v]; };
+    for (NSButton* button in row.roundButtons)
+        require(NSContainsRect(NSInsetRect(shown.bounds, 17, 0), placed(button)) &&
+                    NSWidth(button.frame) >= button.fittingSize.width - 1,
+                "blind: cut: " + text(button.title));
+    const NSRect bar = placed(shown.workspaceBar);
+    [row.playButtons[1] performClick:nil];
+    settle();
+    require(text(row.playingFields[1].stringValue) == "✓ Playing 2" &&
+                host.firstResponder == row.playButtons[0],
+            says("2"));
+    hidden("on 2");
+
+    // An answer ends the round; the next step has the focus; nothing moves.
+    [host makeFirstResponder:prefer];
+    [prefer performClick:nil];
+    require(!prefer.enabled && !neither.enabled && again.enabled && host.firstResponder == again &&
+                line() == "1 round done. Click Again for another, or Reveal.",
+            says("answered"));
+    [again performClick:nil];
+    settle();
+    require(text(row.playingFields[0].stringValue) == "✓ Playing 1" &&
+                host.firstResponder == prefer && line().starts_with("1 round done. Click 1 or 2"),
+            says("another round"));
+    [neither performClick:nil];
+    [shown layoutSubtreeIfNeeded];
+    require(NSEqualRects(placed(shown.workspaceBar), bar), "blind: moved");
+    keep("-blind-answered");
+    [host makeFirstResponder:reveal];
+    [reveal performClick:nil];
+    settle();
+    require([shown.stepButtons isEnabledForSegment:1], "blind: Next after Reveal");
+    require(!session.held().blind, "blind: it goes on after Reveal");
+    require(!start.hidden && reveal.hiddenOrHasHiddenAncestor, "blind: the buttons after Reveal");
+    NSResponder* const focus = host.firstResponder;
+    require(focus == start,
+            "blind: the focus after Reveal: " + text(NSStringFromClass([focus class])) + " " +
+                ([focus isKindOfClass:[NSButton class]] ? text(static_cast<NSButton*>(focus).title)
+                                                        : std::string()));
+    require(line().starts_with("You preferred ") &&
+                line().ends_with(" in 1 of 2 rounds, with no preference in 1."),
+            says("revealed"));
+    require([shown.descriptionField.toolTip hasPrefix:@"In the last round, 1 was "],
+            "blind: the tip after Reveal: " +
+                text(shown.descriptionField.toolTip ? shown.descriptionField.toolTip : @""));
+    require([row.detailFields[0].stringValue containsString:@"was "],
+            "blind: the first side after Reveal: " + text(row.detailFields[0].stringValue));
+    require(shown.descriptionField.fittingSize.width <= NSWidth(shown.descriptionField.frame) + 1,
+            says("cut"));
+    require(NSEqualRects(shown.frame, before), "blind: the window's size");
+    keep("-blind-revealed");
+    [row.playButtons[row.playButtons[0].hidden ? 1 : 0] performClick:nil];
+    require(line().find("round") == std::string::npos, says("and then"));
+
+    // Closed under its question, it starts nothing.
+    [row.levelsButton performClick:nil];
+    [start performClick:nil];
+    require(shown.comparisonQuestion != nil, "blind: the question again");
+    require(view->removed() == kResultOk, "blind: remove");
+    view->release();
+    for (int i = 0; i < 100 && host.attachedSheet; ++i)
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+    require(!shown.comparisonQuestion && !host.attachedSheet && !session.held().blind,
+            "blind: the window closed under the question");
+    [host close];
+    session.close();
+}
+
 // EDGE-20: Save Aligned Copy…, from the menu to the question whether to use
 // the copy, which leaves the speakers' settings neutral. The save panel is the
 // system's: what it answers is given instead.
@@ -2718,6 +3467,284 @@ void aligned_copy() {
     [host close];
     session.close();
 }
+
+// Presses one of `control`'s segments. A momentary control forgets a segment
+// selected in code before a sent action reads it; performClick: gives the action
+// what a click of the mouse does.
+void click_segment(NSSegmentedControl* control, NSInteger segment) {
+    control.selectedSegment = segment;
+    [control performClick:nil];
+}
+
+// EDGE-19: the ways of bringing filters in: stepping through a folder, a left
+// and a right file, and a folder of rates.
+void bringing_filters_in(const std::filesystem::path& picture) {
+    const auto folder = std::filesystem::absolute("vst3-window-imports");
+    std::filesystem::remove_all(folder);
+    const auto reverbs = folder / "Reverbs";
+    TwoFilters session(reverbs);
+    Controller& c = session.c;
+    write_impulse_wav(reverbs / "other rate.wav", 44100, 2, 4800);
+    std::ofstream(reverbs / "three.wav") << "not a sound file";
+    require(convolver::forget_recent_files(), "imports: recent files");
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "imports: view");
+    NSWindow* host =
+        [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, size.getWidth(), size.getHeight())
+                                    styleMask:NSWindowStyleMaskTitled
+                                      backing:NSBackingStoreBuffered
+                                        defer:NO];
+    host.releasedWhenClosed = NO;
+    require(view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "imports: attach");
+    CONVOLVER_DIAGNOSTIC_VIEW* shown = find_view(host.contentView);
+    require(shown != nil, "imports: no view");
+    [host orderFrontRegardless];
+    play(session.p, .25f, 4, 2); // The host has settled.
+    [shown refresh];
+    NSSegmentedControl* steps = shown.stepButtons;
+    const auto name = [&] { return text(shown.filterNameField.stringValue); };
+    const auto note = [&] { return text(shown.watchNoteField.stringValue); };
+    const auto says = [&](const std::string& what) {
+        return "imports: " + what + ": " + name() + " | " + note() + " | " +
+               (shown.problemsArea.hidden ? "" : text(shown.problemHeadlineField.stringValue)) +
+               " | " + text([steps toolTipForSegment:1]) + " | " +
+               (shown.filesQuestion ? text(shown.filesQuestion.messageText) : "nothing asked");
+    };
+    const auto keep = [&](const char* part) {
+        play(session.p, .25f, 40, 2);
+        [shown refresh];
+        if (picture.empty())
+            return;
+        auto file = picture;
+        file.replace_filename(picture.stem().string() + part + picture.extension().string());
+        keep_picture(shown, file);
+    };
+    const auto press = [&](bool next) {
+        NSMenuItem* item = next ? shown.nextItem : shown.previousItem;
+        require(item.enabled && item.action && item.target, says("a menu item that cannot be"));
+        [NSApp sendAction:item.action to:item.target from:item];
+    };
+    const auto click = [&](NSInteger segment) {
+        require([steps isEnabledForSegment:segment], says("an arrow that cannot be pressed"));
+        click_segment(steps, segment);
+    };
+    const auto places = [&] {
+        [shown layoutSubtreeIfNeeded];
+        return std::array{[steps convertRect:steps.bounds toView:shown],
+                          [shown.filterNameField convertRect:shown.filterNameField.bounds
+                                                      toView:shown]};
+    };
+
+    // Through the folder: what does not suit the track is passed over, a
+    // damaged file is not, and nothing on the top line moves.
+    const auto at = places();
+    const NSRect choose = [shown.chooseButton convertRect:shown.chooseButton.bounds toView:shown];
+    require(!steps.hidden && [steps isEnabledForSegment:0] && [steps isEnabledForSegment:1] &&
+                steps.segmentCount == 2 && NSMinX(at[0]) > NSMaxX(choose) &&
+                NSMaxX(at[0]) < NSMinX(at[1]) && NSWidth(at[0]) < 80 &&
+                note() == "Reloads when one.wav changes.",
+            says("the buttons, " + std::to_string(NSWidth(at[0])) + " wide"));
+    click(1);
+    require(!shown.problemsArea.hidden &&
+                text(shown.problemHeadlineField.stringValue) == "Could not load “three.wav”." &&
+                name() == "one.wav",
+            says("a damaged file"));
+    press(true);
+    const auto after = places();
+    require(name() == "two.wav" && note() == "4 of 4 in Reverbs" && shown.problemsArea.hidden &&
+                NSEqualRects(at[0], after[0]) && NSMinX(at[1]) == NSMinX(after[1]),
+            says("past it"));
+    click(0);
+    press(false);
+    require(name() == "one.wav" && note() == "1 of 4 in Reverbs · 1 skipped" &&
+                text(shown.watchNoteField.toolTip).find("other rate.wav: ") != std::string::npos,
+            says("back, past the one of another rate"));
+    keep("-step");
+    require(convolver::recent_files().size() == 1, says("Recent Filters"));
+    NSMenu* menu = shown.chooseButton.menu;
+    require([menu indexOfItem:shown.folderItem] == 2 &&
+                [menu indexOfItem:shown.previousItem] == 3 &&
+                [menu indexOfItem:shown.nextItem] == 4 && [menu indexOfItem:shown.tryItem] == 5,
+            says("the menu"));
+
+    // A left and a right file: both together, or one, with what to do asked
+    // where they leave it open. Neither answer is the default for which is
+    // the left side.
+    const auto sides = folder / "Sides";
+    std::filesystem::create_directories(sides);
+    for (const char* file : {"Hall L.wav", "Hall R.wav", "Alone L.wav", "a.wav", "b.wav"})
+        write_impulse_wav(sides / file, 48000, 1, 4800);
+    const auto choose_files = [&](const std::vector<std::string>& files) {
+        NSMutableArray<NSURL*>* urls = [NSMutableArray array];
+        for (const auto& file : files)
+            [urls addObject:[NSURL fileURLWithPath:@((sides / file).c_str())]];
+        return [shown finishChoosing:[shown startChoosing] URLs:urls];
+    };
+    // Return's; its button keeps no key equivalent once the sheet shows.
+    const auto default_button = [&] { return shown.filesQuestion.window.defaultButtonCell; };
+    // Presses the button titled so, or closes the window under the question.
+    const auto answer = [&](const std::string& title, NSString* button) {
+        NSAlert* asked = shown.filesQuestion;
+        require(asked && text(asked.messageText) == title, says("not asked " + title));
+        for (int i = 0; i < 100 && host.attachedSheet != asked.window; ++i)
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        require(host.attachedSheet == asked.window, says("the question did not show"));
+        if (!button) {
+            require(view->removed() == kResultOk, "imports: remove under the question");
+            view->release();
+        } else {
+            NSButton* found = nil;
+            for (NSButton* each in asked.buttons)
+                if ([each.title isEqualToString:button])
+                    found = each;
+            require(found != nil, says("no button " + text(button)));
+            [found performClick:nil];
+        }
+        for (int i = 0; i < 100 && (shown.filesQuestion || host.attachedSheet); ++i)
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        require(!shown.filesQuestion && !host.attachedSheet, says("the question stayed open"));
+    };
+    require(choose_files({"Hall R.wav", "Hall L.wav"}) && name() == "Hall (L + R).wav" &&
+                note() == "Reloads when its files change.",
+            says("a pair"));
+    require(!choose_files({"Hall R.wav"}), says("one side"));
+    answer("Use both files of this pair?", @"Only This File");
+    require(name() == "Hall R.wav", says("Only This File"));
+    require(!choose_files({"Hall R.wav"}) &&
+                default_button() == shown.filesQuestion.buttons[0].cell,
+            says("Use Both is Return's"));
+    answer("Use both files of this pair?", @"Use Both");
+    require(name() == "Hall (L + R).wav", says("Use Both"));
+    require(!choose_files({"Alone L.wav"}), says("one side alone"));
+    answer("Play one side on both channels?", @"Cancel");
+    require(name() == "Hall (L + R).wav", says("Cancel"));
+    require(!choose_files({"a.wav", "b.wav"}) && default_button() == nil,
+            says("which is the left side has a default"));
+    answer("Which file is the left side?", @"b.wav");
+    const auto pair = c.report()->filter_path;
+    require(pair.ends_with("a.wav") && pair.find("b.wav") != std::string::npos,
+            says("b on the left: " + pair));
+    require(!choose_files({"a.wav", "b.wav", "Hall L.wav"}), says("three files"));
+    answer("Only one filter can be loaded at a time", @"OK");
+    require(c.report()->filter_path == pair, says("three files changed the filter"));
+
+    // A folder of rates: one filter, with nothing to step through.
+    const auto room = folder / "Living room";
+    std::filesystem::create_directories(room);
+    for (const int rate : {44100, 48000, 88200, 96000})
+        write_impulse_wav(room / ("Room " + std::to_string(rate / 1000) + "k.wav"), rate, 2,
+                          rate / 10);
+    require([shown finishChoosing:[shown startChoosing]
+                              URL:[NSURL fileURLWithPath:@(room.c_str()) isDirectory:YES]],
+            says("a folder of rates refused"));
+    [shown updateFilterMenu];
+    require(name() == "Living room" && note() == "Reloads when its files change." &&
+                text(shown.descriptionField.stringValue).find(", 1 of 4 rates") !=
+                    std::string::npos &&
+                ![steps isEnabledForSegment:0] && ![steps isEnabledForSegment:1] && !steps.hidden &&
+                !shown.nextItem.enabled &&
+                text([steps toolTipForSegment:1]).starts_with("This folder plays as one filter") &&
+                [menu itemWithTitle:@"Living room — vst3-window-imports"] != nil,
+            says("a folder of rates"));
+    [shown showWorkspace:2];
+    keep("-rates");
+    NSTableView* list = shown.listTable;
+    const auto cell = [&](NSInteger row, NSInteger column) {
+        return text([[list viewAtColumn:column row:row makeIfNecessary:YES] textField].stringValue);
+    };
+    [shown layoutSubtreeIfNeeded];
+    const NSRect last = [list rectOfRow:3], seen = list.enclosingScrollView.documentVisibleRect;
+    require(
+        !list.hiddenOrHasHiddenAncestor && list.numberOfRows == 4 && cell(1, 1) == "Room 48k.wav" &&
+            cell(1, 2) == "48000 Hz" && cell(1, 3) == "2 in, 2 out" && cell(1, 4) == "100.0 ms" &&
+            cell(1, 0) == "✓" && cell(0, 0).empty() && NSMaxY(last) <= NSMaxY(seen) + 1 &&
+            NSMaxX([list rectOfColumn:4]) <= NSMaxX(seen) + 1 &&
+            text(shown.listNoteField.stringValue).starts_with("✓ plays now. If the host"),
+        says("the table: " + std::to_string(list.numberOfRows) + " rows, " + cell(1, 1) + ", " +
+             cell(1, 2) + ", " + cell(1, 3) + ", " + cell(1, 4) + ", to " +
+             std::to_string(NSMaxX([list rectOfColumn:4])) + ", " + std::to_string(NSMaxY(last)) +
+             " of " + std::to_string(NSMaxX(seen)) + ", " + std::to_string(NSMaxY(seen))));
+
+    // A folder of several filters is refused, and can be stepped through.
+    const auto filters = folder / "Filters";
+    std::filesystem::create_directories(filters);
+    for (const char* file : {"Church.wav", "Hall.wav", "Plate.wav"})
+        write_impulse_wav(filters / file, 48000, 2, 4800);
+    require(![shown takeFiles:@[ @(filters.c_str()) ]] && !shown.filesQuestion,
+            says("several filters accepted"));
+    [shown layoutSubtreeIfNeeded];
+    NSButton* fix = shown.problemFixButton;
+    NSButton* other = shown.problemChooseButton;
+    const NSRect first = [fix convertRect:fix.bounds toView:shown],
+                 second = [other convertRect:other.bounds toView:shown];
+    require(text(shown.problemHeadlineField.stringValue) ==
+                    "Could not load the folder “Filters” as one filter." &&
+                name() == "Living room" && text(fix.title) == "Step Through Them" &&
+                !fix.hiddenOrHasHiddenAncestor && !other.hiddenOrHasHiddenAncestor &&
+                shown.exampleButton.hidden && NSMaxX(first) < NSMinX(second) &&
+                std::abs(NSMidY(first) - NSMidY(second)) < 1,
+            says("several filters"));
+    keep("-several");
+    [fix performClick:nil];
+    require(name() == "Church.wav" && note() == "1 of 3 in Filters" && shown.problemsArea.hidden &&
+                list.hiddenOrHasHiddenAncestor && [steps isEnabledForSegment:1],
+            says("Step Through Them"));
+
+    // While two are compared, a step replaces the one that plays.
+    [shown updateFilterMenu];
+    NSMenuItem* none = [menu itemWithTitle:@"Compare With No Filter"];
+    require(none.enabled && none.action, says("Compare With No Filter"));
+    [NSApp sendAction:none.action to:none.target from:none];
+    play(session.p, .25f, 40, 2);
+    [shown refresh];
+    const auto compared = [&] { return c.report()->comparison; };
+    require(compared().active && compared().sides[0].plays, says("two filters"));
+    const auto beside_it = compared().sides[1].title;
+    click(1);
+    play(session.p, .25f, 40, 2);
+    require(compared().active && compared().sides[0].title == "Hall.wav" &&
+                compared().sides[1].title == beside_it && !beside_it.empty(),
+            says("a step while comparing: " + compared().sides[0].title + ", " +
+                 compared().sides[1].title));
+
+    // The window closed under a question: nothing is loaded.
+    require(!choose_files({"Hall R.wav"}), says("one side, to close under"));
+    answer("Use both files of this pair?", nil);
+    require(c.report()->filter_name == "Hall.wav", "imports: loaded by a window that closed");
+    // The host may close it, too, as it is told of a step. Nothing here holds
+    // the view then, only the window.
+    view = c.createView(ViewType::kEditor);
+    require(view &&
+                view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "imports: attach again");
+    __weak CONVOLVER_DIAGNOSTIC_VIEW* again = nil;
+    NSSegmentedControl* steps_again = nil;
+    @autoreleasepool {
+        CONVOLVER_DIAGNOSTIC_VIEW* next = find_view(host.contentView);
+        [next refresh];
+        again = next;
+        steps_again = next.stepButtons;
+    }
+    bool alive = false;
+    session.handler.on_dirty = [&] {
+        @autoreleasepool {
+            require(view->removed() == kResultOk, "imports: remove in a step");
+            view->release();
+        }
+        alive = again != nil;
+    };
+    click_segment(steps_again, 1);
+    require(!session.handler.on_dirty && alive &&
+                c.report()->filter_path == (filters / "Plate.wav").string(),
+            "imports: a step that closed the window");
+    [host close];
+    session.close();
+    std::filesystem::remove_all(folder);
+}
 } // namespace
 
 // `argv[1]`, when given, is where to keep the window's picture.
@@ -2758,14 +3785,24 @@ int main(int argc, char** argv) {
             window(picture);
             step("first_view");
             first_view(picture);
+            step("curve_names");
+            curve_names();
             step("mix_note");
             mix_note();
             step("outputs_panel");
             outputs_panel(picture);
+            step("speakers_beside");
+            speakers_beside(picture);
             step("comparison");
             comparison(picture);
+            step("file_versions");
+            file_versions(picture);
+            step("blind_comparison");
+            blind_comparison(picture);
             step("aligned_copy");
             aligned_copy();
+            step("bringing_filters_in");
+            bringing_filters_in(picture);
             step("host_keys");
             host_keys();
             step("window_freed_with_the_view_in_it");

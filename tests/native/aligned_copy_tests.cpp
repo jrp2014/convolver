@@ -286,6 +286,16 @@ void what_can_be_saved(const Folder& f) {
     require(i.choose(f.at("left.wav")).empty(), "a sound file refused");
     i.align();
     require_refused(i.save(""), "“left.wav” is not a .cfg");
+    // EDGE-19: read from two files, as a .cfg and its IR are, but no .cfg.
+    for (const auto* side : {"Side L.wav", "Side R.wav"})
+        fs::copy_file(f.path / "left.wav", f.path / side);
+    require(i.choose(f.at("Side L.wav") + " + Side R.wav").empty(), "a pair refused");
+    require_refused(i.save(""), "“Side (L + R).wav” is not a .cfg");
+    fs::create_directories(f.path / "folder");
+    for (const auto* name : {"main.cfg", "left.wav", "right.wav"})
+        fs::copy_file(f.path / name, f.path / "folder" / name);
+    require(i.choose(f.at("folder")).empty(), "a folder refused");
+    require_refused(i.save(""), "“folder” is not a .cfg");
     require(i.choose(f.at("main.cfg")).empty(), "the .cfg refused");
     require(i.core.set_outputs({}).empty(), "settings refused");
     require_refused(i.save(""), "no trim, delay or inverted polarity");

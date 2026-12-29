@@ -10,8 +10,11 @@
 // The effective response is the filter with its routing, the gain it plays at
 // and each speaker's trim, delay and polarity (EDGE-20); a speaker that is
 // muted, or silent while another is soloed, is drawn faint and says so.
-// Filter banks (EDGE-4) are not in the window yet: the overlay and matching
-// join with them.
+//
+// While two filters are compared (EDGE-4), every view draws both: the one
+// that plays solid, the other dashed, each at the level and with the delay it
+// plays with. Frequency adds their difference in a strip under the plot, and
+// the finding says how they differ (response_comparison.hpp).
 #include "host_report.hpp"
 #include "response.hpp"
 #include "response_worker.hpp"
@@ -54,8 +57,10 @@ struct ResponsePreferences {
     bool filter_only = false; // Plot shows: Filter only.
     bool cursor = false;      // Show Cursor.
     bool paths = false;       // Show Paths.
+    bool difference = true;   // Show Difference, of two filters compared (Frequency).
     bool bands = false;       // Show Bands (Decay).
     bool decay_times = false; // ▸ Decay times by band, open.
+    bool beside = false;      // Speakers beside Response, where both fit.
     // EDGE-2: the window's width and height when the user last resized it,
     // in points (1/96 inch on Windows); 0 for none (a drag that changed
     // only the width keeps no height). Windows open at them, the height as
@@ -113,8 +118,9 @@ enum class LineDash {
 // The pattern in points, on then off, repeating; empty for solid.
 std::vector<double> dash_pattern(LineDash);
 // Curve colours, each window's system colours in this order. The Decay
-// view's bands are shades of one blue, lightest for the highest band.
-enum class CurveColour { accent, orange, green, purple, pink, teal, brown, grey, band };
+// view's bands are shades of one blue, lightest for the highest band; the
+// difference between two filters is in the text's colour.
+enum class CurveColour { accent, orange, green, purple, pink, teal, brown, grey, band, text };
 inline constexpr std::size_t curve_colours = 8;
 struct PlotCurve {
     std::string label;
@@ -123,6 +129,9 @@ struct PlotCurve {
     LineDash dash = LineDash::solid;
     double width = 1.5; // Points.
     bool faint = false; // Another speaker is selected, or this one is silenced: 40% opacity.
+    // Its name shows at its end and in the cursor's readout: not a path's, or
+    // the other filter's at a speaker that is not selected.
+    bool named = true;
     std::optional<std::size_t> output; // The output it is, for a click on it.
     std::vector<double> x, y;          // A NaN y breaks the line.
     bool operator==(const PlotCurve&) const = default;
@@ -139,6 +148,9 @@ struct PlotPanel {
     PlotAxis x, y;
     std::vector<PlotCurve> curves; // Drawn in order: the selected one last, on top.
     std::vector<PlotMark> marks;
+    // EDGE-2: those a plot of wide_marks_width has room for besides: points,
+    // and with no `y` a line of words, which stand together in a corner.
+    std::vector<PlotMark> wide_marks;
     double share = 1; // Of the plot's height, with the other panels.
     bool operator==(const PlotPanel&) const = default;
 };
@@ -174,17 +186,28 @@ inline bool same_speakers(const std::vector<LegendEntry>& a, const std::vector<L
 // other speakers' lines and what the view leaves out.
 struct Finding {
     std::string headline, try_line, might_mean;
+    std::string more_title; // words::more_about_filter, or of a comparison more_about_difference.
     std::vector<std::string> more;
     std::string advisory; // The large bass boost; empty without one.
     bool operator==(const Finding&) const = default;
 };
 // The Routing view: inputs by outputs, each cell the paths that make the pair.
 struct RoutingTable {
-    std::vector<std::string> rows, columns;      // "In 1"; "Out 1" or the speaker's name.
-    std::vector<std::vector<std::string>> cells; // rows × columns; empty when nothing routes.
+    std::vector<std::string> rows, columns; // "In 1"; "Out 1" or the speaker's name.
+    // rows × columns; empty when nothing routes. Of two filters compared, the
+    // playing one's, each that differs from the other's marked "≠".
+    std::vector<std::vector<std::string>> cells;
     bool operator==(const RoutingTable&) const = default;
 };
 
+// EDGE-4: one of two filters compared, as the plot names it and as it plays.
+struct ComparedResponse {
+    std::string name;    // "Now", "Before", "A".
+    std::string title;   // With its file or time: "Now (19:47)", "A, room.cfg".
+    double level_db = 0; // The gain it plays at, with its offset and matching.
+    bool level_known = true;
+    double delay_ms = 0; // What Match timing delays it by.
+};
 // What the window knows when it asks: the analysis and the playing state.
 struct ResponseSource {
     ResponseAnalysis::State state = ResponseAnalysis::State::none;
@@ -196,8 +219,21 @@ struct ResponseSource {
     double gain_db = 0;                    // The gain the filter plays at.
     bool gain_known = true;                // False while a Gain mode's figure is pending.
     double matched_db = 0, matched_ms = 0; // EDGE-4: what a comparison adds to both.
-    double mix = 1;                        // 0 to 1.
-    bool mix_applies = true;               // False without a dry signal (mix_note).
+    // EDGE-4: of two filters compared, the one that plays and the other, with
+    // the other's analysis (null until it is ready, or when it failed for
+    // `other_failure`).
+    bool compared = false;
+    // During a blind comparison: a listener who knows the filters could tell
+    // them by their curves.
+    bool hidden = false;
+    ComparedResponse playing, other;
+    const FilterResponse* other_response = nullptr;
+    std::string other_failure;
+    // Which of the two the words are about, whichever plays: the version now,
+    // the filter beside No filter or the reference, or else the first.
+    bool about_playing = true;
+    double mix = 1;          // 0 to 1.
+    bool mix_applies = true; // False without a dry signal (mix_note).
     bool bypass = false;
 };
 // What both windows pass: the analysis's answer, the report (null without
@@ -240,6 +276,7 @@ struct ResponseContent {
     std::string heard, heard_room;
     bool paths_available = false; // Show Paths applies.
     bool bands_available = false; // Show Bands applies.
+    bool compared = false;        // Two filters are drawn: Show Difference applies.
     Finding finding;
     std::vector<std::string> decay_times; // ▸ Decay times by band, for the selected speaker.
     std::string left_out;                 // Pairs beyond the analysis's limit.
@@ -249,6 +286,13 @@ struct ResponseContent {
 inline constexpr const char* effective_response = "Effective response";
 inline constexpr const char* filter_only = "Filter only";
 ResponseContent response_content(const ResponseSource&, const ResponseChoices&);
+// EDGE-2: the Input that shows `output` once its row is chosen in Speakers:
+// `input` where it reaches that output, else the first that does, else `input`.
+std::size_t input_reaching(const ResponseSource&, std::size_t input, std::size_t output);
+// EDGE-2: the speaker for both views as Speakers comes beside Response, which
+// has `input` chosen: `output` where that input reaches it or none does, else
+// the first it reaches, the one Response shows.
+std::size_t output_reached(const ResponseSource&, std::size_t input, std::size_t output);
 // PLUG-119: a pair's decay in one plain sentence ("Fades by 60 dB in 1.9
 // s."): the time from its first arrival to where its Decay curve crosses
 // -60 dB, when a decay time is given and the filter falls that far above
@@ -280,11 +324,11 @@ std::string copy_data(const ResponseContent&);
 // view is greyed, not left out, so the menu is the same everywhere. Plot
 // shows and Smoothing are submenus, named with what is chosen
 // (plot_shows_title(), smoothing_title()).
-enum class PlotOption { shows, smoothing, cursor, paths, copy };
+enum class PlotOption { shows, smoothing, cursor, difference, paths, copy };
 struct PlotMenuItem {
     PlotOption option = PlotOption::smoothing;
     std::string title;    // "Plot shows: Filter only", "Show Cursor", …
-    bool ticked = false;  // Show Cursor and Show Paths, when on.
+    bool ticked = false;  // Show Cursor, Show Difference and Show Paths, when on.
     bool enabled = false; // It applies to the view shown.
     bool operator==(const PlotMenuItem&) const = default;
 };
@@ -312,6 +356,25 @@ std::vector<double> spread_labels(const std::vector<double>& wanted, double gap,
 std::vector<std::optional<double>> axis_label_places(const std::vector<double>& centres,
                                                      const std::vector<double>& widths, double gap,
                                                      double low, double high);
+// EDGE-2: where the words of a panel's wide_marks go in a plot drawn at `plot`,
+// `widths` wide and `line` high: beside a point, or together in a corner, where
+// they cover the least of the curves and none of `taken` (the words and rings
+// drawn already). Nothing where there is no such place; its point is left out
+// too. Returned in the marks' order.
+struct PlotBox {
+    double left = 0, top = 0, width = 0, height = 0;
+};
+inline constexpr double wide_marks_width = 700; // Points.
+std::vector<std::optional<PlotBox>> wide_mark_places(const PlotPanel& panel, const PlotBox& plot,
+                                                     std::vector<PlotBox> taken,
+                                                     const std::vector<double>& widths, double line,
+                                                     double gap);
+// PLUG-132: the room for the names beside the curves of a plot `width` wide
+// (in points): the widest name's, up to 110 points or a quarter of the plot,
+// whichever is more, so a wide window shows a long name whole and a small
+// one keeps its curves. A name with less room than it needs ends in an
+// ellipsis.
+double end_label_room(double widest, double width);
 // The speaker whose curve passes nearest a click: `x` in the panel's units,
 // `y_fraction` from the panel's bottom (0) to its top (1). None when no
 // speaker's curve lies within `tolerance` (a fraction of the height).
@@ -324,9 +387,9 @@ double cursor_key(const ResponseContent&, double x, CursorKey, bool shift);
 // Plot options' tooltip.
 inline constexpr const char* plot_options_help =
     "Plot shows: Effective response, what each speaker receives with the gain the filter plays "
-    "at, or Filter only, as designed. Smoothing (Frequency), Show Cursor, Show Paths (several "
-    "paths to a speaker), and Copy Data, which copies the curves shown as tab-separated values "
-    "with units.";
+    "at, or Filter only, as designed. Smoothing (Frequency), Show Cursor, Show Difference (two "
+    "filters compared), Show Paths (several paths to a speaker), and Copy Data, which copies the "
+    "curves shown as tab-separated values with units.";
 // The help the plot gives a screen reader and as its tooltip.
 inline constexpr const char* plot_help =
     "Click a curve to select its speaker. With the plot focused, Left and Right move the "
@@ -344,10 +407,12 @@ inline constexpr const char* plot_shows = "Plot shows:";
 inline constexpr const char* plot_options = "Plot options";
 inline constexpr const char* smoothing = "Smoothing:";
 inline constexpr const char* show_cursor = "Show Cursor";
+inline constexpr const char* show_difference = "Show Difference";
 inline constexpr const char* show_paths = "Show Paths";
 inline constexpr const char* show_bands = "Show Bands";
 inline constexpr const char* copy_data = "Copy Data";
 inline constexpr const char* more_about_filter = "More about this filter";
+inline constexpr const char* more_about_difference = "More about this difference";
 inline constexpr const char* decay_times_by_band = "Decay times by band";
 inline constexpr const char* try_label = "Try:";
 inline constexpr const char* scale = "Scale:";
@@ -358,6 +423,8 @@ inline constexpr const char* whole = "Whole";
 // 100% on Windows): its curves keep more than the plan's least of 110
 // points beside the axes' labels.
 inline constexpr double plot_height = 180;
+// The least height it can be drawn at: more with the difference under it.
+double least_plot_height(const ResponseContent&);
 // PLUG-123: before each curve's end label, a sample of its line (12 points,
 // then 4 of space), so that the label can be in the text colour: the faded
 // curve colours of 1.4.71's labels fell to 2.3:1 against the plot.

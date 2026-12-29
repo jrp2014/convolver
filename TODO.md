@@ -82,10 +82,8 @@ one pull request is open at a time (jrp, 24 December 2026).
 
 | Order | Group | Items | What is taken together | Starts after |
 | --- | --- | --- | --- | --- |
-| 1 | Findings from 1.5.0 | **PLUG-132**, **VST3-53**, **PLUG-133** | Whole curve names, Narrator after Copy Data, REAPER's scroll bars; the last two need their cause shown first | Now |
-| 2 | Before and Now | **EDGE-4** with **EDGE-2**'s overlay | Auto-Reload keeps the version before to compare with, and Response draws the other filter's curve and the difference ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#auto-reload-keeps-the-version-before)) | Group 1 |
-| 3 | Blind comparison | **EDGE-4** | Rounds that hide which filter plays, with a tally at the end (step 3 of the [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery)) | Group 2, whose curves it hides |
-| 4 | Response and Speakers together | **EDGE-2**, **EDGE-20** (input peak) | Speakers beside Response where both fit, annotations for several speakers, the input's peak and clip indicator, Audio Unit resize checks | Group 3 |
+| 1 | Blind comparison | **EDGE-4** | Rounds that hide which filter plays, with a tally at the end (step 3 of the [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery)) | Now |
+| 2 | Response and Speakers together | **EDGE-2**, **EDGE-20** (input peak) | Speakers beside Response where both fit, annotations for several speakers, the input's peak and clip indicator, Audio Unit resize checks | Group 1 |
 
 ### Decisions that start the next groups
 
@@ -100,7 +98,7 @@ design is agreed.
 | Reverb shaping | **EDGE-6** | Waits for the week of 4 January 2027, with pictures of the window agreed first |
 | Bringing filters in | **EDGE-19** | Three imports: stepping through a folder's files, a left and a right file as one true-stereo filter, and a folder of rates as one list; kept in the saved state, with nothing written beside the files |
 | A filter's own delay | **EDGE-13** | Reported to the host by one tick box, off by default, for filters whose paths share one linear-phase delay. Released after the weekend's release |
-| Command line and evidence | **EDGE-22**, **EDGE-5** | A new `--combine` mode of `convolver` writes a new `.cfg` with one WAV beside it; the guides make two measured claims, and the timings beside other open-source convolvers wait |
+| Evidence | **EDGE-5** | The guides make two measured claims, and the timings beside other open-source convolvers wait |
 
 ### Checks by a person
 
@@ -110,7 +108,7 @@ One sitting on each machine clears a row. The steps are in
 | Where | Items | What to check |
 | --- | --- | --- |
 | Mac, with REAPER, GarageBand and Logic | **PLUG-99**, **AU-25**, **PLUG-119**, **TEST-8**, **HOST-1** | The two small diagnostic buttons, keys in the Audio Unit window, Logic's undo, new guide pictures, a 2x display, a pair of filters by ear, and the rest of HOST-1's Mac list |
-| Windows, with REAPER and Narrator | **PLUG-124**, **VST3-53**, **PLUG-133**, **HOST-1** | A second monitor at another scale, the fixes of group 1, and the rest of HOST-1's Windows list |
+| Windows, with REAPER and Narrator | **PLUG-124**, **HOST-1** | A second monitor at another scale, and the rest of HOST-1's Windows list |
 | Linux desktop with a sound card | **LV2-4** | The LV2 plug-in's hosts, and the window's comparison |
 | Any computer with FFmpeg and headphones | **EDGE-21** | Music through `convolver-stream` while its page changes settings and switches between two filters ([command](docs/develop/build.md#live-pcm-and-local-control)) |
 | Someone new to Convolver | **REL-3**, then **REL-4** | The newest release with only its guides; then the steps that make it findable |
@@ -129,7 +127,7 @@ groups that are ready together:
    (EDGE-4, VST3-2).
 3. The Outputs panel (EDGE-20), then the Response display (EDGE-2).
 4. Browsing and importing impulse responses (EDGE-19).
-5. EDGE-13, EDGE-14, EDGE-6, EDGE-26, EDGE-5, EDGE-22 and EDGE-21.
+5. EDGE-13, EDGE-14, EDGE-6, EDGE-26, EDGE-5 and EDGE-21.
 6. Held platform work (HOST-2).
 
 Cosmetic deduplication stays frozen (jrp, 26 December 2026).
@@ -179,29 +177,6 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   so Space on a focused button in the AU window can still start playback.
   **Done when** REAPER on macOS is checked and either the window keeps the
   focused control's keys or the guide documents REAPER's setting.
-- [ ] **PLUG-132 — Whole curve names beside the plot.** On macOS, with a named
-  output, Decay's **Show Bands** cuts "Front left, all frequencies" short,
-  seen in a full-screen window on 1.5.0
-  ([record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#host-smoke-test)):
-  `plugins/editor/mac/response_workspace.mm` gives the names at most 110
-  points, whatever the window's width, and `plugins/vst3/editor_win_plot.cpp`
-  has the same limit, not yet seen to cut one. **Done when** each name is whole or
-  ends in an ellipsis, on macOS and Windows, at the smallest and a wide window.
-- [ ] **VST3-53 — Narrator says nothing after Copy Data.** On 1.5.0 in REAPER
-  on Windows, choosing **Copy Data** in **Plot options** (PLUG-111) copied the
-  data, but Narrator did not say "Data copied" in three tries; it does say
-  "Diagnostics copied"
-  ([record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#windows-by-hand)).
-  `vst3.editor` sees the announcement sent, so the cause is not shown. To
-  check first: whether Narrator drops it as the menu closes and the focus goes
-  back to Plot options, which Copy Diagnostics does not do. **Done when**
-  Narrator says it in REAPER after a choice by the keyboard and by the mouse.
-- [ ] **PLUG-133 — REAPER's scroll bars around a small window on Windows.** At
-  200% scaling, near 560 by 640 points, REAPER put its own scroll bars around
-  the window, and Bypass, the number boxes and Latency had to be scrolled to
-  ([record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#windows-by-hand)).
-  **Done when** the size REAPER gives the window there is known, and either
-  Bypass and the settings stay in reach or the guide says what REAPER does.
 - [ ] **TEST-8 — Window tests that check usability, not only size.**
   `usable_everywhere` runs at 1x on macOS CI and 100–250% on Windows.
   **Remains:** macOS at 2x on a 2x display. **Done when** that runs too.
@@ -280,9 +255,12 @@ and preserves its
   engine holds two filters, matched in level and time. Projects and presets
   keep both, `convolver-preset --bank` makes such a preset, and the window on
   macOS, Windows and Linux adds, switches, matches and removes one, or compares
-  with **No filter**.
-  **Remains:** Before/Now for Auto-Reload, the other filter's curve in
-  Response, banks of three or more, host switching, automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.
+  with **No filter**. On macOS and Windows a file saved again is compared
+  with the version before, and Response draws both filters and their
+  difference.
+  **Remains:** banks of three or more, host switching, automation, blind
+  mode, Clip-safe qualification and meeting load limits for matched 30 s
+  pairs.
 - [ ] **VST3-2 — Switch filters from the host without an editor.** Program
   list (`IUnitInfo`, `IProgramListData`) named Filter Bank over the Filter
   Slot parameter, paired with EDGE-4.
@@ -297,10 +275,10 @@ and preserves its
   **Remains:** an input peak/clip indicator. The full panel in the Linux
   window is parked ([EDGE-28](docs/project/deferred.md#parked-platform-and-format-work)).
 - [ ] **EDGE-2 — Finish the filter display.** `--inspect --response` and
-  both windows' Response views are built. **Remains:** Speakers beside
-  Response where both fit (decision 21), multi-speaker annotations in wider
-  windows, Audio Unit resize checks, bank comparison overlay (needs EDGE-4),
-  and screen-reader checks (tracked in HOST-1).
+  both windows' Response views are built, with the overlay of two filters
+  compared. **Remains:** Speakers beside Response where both fit
+  (decision 21), multi-speaker annotations in wider windows, Audio Unit
+  resize checks, and screen-reader checks (tracked in HOST-1).
 - [ ] **EDGE-19 — Effortless IR browsing and collection import.** Prev/next
   stepping through IR files in the current folder without reopening file
   dialogs, plus dropping split true-stereo pairs (`_L`/`_R`), `left.wav`/
@@ -328,11 +306,6 @@ and preserves its
   workloads on named machines. **Remains:** the supported workloads timed
   beside open-source convolvers (real-world BruteFIR comparisons included),
   on the same machines; it waits.
-- [ ] **EDGE-22 — Combine filters offline.** Cascade filters in series into
-  one equivalent filter or configuration, verified against double-precision
-  reference convolution: a new `--combine` mode of `convolver` writes a new
-  `.cfg` with one WAV beside it, never over an input. Also keep `convolver-preset` (whole-list embedding) and
-  `convolver-equalizer-apo` routing consistent across CLI tools.
 - [ ] **EDGE-21 — Control a running engine from other applications.**
   The experimental `convolver-stream` loads filters, compares two of them and
   sets gain, mix, bypass and each output, on every platform. **Remains:** a
@@ -412,6 +385,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | A preset from `convolver-preset`, or state moved between formats, carries the filter, not the settings | None | [Settings](docs/use/plugin-settings.md#settings) |
 | Changing the Audio Unit's or LV2's Latency while playing leaves a gap and cuts a tail | None | [Latency and tail](docs/use/plugin-settings.md#latency-and-tail) |
 | Closing LV2 in a JUCE-based host can still let queued work reach the freed instance | Upstream (JUCE) | [Format notes](docs/develop/plugin-contract.md#format-notes) |
+| Narrator does not say "Data copied" after **Copy Data**: it drops what is announced just after a menu closes. **Copied** shows beside the button (PLUG-111) | None | [The window](docs/use/plugin-window.md) |
 | In a host built on JUCE, VST3's Gain can stay at an earlier value when Status changes just as automation ends | Upstream (JUCE) | [Hosts built on JUCE](docs/use/plugin-hosts.md#hosts-built-on-juce) |
 | Bypass, and Mix below 100%, send unfiltered sound through a crossover that sums its inputs into every output, or a filter that feeds each driver from its own input: the filter alone does not show that it protects a driver. **Never play unfiltered sound** stops both, but LV2, which has no window, cannot tick it | LV2-6 | [The tick box](docs/use/crossovers-and-bypass.md#never-play-unfiltered-sound) |
 | On Linux, and in LV2, each speaker's mute, trim, delay and polarity play as a project or preset holds them, but nothing there can change one; the VST3 window on Linux lists them and can clear them all | EDGE-20 (Linux window), LV2-6 | [Line up speakers while listening](docs/use/line-up-speakers.md) |
@@ -463,6 +437,22 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **VST3-53 — Narrator says nothing after Copy Data.** 28 December 2026.
+  The focus is told again; that Narrator drops the
+  announcement is recorded as its limitation
+  ([record](docs/archive/reviews/2026-12-28-reaper-size-and-narrator-after-menus.md)).
+- [x] **PLUG-133 — REAPER's scroll bars around a small window on Windows.** 28
+  December 2026. REAPER gives the view Convolver's least size and scrolls it;
+  the [guide](docs/use/plugin-hosts.md#reaper) says so.
+- [x] **PLUG-132 — Whole curve names beside the plot.** 28 December 2026.
+- [x] **CI-145 — Stop a stalled package download before trying again.**
+  28 December 2026
+  ([dependency caches](docs/develop/ci.md#action-versions-and-dependency-caches)).
+- [x] **EDGE-22 — Combine filters offline.** 28 December 2026, PR #935
+  ([combining filters](docs/use/command-line.md#combining-filters)).
+- [x] **ROBUST-65 — A page of convolver-stream undid another client's
+  changes.** 28 December 2026
+  ([live PCM and local control](docs/develop/build.md#live-pcm-and-local-control)).
 - [x] **EDGE-12 — Filters larger than the saved-state limit and compact
   packing.** 28 December 2026: the packing is built and the plug-ins use it
   for what would not fit otherwise; the 64 MiB limit and its refusal stay

@@ -13,6 +13,7 @@
 #include "host_log.hpp"
 #include "host_report.hpp"
 #include "host_report_codec.hpp"
+#include "response_codec.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -2009,6 +2010,9 @@ void meters_property() {
     require(m && m->outputs.size() == 2 && m->frames == 8 * 512 && m->sample_rate == 48000 &&
                 m->outputs[0].peak > 0 && m->outputs[1].peak > 0,
             "meters after rendering");
+    // EDGE-20: the input as it came in.
+    require(m->inputs.size() == 2 && m->inputs[0].peak > 0 && m->inputs[1].peak > 0,
+            "the input's peak after rendering");
     // EDGE-23: each render was timed, against the largest slice (512 frames).
     require(m->processing.calls == 8 && m->processing.frames == 8 * 512 &&
                 m->processing.block == 512 && !m->processing.offline &&
@@ -2047,7 +2051,7 @@ void meters_property() {
           "Clear Peaks");
     m = read();
     require(m && m->frames == 0 && m->outputs[0].peak == 0 && m->outputs[1].overs == 0 &&
-                m->processing.calls == 0,
+                m->inputs[0].peak == 0 && m->processing.calls == 0,
             "meters after Clear Peaks");
     // EDGE-23: the time spent pulling the input (the host's graph before the
     // unit) is not Convolver's.
@@ -2367,6 +2371,56 @@ void window_aligned_copy() {
     std::filesystem::remove_all(folder);
 }
 
+// EDGE-19: the window's Previous and Next (previous_property, next_property):
+// the other filters of the folder in turn, past what does not suit the unit,
+// and from its first for a folder given; a pair and a folder of rates by
+// their paths.
+void window_steps() {
+    const auto folder = ::convolver::test::create_temp_folder("convolver-au-steps");
+    const auto make = [&](const std::string& name, int rate, int channels) {
+        const auto path = folder / name;
+        std::filesystem::create_directories(path.parent_path());
+        write_impulse_wav(path, rate, channels, 400);
+        return path.string();
+    };
+    const auto one = make("Halls/a.wav", 48000, 2);
+    make("Halls/b.wav", 44100, 2);
+    make("Halls/c.wav", 48000, 2);
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "steps formats");
+    check(unit.initialize(), "steps initialization");
+    require(!choose(unit, "", au::next_property), "stepped with nothing loaded");
+    require(choose(unit, one), "a.wav");
+    static_cast<void>(steady_output(unit, 1)); // Settled.
+    const auto shows = [&](const std::string& name, std::uint64_t position, std::size_t skipped) {
+        const auto now = report(unit);
+        require(now.filter_name == name && now.step.position == position &&
+                    now.step.skipped.size() == skipped && now.step_refused.empty(),
+                "a step to " + name + " shows " + now.filter_name + ", " +
+                    std::to_string(now.step.position) + " of " + std::to_string(now.step.count) +
+                    ", " + std::to_string(now.step.skipped.size()) + " skipped, " +
+                    now.step_refused);
+    };
+    require(choose(unit, "", au::next_property), "Next");
+    shows("c.wav", 3, 1);
+    require(choose(unit, "", au::next_property), "Next, round to the first");
+    shows("a.wav", 1, 0);
+    require(choose(unit, "", au::previous_property), "Previous");
+    shows("c.wav", 3, 0);
+    require(choose(unit, (folder / "Halls").string(), au::next_property), "the folder's first");
+    shows("a.wav", 1, 0);
+    make("Room/Room 44k.wav", 44100, 2);
+    make("Room/Room 48k.wav", 48000, 2);
+    require(choose(unit, (folder / "Room").string()), "a folder of rates");
+    const auto now = report(unit);
+    require(now.filter_name == "Room" && now.list.size() == 2 && now.list[1].plays &&
+                !now.step_refused.empty() && !choose(unit, "", au::next_property) &&
+                report(unit).filter_name == "Room",
+            "a folder of rates shows " + now.filter_name + ", " + now.step_refused);
+    unit.uninitialize();
+    std::filesystem::remove_all(folder);
+}
+
 // EDGE-4: a file the window gives to compare with the filter that plays
 // (compare_property), and what it does to the two (edit_comparison_property):
 // the first plays on until the other is chosen, removing one leaves the other
@@ -2447,6 +2501,129 @@ void window_comparison() {
                 {.kind = Kind::remove, .letter = 0, .filters = before.filters - 1})) &&
                 compared() == before,
             "an edit about other filters");
+    // A blind comparison: the report names neither filter until Reveal.
+    require(edit({.kind = Kind::blind_start, .on = true}) && compared().blind &&
+                compared().sides[0].plays && compared().sides[0].title == "1" &&
+                compared().sides[1].title == "2",
+            "a blind comparison");
+    require(!edit({.kind = Kind::match_levels, .on = false}) && compared().blind,
+            "another edit during a blind comparison");
+    require(!choose(unit, "", au::next_property) && compared().blind,
+            "a step through the folder during a blind comparison");
+    require(edit({.kind = Kind::play, .letter = 1}) && compared().sides[1].plays, "2");
+    require(edit({.kind = Kind::blind_prefer}) && compared().rounds == 1 && compared().answered,
+            "an answer");
+    require(edit({.kind = Kind::blind_reveal}) && !compared().blind &&
+                compared().revealed.starts_with("You preferred ") &&
+                compared().sides[0].was + compared().sides[1].was == 3,
+            "Reveal: " + compared().revealed);
+    unit.uninitialize();
+    std::filesystem::remove_all(folder);
+}
+
+// EDGE-4: a file that Auto-Reload read again (follow_property) keeps the
+// version before beside it. ClassInfo holds only the one that plays, as loud as
+// it is heard, which another unit opens as one filter and this one takes back
+// without losing the comparison.
+void file_versions() {
+    using Kind = ComparisonEdit::Kind;
+    const auto folder = ::convolver::test::create_temp_folder("convolver-au-versions");
+    const auto file = (folder / "room.wav").string();
+    write_impulse_wav(file, 48000, 2, 400, 4); // 12 dB louder at 0 Hz.
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "versions formats");
+    check(unit.initialize(), "versions initialization");
+    Notifications seen;
+    check(AudioUnitAddPropertyListener(unit.get(), au::load_property, &Notifications::listener,
+                                       &seen),
+          "versions listener");
+    const auto compared = [&] { return report(unit).comparison; };
+    const auto play = [&](std::size_t side) {
+        const auto now = compared();
+        const auto bytes =
+            encode_comparison_edit({.kind = Kind::play,
+                                    .letter = static_cast<std::uint32_t>(now.sides.at(side).letter),
+                                    .filters = now.filters});
+        const auto data = CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(bytes.data()),
+                                       static_cast<CFIndex>(bytes.size()));
+        const auto status = AudioUnitSetProperty(unit.get(), au::edit_comparison_property,
+                                                 kAudioUnitScope_Global, 0, &data, sizeof data);
+        CFRelease(data);
+        check(status, "versions: a switch");
+    };
+    require(choose(unit, file), "the file was refused");
+    write_impulse_wav(file, 48000, 2, 400);
+    drain_main();
+    seen.clear();
+    require(choose(unit, file, au::follow_property) && compared().versions &&
+                compared().sides[1].plays,
+            "Auto-Reload kept no version");
+    drain_main();
+    require(seen.of(au::load_property) > 0, "nobody was told of the new version");
+    const auto now = steady_output(unit, 40);
+    require(std::abs(now - .25f) < 1e-4f, "the version now plays " + std::to_string(now));
+    // The window reads the analyses of both as data (Response).
+    const auto bytes_of = [&](AudioUnitPropertyID id) {
+        CFDataRef data = nullptr;
+        UInt32 bytes = sizeof data;
+        std::string read;
+        if (AudioUnitGetProperty(unit.get(), id, kAudioUnitScope_Global, 0, &data, &bytes) ==
+                noErr &&
+            data) {
+            read.assign(reinterpret_cast<const char*>(CFDataGetBytePtr(data)),
+                        static_cast<std::size_t>(CFDataGetLength(data)));
+            CFRelease(data);
+        }
+        return read;
+    };
+    ResponseAnalysis::Answer response;
+    std::string reads;
+    const auto look = [&] {
+        response = read_answer(response, bytes_of(au::response_state_property), [&](bool other) {
+            reads += other ? 'o' : 'p';
+            return bytes_of(other ? au::other_response_property : au::response_property);
+        });
+    };
+    for (int i = 0; i < 6000 && !response.other.response; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        look();
+    }
+    require(response.response && response.other.response && reads == "po" &&
+                response.identity != response.other.identity,
+            "the analyses of both: " + reads);
+    play(0);
+    const auto before = steady_output(unit, 40);
+    require(before > .05f && before < .5f, // Matched, from 1.
+            "the version before plays " + std::to_string(before));
+    const auto was = response;
+    look();
+    require(response.identity == was.other.identity && response.response == was.other.response &&
+                response.other.response == was.response && reads == "po",
+            "a switch read them again: " + reads);
+    CFPropertyListRef saved = nullptr;
+    UInt32 size = sizeof saved;
+    check(AudioUnitGetProperty(unit.get(), kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0,
+                               &saved, &size),
+          "versions: save");
+    const auto open = [&](Unit& in) {
+        check(AudioUnitSetProperty(in.get(), kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global,
+                                   0, &saved, sizeof saved),
+              "versions: open");
+    };
+    play(1);
+    open(unit);
+    require(compared().versions && compared().sides[0].plays &&
+                std::abs(steady_output(unit, 40) - before) < 1e-4f,
+            "a restore of the version before");
+    Unit again;
+    check(again.configure(48000, 2, 2, 512), "versions formats again");
+    open(again);
+    check(again.initialize(), "versions initialization again");
+    const auto opened = steady_output(again, 40);
+    require(!report(again).comparison.active && std::abs(opened - before) < 1e-4f,
+            "opened again at " + std::to_string(opened));
+    CFRelease(saved);
+    again.uninitialize();
     unit.uninitialize();
     std::filesystem::remove_all(folder);
 }
@@ -3445,6 +3622,8 @@ int main(int argc, char** argv) {
             {"window_output_edits", window_output_edits},
             {"window_aligned_copy", window_aligned_copy},
             {"window_comparison", window_comparison},
+            {"window_steps", window_steps},
+            {"file_versions", file_versions},
             {"report_count", report_count},
             {"meters_property", meters_property},
             {"save_overlapping_replacement", save_overlapping_replacement},

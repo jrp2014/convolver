@@ -519,12 +519,31 @@ each read back from the plug-in; what is typed out of range, and Escape; each
 question answered both ways; and the box. It keeps pictures of the panel
 (`…-outputs`, `…-solo` and `…-adjusted` beside `vst3-editor`).
 
+EDGE-2 and EDGE-20: `speakers_beside()`, in both windows' tests, puts Speakers
+beside Response with the same crossover: the box where both fit, each control
+inside its own column and apart from the others, down to the width where both
+just fit (on Windows at five display scales), one selection in both, the focus
+and the scroll position across that width and back, the sign on the bar, the
+input's peak and the next window. It keeps pictures (`…-beside`,
+`…-beside-least` and `…-beside-over`, and `…-wide` for what a wide plot
+marks), and the macOS test prints that width.
+`au.editor` takes the same window through sizes of the host's own. Where the
+words on a wide plot go is `wide_mark_places()`, tested in
+`native.response_view`.
+
 `aligned_copy()`, in both windows' tests, saves the alignment to a new `.cfg`
 from the Choose Filter menu, answers the question after it each way, has a
 refusal explained, closes the window under each dialog, and uses the copy. On
 Windows it goes through the system's own file dialog; on macOS the panel's
 answer is given instead. `window_aligned_copy` in `vst3.adapter` and
 `au.adapter` checks what the host is told and the project then holds.
+
+EDGE-19: `bringing_filters_in()`, in both windows' tests, steps through a
+folder past a file for another rate and a damaged one, loads a left and a right
+file, answers each question about them, loads a folder of sample rates and
+reads its table, and steps through a folder of several filters. It checks
+that a step moves neither the buttons nor the name, and keeps pictures
+(`…-step`, `…-rates` and `…-several`).
 
 EDGE-4: `comparison()`, in the macOS and Windows windows' tests, compares two filters as a user
 does: the second added, each side pressed with the pointer and the keyboard,
@@ -535,6 +554,10 @@ and that the host may close the window under a question or its own switch. It
 keeps pictures (`…-comparison`, `…-comparison-b` and `…-comparison-kept`). `window_comparison_edits`
 in `vst3.adapter` checks the way from the window to the processor and the host,
 and `window_comparison` in `au.adapter` the Audio Unit's.
+`blind_comparison()` in the same windows' tests goes from Start Blind Test, with
+each answer to its question, to Reveal. It reads every word, tooltip and
+accessible name in all three workspaces for anything that names a filter, and
+checks where the focus goes and that nothing moves.
 
 PLUG-119: with nothing loaded, both windows' tests check the box's words,
 its two buttons side by side, the examples Try an Example lists and that
@@ -605,6 +628,11 @@ elapsed time, and the listener's thread is stopped and joined first; a
 listener started late on purpose checks that message. The test names each
 step as it begins and says when `std::terminate` ends it, so a crash shows
 the step it was in.
+VST3-53: after Plot options' menu closes the listener hears the focus back on
+the button, and Copy Data's answer once. PLUG-132: a short and a long name beside
+the plot's curve, at three widths and six scales, end before the plot's edge,
+drawn as the name alone is wherever they have room; macOS draws the long one
+at three widths.
 VST3-51: Gain's Value, held by a reader on another thread, is
 refused once the window has closed, as UI Automation has let go of the
 element.

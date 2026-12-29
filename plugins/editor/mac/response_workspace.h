@@ -55,6 +55,8 @@ typedef void (^ConvolverResponseStop)(void);
 @property(nonatomic) double cursorX;
 // The labels drawn under the plot: those with room (axis_label_places()).
 @property(readonly, nonatomic) NSArray<NSString*>* axisLabels;
+// The names beside the curves that end in an ellipsis, whole (PLUG-132).
+@property(readonly, nonatomic) NSArray<NSString*>* cutNames;
 // A click on a speaker's curve.
 @property(copy, nonatomic, nullable) void (^selected)(std::size_t output);
 // The cursor moved or was shown or hidden.
@@ -76,6 +78,18 @@ typedef void (^ConvolverResponseStop)(void);
 // The output the user last chose here or in Speakers; set there, the next
 // showAnswer: shows it.
 @property(nonatomic) std::size_t output;
+// The row of `output` was chosen in Speakers: with an Input that reaches it
+// (input_reaching()).
+- (void)speakerChosen:(std::size_t)output;
+// `output` becomes the one shown here, as Speakers comes beside it
+// (output_reached()).
+- (void)takeOutputShown;
+// A new filter keeps `output`, with an Input that reaches it.
+@property(nonatomic) BOOL keepsOutput;
+// Another speaker, or an Input that shows another, was chosen here.
+@property(copy, nonatomic, nullable) void (^speakerChanged)(void);
+// EDGE-2: Speakers beside Response, remembered with what is chosen here.
+@property(nonatomic) BOOL speakersBeside;
 // Something the user chose changed the workspace's height.
 @property(copy, nonatomic, nullable) void (^heightChanged)(void);
 // EDGE-2: the workspace's width, as the window's changes (the width made at
@@ -109,6 +123,7 @@ typedef void (^ConvolverResponseStop)(void);
 @property(readonly, nonatomic) NSMenuItem* showsItem;
 @property(readonly, nonatomic) NSMenuItem* smoothingItem;
 @property(readonly, nonatomic) NSMenuItem* cursorItem;
+@property(readonly, nonatomic) NSMenuItem* differenceItem;
 @property(readonly, nonatomic) NSMenuItem* pathsItem;
 @property(readonly, nonatomic) NSMenuItem* dataCopyItem;
 @property(readonly, nonatomic) NSTextField* captionField;

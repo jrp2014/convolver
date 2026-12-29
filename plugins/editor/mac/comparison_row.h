@@ -6,7 +6,9 @@
 // and does the same; this file lays it out in AppKit: the question with Match
 // levels and Match timing, then a side for each filter. A filter keeps its
 // side: the one that plays shows as a status in an outline, the other as the
-// button that plays it, each with a line of facts under it. It never calls the
+// button that plays it, each with a line of facts under it, and for two versions
+// of a file a button of their own that keeps that one. During a blind comparison
+// a row of buttons under the sides takes the place of the boxes. It never calls the
 // plug-in: what the user does goes to its `edited` block. The window's main
 // thread only.
 #pragma once
@@ -33,9 +35,11 @@ NS_ASSUME_NONNULL_BEGIN
 // Sends what the user did to the plug-in, after which the window shows what
 // the report then says.
 @property(copy, nonatomic, nullable) void (^edited)(const convolver::ComparisonEdit& edit);
+// Start Blind Test, which the window can have to ask about first.
+@property(copy, nonatomic, nullable) void (^blindStarts)(const convolver::ComparisonEdit& edit);
 // As shown, and what a user reads and presses, for the tests: each side's
-// button, hidden while its filter plays, the status shown in its place, and
-// the line under both.
+// button, hidden while its filter plays, the status shown in its place, the
+// line under both, and, of two versions of a file, the button that keeps it.
 @property(readonly, nonatomic) std::optional<convolver::view::ComparisonContent> content;
 @property(readonly, nonatomic) NSTextField* questionField;
 @property(readonly, nonatomic) NSButton* levelsButton;
@@ -43,6 +47,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property(readonly, nonatomic) NSArray<NSButton*>* playButtons;
 @property(readonly, nonatomic) NSArray<NSTextField*>* playingFields;
 @property(readonly, nonatomic) NSArray<NSTextField*>* detailFields;
+@property(readonly, nonatomic) NSArray<NSButton*>* keepButtons;
+@property(readonly, nonatomic) NSButton* blindButton;
+@property(readonly, nonatomic) NSArray<NSButton*>* roundButtons;
 @end
 
 NS_ASSUME_NONNULL_END
