@@ -413,6 +413,31 @@ yet.
   text the host reads, and its caption stands beside it as text of its
   own; whether VoiceOver reads it so was not tried.
 
+## What step 4 adds
+
+- **A Host look section in a change fragment.** A change that alters what
+  a plug-in host shows, and that no script or test shows in a real host,
+  says what a person should see once: one journey, starting with its TODO
+  ID and ending with the question the tester answers, in plain text.
+  `scripts/fold_changes.py --check`, which the Git hook runs, refuses an
+  entry the smoke test could not ask.
+- **One page for the release.** Folding gathers the entries, in the order
+  their pull requests merged, on
+  [what to look at in a host](../host-look.md). The release-notes pull
+  request puts the common journeys first and keeps the list to ten
+  entries; the pull request that records the published version takes out
+  what the tag held ([releasing](../../develop/releasing.md#the-look-list)).
+- **Part L of the smoke test.** `scripts/mac_smoke.sh` fetches that page
+  from the commit under test and, in the window and extended runs, asks
+  each entry straight after part N, with REAPER as it stands. Answers are
+  recorded as L1, L2 and so on with the entry's own words, which is how
+  the evidence shows them.
+- **What does not change.** Part N keeps its eight steps for what merged
+  before the list existed, and every other question is asked as before.
+  The design's aim, that the look list is all jrp looks at in a host,
+  needs the scripts of steps 2 and 3 to have passed on his Mac and his
+  word; this step only gives new changes their place.
+
 ## Steps
 
 Each is its own pull request, and the questions leave `mac_smoke.sh` only
@@ -431,7 +456,9 @@ when the script that replaces them has passed on jrp's Mac.
    them described in the releasing guide (built and rehearsed on Mac
    runners, 29 December 2026; its first run on jrp's Mac is the next
    release's smoke test). No question leaves the smoke test for it.
-4. "Host look" lines in change fragments and the look list.
+4. "Host look" lines in change fragments and the look list (built, 29
+   December 2026). The smoke test asks the list beside part N; nothing
+   leaves the smoke test for it.
 5. The production gate, host-testing guide and `evidence.py` brought into
    line; the rehearsal on a nightly candidate.
 6. The same scenarios for the Linux and Windows packages.

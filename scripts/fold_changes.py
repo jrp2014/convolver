@@ -5,12 +5,14 @@
 Each pull request adds its own file under changes/ (changes/README.md shows
 the form) instead of editing the top of CHANGELOG.md, TODO.md's done list or
 docs/project/decisions.md, so that two pull requests never edit the same
-lines. Folding moves every fragment's entries into those three pages and
+lines. Folding moves every fragment's entries into those pages and
 deletes the fragments (DOC-20, docs/develop/workflow.md#change-fragments).
 A pull request leaves TODO.md's open items alone as well (DOC-113): folding
 a finished item's line takes its open item out of TODO.md, and says which
 mentions of it, and which items a fragment only advanced, are left to bring
-up to date by hand.
+up to date by hand. A change that alters what a plug-in host shows also
+says what a person should look at in a real host (HOST-31): folding gathers
+those lines in docs/project/host-look.md, which the release smoke test asks.
 
     python3 scripts/fold_changes.py --check   # validate only (pre-commit)
     python3 scripts/fold_changes.py           # fold, then delete the fragments
@@ -31,11 +33,21 @@ FRAGMENTS = 'changes'
 CHANGELOG = 'CHANGELOG.md'
 TODO = 'TODO.md'
 DECISIONS = 'docs/project/decisions.md'
+LOOK = 'docs/project/host-look.md'
 
 # CHANGELOG groups under [Unreleased], in the order the changelog keeps them.
 GROUPS = ('Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security', 'For contributors')
 DONE = 'Done'
 DECISION_PREFIX = 'Decisions: '
+# What to look at in a real host at the next release: the page's section the
+# entries fold into, oldest first, and what an entry may be. The smoke test
+# prints each entry in a terminal and asks ok, fail or skip, so an entry is
+# plain text that starts with its TODO ID and ends with a question.
+HOST_LOOK = 'Host look'
+LOOK_SECTION = 'To look at'
+LOOK_ENTRY = re.compile(r'^- [A-Z][A-Z0-9]*-\d+(?:, [A-Z][A-Z0-9]*-\d+)*: \S')
+LOOK_LONGEST = 600
+LOOK_MOST = 10
 # decisions.md runs each section oldest first, except this one, newest first.
 NEWEST_FIRST_DECISIONS = {'Releases'}
 # The paragraph that opens TODO's list of items finished since the last move
@@ -81,8 +93,8 @@ def parse(path):
         heading = re.match(r'^##\s+(.+?)\s*$', line)
         if heading:
             section = heading.group(1)
-            if not (section in GROUPS or section == DONE or section.startswith(DECISION_PREFIX)):
-                allowed = ', '.join((*GROUPS, DONE, DECISION_PREFIX + '<section of decisions.md>'))
+            if not (section in (*GROUPS, DONE, HOST_LOOK) or section.startswith(DECISION_PREFIX)):
+                allowed = ', '.join((*GROUPS, DONE, HOST_LOOK, DECISION_PREFIX + '<section of decisions.md>'))
                 raise FragmentError(f'{name}:{number}: unknown section "{section}"; use one of: {allowed}')
             if any(section == seen for seen, _ in sections):
                 raise FragmentError(f'{name}:{number}: section "{section}" appears twice; merge them')
@@ -128,7 +140,52 @@ def parse(path):
                         f'{name}: "{line[:40]}…" in Done is not a ticked TODO line, '
                         'such as "- [x] **DOC-20 — Title.** 21 November 2026, PR #257 (…)."'
                     )
+        if section == HOST_LOOK:
+            for entry in look_entries(lines):
+                problem = look_problem(entry)
+                if problem:
+                    raise FragmentError(f'{name}: "{entry[:40]}…" in {HOST_LOOK} {problem}')
     return sections
+
+
+def look_entries(lines):
+    """Each list entry among these lines as one line of text, "- " included,
+    as scripts/mac_smoke.sh reads the page (its look_entries; a test holds
+    the two to each other): an entry starts with "- ", goes on through lines
+    indented by two spaces or more, and ends at any other line."""
+    entries, inside = [], False
+    for line in lines:
+        if line.startswith('- '):
+            entries.append(line.rstrip())
+            inside = True
+        elif inside and re.match(r'^ {2,}\S', line):
+            entries[-1] += ' ' + line.strip()
+        else:
+            inside = False
+    return entries
+
+
+def look_problem(entry):
+    """Why the smoke test could not ask this entry of a person, or ''."""
+    text = entry[2:]
+    if not LOOK_ENTRY.match(entry):
+        return 'must start with its TODO ID and a colon, such as "- PLUG-40: In REAPER, …"'
+    if not text.endswith('?'):
+        return 'must end with the question a person answers ok, fail or skip, such as "… Does the echo play on?"'
+    if any(mark in text for mark in ('](', '`', '*', '<')):
+        return (
+            'is shown in a terminal as it is written: use plain text, with no link or code span '
+            'and neither * nor < (write "below" or "less than")'
+        )
+    if len(text) > LOOK_LONGEST:
+        return f'is {len(text)} characters long; say what to do and what to see in {LOOK_LONGEST} at most'
+    return ''
+
+
+def page_look_entries(lines):
+    """The entries of the page's list, or None where it has no such section."""
+    bounds = section_bounds(lines, LOOK_SECTION, 2)
+    return None if bounds is None else look_entries(lines[slice(*bounds)])
 
 
 def rewrite_links(lines, page):
@@ -329,11 +386,22 @@ def read_page(root, name):
 
 
 def check(root):
-    """Parse every fragment and make sure each section has somewhere to go."""
+    """Parse every fragment and make sure each section has somewhere to go.
+    The list of what to look at in a host is edited by hand before a release,
+    so its entries are checked where it stands too."""
     parsed = [(path, parse(path)) for path in fragment_paths(root)]
     decisions = None
+    listed = page_look_entries(read_page(root, LOOK)) if (root / LOOK).exists() else None
+    if listed is None and (root / LOOK).exists():
+        raise FragmentError(f'{LOOK}: no "## {LOOK_SECTION}" section, which the release smoke test reads')
+    for entry in listed or ():
+        problem = look_problem(entry)
+        if problem:
+            raise FragmentError(f'{LOOK}: "{entry[:40]}…" {problem}')
     for path, sections in parsed:
         for section, _ in sections:
+            if section == HOST_LOOK and listed is None:
+                read_page(root, LOOK)  # Says that the page is missing.
             if section.startswith(DECISION_PREFIX):
                 decisions = decisions if decisions is not None else read_page(root, DECISIONS)
                 target = section[len(DECISION_PREFIX) :]
@@ -350,11 +418,12 @@ def shallow(root):
 
 
 def fold(root):
-    """Fold every fragment. Returns the fragments folded and the notes on
-    what is left to edit by hand."""
+    """Fold every fragment. Returns the fragments folded, the notes on what
+    is left to edit by hand, and how many entries the list of what to look
+    at in a host then has, or None when no fragment added to it."""
     parsed = check(root)
     if not parsed:
-        return [], []
+        return [], [], None
     if shallow(root):
         raise FragmentError(
             'this is a shallow clone, which cannot tell when older fragments reached main, so entries '
@@ -363,6 +432,8 @@ def fold(root):
     line = main_line(root)
     parsed.sort(key=lambda item: (added_time(root, item[0], line), item[0].name))
     pages = {name: read_page(root, name) for name in (CHANGELOG, TODO, DECISIONS)}
+    if any(section == HOST_LOOK for _, sections in parsed for section, _ in sections):
+        pages[LOOK] = read_page(root, LOOK)
     originals = {name: list(lines) for name, lines in pages.items()}
     # Oldest first: newest-first lists insert at the top, so the newest ends up
     # there; oldest-first decision sections append.
@@ -379,6 +450,9 @@ def fold(root):
                         remove_open_item(pages[TODO], done.group(1))
                         finished.append(done.group(1))
                 fold_done(pages[TODO], rewrite_links(entries, TODO))
+            elif section == HOST_LOOK:
+                # No links to rewrite: an entry has none.
+                insert_bottom(pages[LOOK], *section_bounds(pages[LOOK], LOOK_SECTION, 2), entries)
             else:
                 target = section[len(DECISION_PREFIX) :]
                 fold_decision(pages[DECISIONS], target, rewrite_links(entries, DECISIONS))
@@ -387,7 +461,8 @@ def fold(root):
             (root / name).write_text('\n'.join(lines) + '\n', encoding='utf-8')
     for path, _ in parsed:
         path.unlink()
-    return [path for path, _ in parsed], by_hand(pages[TODO], finished, advanced)
+    listed = len(page_look_entries(pages[LOOK])) if LOOK in pages else None
+    return [path for path, _ in parsed], by_hand(pages[TODO], finished, advanced), listed
 
 
 def main():
@@ -401,7 +476,7 @@ def main():
             count = len(check(root))
             print(f'{count} change fragment(s) are well formed')
             return 0
-        folded, notes = fold(root)
+        folded, notes, listed = fold(root)
     except FragmentError as error:
         print(f'Change fragments: {error}. See {FRAGMENTS}/README.md', file=sys.stderr)
         return 1
@@ -410,7 +485,14 @@ def main():
         return 0
     for path in folded:
         print(f'Folded and deleted {FRAGMENTS}/{path.name}')
-    print(f'Folded {len(folded)} fragment(s) into {CHANGELOG}, {TODO} and {DECISIONS}; review and commit the result')
+    pages = f'{CHANGELOG}, {TODO} and {DECISIONS}' if listed is None else f'{CHANGELOG}, {TODO}, {DECISIONS} and {LOOK}'
+    print(f'Folded {len(folded)} fragment(s) into {pages}; review and commit the result')
+    if listed is not None and listed > LOOK_MOST:
+        # Not for this fold to change: entries move as they were written.
+        print(
+            f'{LOOK} now has {listed} entries; the release-notes pull request brings it to {LOOK_MOST} at most, '
+            'the common journeys first'
+        )
     if notes:
         print('Left to edit by hand before committing:')
         for note in notes:
