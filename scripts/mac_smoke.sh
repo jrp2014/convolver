@@ -659,38 +659,51 @@ finish() {
   [ "$FAILED" -eq 0 ]
 }
 
-# An earlier run's results in FOLDER, moved aside whole before this run
+# What an earlier run left in FOLDER, moved aside whole before this run
 # writes anything: running again where the candidates already are must
-# lose neither that run's answers and log nor the project it saved with
-# the previous release, which is in its work folder. A start that got no
-# further than its first lines left nothing worth a folder. Sets EARLIER
-# to the folder they are now in, or leaves it empty.
+# lose neither that run's answers and logs, nor your own Convolver log as
+# it kept it, nor the project it saved with the previous release, which is
+# in its work folder. A start that got no further than its first lines
+# left nothing worth a folder. All of it moves or none does. Sets EARLIER
+# to the folder it is now in, or leaves it empty.
 keep_earlier() {
-  local name stamp number=1 worth=no
+  local name back stamp number=1 worth=no whole=yes
+  local names="smoke-log.txt smoke-results.tsv convolver-log.txt convolver-log-before.txt
+    convolver-log-before.old.txt window-look.zip screenshots work"
   EARLIER=""
   [ ! -s "$DIR/smoke-results.tsv" ] || worth=yes
-  for name in convolver-log.txt window-look.zip screenshots work; do
+  for name in $names; do
+    case "$name" in smoke-log.txt|smoke-results.tsv) continue ;; esac
     [ ! -e "$DIR/$name" ] || worth=yes
   done
   [ "$worth" = yes ] || return 0
   stamp="$DIR/earlier-$(date +%Y%m%d-%H%M%S)"
   EARLIER="$stamp"
-  while ! mkdir "$EARLIER" 2>/dev/null; do
+  # A folder of that name is another run's, moved aside in the same second.
+  while [ -e "$EARLIER" ] && [ "$number" -lt 50 ]; do
     number=$((number + 1))
-    if [ "$number" -gt 50 ]; then
-      echo "An earlier run's results are in $DIR, and no folder could be made there to keep them in." >&2
-      echo "Nothing was changed. Move them away, or name another folder, and start again." >&2
-      return 1
-    fi
     EARLIER="$stamp-$number"
   done
-  for name in smoke-log.txt smoke-results.tsv convolver-log.txt window-look.zip screenshots work; do
+  # mkdir says why when it cannot.
+  if ! mkdir "$EARLIER"; then
+    echo "An earlier run's results are in $DIR, and $EARLIER could not be made to keep them in." >&2
+    echo "Nothing was changed. Move them away, or name another folder, and start again." >&2
+    return 1
+  fi
+  for name in $names; do
     [ -e "$DIR/$name" ] || continue
-    if ! mv "$DIR/$name" "$EARLIER/"; then
-      echo "An earlier run's $name could not be moved to $EARLIER." >&2
-      echo "Nothing of it was changed. Move it away, or name another folder, and start again." >&2
-      return 1
+    mv "$DIR/$name" "$EARLIER/" && continue
+    # Back where it was, so that the earlier run stays in one place.
+    for back in $names; do
+      [ ! -e "$EARLIER/$back" ] || mv "$EARLIER/$back" "$DIR/" || whole=no
+    done
+    echo "An earlier run's results are in $DIR, and its $name could not be moved to $EARLIER to keep it." >&2
+    if [ "$whole" = yes ] && rmdir "$EARLIER"; then
+      echo "Nothing was changed. Move them away, or name another folder, and start again." >&2
+    else
+      echo "Nothing of them was lost, but part is now in $EARLIER. Name another folder and start again." >&2
     fi
+    return 1
   done
 }
 
@@ -746,7 +759,8 @@ trap 'exit 130' INT TERM
 say "Convolver release smoke test, $(date -u '+%Y-%m-%d %H:%M UTC')"
 say "Walkthrough: $MODE"
 [ -z "$EARLIER" ] || say "An earlier run's results were in this folder. They are now in $EARLIER, unchanged."
-# Never leave a finished record from a previous attempt next to a new log.
+# A new record beside the new log: an earlier run's was moved aside above,
+# and a start that got nowhere left an empty one.
 : >"$RESULTS" || exit 1
 
 ARM_RECEIPT=$(receipt macos-arm64-candidate.json) || exit 1

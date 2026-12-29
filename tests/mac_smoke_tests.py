@@ -1181,6 +1181,9 @@ class WholeSession(StandIns):
         # The candidates are in FOLDER, so a second run there is the easy
         # one: the first run's answers, log and work folder, where the
         # project saved with the previous release is, must still be there.
+        self.log.parent.mkdir(parents=True, exist_ok=True)
+        self.log.write_text('the log as it was before any session\n', encoding='utf-8')
+        pathlib.Path(f'{self.log}.old').write_text('its older part\n', encoding='utf-8')
         first, results = self.session('core')
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
         log = (self.folder / 'smoke-log.txt').read_text(encoding='utf-8')
@@ -1202,6 +1205,12 @@ class WholeSession(StandIns):
             (earlier / 'work' / saved.name).read_text(encoding='utf-8'), 'the project saved with the previous release'
         )
         self.assertTrue((earlier / 'convolver-log.txt').is_file())
+        # The person's own log as the first run kept it, which the second
+        # run's copy of the log it found (the first session's) would replace.
+        self.assertEqual(
+            (earlier / 'convolver-log-before.txt').read_text(encoding='utf-8'), 'the log as it was before any session\n'
+        )
+        self.assertEqual((earlier / 'convolver-log-before.old.txt').read_text(encoding='utf-8'), 'its older part\n')
         self.assertEqual((earlier / 'screenshots' / 'window.png').read_text(encoding='utf-8'), 'a picture')
         self.assertIn(
             f"An earlier run's results were in this folder. They are now in {earlier}, unchanged.", second.stdout
@@ -1211,16 +1220,15 @@ class WholeSession(StandIns):
         self.assertTrue(evidence.smoke_facts(results)['finished'])
         self.assertEqual(sorted(path.name for path in self.folder.iterdir() if 'candidate' in path.name), kept)
 
-        # A third run, in the same second as the second or not, gets a folder of its own.
+        # A third run in the same second as the second gets a folder of its own.
+        self.stand_in('date', f'case "$*" in +%Y%m%d-%H%M%S) echo {earlier.name[8:]} ;; *) exec /bin/date "$@" ;; esac')
         third, _ = self.session('core')
         self.assertEqual(third.returncode, 0, third.stdout + third.stderr)
-        folders = sorted(self.folder.glob('earlier-*'))
-        self.assertEqual(len(folders), 2)
-        self.assertEqual((folders[0] / 'smoke-results.tsv').read_text(encoding='utf-8'), results)
         self.assertEqual(
-            sorted((folder / 'smoke-results.tsv').read_text(encoding='utf-8') for folder in folders),
-            sorted([results, again]),
+            sorted(path.name for path in self.folder.glob('earlier-*')), [earlier.name, f'{earlier.name}-2']
         )
+        self.assertEqual((earlier / 'smoke-results.tsv').read_text(encoding='utf-8'), results)
+        self.assertEqual((self.folder / f'{earlier.name}-2' / 'smoke-results.tsv').read_text(encoding='utf-8'), again)
 
     def test_a_start_that_got_nowhere_leaves_no_folder_behind(self):
         # Without candidates the script stops at once: its log and its empty
@@ -1245,10 +1253,37 @@ class WholeSession(StandIns):
         self.stand_in('mkdir', 'case "$*" in */earlier-*) exit 1 ;; esac\nexec /bin/mkdir "$@"')
         result, text = self.session('core')
         self.assertEqual(result.returncode, 1)
-        self.assertIn('no folder could be made there to keep them in', result.stderr)
+        self.assertIn('could not be made to keep them in', result.stderr)
         self.assertIn('Nothing was changed.', result.stderr)
         self.assertEqual(text, results)
         self.assertTrue((self.folder / 'work').is_dir())
+
+    def test_a_move_refused_part_way_puts_the_earlier_run_back(self):
+        # All of an earlier run moves or none does: half of it in each place
+        # would be found by nobody.
+        self.assertEqual(self.session('core')[0].returncode, 0)
+        before = sorted(path.name for path in self.folder.iterdir())
+        results = (self.folder / 'smoke-results.tsv').read_text(encoding='utf-8')
+        self.stand_in('mv', 'case "$1" in */work) echo "mv: refused" >&2; exit 1 ;; esac\nexec /bin/mv "$@"')
+        for _ in range(2):
+            result, text = self.session('core')
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('its work could not be moved to', result.stderr)
+            self.assertIn('Nothing was changed.', result.stderr)
+            self.assertEqual(text, results)
+            self.assertEqual(sorted(path.name for path in self.folder.iterdir()), before)
+        # What could not be put back is said, and nothing is removed.
+        self.stand_in(
+            'mv',
+            'case "$1" in */work) exit 1 ;; */earlier-*/smoke-log.txt) exit 1 ;; esac\nexec /bin/mv "$@"',
+        )
+        result, text = self.session('core')
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn('Nothing was changed.', result.stderr)
+        (earlier,) = self.folder.glob('earlier-*')
+        self.assertIn(f'Nothing of them was lost, but part is now in {earlier}.', result.stderr)
+        self.assertEqual([path.name for path in earlier.iterdir()], ['smoke-log.txt'])
+        self.assertEqual(text, results)
 
     def test_a_session_that_stops_early_keeps_its_answers_and_is_no_evidence(self):
         # A finished session's record in the same folder must not survive.
