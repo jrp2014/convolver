@@ -12,8 +12,8 @@
   `scripts/smoke/trial_host.m`, a host of the trial's own for the installed
   Audio Unit, works Convolver's window from inside its own process (the
   views, a dropped filter, the Gain box's keys, a list at three sample
-  rates). jrp's run on macOS 27.3.1 passed its 66 checks with no
-  permission given. The smoke test itself is unchanged. See
+  rates). jrp's run on macOS 27.3.1 passed 66 checks and failed none
+  with no permission given; three pictures were skipped. The smoke test itself is unchanged. See
   the [plan](../docs/project/plans/2026-12-28-unattended-smoke-test.md) and
   [trial of an unattended run](../docs/develop/host-testing.md#trial-of-an-unattended-run).
 

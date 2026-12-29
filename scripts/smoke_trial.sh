@@ -35,7 +35,7 @@
 # open, and of the whole screen when REAPER does not answer, which can show
 # other folders and windows.
 #
-# It takes under ten minutes. REAPER opens and closes by itself, then a
+# It takes a few minutes. REAPER opens and closes by itself, then a
 # window of the trial's own, which floats above the others for about a
 # minute and takes no keys: leave it where it is. It plays three seconds of
 # quiet clicks through the Mac's sound output, whose sample rate REAPER

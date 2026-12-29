@@ -621,9 +621,10 @@ int main(int argc, const char** argv) {
         }
 
         [NSApplication sharedApplication];
-        // An accessory: no Dock icon, and macOS does not bring it to the front
-        // as it starts, which a regular application started from Terminal is
-        // (seen on macOS 27.3.1, where it then had the keys for a minute).
+        // An accessory, with no Dock icon. As a regular application it was the
+        // front program, with the keys, while it ran on macOS 27.3.1 (and not
+        // on a macOS 26 runner); that macOS put it there as it started is
+        // suspected, and that an accessory stays behind there is not yet shown.
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
         AudioComponentDescription description = {0};
         description.componentType = four_character_code(codes[0]);

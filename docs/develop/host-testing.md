@@ -630,7 +630,8 @@ stand-ins for REAPER and the Mac tools, with a case for each of the rules
 above that a stand-in can show; what only a Mac shows (that macOS asks
 nothing, the floating window, the keys) was rehearsed on a Mac runner
 whose permission to control other programs had been taken away, and then
-shown on jrp's Mac.
+run on jrp's Mac, where the host was the front program while the keys
+were typed.
 
 ### The same smoke test by hand
 

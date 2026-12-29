@@ -152,22 +152,30 @@ pictures included.
 
 | Mechanism | On jrp's Mac |
 | --- | --- |
-| REAPER does a script's commands with settings of its own | Yes. It asked nothing, scanned only the installed `Convolver.vst3`, and left his settings alone |
+| REAPER does a script's commands with settings of its own | Yes. It asked nothing and listed only the installed `Convolver.vst3`. His own settings were not looked at: `-cfgfile` keeps REAPER out of them |
 | Renders measured against `bin/convolver` | The 48 kHz echo and the six-output crossover matched to -124 and -120 dB of the peak; silent in a 96 kHz render; the same samples again at 48 kHz and from the reopened project |
 | The window read and worked without a permission | Yes, in the trial's own host: three views, a dropped filter, Return and Escape in the Gain box, Gain mode, a list at 48, 96 and 44.1 kHz, 12 pictures and 7 accessibility texts |
 | The window in REAPER pictured | Not tried there (no Screen Recording for Terminal); taken on the runner |
-| What it leaves alone | Recent Filters put back; the sound output stayed at 48 kHz; no `REAPER Media` made; no Audio fault in the 46 new log lines |
+| What it leaves alone | Recent Filters put back; the sound output stayed at 48 kHz; REAPER's folder for recordings set inside its own settings (Documents was not looked at there; on the runner no `REAPER Media` appeared); no Audio fault in the 46 new log lines |
 
 What the steps take from it:
 
-- **The host must not come to the front.** On his Mac it was the front
-  program and its window the key window while the keys were typed, where
-  on the runner it never was: macOS brings a regular application to the
-  front as it starts. It is now an accessory application, which macOS
-  does not. Whether macOS 27 then acts on the keys by way of the window,
-  or needs them handed straight to the box, the first run of step 3 on
-  his Mac will show; the runner needs only the first way and both work
-  there.
+- **The host must not come to the front.** Observed: on his Mac it was
+  the front program and its window the key window by the time the keys
+  were typed (`host.keys.sight`), where on the runner it never was.
+  Suspected, not shown: that macOS 27 brings a regular application to
+  the front as it starts (nothing was recorded at its start, and a click
+  on the window would do the same). It is now an accessory application,
+  which is not shown yet to stay behind on macOS 27: on the runner it
+  did, and so did the regular one. Step 3's host says with its first
+  line whether it is in front, and its first run on his Mac shows that
+  and whether macOS 27 then acts on keys sent by way of the window or
+  needs them handed straight to the box. The runner needs only the first
+  way, and both work there.
+- **Two lines from the system, kept as seen.** The host's standard error
+  held `sandbox_extension_consume failed: 1 (Operation not permitted)`
+  twice, in the run with the unit in process. Both dropped files loaded,
+  and the cause was not looked for.
 - **The host does not play.** It starts the unit and pulls no sound, so
   the window says "Waiting for host" where a playing host has it say
   what plays or why it is silent (the 44.1 kHz filter at 48 kHz, the list
@@ -183,11 +191,13 @@ What the steps take from it:
   step of the preset loaded before. Undo of what a person does in the
   window stays with the person, since a script cannot do that in
   REAPER's window without the permission.
-- **For jrp to look at, none of it filed:** at 560 by 420 points the
-  plot's lowest axis label is cut off; and `first-use-formats.vstpreset`
-  loads as its first entry only, where the changelog calls it the whole
-  list as a preset (`convolver-preset` writes one entry; only a list
-  given to the window is kept whole).
+- **For jrp to look at, not filed:** at 560 by 420 points the plot's
+  lowest axis label is cut off (`host-size-small.png`). Seen while the
+  trial was built, on the Mac runner and not in his run: the shipped
+  `first-use-formats.vstpreset` loads in REAPER as its first entry only,
+  where the changelog calls it the whole list as a preset
+  (`convolver-preset` writes one entry; only a list given to the window
+  is kept whole).
 
 ## Steps
 
