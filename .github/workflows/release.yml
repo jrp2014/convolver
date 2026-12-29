@@ -31,8 +31,8 @@ name: Plug-in distribution candidates
         description: >-
           Rehearse the Mac release smoke test on this run's own packages (HOST-31; every night
           as "reaper"): "window" installs them and works Convolver's window in the smoke test's
-          own host, "reaper" also installs REAPER for the parts a script plays in it, and plays
-          the Linux and Windows packages' upgrade in REAPER
+          own host, "reaper" also installs REAPER for the parts a script plays in it and, in a
+          run started by hand, plays the Linux and Windows packages' upgrade in REAPER
         type: choice
         options: ['no', window, reaper]
         default: 'no'
@@ -611,16 +611,15 @@ jobs:
   # No person smoke-tests these packages, so this is where the published
   # release, a REAPER project saved with it and this run's package in its
   # place meet a named host; on Linux also Convolver's window from the
-  # installed bundle. It runs on the occasions the Mac rehearsal has
-  # REAPER, as jrp decided for that rehearsal on 29 December 2026: in the
-  # overnight full CI, and in a run started by hand with rehearse_smoke
-  # "reaper".
-  # Never for a pull request, a push or the weekly run, and not on a
-  # release tag.
+  # installed bundle. It runs only in a run started by hand with
+  # rehearse_smoke "reaper" (jrp, 29 December 2026: REAPER's evaluation
+  # copy on the Linux and Windows machines by hand only, not each night).
+  # Never in the overnight full CI, for a pull request, a push or the
+  # weekly run, and not on a release tag.
   package-in-reaper:
     needs: [scope, candidates]
     if: >-
-      github.event_name == 'workflow_dispatch' && (inputs.overnight || inputs.rehearse_smoke == 'reaper') &&
+      github.event_name == 'workflow_dispatch' && inputs.rehearse_smoke == 'reaper' && !inputs.overnight &&
       !startsWith(github.ref, 'refs/tags/') &&
       needs.candidates.result == 'success' && !cancelled()
     name: ${{ matrix.name }} package in REAPER

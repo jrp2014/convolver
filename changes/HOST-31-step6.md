@@ -4,9 +4,9 @@
 ## For contributors
 
 - Releasing (HOST-31): the upgrade a user of the Linux x86-64 or the
-  Windows x64 package makes is now played in REAPER by script, on each
-  night's own packages and when the candidates workflow is started by
-  hand with `rehearse_smoke` set to `reaper`.
+  Windows x64 package makes can now be played in REAPER by script, on a
+  run's own packages, when the candidates workflow is started by hand
+  with `rehearse_smoke` set to `reaper`.
   `scripts/smoke/package_upgrade.py` installs the newest published
   release as the install guide says (on Linux in a home folder of its
   own, on Windows by its installer), has REAPER save a project with it,
@@ -29,3 +29,16 @@
   `tests/smoke_trial_tests.py` now and then under load. In the release
   smoke test it could only have changed the wording of one line that is
   recorded as information, not a finding.
+
+## Decisions: Licences and dependencies
+
+- **29 December 2026.** REAPER's unlicensed evaluation copy runs on the
+  Linux and Windows CI machines only in a rehearsal started by hand, to
+  play each package's upgrade in REAPER; it is not fetched there each
+  night. jrp chose "By hand only" over every night, as on the Mac, and
+  over not at all: "Start with manual rehearsals on Linux and Windows",
+  avoiding "nightly evaluation-copy downloads and potential licensing
+  concerns", and "Revisit nightly runs once reliability and licensing
+  are established." The Mac's nightly rehearsal with REAPER stays as he
+  chose it. See
+  [the Linux and Windows packages in REAPER](../docs/develop/host-testing.md#the-linux-and-windows-packages-in-reaper).

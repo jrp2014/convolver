@@ -110,7 +110,8 @@ projects in a user's session.
 
 REAPER runs in CI too, by script: on a Mac in the
 [rehearsal of the release smoke test](#rehearsal-on-a-ci-mac), and on
-Linux and Windows for [each package's upgrade](#the-linux-and-windows-packages-in-reaper).
+Linux and Windows for [each package's upgrade](#the-linux-and-windows-packages-in-reaper)
+when that is started by hand.
 
 The Win32 VST3 job also checks that x86 VSTHost loads the current module
 and starts it in stereo, skipping the check with a warning when no verified
@@ -779,7 +780,7 @@ To rehearse a branch that changes the smoke test or its scripts, start
 | rehearse_smoke | What runs |
 | --- | --- |
 | `window` | The installers of parts B, C and H, with their version, architecture and signature checks and `auval` under Rosetta; the window by script (part W) with its findings and pictures; the look list fetched; every question asked and skipped; the restoration and the end of the session |
-| `reaper` (also each night) | The same with REAPER installed on the runner, so also part D's renders and what a script answers in REAPER in parts B, E and H |
+| `reaper` (also each night) | The same with REAPER installed on the runner, so also part D's renders and what a script answers in REAPER in parts B, E and H. Started by hand, it also plays [the Linux and Windows packages in REAPER](#the-linux-and-windows-packages-in-reaper) |
 
 The night installs REAPER, as jrp decided on 29 December 2026
 ([decisions](../project/decisions.md#licences-and-dependencies)), so each
@@ -850,10 +851,13 @@ script plays in REAPER what the Mac smoke test's tester and scripts do
 for an upgrade
 ([`scripts/smoke/package_upgrade.py`](../../scripts/smoke/package_upgrade.py),
 HOST-31). The candidates workflow runs it on that run's own Linux x86-64
-and Windows x64 packages whenever the [rehearsal](#rehearsal-on-a-ci-mac)
-runs with REAPER: every night that tests `main`, and when the workflow
-is started by hand with **rehearse_smoke** set to `reaper`; not on a
-release tag. It is a check by script and not a test in a named host as
+and Windows x64 packages only when the workflow is started by hand with
+**rehearse_smoke** set to `reaper`, which also runs the
+[rehearsal](#rehearsal-on-a-ci-mac) on a Mac: not at night, and not on a
+release tag. jrp chose by hand only for REAPER on these machines
+(29 December 2026), to be looked at again once the runs have shown
+themselves reliable and REAPER's licence for them is settled. It is a
+check by script and not a test in a named host as
 [status](../project/status.md) counts one, which a person runs, so what
 the release notes list as not verified for Linux and Windows stays as it
 is.
@@ -909,8 +913,7 @@ choices the installer offers when a person runs it (the candidates'
 [own checks of each Windows package](releasing.md#what-a-package-holds)
 install and remove it). It leans on two downloads the project does not serve:
 the newest REAPER for each system from REAPER's own download page, as an
-evaluation copy on the terms jrp chose for the Mac rehearsal
-(29 December 2026), and the published release from GitHub. REAPER is
+evaluation copy, and the published release from GitHub. REAPER is
 unpacked into the run's folder and not installed, and is given settings
 of its own with no sound device.
 

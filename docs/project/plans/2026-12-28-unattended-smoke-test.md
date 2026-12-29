@@ -507,8 +507,8 @@ none, so there the scripts stand alone and nothing is asked of anyone.
   installed bundle under that REAPER, stays, and ends when the window is
   closed; a picture of the screen is kept for a person.
 - **Where it runs.** The candidates workflow plays it on a run's own
-  Linux and Windows packages, one job for each, whenever the Mac
-  rehearsal has REAPER: every night that tests `main` and by hand
+  Linux and Windows packages, one job for each, only when a rehearsal
+  with REAPER is started by hand, as jrp chose; not at night
   ([the Linux and Windows packages in REAPER](../../develop/host-testing.md#the-linux-and-windows-packages-in-reaper)).
   It is a check by script, not a test in a named host by a person, so
   what the release notes say of Linux and Windows is unchanged.
@@ -570,9 +570,9 @@ when the script that replaces them has passed on jrp's Mac.
 6. The same scenarios for the Linux and Windows packages. The upgrade
    of the Linux x86-64 and the Windows x64 package in REAPER, on Linux
    with Convolver's window from the installed bundle, is built
-   (29 December 2026) and is a job of the candidates workflow beside the
-   rehearsal; no tester is involved, so nothing leaves a smoke test for
-   it.
+   (29 December 2026) and is a job of the candidates workflow that runs
+   when a rehearsal with REAPER is started by hand; no tester is
+   involved, so nothing leaves a smoke test for it.
 
 ## Decisions
 
@@ -584,3 +584,11 @@ when the script that replaces them has passed on jrp's Mac.
   asked for a way that reduces the need to override system protections
   for Terminal: the trial and the unattended run use no permission to
   control other programs.
+- **29 December 2026.** Asked whether REAPER's evaluation copy may run
+  on the Linux and Windows CI machines by hand only, every night as on
+  the Mac, or not at all, jrp chose by hand only: "Start with manual
+  rehearsals on Linux and Windows", which avoids "nightly
+  evaluation-copy downloads and potential licensing concerns", and
+  "Revisit nightly runs once reliability and licensing are
+  established." The Mac's nightly rehearsal with REAPER stays as he
+  chose it earlier that day.

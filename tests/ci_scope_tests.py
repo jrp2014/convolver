@@ -83,7 +83,6 @@ OVERNIGHT = {
     ('fuzz.yml', 'overnight'),
     ('release.yml', 'clean-machines'),
     ('release.yml', 'smoke-rehearsal'),
-    ('release.yml', 'package-in-reaper'),
 }
 OVERNIGHT_GATE = re.compile(
     r"^    if: needs\.scope\.outputs\.build == 'true' && "
@@ -803,9 +802,8 @@ class Workflows(unittest.TestCase):
         run started by hand sets the overnight input, which each workflow
         declares as a boolean that is off unless set. The clean machines also
         run on a release tag's manual candidate run (REL-47), and on nothing
-        else; the smoke test's rehearsal also runs when asked for by itself,
-        and the Linux and Windows packages' upgrade in REAPER when the
-        rehearsal has REAPER (HOST-31)."""
+        else; the smoke test's rehearsal also runs when asked for by itself
+        (HOST-31)."""
         for workflow_name, job in sorted(OVERNIGHT):
             with self.subTest(workflow=workflow_name, job=job):
                 text = (WORKFLOWS / workflow_name).read_text(encoding='utf-8')
@@ -830,20 +828,27 @@ class Workflows(unittest.TestCase):
                         condition,
                     )
                     self.assertIn("        options: ['no', window, reaper]\n        default: 'no'\n", text)
-                elif (workflow_name, job) == ('release.yml', 'package-in-reaper'):
-                    # HOST-31, step 6: on the occasions the rehearsal has
-                    # REAPER, and never on a release tag.
-                    self.assertIn(
-                        "github.event_name == 'workflow_dispatch' && "
-                        "(inputs.overnight || inputs.rehearse_smoke == 'reaper') && "
-                        "!startsWith(github.ref, 'refs/tags/')",
-                        condition,
-                    )
                 else:
                     self.assertIn("github.event_name == 'workflow_dispatch' && inputs.overnight", condition)
                 declared = text.split('  workflow_dispatch:\n', 1)[1].split('\n\n', 1)[0]
                 overnight = declared.split('      overnight:\n', 1)[1]
                 self.assertIn('        type: boolean\n        default: false', overnight)
+
+    def test_the_packages_in_reaper_are_played_by_hand_only(self):
+        """HOST-31, step 6: the Linux and Windows packages' upgrade in REAPER
+        runs only when a rehearsal with REAPER is started by hand, and not
+        in the overnight full CI or on a release tag (jrp, 29 December
+        2026: REAPER's evaluation copy on those machines by hand only)."""
+        text = (WORKFLOWS / 'release.yml').read_text(encoding='utf-8')
+        body = jobs(text)['package-in-reaper']
+        guard = re.search(r'^    if: >-\n      (.*(?:\n      .*)*)$', body, re.MULTILINE)
+        self.assertIsNotNone(guard)
+        self.assertEqual(
+            ' '.join(guard.group(1).split()),
+            "github.event_name == 'workflow_dispatch' && inputs.rehearse_smoke == 'reaper' && !inputs.overnight && "
+            "!startsWith(github.ref, 'refs/tags/') && needs.candidates.result == 'success' && !cancelled()",
+        )
+        self.assertIn('    needs: [scope, candidates]\n', body)
 
     def test_scope_jobs_carry_and_limit_drafts(self):
         """Every gated workflow's scope job can read earlier runs, marks a full
