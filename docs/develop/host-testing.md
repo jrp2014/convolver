@@ -424,6 +424,58 @@ What it takes care of, and what you do:
     `script.PART.stopped`, when REAPER gave no answer part-way and was
     stopped, and `script.PART.sound-restored`, when a sound device's
     sample rate could not be put back (set it in Audio MIDI Setup).
+- **The window by script (part W).** After the new release is installed,
+  a small window named Convolver trial host opens by itself, changes for
+  about a minute and closes: leave it in sight and do not click in it.
+  Convolver stops refreshing a window nobody can see, so the script reads
+  nothing from one that is covered by a full-screen Terminal, on another
+  desktop or behind a locked screen: it then says so and tries once more
+  when you press Return. It
+  is a host of the smoke test's own
+  ([`scripts/smoke/trial_host.m`](../../scripts/smoke/trial_host.m), run
+  by [`scripts/smoke/window_part.py`](../../scripts/smoke/window_part.py);
+  HOST-31), which loads the installed Audio Unit into its own process and
+  works Convolver's window from inside, so macOS is asked for no
+  permission. It plays the listening clip through the plug-in without
+  opening a sound device, so nothing is heard and the window shows what it
+  shows while music plays. The plug-in there is given a Convolver log of
+  its own in the smoke test's work folder (`CONVOLVER_LOG`), and Convolver
+  keeps its Recent Filters list and the Response view's choices and size
+  beside its log: so the window opens as a new installation's does, none
+  of your lists or settings is read or written, and the Convolver log that
+  part J collects holds no line of this host. What it checks:
+  - the version the plug-in gives, and that it was loaded from the
+    installed component;
+  - the echo dropped on the window loads, plays, and renders as the
+    command-line tool does;
+  - Gain typed in its box: Return sets it, Escape puts the old value back,
+    and the render at the gain typed is the command-line tool's at the
+    same;
+  - a filter for another sample rate dropped on the window is refused in
+    words, and the echo plays on, by its render;
+  - a list of filters with the host at 48 and 96 kHz, which it has an
+    entry for; what the window says at 44.1 kHz, for which it has none,
+    is recorded and pictured, not judged;
+  - no Audio fault in the log the plug-in wrote there.
+
+  Each finding judges what the window then was: the view the Show bar
+  has chosen, Light or Dark as the window reports it, Technical details
+  open with its text there, the size it was set to.
+
+  It draws a picture of each state itself: no filter, each view of the
+  Show bar and Technical details in Light and in Dark, the refusal, the
+  window small and large, and the list at each rate. Every picture but the
+  two of the sizes is drawn at 560 by 580 points, whatever size the
+  window opened at, so that pictures compare from release to release.
+  The pictures, what accessibility says of each state, the findings and
+  that log go into `window-look.zip`, which is
+  [reviewed](releasing.md#the-window-by-script) with the release
+  evidence. A finding that failed is a failed check under its own key
+  (`window.…`); the rest are counted in one check, `window.look`, which
+  passes only when the script reached its end: one that stopped part-way
+  is a failed check, and one that could not read the window is a skip. It
+  takes no question's place: what a person sees and does in the window in
+  REAPER and GarageBand is asked as before.
 - **What is new (part N).** In the window run, part N has one step for
   each feature merged since the previous release that nobody has tried in
   a real host, the common journeys first. A step leaves the list once a
@@ -499,7 +551,8 @@ Part J fails if it cannot collect the log or finds no host lines for the candida
 with only auval probes gives no evidence about the host. The script exits
 with a nonzero status if an automatic check or restoration fails.
 
-Send back `smoke-results.tsv`, `smoke-log.txt`, `convolver-log.txt` and the project
+Send back `smoke-results.tsv`, `smoke-log.txt`, `convolver-log.txt`,
+`window-look.zip` and the project
 saved in part B (`work/saved-with-PREVIOUS.rpp`, kept by the
 [upgrade tests](../../tests/upgrade/README.md)). The results file has one
 line for the system, each host, installer hash, automatic check and answer,
@@ -518,9 +571,10 @@ from M2 as well when checking the window.
 ### Trial of an unattended run
 
 HOST-31 is replacing the smoke test's questions with scripts
-([plan](../project/plans/2026-12-28-unattended-smoke-test.md)). Until its
-steps land, the smoke test above is unchanged, and
-[`scripts/smoke_trial.sh`](../../scripts/smoke_trial.sh) tries the method
+([plan](../project/plans/2026-12-28-unattended-smoke-test.md)). Its first
+steps are in the smoke test above: what a script answers in REAPER, and
+the window by script. Before them,
+[`scripts/smoke_trial.sh`](../../scripts/smoke_trial.sh) tried the method
 once on a Mac that has REAPER and a release of Convolver installed
 ([what it showed](../project/plans/2026-12-28-unattended-smoke-test.md#what-the-trial-showed)
 on 28 December 2026). It asks

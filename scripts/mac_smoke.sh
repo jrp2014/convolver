@@ -339,6 +339,109 @@ scripted() {
     record check "$key" "$result" "REAPER by script: $key" "$detail"
   done <"$folder/results.tsv"
 }
+# scripts/smoke/window_part.py: the installed Audio Unit in a host of the
+# smoke test's own (scripts/smoke/trial_host.m), which works Convolver's
+# window from inside its own process, with no permission, plays a clip
+# through it and draws each state into a picture (HOST-31, step 3). The
+# unit there keeps a Convolver log and lists of its own in the work folder,
+# so the person's are not written and part J's log holds no line of it. A
+# finding that failed, or that could not be tried, is a check of its own;
+# the rest are counted in one, window.look, which passes only when the
+# script reached its end. It takes no question's place.
+window_by_script() {
+  local folder="$WORK/window-look" line key result detail tab=$'\t' passes=0 skips=0 finished=no attempt status
+  say ""
+  say "== W. Convolver's window in the smoke test's own host (about a minute, nothing to do)"
+  # Not an earlier run's: the last line names this file as one to send.
+  rm -f "$DIR/window-look.zip"
+  if [ -z "$WINDOW_PART" ]; then
+    skipped window.look "Window by script" "its script was not fetched or its host did not compile"
+    return 0
+  fi
+  say "A small window named Convolver trial host now opens by itself, changes for about a minute and closes."
+  say "Leave it in sight and do not click in it. It opens no sound device, so nothing is heard."
+  WINDOW_FAILS=0
+  for attempt in 1 2; do
+    say "\$ window_part.py --package $ARM --folder $folder --version $VERSION --host-tool $TRIAL_HOST"
+    status=0
+    /usr/bin/python3 "$WINDOW_PART" --package "$ARM" --folder "$folder" --version "$VERSION" \
+      --host-tool "$TRIAL_HOST" --zip "$DIR/window-look.zip" >>"$LOG" 2>&1 || status=$?
+    [ "$status" -eq 0 ] || say "window_part.py ended with status $status."
+    # A window nobody can see is not read, and a release then has no pictures: once more.
+    if [ "$attempt" = 2 ] || ! grep -q "^window\.out-of-sight$tab" "$folder/results.tsv" 2>/dev/null; then break; fi
+    # What the first try found wrong is not lost with it.
+    window_failures "$folder/results.tsv" .first-try
+    pause "That window was out of sight, so nothing was read from it. Take this Terminal window out of full screen, stay on its desktop and keep the screen unlocked. The window then opens once more."
+    folder="$WORK/window-look-again"
+    rm -f "$DIR/window-look.zip"
+  done
+  if [ ! -f "$folder/results.tsv" ]; then
+    skipped window.look "Window by script" "it wrote no findings (status $status)"
+    return 0
+  fi
+  window_failures "$folder/results.tsv" ""
+  while IFS= read -r line; do
+    case "$line" in *"$tab"*"$tab"*) ;; *) continue ;; esac
+    key=${line%%"$tab"*}
+    line=${line#*"$tab"}
+    result=${line%%"$tab"*}
+    detail=${line#*"$tab"}
+    case "$key" in window.*) ;; *) continue ;; esac
+    case "$key" in *[!A-Za-z0-9.-]*) continue ;; esac
+    case "$result" in
+      pass)
+        passes=$((passes + 1))
+        [ "$key" != window.finished ] || finished=yes
+        ;;
+      skip)
+        skips=$((skips + 1))
+        say "SKIP  $key, by script: $detail"
+        record check "$key" skip "Window by script: $key" "$detail"
+        ;;
+    esac
+  done <"$folder/results.tsv"
+  # The window counts as looked at only when the script reached its end: its
+  # last finding says so, and a script that stopped part-way has none.
+  if [ "$WINDOW_FAILS" -gt 0 ]; then
+    :
+  elif [ "$finished" = yes ] && [ "$status" -eq 0 ]; then
+    PASSED=$((PASSED + 1))
+    say "PASS  window.look, by script: $passes findings"
+    record check window.look pass "Window by script" "$passes findings passed, and the script reached its end"
+  elif [ "$skips" -gt 0 ] && [ "$status" -eq 0 ]; then
+    skipped window.look "Window by script" "it did not reach its end, for the reason skipped above; $passes findings passed before that"
+  else
+    FAILED=$((FAILED + 1))
+    FAILURES="$FAILURES
+  window.look, by script"
+    say "FAIL  window.look, by script: the script did not finish cleanly (status $status; reached its end: $finished); $passes findings passed. Its output is in $LOG."
+    record check window.look fail "Window by script" "the script did not finish cleanly (status $status; reached its end: $finished); $passes findings passed"
+  fi
+  if [ -f "$DIR/window-look.zip" ]; then
+    say "The window's pictures, and what accessibility says of each, are in $DIR/window-look.zip."
+  else
+    say "The window's pictures were not put in $DIR/window-look.zip; they are in $folder."
+  fi
+}
+# The failed findings in a results file of window_part.py become failed
+# checks, each under its key with SUFFIX added. Counts them in WINDOW_FAILS.
+window_failures() {
+  local line key detail tab=$'\t'
+  [ -f "$1" ] || return 0
+  while IFS= read -r line; do
+    case "$line" in window.*"$tab"fail"$tab"*) ;; *) continue ;; esac
+    key=${line%%"$tab"*}
+    case "$key" in *[!A-Za-z0-9.-]*) continue ;; esac
+    detail=${line#*"$tab"fail"$tab"}
+    key="$key$2"
+    WINDOW_FAILS=$((WINDOW_FAILS + 1))
+    FAILED=$((FAILED + 1))
+    FAILURES="$FAILURES
+  $key, by script"
+    say "FAIL  $key, by script: $detail"
+    record check "$key" fail "Window by script: $key" "$detail"
+  done <"$1"
+}
 installed() {
   local ACTUAL_VERSION
   ACTUAL_VERSION=$(version_of "$3")
@@ -507,7 +610,7 @@ finish() {
   [ "$LOG_FAILED" -eq 0 ] || return 1
   say "Automatic checks: $PASSED passed, $FAILED failed.$FAILURES"
   say "Keep $SAVED: it is the project saved with $PREVIOUS."
-  say "Send $RESULTS, $LOG, $DIR/convolver-log.txt and $SAVED, plus any screenshots in $DIR/screenshots."
+  say "Send $RESULTS, $LOG, $DIR/convolver-log.txt and $SAVED, plus $([ -f "$DIR/window-look.zip" ] && echo "$DIR/window-look.zip and ")any screenshots in $DIR/screenshots."
   [ "$LOG_FAILED" -eq 0 ] || return 1
   record finished
   [ "$FAILED" -eq 0 ]
@@ -709,6 +812,8 @@ if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
 fi
 CHECKER="$WORK/reaper_check.py"
 SCENARIOS="$WORK/smoke/reaper_part.py"
+WINDOW_PART="$WORK/smoke/window_part.py"
+TRIAL_HOST="$WORK/smoke/trial_host"
 mkdir -p "$WORK/reaper" "$WORK/smoke"
 fetch() {
   local name
@@ -721,20 +826,31 @@ if fetch reaper_check.py reaper/common.lua reaper/first.lua reaper/reopen.lua re
   say "Fetched scripts/reaper_check.py and its ReaScripts in scripts/reaper/ from $COMMIT."
   if fetch reaper/serve.lua smoke/reaper_part.py smoke/trial.py smoke/window_tool.swift; then
     say "Fetched scripts/smoke/reaper_part.py and what it reads from $COMMIT."
+    # The window's script reads trial.py and reaper_check.py as well.
+    if ! fetch smoke/window_part.py smoke/trial_host.m; then
+      say "Could not fetch scripts/smoke/window_part.py from $COMMIT; the window is not pictured."
+      WINDOW_PART=""
+    fi
   else
     say "Could not fetch scripts/smoke/reaper_part.py from $COMMIT; every question is asked."
     SCENARIOS=""
+    WINDOW_PART=""
   fi
 else
   say "Could not fetch the REAPER scripts from $COMMIT; the automatic REAPER runs are skipped and every question is asked."
   CHECKER=""
   SCENARIOS=""
+  WINDOW_PART=""
 fi
 # The scripted parts put the sound output's sample rate back with this tool;
 # without it the output is left at the 48 kHz REAPER asks it for.
 WINDOW_TOOL="$WORK/smoke/window_tool"
 if [ -z "$SCENARIOS" ] || ! run xcrun swiftc -O -o "$WINDOW_TOOL" "$WORK/smoke/window_tool.swift"; then
   WINDOW_TOOL=""
+fi
+if [ -n "$WINDOW_PART" ] && ! run xcrun clang -fobjc-arc -O -o "$TRIAL_HOST" "$WORK/smoke/trial_host.m" \
+  -framework AppKit -framework AudioToolbox -framework CoreAudioKit -framework AVFoundation; then
+  WINDOW_PART=""
 fi
 if [ -f "$CONVOLVER_LOG" ]; then
   run cp "$CONVOLVER_LOG" "$DIR/convolver-log-before.txt" || exit 1
@@ -822,6 +938,7 @@ else
     skipped "D.render$attempt" "Native REAPER render" "Checker or REAPER unavailable"
   done
 fi
+window_by_script
 
 say ""
 say "== E. The $PREVIOUS project in $VERSION, and Auto (Estimated) (about $([ "$MODE" = core ] && echo 3 || echo 6) minutes)"

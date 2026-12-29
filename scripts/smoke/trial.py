@@ -219,6 +219,10 @@ class KeptSettings:
         except OSError:
             return False
 
+    def differing(self):
+        """The names of the files that are no longer as they were."""
+        return [str(path) for path, before in self.before.items() if self.read(path) not in (False, before)]
+
     def restore(self):
         """Puts each file back: (the names of those that had changed, what
         could not be put back). One that fails does not keep the rest from
@@ -628,7 +632,7 @@ class OwnHost:
     still = 1.0
     out_of_sight = 10
 
-    def __init__(self, tool, results, folder, prefix, *, out_of_process=False, seconds=420):
+    def __init__(self, tool, results, folder, prefix, *, out_of_process=False, seconds=420, environment=None):
         self.results, self.folder, self.prefix = results, folder, prefix
         self.output = folder / f'{prefix}-output.txt'
         self.number = 0
@@ -641,7 +645,16 @@ class OwnHost:
             stdin=subprocess.PIPE,
             stdout=self.log,
             stderr=self.errors,
+            env={**os.environ, **environment} if environment else None,
         )
+
+    def said_last(self, lines=6):
+        """The end of what the system and the host wrote as errors, for a finding's detail."""
+        try:
+            text = (self.folder / f'{self.prefix}-errors.txt').read_bytes().decode('utf-8', 'replace')
+        except OSError:
+            return ''
+        return ' / '.join(line.strip() for line in text.splitlines()[-lines:] if line.strip())
 
     def text(self, start=0):
         return self.output.read_bytes()[start:].decode('utf-8', 'replace')
@@ -697,14 +710,19 @@ class OwnHost:
             time.sleep(0.05)
         raise StoppedError(f'the host gave no answer to "{command}" within {self.patience} s')
 
-    def act(self, key, command, *arguments):
+    def act(self, key, command, *arguments, wants=None):
+        """Has the host do a command: a finding that passes when the host
+        did it and, with `wants`, when its answer also holds that text."""
         try:
             lines = self.call(command, *arguments)
         except OutOfSightError:
             raise
         except RefusedError as error:
             return self.results.add(f'{self.prefix}.{key}', 'fail', str(error))
-        return self.results.add(f'{self.prefix}.{key}', 'pass', ' '.join(lines) or 'done')
+        said = ' '.join(lines) or 'done'
+        if wants is not None and wants not in said:
+            return self.results.add(f'{self.prefix}.{key}', 'fail', f'{said} (expected: {wants})')
+        return self.results.add(f'{self.prefix}.{key}', 'pass', said)
 
     def value(self, label):
         try:
@@ -773,20 +791,23 @@ class OwnHost:
         and sends them to the window; where that changes nothing (macOS may
         act on such a key only in the program in front, which this never
         is), they go straight to the box, as a plug-in's host hands them on,
-        and only that second way counts."""
+        and only that second way counts. Returns the Gain that then stands,
+        as it was typed, or None where the keys did not set it."""
         results, prefix = self.results, self.prefix
         results.add(f'{prefix}.keys.sight', 'info', ' '.join(self.call('sight')))
         found = self.keys_once('window', '-12', '-3')
         if all(passed for _, passed, _ in found):
             for key, _, detail in found:
                 results.add(f'{prefix}.keys.{key}', 'pass', detail)
-            return
+            return '-12'
         for key, passed, detail in found:
             results.add(
                 f'{prefix}.keys.by-window.{key}', 'info', f'{"as expected" if passed else "NOT as expected"}: {detail}'
             )
-        for key, passed, detail in self.keys_once('responder', '-9', '-4'):
+        found = self.keys_once('responder', '-9', '-4')
+        for key, passed, detail in found:
             results.check(f'{prefix}.keys.{key}', passed, f'keys straight to the box: {detail}')
+        return '-9' if all(passed for _, passed, _ in found) else None
 
     def keys_once(self, route, first, second):
         """[(what, whether it was as expected, detail)] of FIRST and Return,
@@ -794,6 +815,14 @@ class OwnHost:
 
         def unit():
             return self.parameters().get('Gain', '(not read)')
+
+        def reads(value):
+            """Whether the unit's own Gain is the number typed: the box alone
+            could show it without the parameter having taken it."""
+            try:
+                return float(unit()) == float(value)
+            except ValueError:
+                return False
 
         def did(command, *arguments):
             try:
@@ -816,7 +845,7 @@ class OwnHost:
         found.append(
             (
                 'return-sets',
-                box.startswith(first),
+                box.startswith(first) and reads(first),
                 f'after {first} and Return the box holds {box!r} and the unit reads {unit()!r}',
             )
         )
@@ -830,11 +859,55 @@ class OwnHost:
         found.append(
             (
                 'escape-restores',
-                pending.startswith(second) and after == box and not after.startswith(second),
+                pending.startswith(second) and after == box and not after.startswith(second) and reads(first),
                 f'the box held {pending!r}; after Escape it holds {after!r}, the unit reads {unit()!r}',
             )
         )
         return found
+
+    def loaded(self, key, what, name):
+        """Whether the window says the filter it was given is loaded: the
+        badge reads Loaded, or Active while the host plays."""
+        status, shown = self.settled(), self.value('Filter')
+        return self.results.check(
+            f'{self.prefix}.{key}',
+            status.startswith(('Loaded', 'Active')) and name in shown,
+            f'{what}: Status: {status}; Filter: {shown}',
+        )
+
+    def list_at_rates(self, package):
+        """A configuration list dropped on the window (only the window keeps
+        a whole list), then the host at each rate the list names and at one
+        it does not."""
+        results, prefix = self.results, self.prefix
+        work = self.folder / 'audible-list'
+        work.mkdir()
+        for example in (ECHO, REPEAT):
+            shutil.copytree(package / example, work / example.name)
+        listing = work / 'echo-48k-repeat-96k.txt'
+        listing.write_text(f'{ECHO.name}/filter.cfg\n{REPEAT.name}/filter.cfg\n', encoding='utf-8')
+        if not self.act('list.drop', 'drop', listing):
+            return
+        if not self.loaded('list.48000', 'the list with the host at 48 kHz', listing.name):
+            self.tree('list-not-loaded')
+            return
+        self.picture('list-48000')
+        tree = self.tree('list-48000')
+        results.check(
+            f'{prefix}.list.named', listing.name in tree, f'accessibility names the list: {listing.name in tree}'
+        )
+        if self.act('list.rate.96000', 'rate', 96000):
+            self.loaded('list.96000', 'the list with the host at 96 kHz', listing.name)
+            self.picture('list-96000')
+        if self.act('list.rate.44100', 'rate', 44100):
+            results.add(
+                f'{prefix}.list.44100',
+                'info',
+                f'no entry for 44.1 kHz: Status: {self.settled()}; Filter: {self.value("Filter")}',
+            )
+            self.picture('list-44100')
+        if self.act('list.rate.48000-again', 'rate', 48000):
+            self.loaded('list.48000-again', 'at 48 kHz again without the list dropped again', listing.name)
 
     def close(self, *, ask=True):
         """Ends the host: asked to quit (`ask`), and stopped if it does not."""
@@ -1102,15 +1175,6 @@ class Trial:
 
     # -- part 3: the Audio Unit's window in the trial's own host, on a Mac --
 
-    def loaded(self, host, key, what, name):
-        """Whether the window says the filter it was given is loaded."""
-        status, shown = host.settled(), host.value('Filter')
-        return self.results.check(
-            key,
-            status.startswith('Loaded') and name in shown,
-            f'{what}: Status: {status}; Filter: {shown}',
-        )
-
     def own_host(self):
         """The installed unit in this trial's host, in the host's own
         process, its window worked from inside it."""
@@ -1130,7 +1194,7 @@ class Trial:
 
             # A filter dropped on the window, as from Finder, at the rate the host starts at.
             if host.act('drop.filter', 'drop', source):
-                self.loaded(host, 'host.drop.loaded', f'{source} dropped on the window', source.name)
+                host.loaded('drop.loaded', f'{source} dropped on the window', source.name)
                 host.picture('filter')
                 host.tree('filter')
 
@@ -1157,7 +1221,7 @@ class Trial:
                 host.tree('wrong-rate')
 
             if self.package:
-                self.list_in_host(host)
+                host.list_at_rates(self.package)
 
             for label, width, height in (('small', 560, 420), ('large', 1400, 900)):
                 if host.act(f'size.{label}', 'resize', width, height):
@@ -1176,38 +1240,6 @@ class Trial:
         finally:
             # One that stopped answering, or a run that was interrupted: stopped, and sent nothing more.
             host.close(ask=finished)
-
-    def list_in_host(self, host):
-        """A configuration list dropped on the window (only the window keeps
-        a whole list), then the host at each rate the list names and at one
-        it does not."""
-        results = self.results
-        work = self.folder / 'audible-list'
-        work.mkdir()
-        for example in (ECHO, REPEAT):
-            shutil.copytree(self.package / example, work / example.name)
-        listing = work / 'echo-48k-repeat-96k.txt'
-        listing.write_text(f'{ECHO.name}/filter.cfg\n{REPEAT.name}/filter.cfg\n', encoding='utf-8')
-        if not host.act('list.drop', 'drop', listing):
-            return
-        if not self.loaded(host, 'host.list.48000', 'the list with the host at 48 kHz', listing.name):
-            host.tree('list-not-loaded')
-            return
-        host.picture('list-48000')
-        tree = host.tree('list-48000')
-        results.check('host.list.named', listing.name in tree, f'accessibility names the list: {listing.name in tree}')
-        if host.act('list.rate.96000', 'rate', 96000):
-            self.loaded(host, 'host.list.96000', 'the list with the host at 96 kHz', listing.name)
-            host.picture('list-96000')
-        if host.act('list.rate.44100', 'rate', 44100):
-            results.add(
-                'host.list.44100',
-                'info',
-                f'no entry for 44.1 kHz: Status: {host.settled()}; Filter: {host.value("Filter")}',
-            )
-            host.picture('list-44100')
-        if host.act('list.rate.48000-again', 'rate', 48000):
-            self.loaded(host, 'host.list.48000-again', 'at 48 kHz again without the list dropped again', listing.name)
 
     def remote_host(self):
         """The same unit out of process, as GarageBand hosts it: its window

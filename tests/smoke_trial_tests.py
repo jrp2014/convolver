@@ -11,7 +11,9 @@ REAPER that keeps its settings through a save and a reopening.
 """
 
 import base64
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -42,6 +44,14 @@ PART_SPEC = importlib.util.spec_from_file_location('smoke_reaper_part', ROOT / '
 reaper_part = importlib.util.module_from_spec(PART_SPEC)
 PART_SPEC.loader.exec_module(reaper_part)
 part_trial = sys.modules['trial']
+WINDOW_SPEC = importlib.util.spec_from_file_location('smoke_window_part', ROOT / 'scripts' / 'smoke' / 'window_part.py')
+window_part = importlib.util.module_from_spec(WINDOW_SPEC)
+WINDOW_SPEC.loader.exec_module(window_part)
+COMPARE_SPEC = importlib.util.spec_from_file_location(
+    'smoke_window_compare', ROOT / 'scripts' / 'smoke' / 'window_compare.py'
+)
+window_compare = importlib.util.module_from_spec(COMPARE_SPEC)
+COMPARE_SPEC.loader.exec_module(window_compare)
 
 # A stand-in REAPER for serve.lua's commands: reads CONFIG from the script it
 # is given, answers "ready" and then each command as REAPER would. A render
@@ -1735,6 +1745,808 @@ class ReaperPart(unittest.TestCase):
         self.assertEqual(rate.read_text(encoding='utf-8'), '44100')
         self.assertEqual(results['script.sound-restored'][0], 'info')
         self.assertIn('44100 Hz', results['script.sound'][1])
+
+
+# A stand-in for trial_host.m as window_part.py uses it: the unit writes its
+# Session line to the Convolver log, plays, renders a file whose level
+# follows the filter and the Gain, shows a refusal's words in its tree and
+# keeps the filter before it. FAKE_WINDOW names what goes wrong: "elsewhere"
+# (loaded from another place), "deaf-gain" (the Gain typed does not reach
+# the sound), "box-only" (the Gain typed shows in its box and the unit's
+# parameter stays at 0), "replaces" (a refused file takes the echo's place), "mute"
+# (the unit refuses every block), "hangs" (no answer to render), "hidden"
+# (out of sight from the first picture).
+FAKE_WINDOW_HOST = textwrap.dedent(
+    """
+    #!/usr/bin/env python3
+    import os, re, struct, sys, time
+    wrong = os.environ.get('FAKE_WINDOW', '')
+    where = os.environ['FAKE_WINDOW_AU'] if wrong != 'elsewhere' else '/somewhere/else/Convolver.component'
+    if wrong == 'no-unit':
+        sys.stderr.write('some line of the system\\ncannot make the unit: no such component\\n')
+        sys.exit(2)
+    # The unit writes where CONVOLVER_LOG says, unless it takes no notice of it.
+    log = os.environ['FAKE_OTHER_LOG'] if wrong == 'ignores-log' else os.environ['CONVOLVER_LOG']
+    with open(log, 'a', encoding='utf-8') as file:
+        file.write(f'2026-12-29 01:00:00 Convolver {os.environ["FAKE_WINDOW_VERSION"]} Audio Unit #1 in trial_host '
+                   f'(process {os.getpid()}): Session: Convolver (64-bit Arm), loaded from '
+                   f'{where}/Contents/MacOS/Convolver.\\n')
+    print('window: content 800 x 600')
+    print('this program in front: no')
+    print('READY pid=' + str(os.getpid()), flush=True)
+    state = {'filter': '', 'refused': '', 'rate': '44100', 'gain': '0', 'typed': None, 'playing': False,
+             'view': 'Response', 'appearance': 'system', 'details': wrong == 'details-open', 'sight': True}
+    appearances = {'light': 'NSAppearanceNameAqua', 'dark': 'NSAppearanceNameDarkAqua'}
+    if wrong == 'high-contrast':
+        appearances = {
+            name: value.replace('Name', 'NameAccessibilityHighContrast') for name, value in appearances.items()
+        }
+
+    def rates(name):
+        found = re.findall(r'(?<![0-9])(44100|48000|96000|48|96)(?![0-9])', name)
+        return {rate if len(rate) > 2 else rate + '000' for rate in found}
+
+    def status():
+        if not state['filter']:
+            return 'No filter'
+        if state['rate'] not in rates(state['filter']):
+            return 'Mismatch'
+        return 'Active' if state['playing'] else 'Loaded'
+
+    def level():
+        if not state['filter'] or status() == 'Mismatch':
+            return 1
+        gain = 0 if wrong in ('deaf-gain', 'box-only') else float(state['gain'])
+        return 8001 + int(gain * 10) + (500 if 'echo-44100' in state['filter'] else 0)
+
+    for line in sys.stdin:
+        number, command, *arguments = line.rstrip('\\n').split('\\t')
+        with open(os.environ['FAKE_COUNTER'] + '.commands', 'a') as file:
+            file.write(' '.join([command, *arguments]) + '\\n')
+        problem = None
+        if wrong == 'hangs' and command == 'render':
+            time.sleep(600)
+        if command in ('tree', 'value', 'picture') and not state['sight']:
+            problem = 'not in sight: the window is covered'
+        elif command == 'sight':
+            print('in sight: yes; key window: no; this program in front: no')
+        elif command == 'appearance':
+            state['appearance'] = 'light' if wrong == 'stays-light' else arguments[0]
+            print("the window's appearance is " + appearances[state['appearance']])
+        elif command == 'resize':
+            size = '900 by 700' if wrong == 'stuck-size' else f'{arguments[0]} by {arguments[1]}'
+            print('content now ' + size)
+        elif command == 'rate':
+            state['rate'] = arguments[0]
+            print('started: ' + arguments[0] + ' Hz, 2 output channels')
+        elif command == 'play':
+            state['playing'] = True
+            if wrong == 'fault':
+                with open(log, 'a', encoding='utf-8') as file:
+                    file.write('2026-12-29 01:00:01 Convolver 1.3.0 Audio Unit #1 in trial_host (process 1): '
+                               'Audio fault: the host connected no input.\\n')
+            print('playing ' + (os.path.basename(arguments[0]) if arguments else 'its own tone'))
+        elif command == 'stop':
+            state['playing'] = False
+        elif command == 'levels':
+            out = 'silence' if not state['playing'] or wrong == 'silent' else '-6.0 dBFS'
+            print(f'playing: yes; in: -6.0 dBFS; out: {out}; blocks: 180; refused: {180 if wrong == "mute" else 0}')
+        elif command == 'render':
+            data = struct.pack('<hh', level(), level())
+            header = struct.pack('<4sI4s4sIHHIIHH4sI', b'RIFF', 36 + len(data), b'WAVE', b'fmt ', 16, 1, 2, 48000,
+                                 192000, 4, 16, b'data', len(data))
+            open(arguments[0], 'wb').write(header + data)
+            print(os.path.basename(arguments[0]) + ': 1008000 frames')
+        elif command == 'drop':
+            if 'FAKE_RECENT' in os.environ:
+                open(os.environ['FAKE_RECENT'], 'a').write(arguments[0] + '\\n')
+            suits = state['rate'] in rates(arguments[0])
+            if state['filter'] and not suits and wrong != 'replaces':
+                state['refused'] = arguments[0]
+            else:
+                state['filter'], state['refused'] = arguments[0], ''
+        elif command == 'tree':
+            lines = ['AXWindow title="Convolver trial host"', '  AXStaticText value="' + status() + '"',
+                     '  AXStaticText value="' + os.path.basename(state['filter']) + '"',
+                     '  AXRadioButton label="' + state['view'] + '" value="1"',
+                     '  AXStaticText value="Gain:"', '  AXTextField value="' + state['gain'] + '"']
+            if state['details']:
+                lines.append('  AXStaticText value="Processing time"')
+            if state['refused']:
+                lines.append('  AXStaticText value="Not loaded; the previous filter keeps playing: '
+                             + os.path.basename(os.path.dirname(state['refused'])) + '"')
+            print('\\n'.join(lines))
+        elif command == 'value':
+            box = state['gain'] if state['typed'] is None else state['typed']
+            name = os.path.basename(state['filter'])
+            print({'Status': status(), 'Filter': name, 'Gain (dB)': box, 'Show': state['view']}.get(arguments[0], ''))
+        elif command == 'choose' and arguments[0] == 'Show':
+            if wrong != 'stuck-view':
+                state['view'] = arguments[1]
+        elif command == 'disclose':
+            state['details'] = not state['details']
+            print(arguments[0] + ' is now ' + ('open' if state['details'] else 'closed'))
+        elif command == 'type':
+            state['typed'] = arguments[0]
+        elif command == 'key':
+            if arguments[0] == 'return' and state['typed'] is not None:
+                state['gain'] = state['typed']
+            state['typed'] = None
+        elif command == 'parameters':
+            print('Gain=' + ('0' if wrong == 'box-only' else state['gain']))
+        elif command == 'picture':
+            if wrong == 'hidden':
+                state['sight'] = False
+                problem = 'not in sight: the window is covered'
+            else:
+                open(arguments[0], 'wb').write(b'picture')
+                print(os.path.basename(arguments[0]) + ': 7 bytes')
+        print(f'== {number} failed: {problem}' if problem else f'== {number} ok', flush=True)
+        if command == 'quit':
+            sys.exit(0)
+    """
+).lstrip()
+
+# A stand-in convolver for it: a render's level follows --gain-db, and two
+# files compare equal when their last sample does.
+FAKE_WINDOW_CLI = textwrap.dedent(
+    """
+    #!/usr/bin/env python3
+    import struct, sys
+    if sys.argv[1] == '--compare':
+        same = open(sys.argv[2], 'rb').read()[-4:] == open(sys.argv[3], 'rb').read()[-4:]
+        print('Match: no sample differs.' if same else 'Different: samples differ.')
+        sys.exit(0 if same else 1)
+    arguments = dict(zip(sys.argv[1::2], sys.argv[2::2]))
+    level = 8001 + int(float(arguments.get('--gain-db', 0)) * 10)
+    data = struct.pack('<hh', level, level)
+    header = struct.pack('<4sI4s4sIHHIIHH4sI', b'RIFF', 36 + len(data), b'WAVE', b'fmt ', 16, 1, 2, 48000, 192000, 4,
+                         16, b'data', len(data))
+    open(arguments['--output'], 'wb').write(header + data)
+    """
+).lstrip()
+
+
+class WindowPart(unittest.TestCase):
+    """window_part.py against the stand-in host: what it finds in the
+    window, what it keeps, and what it does when the host fails it."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        base = pathlib.Path(self.directory.name)
+        self.base = base
+        self.package = make_package(base / 'Convolver-1.3.0-macos-arm64')
+        executable(self.package / window_part.CLI, FAKE_WINDOW_CLI)
+        self.host = executable(base / 'trial_host', FAKE_WINDOW_HOST)
+        self.log = base / 'Convolver.log'
+        self.log.write_text('before the run\n', encoding='utf-8')
+        component = base / 'installed' / 'Convolver.component'
+        component.mkdir(parents=True)
+        self.folder = base / 'window-look'
+        patches = [
+            mock.patch.object(window_part, 'AU_BUNDLE', component),
+            mock.patch.object(part_trial.time, 'sleep', lambda seconds: None),
+            mock.patch.object(part_trial.OwnHost, 'still', 0.05),
+            mock.patch.object(part_trial.OwnHost, 'out_of_sight', 0.2),
+            mock.patch.dict(
+                os.environ,
+                {
+                    'CONVOLVER_LOG': str(self.log),
+                    'FAKE_WINDOW_AU': str(component),
+                    'FAKE_WINDOW_VERSION': '1.3.0',
+                    'FAKE_COUNTER': str(base / 'counter'),
+                },
+            ),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def run_part(self, *, version='1.3.0', zipped=None, **environment):
+        arguments = ['--package', str(self.package), '--folder', str(self.folder), '--version', version]
+        arguments += ['--host-tool', str(self.host)]
+        if zipped:
+            arguments += ['--zip', str(zipped)]
+        with mock.patch('sys.stdout'), mock.patch.dict(os.environ, environment):
+            status = window_part.main(arguments)
+        results = {}
+        if (self.folder / 'results.tsv').exists():
+            for line in (self.folder / 'results.tsv').read_text(encoding='utf-8').splitlines():
+                key, result, detail = line.split('\t')
+                self.assertNotIn(key, results, 'a key has one finding')
+                self.assertTrue(key.startswith('window.'), key)
+                results[key] = (result, detail)
+        return status, results
+
+    def found(self, results, result):
+        return sorted(key for key, (was, _) in results.items() if was == result)
+
+    def commands(self):
+        return (self.base / 'counter.commands').read_text(encoding='utf-8').splitlines()
+
+    def test_the_window_is_worked_played_through_and_pictured(self):
+        status, results = self.run_part()
+        self.assertEqual(status, 0)
+        self.assertEqual(self.found(results, 'fail'), [])
+        self.assertEqual(self.found(results, 'skip'), [])
+        for key in (
+            'window.opened',
+            'window.version',
+            'window.drop.loaded',
+            'window.plays',
+            'window.render',
+            'window.keys.return-sets',
+            'window.keys.escape-restores',
+            'window.gain-render',
+            'window.gain-back',
+            'window.gain-back-render',
+            'window.refusal.said',
+            'window.refusal.plays-on',
+            'window.list.48000',
+            'window.list.96000',
+            'window.list.48000-again',
+        ):
+            self.assertEqual(results[key][0], 'pass', key)
+        self.assertIn('Gain at -12 dB typed in the window', results['window.gain-render'][1])
+        self.assertIn('keeps playing: echo-44100-stereo', results['window.refusal.said'][1])
+        pictures = sorted(path.name for path in (self.folder / 'pictures').iterdir())
+        for name in (
+            'window-no-filter.png',
+            'window-light-response.png',
+            'window-light-speakers.png',
+            'window-light-details.png',
+            'window-light-technical-details.png',
+            'window-dark-response.png',
+            'window-dark-speakers.png',
+            'window-dark-details.png',
+            'window-dark-technical-details.png',
+            'window-light-refusal.png',
+            'window-dark-refusal.png',
+            'window-size-small.png',
+            'window-size-large.png',
+            'window-list-48000.png',
+        ):
+            self.assertIn(name, pictures)
+        trees = sorted(path.name for path in (self.folder / 'trees').iterdir())
+        self.assertIn('window-light-technical-details.txt', trees)
+        self.assertNotIn('window-dark-response.txt', trees)  # Its text once: dark differs only in colour.
+        self.assertIn(
+            'Processing time', (self.folder / 'trees/window-light-technical-details.txt').read_text(encoding='utf-8')
+        )
+        commands = self.commands()
+        # The clip plays before the first picture, and the window ends as it began.
+        self.assertLess(commands.index(f'play {self.package / window_part.CLIP}'), commands.index('tree'))
+        # Every picture but the two of the sizes is drawn at one size, set before the first.
+        self.assertLess(
+            commands.index('resize 560 580'),
+            commands.index('picture ' + str(self.folder / 'pictures/window-no-filter.png')),
+        )
+        resizes = [command for command in commands if command.startswith('resize')]
+        self.assertEqual(resizes, ['resize 560 580', 'resize 560 420', 'resize 1400 900', 'resize 560 580'])
+        self.assertEqual(commands[-2:], ['parameters', 'quit'])
+        self.assertNotIn('press', {command.split()[0] for command in commands})
+        # Its last finding says it reached its end, and the one before that no Audio fault was written.
+        self.assertEqual(list(results)[-2:], ['window.no-audio-fault', 'window.finished'])
+        self.assertEqual(results['window.finished'][0], 'pass')
+        # The unit wrote this run's own Convolver log, and the person's was not written.
+        self.assertIn('Session:', (self.folder / 'convolver-log.txt').read_text(encoding='utf-8'))
+        self.assertEqual(self.log.read_text(encoding='utf-8'), 'before the run\n')
+        self.assertNotIn('window.settings', results)
+        self.assertNotIn('window.settings-restored', results)
+
+    def test_the_version_is_the_one_the_unit_wrote_for_this_host(self):
+        _, results = self.run_part(version='1.3.1')
+        self.assertEqual(results['window.version'][0], 'fail')
+        self.assertIn('says it is Convolver 1.3.0 (expected 1.3.1)', results['window.version'][1])
+        shutil.rmtree(self.folder)
+        _, results = self.run_part(FAKE_WINDOW_VERSION='1.3.0+g1234abc')
+        self.assertEqual(results['window.version'][0], 'pass')
+        shutil.rmtree(self.folder)
+        _, results = self.run_part(FAKE_WINDOW='elsewhere')
+        self.assertEqual(results['window.version'][0], 'fail')
+        self.assertIn('which is not in', results['window.version'][1])
+
+    def test_a_gain_that_does_not_reach_the_sound_fails_by_its_render(self):
+        _, results = self.run_part(FAKE_WINDOW='deaf-gain')
+        self.assertEqual(results['window.keys.return-sets'][0], 'pass')
+        self.assertEqual(self.found(results, 'fail'), ['window.gain-render'])
+
+    def test_a_gain_that_shows_in_its_box_and_does_not_reach_the_unit_fails(self):
+        _, results = self.run_part(FAKE_WINDOW='box-only')
+        self.assertEqual(self.found(results, 'fail'), ['window.keys.escape-restores', 'window.keys.return-sets'])
+        self.assertIn("the box holds '-9' and the unit reads '0'", results['window.keys.return-sets'][1])
+        self.assertEqual(results['window.gain-render'][0], 'skip')
+
+    def test_a_refused_file_that_takes_the_filters_place_fails(self):
+        _, results = self.run_part(FAKE_WINDOW='replaces')
+        self.assertEqual(self.found(results, 'fail'), ['window.refusal.plays-on', 'window.refusal.said'])
+
+    def test_a_unit_that_refuses_its_blocks_fails(self):
+        _, results = self.run_part(FAKE_WINDOW='mute')
+        self.assertEqual(self.found(results, 'fail'), ['window.plays'])
+        self.assertIn('refused: 180', results['window.plays'][1])
+
+    def test_a_unit_that_plays_silence_fails(self):
+        _, results = self.run_part(FAKE_WINDOW='silent')
+        self.assertEqual(self.found(results, 'fail'), ['window.plays'])
+        self.assertIn('out: silence; blocks: 180; refused: 0', results['window.plays'][1])
+
+    def test_an_audio_fault_in_the_runs_own_log_fails(self):
+        _, results = self.run_part(FAKE_WINDOW='fault')
+        self.assertEqual(self.found(results, 'fail'), ['window.no-audio-fault'])
+        self.assertIn('Audio fault: the host connected no input.', results['window.no-audio-fault'][1])
+
+    def run_again(self, **environment):
+        """Another run in a new folder, for a test that makes several."""
+        shutil.rmtree(self.folder, ignore_errors=True)
+        (self.base / 'counter.commands').unlink(missing_ok=True)
+        return self.run_part(**environment)[1]
+
+    def test_a_command_the_window_did_not_follow_fails(self):
+        # Each finding judges what the window then was, not that the command was sent.
+        # Technical details open before it was opened: the first click closes it.
+        results = self.run_again(FAKE_WINDOW='details-open')
+        self.assertEqual(self.found(results, 'fail'), ['window.technical-details.light'])
+        self.assertIn(
+            'is now closed (expected: Technical details is now open)', results['window.technical-details.light'][1]
+        )
+        self.assertNotIn('window.picture.light-technical-details', results)
+        self.assertEqual(results['window.technical-details.dark'][0], 'pass')
+        # A size that did not take. The large one is whatever the screen allows.
+        results = self.run_again(FAKE_WINDOW='stuck-size')
+        self.assertEqual(self.found(results, 'fail'), ['window.size.back', 'window.size.small', 'window.size.usual'])
+        self.assertIn('content now 900 by 700 (expected: content now 560 by 580)', results['window.size.usual'][1])
+        self.assertEqual(results['window.size.large'][0], 'pass')
+        self.assertNotIn('window.picture.size-small', results)
+        # An appearance that did not change.
+        results = self.run_again(FAKE_WINDOW='stays-light')
+        self.assertEqual(self.found(results, 'fail'), ['window.appearance.dark', 'window.refusal.appearance.dark'])
+        self.assertNotIn('window.picture.dark-response', results)
+        self.assertNotIn('window.picture.dark-refusal', results)
+        # With Increase Contrast on, macOS gives the two appearances longer names.
+        results = self.run_again(FAKE_WINDOW='high-contrast')
+        self.assertEqual(self.found(results, 'fail'), [])
+        self.assertIn('HighContrastDarkAqua', results['window.appearance.dark'][1])
+        self.assertIn('window.picture.dark-response', results)
+        # A view that was not chosen is not pictured as if it were.
+        results = self.run_again(FAKE_WINDOW='stuck-view')
+        self.assertEqual(results['window.show.light.Speakers.chosen'][0], 'fail')
+        self.assertIn("'Response' chosen", results['window.show.light.Speakers.chosen'][1])
+        self.assertNotIn('window.picture.light-speakers', results)
+        self.assertEqual(results['window.show.light.Response.chosen'][0], 'pass')
+
+    def test_technical_details_must_bring_its_text(self):
+        results = self.run_again()
+        self.assertEqual(results['window.technical-details.light.says'][0], 'pass')
+        self.assertNotIn('window.technical-details.dark.says', results)  # The text is read once, in light.
+        # Open by the host's word, but the text is the same as with it closed.
+        with mock.patch.object(window_part, 'DETAILS_HOLDS', 'A row that is not there'):
+            results = self.run_again()
+        self.assertEqual(self.found(results, 'fail'), ['window.technical-details.light.says'])
+
+    def test_a_host_that_gives_no_answer_is_stopped_and_what_was_found_is_kept(self):
+        with mock.patch.object(part_trial.OwnHost, 'patience', 0.5):
+            status, results = self.run_part(FAKE_WINDOW='hangs')
+        self.assertEqual(status, 0)
+        self.assertEqual(self.found(results, 'fail'), ['window.stopped'])
+        self.assertEqual(results['window.plays'][0], 'pass')
+        self.assertEqual(self.commands()[-1].split()[0], 'render')  # Nothing was sent after it.
+        self.assertNotIn('window.finished', results)  # So the smoke test does not count the window as looked at.
+
+    def test_a_host_that_cannot_make_the_unit_says_why_in_the_finding(self):
+        status, results = self.run_part(FAKE_WINDOW='no-unit')
+        self.assertEqual(status, 0)
+        self.assertEqual(self.found(results, 'fail'), ['window.opened'])
+        detail = results['window.opened'][1]
+        self.assertIn('it ended with status 2', detail)
+        self.assertIn('cannot make the unit: no such component', detail)
+        self.assertNotIn('window.finished', results)
+
+    def test_a_window_out_of_sight_is_not_read_and_the_rest_is_skipped(self):
+        status, results = self.run_part(FAKE_WINDOW='hidden')
+        self.assertEqual(status, 0)
+        self.assertEqual(self.found(results, 'fail'), [])
+        self.assertEqual(self.found(results, 'skip'), ['window.out-of-sight'])
+        self.assertNotIn('window.render', results)
+        self.assertNotIn('window.finished', results)
+        self.assertEqual(self.commands()[-1], 'quit')
+
+    def test_convolvers_own_lists_are_the_persons_to_change(self):
+        # The unit keeps its lists beside this run's log. A list of the person's that changes
+        # meanwhile was changed by another program, a host left open, and is left as it is.
+        recent = self.base / 'recent-filters.txt'  # Beside the log that the person's CONVOLVER_LOG names.
+        recent.write_text('/music/mine.cfg\n', encoding='utf-8')
+        _, results = self.run_part(FAKE_RECENT=str(recent))
+        self.assertIn('/music/mine.cfg\n', recent.read_text(encoding='utf-8'))
+        self.assertNotEqual(recent.read_text(encoding='utf-8'), '/music/mine.cfg\n')
+        self.assertEqual(results['window.settings'][0], 'info')
+        self.assertIn('by another program, and left as they are', results['window.settings'][1])
+        self.assertNotIn('window.settings-restored', results)
+
+    def test_a_unit_that_takes_no_notice_of_the_log_has_the_lists_put_back(self):
+        recent = self.base / 'recent-filters.txt'
+        recent.write_text('/music/mine.cfg\n', encoding='utf-8')
+        other = self.base / 'other.log'
+        _, results = self.run_part(FAKE_WINDOW='ignores-log', FAKE_RECENT=str(recent), FAKE_OTHER_LOG=str(other))
+        self.assertEqual(recent.read_text(encoding='utf-8'), '/music/mine.cfg\n')
+        self.assertEqual(results['window.settings-restored'][0], 'info')
+        self.assertIn('the unit did not write convolver-log.txt', results['window.settings-restored'][1])
+        # And its version cannot be read, which is a failed finding.
+        self.assertEqual(results['window.version'][0], 'fail')
+        self.assertIn('window.no-audio-fault', self.found(results, 'fail'))
+
+    def test_the_lists_are_looked_at_even_when_closing_the_host_is_interrupted(self):
+        recent = self.base / 'recent-filters.txt'
+        recent.write_text('/music/mine.cfg\n', encoding='utf-8')
+        other = self.base / 'other.log'
+
+        def interrupted(host, *, ask=True):
+            host.process.kill()
+            host.process.wait()
+            raise KeyboardInterrupt('Control-C')
+
+        environment = {'FAKE_WINDOW': 'ignores-log', 'FAKE_RECENT': str(recent), 'FAKE_OTHER_LOG': str(other)}
+        with mock.patch.object(part_trial.OwnHost, 'close', interrupted):
+            status, _results = self.run_part(**environment)
+        self.assertEqual(status, 130)
+        self.assertEqual(recent.read_text(encoding='utf-8'), '/music/mine.cfg\n')
+
+    def test_what_stops_it_before_it_starts(self):
+        self.folder.mkdir()
+        self.assertEqual(self.run_part()[0], 2)
+        self.folder.rmdir()
+        (self.package / window_part.ECHO_44 / 'filter.cfg').unlink()
+        self.assertEqual(self.run_part()[0], 2)
+        self.assertFalse(self.folder.exists())
+
+    def test_a_host_that_cannot_be_started_is_a_skip(self):
+        self.host.unlink()
+        status, results = self.run_part()
+        self.assertEqual(status, 0)
+        self.assertEqual(self.found(results, 'skip'), ['window.not-started'])
+
+    def test_the_zip_holds_the_findings_pictures_and_text_and_nothing_else(self):
+        target = self.base / 'window-look.zip'
+        target.write_text('an earlier run', encoding='utf-8')
+        status, results = self.run_part(zipped=target)
+        self.assertEqual(status, 0)
+        with zipfile.ZipFile(target) as archive:
+            names = archive.namelist()
+            findings = archive.read('window-look/findings.tsv').decode('utf-8')
+        self.assertEqual(findings, (self.folder / 'results.tsv').read_text(encoding='utf-8'))
+        self.assertIn('window-look/pictures/window-light-response.png', names)
+        self.assertIn('window-look/trees/window-light-technical-details.txt', names)
+        self.assertIn('window-look/convolver-log.txt', names)
+        # Not the renders, nor what the host printed.
+        self.assertTrue(any(path.suffix == '.wav' for path in self.folder.iterdir()))
+        for name in names:
+            self.assertRegex(
+                name,
+                r'^window-look/(findings\.tsv|convolver-log\.txt|pictures/window-[a-z0-9-]+\.png|trees/window-.+\.txt)$',
+            )
+        self.assertFalse(target.with_name('window-look.zip.partial').exists())
+        # The comparison reads it, and a run agrees with itself.
+        with mock.patch('sys.stdout'):
+            self.assertEqual(window_compare.main([str(target), str(self.folder)]), 0)
+        self.assertEqual(results['window.opened'][0], 'pass')
+
+    def test_a_zip_that_cannot_be_written_is_said_and_the_findings_stay(self):
+        target = self.base / 'no-such-folder' / 'window-look.zip'
+        status, results = self.run_part(zipped=target)
+        self.assertEqual(status, 0)
+        self.assertEqual(results['window.opened'][0], 'pass')
+        self.assertFalse(target.exists())
+
+
+def png(width, height):
+    return (
+        b'\x89PNG\r\n\x1a\n' + (13).to_bytes(4, 'big') + b'IHDR' + width.to_bytes(4, 'big') + height.to_bytes(4, 'big')
+    )
+
+
+DETAILS_ROWS = (
+    'Filter source /Users/runner/work/_temp/package/examples/echo-48000-stereo/filter.cfg (request 1 in the log)',
+    'Host block size up to 512 frames (10.7 ms)',
+    'Processing time 2523 blocks, 27 s of audio, since the host last started the plug-in',
+    "Average block 0.047 ms (0.4% of the audio's time)",
+    "Longest block 1.81 ms (17% of 10.67 ms, the host's largest block)",
+    'Blocks over 10.67 ms none',
+    "About these figures Convolver's own",
+    (
+        'Software Convolver 1.6.6 (arm64), FFT backend vDSP (macOS 26.7.3), CPU kernels NEON, process 3015, host '
+        'program trial_host, loaded from /Users/runner/Library/Audio/Plug-Ins/Components/Convolver.component/'
+        'Contents/MacOS/Convolver; sound files read with libsndfile 1.2.2.'
+    ),
+    'Log /Users/runner/work/_temp/run/work/window-look/convolver-log.txt',
+)
+TREE = f"""\
+AXWindow label="Convolver trial host"
+  AXStaticText value="Loaded"
+  AXRadioGroup value="<NSAccessibilitySegment: 0xc1cfcd7d0>"
+  AXStaticText value="Peak \u221224.1 dBFS on Out 1 in 26 s; no samples over full scale"
+  AXStaticText value="\u221228.6 dBFS now, peak \u221224.1 dBFS"
+  AXStaticText value="Convolver 1.6.6, Audio Unit #1 in trial_host"
+  AXStaticText value="{' / '.join(DETAILS_ROWS)}"
+  AXButton label="Copy Diagnostics"
+"""
+SUGGESTION = (
+    'Suggestion the longest block took more than half of 10.67 ms: a larger Latency uses less processor time per block.'
+)
+# The same window on another Mac, a release later, at another moment.
+TREE_LATER = (
+    TREE.replace('0xc1cfcd7d0', '0x7f8a12c0')
+    .replace('in 26 s;', 'in 1 min 4 s;')
+    .replace('\u221228.6 dBFS now', 'no audio now')
+    .replace('peak \u221224.1', 'peak \u22123.0')
+    .replace('Convolver 1.6.6, Audio Unit #1', 'Convolver 1.7.0, Audio Unit #3')
+    .replace('/Users/runner/work/_temp/package/', '/Users/jrp/Downloads/smoke 1.7.0/work/arm64/')
+    .replace('request 1 in', 'request 12 in')
+    .replace('2523 blocks, 27 s', '90211 blocks, 16 min 2 s')
+    .replace('0.047 ms (0.4%', '0.21 ms (2.0%')
+    .replace('1.81 ms (17% of', '6.02 ms (56% of')
+    .replace('Blocks over 10.67 ms none', 'Blocks over 10.67 ms 2 of 90211')
+    .replace(' / About these', f' / {SUGGESTION} / About these')
+    .replace('Convolver 1.6.6 (arm64)', 'Convolver 1.7.0 (arm64)')
+    .replace('vDSP (macOS 26.7.3)', 'vDSP (macOS 27.3.1)')
+    .replace('process 3015', 'process 34400')
+    .replace('libsndfile 1.2.2', 'libsndfile 1.3.0')
+    .replace('/Users/runner/Library', '/Users/jrp/Library')
+    .replace('/Users/runner/work/_temp/run/work/window-look/', '/Users/jrp/Downloads/smoke 1.7.0/work/window-look/')
+)
+
+
+class WindowCompare(unittest.TestCase):
+    """window_compare.py: what the window says now against what was kept."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.base = pathlib.Path(self.directory.name)
+
+    def look(self, name, trees, pictures=None):
+        folder = self.base / name
+        (folder / 'trees').mkdir(parents=True)
+        (folder / 'pictures').mkdir()
+        for state, text in trees.items():
+            (folder / 'trees' / f'window-{state}.txt').write_text(text, encoding='utf-8')
+        for state, size in (pictures or {}).items():
+            (folder / 'pictures' / f'window-{state}.png').write_bytes(png(*size))
+        (folder / 'results.tsv').write_text('window.opened\tpass\tdone\n', encoding='utf-8')
+        return folder
+
+    def compare(self, *arguments):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            status = window_compare.main([str(argument) for argument in arguments])
+        return status, output.getvalue()
+
+    def test_what_changes_at_every_run_is_not_a_difference(self):
+        self.assertNotEqual(TREE, TREE_LATER)
+        before = self.look('before', {'light-details': TREE}, {'light-details': (1120, 1156)})
+        after = self.look('after', {'light-details': TREE_LATER}, {'light-details': (1120, 1156)})
+        status, output = self.compare(before, after)
+        self.assertEqual(status, 0, output)
+        self.assertIn('== light-details: the same', output)
+        self.assertIn('== pictures: 1 in this run, names and sizes as before', output)
+        self.assertIn('Nothing differs.', output)
+
+    def test_a_changed_label_a_lost_state_and_a_new_size_are_each_said(self):
+        before = self.look(
+            'before',
+            {'light-response': TREE, 'refusal': TREE},
+            {'light-response': (1120, 1156), 'size-small': (1120, 840)},
+        )
+        changed = TREE_LATER.replace('label="Copy Diagnostics"', 'label="Copy Report"').replace('"Loaded"', '"Active"')
+        after = self.look(
+            'after',
+            {'light-response': changed, 'list-48000': TREE},
+            {'light-response': (1120, 1200), 'dark-refusal': (1120, 1156)},
+        )
+        status, output = self.compare(before, after)
+        self.assertEqual(status, 1, output)
+        self.assertIn('== light-response: 4 line(s) differ, - before and + now', output)
+        self.assertNotIn('-  AXStaticText value="Filter source', output)
+        self.assertIn('-  AXButton label="Copy Diagnostics"', output)
+        self.assertIn('+  AXButton label="Copy Report"', output)
+        self.assertIn('+  AXStaticText value="Active"', output)
+        self.assertIn('== refusal: kept from before, and not in this run', output)
+        self.assertIn('== list-48000: new in this run', output)
+        self.assertIn('light-response: 1120 by 1156 before, 1120 by 1200 now', output)
+        self.assertIn('size-small: 1120 by 840 before, and not drawn in this run', output)
+        self.assertIn('dark-refusal: new in this run, 1120 by 1156', output)
+        self.assertIn('6 thing(s) differ.', output)
+
+    def test_keep_replaces_what_was_kept_with_steady_text(self):
+        kept = self.base / 'kept' / 'window-text.txt'
+        first = self.look('first', {'light-details': TREE, 'refusal': TREE}, {'light-details': (1120, 1156)})
+        status, output = self.compare(kept, first, '--keep')
+        self.assertEqual(status, 0, output)
+        self.assertIn('Nothing was kept', output)
+        text = kept.read_text(encoding='utf-8')
+        self.assertTrue(text.startswith('== pictures\nlight-details\t1120 by 1156\n== light-details\nAXWindow'), text)
+        self.assertIn('\n== refusal\nAXWindow', text)
+        for gone in ('runner', '1.6.6', '0xc1cfcd7d0', '2523', '26.7.3', '\u221224.1'):
+            self.assertNotIn(gone, text)
+        self.assertIn('Filter source …/examples/echo-48000-stereo/filter.cfg (request N in the log)', text)
+        self.assertIn('Log …/convolver-log.txt', text)
+        self.assertIn(
+            'Software Convolver X.Y.Z (arm64), FFT backend vDSP (macOS N), CPU kernels NEON, process N, host program '
+            'trial_host, loaded from ~/Library/Audio/Plug-Ins/Components/Convolver.component/Contents/MacOS/Convolver; '
+            'sound files read with libsndfile N.',
+            text,
+        )
+        self.assertEqual(sorted(path.name for path in kept.parent.iterdir()), ['window-text.txt'])
+        # The next release: compared with what was kept, then kept in its place.
+        changed = TREE_LATER.replace('"Loaded"', '"Active"')
+        later = self.look('later', {'light-details': changed, 'refusal': changed}, {'light-details': (1120, 1156)})
+        status, output = self.compare(kept, later, '--keep')
+        self.assertEqual(status, 1, output)
+        self.assertIn('+  AXStaticText value="Active"', output)
+        self.assertIn('"Active"', kept.read_text(encoding='utf-8'))
+        status, output = self.compare(kept, later)
+        self.assertEqual(status, 0, output)
+
+    def test_keep_does_not_shrink_what_is_kept_to_a_run_that_ended_early(self):
+        kept = self.base / 'window-text.txt'
+        whole = self.look(
+            'whole', {'light-details': TREE, 'refusal': TREE}, {'light-details': (1120, 1156), 'refusal': (1120, 1156)}
+        )
+        self.assertEqual(self.compare(kept, whole, '--keep')[0], 0)
+        before = kept.read_text(encoding='utf-8')
+        for name, trees, pictures, gone in (
+            ('no-state', {'light-details': TREE}, {'light-details': (1120, 1156), 'refusal': (1120, 1156)}, 'refusal'),
+            ('no-picture', {'light-details': TREE, 'refusal': TREE}, {'light-details': (1120, 1156)}, 'refusal'),
+        ):
+            with self.subTest(name=name):
+                status, output = self.compare(kept, self.look(name, trees, pictures), '--keep')
+                self.assertEqual(status, 2, output)
+                self.assertIn(f'Not kept: this run lacks {gone}', output)
+                self.assertIn('and not', output)  # The differences are still printed.
+                self.assertEqual(kept.read_text(encoding='utf-8'), before)
+
+    def test_differences_a_reader_should_see_are_not_left_out(self):
+        before = self.look('before', {'light-details': TREE})
+        for what, old, new in (
+            ('the FFT backend', 'FFT backend vDSP', 'FFT backend pffft'),
+            ('the processor it was built for', '(arm64)', '(x86_64)'),
+            ('the CPU kernels', 'CPU kernels NEON', 'CPU kernels portable'),
+            ('no blocks measured', '2523 blocks, 27 s of audio,', 'no real-time blocks measured'),
+            ('a log that could not be written', 'convolver-log.txt', 'convolver-log.txt (could not be written)'),
+            ('samples over full scale', 'no samples over full scale', '3 samples over full scale'),
+        ):
+            with self.subTest(what=what):
+                self.assertIn(old, TREE)
+                after = self.look(f'after {what}', {'light-details': TREE.replace(old, new)})
+                status, output = self.compare(before, after)
+                self.assertEqual(status, 1, output)
+
+    def test_the_folders_in_front_of_a_name_do_not_take_the_rows_between_two_files(self):
+        row = (
+            '  AXStaticText value="Filter source /Volumes/Music/room.cfg (request 1 in the log) / Out 1 In 1 / '
+            'Refused file /Users/runner/package/examples/echo-44100-stereo/filter.cfg / Log /tmp/x/convolver-log.txt"'
+        )
+        self.assertEqual(
+            window_compare.steady(row),
+            '  AXStaticText value="Filter source /Volumes/Music/room.cfg (request N in the log) / Out 1 In 1 / '
+            'Refused file …/examples/echo-44100-stereo/filter.cfg / Log …/convolver-log.txt"',
+        )
+        # A folder whose name holds a space is still a folder.
+        spaced = '"/Users/jrp/Downloads/smoke 1.7.0/work/arm64/examples/echo-48000-stereo/filter.cfg"'
+        self.assertEqual(window_compare.steady(spaced), '"…/examples/echo-48000-stereo/filter.cfg"')
+
+    def test_only_the_group_that_holds_the_late_notice_is_left_out(self):
+        lines = [
+            'AXWindow',
+            '  AXGroup disabled',
+            '    AXStaticText value="Kept, though its group holds the notice\'s group"',
+            '    AXGroup disabled',
+            '      AXImage label="info"',
+            '      AXStaticText value="Convolver has run late, so the sound may have clicked."',
+            '    AXButton label="Also kept"',
+        ]
+        kept, late = window_compare.pruned(lines)
+        self.assertTrue(late)
+        self.assertEqual(kept, [lines[0], lines[1], lines[2], lines[6]])
+
+    def test_scroll_bars_and_the_late_notice_are_left_out_and_the_notice_is_named(self):
+        calm = """\
+AXWindow label="Convolver trial host"
+  AXScrollArea disabled
+    AXGroup disabled
+      AXImage label="error"
+      AXStaticText value="Could not load the file."
+    AXStaticText value="Show:"
+    AXScrollArea label="Speakers" disabled
+      AXRadioButton label="Out 1"
+  AXButton
+"""
+        busy = """\
+AXWindow label="Convolver trial host"
+  AXScrollArea disabled
+    AXGroup disabled
+      AXImage label="info"
+      AXStaticText value="Convolver has run late, so the sound may have clicked."
+      AXScrollArea disabled
+        AXTextArea label="Filter status details" value=" Fix: Choose a larger Latency, below."
+        AXScrollBar value="0"
+          AXValueIndicator value="0" disabled
+          AXButton disabled
+    AXGroup disabled
+      AXImage label="error"
+      AXStaticText value="Could not load the file."
+    AXStaticText value="Show:"
+    AXScrollArea label="Speakers" disabled
+      AXRadioButton label="Out 1"
+      AXScrollBar value="0"
+        AXValueIndicator value="0" disabled
+        AXButton disabled
+  AXButton
+"""
+        before = self.look('before', {'refusal': calm, 'light-response': calm})
+        after = self.look('after', {'refusal': busy, 'light-response': calm})
+        status, output = self.compare(before, after)
+        self.assertEqual(status, 0, output)
+        self.assertIn('== refusal: the same', output)
+        self.assertIn('== the notice that Convolver has run late showed in: refusal.', output)
+        # The other notice, and the button that is no part of a scroll bar, stay.
+        texts, _pictures, late = window_compare.read(after)
+        self.assertEqual(late, ['refusal'])
+        self.assertEqual(texts['refusal'], calm.splitlines())
+        # Kept, it is the calm text, and reads back the same.
+        kept = self.base / 'window-text.txt'
+        self.compare(kept, after, '--keep')
+        self.assertNotIn('run late', kept.read_text(encoding='utf-8'))
+        self.assertNotIn('AXScrollBar', kept.read_text(encoding='utf-8'))
+        self.assertEqual(self.compare(kept, before)[0], 0)
+
+    def test_the_text_kept_in_the_repository_is_as_this_script_keeps_it(self):
+        kept = ROOT / 'tests' / 'smoke' / 'window-text.txt'
+        texts, pictures, _late = window_compare.read(kept)
+        again = self.base / 'again.txt'
+        window_compare.keep(again, (texts, pictures, []))
+        self.assertEqual(again.read_text(encoding='utf-8'), kept.read_text(encoding='utf-8'))
+        # The states the script draws and reads today.
+        for state in ('no-filter', 'light-response', 'light-speakers', 'light-details', 'light-technical-details'):
+            self.assertIn(state, texts)
+            self.assertIn(state, pictures)
+        self.assertIn('refusal', texts)
+
+    def test_a_zip_is_read_as_its_folder_is(self):
+        folder = self.look('look', {'light-details': TREE}, {'light-details': (1120, 1156)})
+        archive = self.base / 'window-look.zip'
+        self.assertTrue(window_part.zipped(folder, archive))
+        other = self.look(
+            'other', {'light-details': TREE.replace('"Loaded"', '"No filter"')}, {'light-details': (1120, 1156)}
+        )
+        self.assertEqual(self.compare(folder, archive)[0], 0)
+        status, output = self.compare(archive, other)
+        self.assertEqual(status, 1)
+        self.assertIn('+  AXStaticText value="No filter"', output)
+
+    def test_what_cannot_be_compared_is_said(self):
+        folder = self.look('look', {'light-details': TREE})
+        empty = self.base / 'empty'
+        empty.mkdir()
+        file = self.base / 'notes.txt'
+        file.write_text('not kept by this script', encoding='utf-8')
+        for before, after, why in (
+            (empty, folder, 'holds no accessibility text'),
+            (folder, self.base / 'absent', 'is not there'),
+            (folder, file, 'it is not text this script kept, nor a ZIP'),
+            (self.base / 'absent', folder, 'is not there'),
+        ):
+            status, output = self.compare(before, after)
+            self.assertEqual(status, 2, output)
+            self.assertIn(why, output)
+        # --keep writes only a file of its own keeping, or a new one.
+        status, output = self.compare(file, folder, '--keep')
+        self.assertEqual(status, 2, output)
+        self.assertEqual(file.read_text(encoding='utf-8'), 'not kept by this script')
+        status, output = self.compare(empty, folder, '--keep')
+        self.assertEqual(status, 2, output)
+        self.assertIn('--keep writes the text file it keeps', output)
+        self.assertEqual(list(empty.iterdir()), [])
 
 
 if __name__ == '__main__':
