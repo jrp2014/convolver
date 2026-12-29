@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT / 'scripts/release'))
 from contract import libsndfile_licence_problems  # noqa: E402
 
 sys.path.insert(0, str(ROOT / 'tests/release'))
+import needs_assertions  # noqa: E402, F401
 from scratch import temporary_directory  # noqa: E402
 
 COMPONENT = 'Components/Convolver.component'

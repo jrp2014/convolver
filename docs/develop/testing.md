@@ -1303,9 +1303,13 @@ and removes its own tools with nothing left behind (REL-30), and uninstalls it
 ([what a package holds](releasing.md#what-a-package-holds)). The Linux
 candidate also builds the LV2 plug-in against the lv2 headers in the
 archive, runs the `lv2.*` tests with the runner's lilv, and
-`package_smoke.py` loads the packaged LV2 library and checks its plug-ins
-and version against its Turtle files
-([`lv2_bundle.py`](../../tests/release/lv2_bundle.py)). Windows also compiles a fixture installer and exercises
+`package_smoke.py` loads the packaged LV2 library and checks its plug-ins,
+and the version each declares, against its Turtle files
+([`lv2_bundle.py`](../../tests/release/lv2_bundle.py)). The programs in
+`tests/release/` that check a package with `assert` stop at once when Python
+runs with `-O` or `PYTHONOPTIMIZE`, which would leave those checks out
+([`needs_assertions.py`](../../tests/release/needs_assertions.py), REL-66).
+Windows also compiles a fixture installer and exercises
 changed-directory upgrades, locked-file uninstall recovery, the replacement
 of a copied bundle, and the move of an older per-user copy, whole, out of
 the hosts' way, while a newer one, another product's, one that also serves

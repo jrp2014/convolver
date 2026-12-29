@@ -24,6 +24,8 @@ import re
 import sys
 from pathlib import Path
 
+import needs_assertions  # noqa: F401
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -47,6 +49,20 @@ def as_numbers(version):
 def checkout_version():
     """The checkout's VERSION, which a package built from it carries."""
     return (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
+
+
+def declared_versions(turtle):
+    """Each subject of the bundle's Turtle that declares an LV2 version, with
+    all its declarations in order: {URI: [('minor', '212'), ('micro', '30')]}.
+    generate_ttl.py starts each subject on a line of its own, unindented."""
+    declared = {}
+    subject = None
+    for line in turtle.splitlines():
+        if start := re.match(r'<([^>]*)>', line):
+            subject = start.group(1)
+        for declaration in re.findall(r'lv2:(minor|micro)Version\s+([^\s;,.]+)', line):
+            declared.setdefault(subject, []).append(declaration)
+    return declared
 
 
 def check(bundle, version=None):
@@ -75,9 +91,15 @@ def check(bundle, version=None):
 
     minor, micro = lv2_version(*(int(part) for part in version.split('.')))
     described = (bundle / 'convolver.ttl').read_text(encoding='utf-8')
-    for line in (f'lv2:minorVersion {minor} ;', f'lv2:microVersion {micro} ;'):
-        count = described.count(line)
-        assert count == len(expected), f'convolver.ttl has "{line}" {count} times, not once per plug-in ({version})'
+    # Plug-in by plug-in: one without a version and one with two add up to the right total (REL-66).
+    declared = declared_versions(described)
+    once = [('minor', str(minor)), ('micro', str(micro))]
+    wrong = {
+        uri: declared.get(uri, []) for uri in [*expected, *declared] if uri not in expected or declared.get(uri) != once
+    }
+    assert not wrong, (
+        f'convolver.ttl must declare the version of {version} once for each plug-in, as {once}; it declares {wrong}'
+    )
     library = ctypes.CDLL(str(libraries[0]))
     lv2_descriptor = library.lv2_descriptor
     lv2_descriptor.argtypes = [ctypes.c_uint32]
