@@ -219,12 +219,14 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   Convolver's window by script and keeps its pictures, both beside the
   questions; step 4 makes the smoke test's
   [look list](docs/project/host-look.md) from the **Host look** entries of
-  change fragments.
-  **Remains:** steps 5 and 6 of the plan (the production gate, guide and
-  `evidence.py` brought into line and a rehearsal on a nightly candidate;
-  the Linux and Windows packages); the first run of steps 2 and 3 on jrp's
-  Mac, beside his answers; and, once that run agrees, the change that lets
-  the script's answers stand (`SCRIPT_STANDS`), which needs jrp's word.
+  change fragments; and step 5 has the release evidence read what the
+  scripts wrote and
+  [rehearses the smoke test](docs/develop/host-testing.md#rehearsal-on-a-ci-mac)
+  on a CI Mac each night.
+  **Remains:** step 6 of the plan (the Linux and Windows packages); the
+  first run of the scripted parts of steps 2 and 3 on jrp's Mac, beside his
+  answers; and, once that first run agrees, the change that lets the
+  script's answers stand (`SCRIPT_STANDS`), which needs jrp's word.
   **Done when** `scripts/mac_smoke.sh` asks only what a
   script cannot measure, and the production gate and host-testing guide say
   the same.
@@ -422,6 +424,11 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **TEST-39 — Prevent false passes in the FFT planning and PipeWire
+  configuration tests under optimised Python.** 29 December 2026.
+- [x] **REL-66 — Package checks that cannot pass without checking.**
+  29 December 2026
+  ([candidate checks](docs/develop/testing.md#plug-in-candidate-checks)).
 - [x] **PLUG-139 — The triangles' names in the accessibility list.**
   29 December 2026, PR #957
   ([the adapter contract](docs/develop/plugin-contract.md)).

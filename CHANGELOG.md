@@ -281,6 +281,42 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Tests (TEST-39): The FFT planning and PipeWire configuration tests stop
+  if Python would skip their assertions. Both could report success even
+  when every command failed.
+- Release checks (REL-66): the package checks in `tests/release/` that use
+  `assert` now refuse to run under Python's `-O` option or `PYTHONOPTIMIZE`,
+  which leave every assertion out: `lv2_bundle.py` then reported a library
+  with none of the 15 plug-ins as matching. No workflow or script turns that
+  option on, so no release was checked that way. `lv2_bundle.py` also checks
+  the version of each LV2 plug-in instead of counting the declarations in the
+  whole file, which passed a bundle where one plug-in declared its version
+  twice and another not at all; 1.6.15's plug-ins each declare it once
+  ([candidate checks](docs/develop/testing.md#plug-in-candidate-checks)).
+- Releasing (HOST-31, step 5): the release evidence that
+  `scripts/release/evidence.py` drafts now reads what the smoke test's
+  scripts wrote. It sets every finding of the script in REAPER beside the
+  tester's answer to the same question and names the ones that differ,
+  reports Convolver's window by script with the review of its pictures
+  left to write, and lists the look list's answers with the entries that
+  leave the page once the release is published. A window part that left
+  no pictures, and a look list not asked in a run that should have asked
+  it, are listed as missing evidence. See
+  [drafting the release evidence](docs/develop/releasing.md#drafting-the-release-evidence).
+- CI (HOST-31, step 5): the Mac release smoke test is rehearsed on a CI
+  Mac. `scripts/smoke/rehearsal.py` runs `scripts/mac_smoke.sh` itself,
+  unchanged, on a run's own unsigned Mac packages, with stand-ins for the
+  tester and for signing, over the newest published release older than
+  the packages, and fails when a check that a runner can
+  pass did not. The candidates workflow's new `smoke-rehearsal` job runs it in
+  the overnight full CI, with REAPER installed on the runner, and when the
+  workflow is started by hand with `rehearse_smoke`. A change to the smoke test or its scripts
+  is rehearsed on its branch before it is marked ready, and a
+  release-notes pull request names the rehearsal that passed on what the
+  tag will hold. See
+  [rehearsal on a CI Mac](docs/develop/host-testing.md#rehearsal-on-a-ci-mac)
+  and the
+  [plan](docs/project/plans/2026-12-28-unattended-smoke-test.md#what-step-5-adds).
 - Plug-ins (PLUG-139): on macOS the triangles of Technical details, More
   about this filter and Decay times by band carry their names in the
   window's own accessibility tree, which the release smoke test keeps. A
