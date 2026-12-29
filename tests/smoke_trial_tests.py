@@ -55,6 +55,11 @@ COMPARE_SPEC.loader.exec_module(window_compare)
 REHEARSAL_SPEC = importlib.util.spec_from_file_location('smoke_rehearsal', ROOT / 'scripts' / 'smoke' / 'rehearsal.py')
 rehearsal = importlib.util.module_from_spec(REHEARSAL_SPEC)
 REHEARSAL_SPEC.loader.exec_module(rehearsal)
+UPGRADE_SPEC = importlib.util.spec_from_file_location(
+    'smoke_package_upgrade', ROOT / 'scripts' / 'smoke' / 'package_upgrade.py'
+)
+package_upgrade = importlib.util.module_from_spec(UPGRADE_SPEC)
+UPGRADE_SPEC.loader.exec_module(package_upgrade)
 
 # A stand-in REAPER for serve.lua's commands: reads CONFIG from the script it
 # is given, answers "ready" and then each command as REAPER would. A render
@@ -1339,7 +1344,7 @@ class Run(unittest.TestCase):
 FAKE_PART_REAPER = textwrap.dedent(
     r"""
     #!/usr/bin/env python3
-    import base64, json, os, plistlib, re, struct, sys, time
+    import atexit, base64, json, os, plistlib, re, struct, subprocess, sys, time
     text = open(sys.argv[-1], encoding='utf-8').read()
     config = dict(re.findall(r'^  (\w+) = "(.*)",$', text, re.MULTILINE))
     ini = sys.argv[sys.argv.index('-cfgfile') + 1]
@@ -1347,6 +1352,18 @@ FAKE_PART_REAPER = textwrap.dedent(
     version = os.environ.get('FAKE_PART_VERSION', '1.3.0')
     build = os.environ.get('FAKE_PART_BUILD', '64-bit Arm')
     instances = 0
+    # The window on Linux: a program in the bundle, which the plug-in starts
+    # (FAKE_PART_WINDOW names another, or "none") and which ends with the
+    # window unless FAKE_PART_WINDOW_STAYS.
+    windows = []
+
+    def close_windows():
+        for window in windows:
+            window.kill()
+            window.wait()
+        del windows[:]
+
+    atexit.register(close_windows)
 
     def answer(number, state, *values):
         with open(config['answer'] + '.partial', 'w', encoding='utf-8') as file:
@@ -1462,6 +1479,18 @@ FAKE_PART_REAPER = textwrap.dedent(
                 answer(number, 'ok', 'bypassed' if value > 0.5 else 'normal')
             else:
                 answer(number, 'error', 'Convolver has no parameter named ' + name)
+        elif verb == 'show':
+            program = os.environ.get('FAKE_PART_WINDOW') or os.path.join(
+                os.path.realpath(scanned + '/Convolver.vst3'), 'Contents', 'x86_64-linux', 'convolver-window-qt6')
+            if arguments[1] != '1':
+                if 'FAKE_PART_WINDOW_STAYS' not in os.environ:
+                    close_windows()
+            elif program != 'none':
+                windows.append(subprocess.Popen([program, '60']))
+            state['shown'] = arguments[1] == '1'
+            answer(number, 'ok')
+        elif verb == 'shown':
+            answer(number, 'ok', str(state.get('shown', False)).lower(), str(state.get('shown', False)).lower())
         elif verb == 'enable':
             state['enabled'] = arguments[1] == '1' or 'FAKE_PART_DEAF_SWITCH' in os.environ
             answer(number, 'ok', str(state['enabled']).lower())
@@ -1573,7 +1602,7 @@ class ReaperPart(unittest.TestCase):
         folder = folder or self.base / part
         arguments = [part, '--package', str(self.package), '--folder', str(folder), '--version', version]
         arguments += ['--reaper', str(self.reaper), *extra]
-        if part != 'intel':
+        if part in ('previous', 'upgrade'):
             arguments += ['--project', str(self.project)]
         with mock.patch('sys.stdout'), mock.patch.dict(os.environ, environment):
             status = reaper_part.main(arguments)
@@ -1680,6 +1709,76 @@ class ReaperPart(unittest.TestCase):
         _, results = self.run_part('upgrade', FAKE_PART_NO_BANK='1')
         self.assertEqual(self.found(results, 'skip'), ['N.pair'])
         self.assertEqual(self.found(results, 'fail'), [])
+
+    def window_program(self, folder=None):
+        """A program that stays until it is stopped, named as the window's
+        program is and put in the installed bundle (or in `folder`)."""
+        folder = folder or self.base / 'installed' / 'Convolver.vst3' / 'Contents' / 'x86_64-linux'
+        folder.mkdir(parents=True, exist_ok=True)
+        program = folder / 'convolver-window-qt6'
+        shutil.copy2(shutil.which('sleep'), program)
+        return program
+
+    def run_window(self, **environment):
+        self.count = getattr(self, 'count', 0) + 1
+        with mock.patch.object(reaper_part, 'WINDOW_WAIT', 1):
+            return self.run_part('window', folder=self.base / f'window-{self.count}', **environment)
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), "the part reads Linux's /proc")
+    def test_the_window_on_linux_is_the_bundles_own_program_and_ends_with_the_window(self):
+        program = self.window_program()
+        picture_tool = executable(self.base / 'tools' / 'import', FAKE_SCREENCAPTURE)
+        with mock.patch.object(reaper_part.shutil, 'which', lambda name: str(picture_tool)):
+            status, results = self.run_window()
+        self.assertEqual(status, 0)
+        self.assertEqual(self.found(results, 'pass'), ['script.window.closed', 'script.window.shown'])
+        self.assertEqual(self.found(results, 'fail') + self.found(results, 'skip'), [])
+        self.assertIn(f'its program: {program} (process ', results['script.window.shown'][1])
+        self.assertIn('the screen is in window.png', results['script.window.shown'][1])
+        self.assertEqual((self.base / 'window-1' / 'window.png').read_bytes(), b'picture')
+        # Without the tool that takes it there is no picture, and the finding stands.
+        with mock.patch.object(reaper_part.shutil, 'which', lambda name: None):
+            _, results = self.run_window()
+        self.assertEqual(results['script.window.shown'][0], 'pass')
+        self.assertIn("no picture: ImageMagick's import is not installed", results['script.window.shown'][1])
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), "the part reads Linux's /proc")
+    def test_a_window_without_the_bundles_own_program_fails(self):
+        self.window_program()
+        elsewhere = self.window_program(self.base / 'elsewhere')
+        ends_at_once = shutil.which('true')
+        with mock.patch.object(reaper_part.shutil, 'which', lambda name: None):
+            _, results = self.run_window(FAKE_PART_WINDOW=str(elsewhere))
+            self.assertEqual(self.found(results, 'fail'), ['script.window.shown'])
+            self.assertIn('which is not one program inside', results['script.window.shown'][1])
+            # REAPER says the window is shown, and no program draws it.
+            _, results = self.run_window(FAKE_PART_WINDOW='none')
+            self.assertEqual(self.found(results, 'fail'), ['script.window.shown'])
+            self.assertIn(
+                'REAPER says the window is shown: true; its program: none is running', results['script.window.shown'][1]
+            )
+            # A program that ends at once is not a window.
+            gone = self.base / 'gone' / 'convolver-window-qt6'
+            gone.parent.mkdir()
+            shutil.copy2(ends_at_once, gone)
+            _, results = self.run_window(FAKE_PART_WINDOW=str(gone))
+            self.assertEqual(self.found(results, 'fail'), ['script.window.shown'])
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), "the part reads Linux's /proc")
+    def test_a_window_program_left_running_fails(self):
+        self.window_program()
+        with mock.patch.object(reaper_part.shutil, 'which', lambda name: None):
+            _, results = self.run_window(FAKE_PART_WINDOW_STAYS='1')
+        self.assertEqual(self.found(results, 'pass'), ['script.window.shown'])
+        self.assertEqual(self.found(results, 'fail'), ['script.window.closed'])
+        self.assertIn('1 of its programs still ran', results['script.window.closed'][1])
+
+    def test_the_window_part_is_for_linux_alone(self):
+        with mock.patch.object(reaper_part.sys, 'platform', 'darwin'):
+            status, results = self.run_window()
+        self.assertEqual(status, 0)
+        self.assertEqual(self.found(results, 'skip'), ['script.window'])
+        self.assertEqual(self.found(results, 'pass') + self.found(results, 'fail'), [])
 
     def test_the_intel_part_answers_for_both_formats(self):
         status, results = self.run_part('intel', FAKE_PART_OS='OSX64', FAKE_PART_BUILD='64-bit x86 (x64)')
@@ -3023,6 +3122,255 @@ class Rehearsal(unittest.TestCase):
         self.assertNotIn('finished', results)
         problems, _ = rehearsal.judge(results, unsigned=True, reaper=False)
         self.assertEqual(problems, ['the smoke test did not reach its end'])
+
+
+# A stand-in for reaper_part.py under package_upgrade.py: it notes what it
+# was started with and which Convolver is installed in the home folder it
+# was given, and records each needed key as a pass. FAKE_UPGRADE names
+# "PART:KEY:RESULT" to record instead (RESULT "none" leaves the key out),
+# and FAKE_UPGRADE_STATUS the status of every part.
+FAKE_UPGRADE_PART = r"""#!/usr/bin/env python3
+import json, os, pathlib, sys
+part = sys.argv[1]
+given = dict(zip(sys.argv[2::2], sys.argv[3::2]))
+home = pathlib.Path(os.environ['HOME'])
+bundle = home / '.vst3' / 'Convolver.vst3'
+note = {
+    'part': part, 'arguments': sys.argv[2:], 'home': str(home), 'log': os.environ.get('CONVOLVER_LOG'),
+    'state': os.environ.get('XDG_STATE_HOME'), 'token': os.environ.get('GH_TOKEN'),
+    'installed': sorted(path.name for path in bundle.iterdir()),
+    'runs': os.access(bundle / 'run', os.X_OK),
+    'package': (pathlib.Path(given['--package']) / 'VERSION.txt').read_text(encoding='utf-8').split()[1],
+}
+with open(os.environ['FAKE_UPGRADE_NOTES'], 'a', encoding='utf-8') as file:
+    file.write(json.dumps(note) + '\n')
+log = pathlib.Path(os.environ['CONVOLVER_LOG'])
+log.parent.mkdir(parents=True, exist_ok=True)
+with log.open('a', encoding='utf-8') as file:
+    file.write(f'the plug-in in the part {part}\n')
+folder = pathlib.Path(given['--folder'])
+folder.mkdir(parents=True)
+needed = {'previous': ['B1', 'B1.window', 'script.previous-version'],
+          'upgrade': ['E1.version', 'E1', 'E1.window', 'E2', 'N.pair'],
+          'window': ['script.window.shown', 'script.window.closed']}[part]
+changed = dict(entry.split(':', 2)[1:] for entry in os.environ.get('FAKE_UPGRADE', '').split()
+               if entry.startswith(part + ':'))
+if part == 'previous' and changed.get('B1', 'pass') == 'pass':
+    pathlib.Path(given['--project']).write_text('project', encoding='utf-8')
+lines = ['script.sound\tinfo\tno sound device']
+if 'script.reaper' in changed:
+    lines, needed = [f'script.reaper\t{changed["script.reaper"]}\tREAPER did not start the script'], []
+for key in needed:
+    result = changed.get(key, 'pass')
+    if result != 'none':
+        lines.append(f'{key}\t{result}\tthe detail of {key}')
+(folder / 'results.tsv').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+print(f'the part {part} was played')
+sys.exit(int(os.environ.get('FAKE_UPGRADE_STATUS', '0')))
+"""
+
+# Stand-ins for gh, which lists the published releases, and for curl, which
+# copies the ZIP that FAKE_DOWNLOADS holds under the address's last part.
+FAKE_UPGRADE_GH = r"""#!/usr/bin/env python3
+import os, sys
+open(os.environ['FAKE_UPGRADE_NOTES'], 'a', encoding='utf-8').write('gh ' + ' '.join(sys.argv[1:]) + '\n')
+print(os.environ['FAKE_RELEASES'])
+"""
+FAKE_UPGRADE_CURL = r"""#!/usr/bin/env python3
+import os, shutil, sys
+open(os.environ['FAKE_UPGRADE_NOTES'], 'a', encoding='utf-8').write('curl ' + sys.argv[-1] + '\n')
+source = os.path.join(os.environ['FAKE_DOWNLOADS'], sys.argv[-1].rsplit('/', 1)[1])
+if not os.path.exists(source):
+    sys.exit('curl: (22) The requested URL returned error: 404')
+shutil.copy(source, sys.argv[sys.argv.index('-o') + 1])
+"""
+
+
+@unittest.skipUnless(shutil.which('unzip'), 'the script unpacks with unzip, as the install guide says')
+class PackageUpgrade(unittest.TestCase):
+    """scripts/smoke/package_upgrade.py: the Linux package's upgrade in
+    REAPER, with a stand-in for the part REAPER plays."""
+
+    def setUp(self):
+        self.tmp = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory(prefix=RATES_IN_A_NAME)))
+        self.folder = self.tmp / 'run'
+        self.notes = self.tmp / 'notes.txt'
+        self.reaper = executable(self.tmp / 'reaper', '#!/bin/sh\n')
+        self.candidate = self.package('1.6.0')
+        self.previous = self.package('1.5.0', only_in_this='left-from-1.5.0')
+        environment = {'FAKE_UPGRADE_NOTES': str(self.notes), 'DISPLAY': ':99', 'XDG_STATE_HOME': '/elsewhere'}
+        environment['GH_TOKEN'] = 'stand-in'  # noqa: S105
+        patches = [
+            mock.patch.object(package_upgrade, 'REAPER_PART', executable(self.tmp / 'part.py', FAKE_UPGRADE_PART)),
+            mock.patch.object(package_upgrade.sys, 'platform', 'linux'),
+            mock.patch.dict(os.environ, environment),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        os.environ.pop('GITHUB_ACTIONS', None)
+        os.environ.pop('FAKE_UPGRADE', None)
+
+    def package(self, version, *, only_in_this='', first_line=None, folder=None):
+        """A Linux ZIP of `version`: VERSION.txt and a bundle that holds a
+        program and a file named for the version."""
+        archive = (folder or self.tmp) / f'Convolver-{version}-linux-x86_64.zip'
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(archive, 'w') as file:
+            file.writestr('VERSION.txt', f'{first_line or f"Convolver {version}"}\nRelease.\n')
+            file.writestr(f'VST3/Convolver.vst3/of-{version}', version)
+            program = zipfile.ZipInfo('VST3/Convolver.vst3/run')
+            program.external_attr = 0o755 << 16
+            file.writestr(program, '#!/bin/sh\n')
+            if only_in_this:
+                file.writestr(f'VST3/Convolver.vst3/{only_in_this}', 'x')
+        return archive
+
+    def play_upgrade(self, *arguments, previous=True, **environment):
+        words = [str(self.candidate), str(self.folder), '--reaper', str(self.reaper), *arguments]
+        if previous:
+            words += ['--previous-package', str(self.previous)]
+        output = io.StringIO()
+        redirected = (contextlib.redirect_stdout(output), contextlib.redirect_stderr(output))
+        with redirected[0], redirected[1], mock.patch.dict(os.environ, environment):
+            try:
+                status = package_upgrade.main(words)
+            except SystemExit as stopped:
+                status = stopped.code
+        return status, output.getvalue()
+
+    def parts(self):
+        lines = self.notes.read_text(encoding='utf-8').splitlines() if self.notes.exists() else []
+        return [json.loads(line) for line in lines if line.startswith('{')]
+
+    def test_the_published_release_then_the_package_in_its_place_then_its_window(self):
+        status, said = self.play_upgrade()
+        self.assertEqual(status, 0, said)
+        self.assertIn('The upgrade from Convolver 1.5.0 to 1.6.0 (Release.) in REAPER', said)
+        self.assertIn('The upgrade in REAPER passed', said)
+        previous, upgrade, window = self.parts()
+        self.assertEqual([note['part'] for note in (previous, upgrade, window)], ['previous', 'upgrade', 'window'])
+        # Each part met the Convolver that the install guide's steps had put there,
+        # with nothing of the older copy left inside the bundle, and its programs still programs.
+        self.assertEqual(previous['installed'], ['left-from-1.5.0', 'of-1.5.0', 'run'])
+        self.assertEqual(upgrade['installed'], ['of-1.6.0', 'run'])
+        self.assertEqual(window['installed'], ['of-1.6.0', 'run'])
+        self.assertTrue(previous['runs'] and upgrade['runs'])
+        # A home folder of the run's own, with the plug-in's log where Linux keeps it.
+        home = self.folder.resolve() / 'home'
+        for note in (previous, upgrade, window):
+            self.assertEqual(note['home'], str(home))
+            self.assertEqual(note['log'], str(home / '.local/state/convolver/convolver.log'))
+            self.assertIsNone(note['state'])
+            # What lets the run ask GitHub for the releases goes no further.
+            self.assertIsNone(note['token'])
+            # The package under test gives the tools and the examples for every part.
+            self.assertEqual(note['package'], '1.6.0')
+        versions = [note['arguments'][note['arguments'].index('--version') + 1] for note in (previous, upgrade)]
+        self.assertEqual(versions, ['1.5.0', '1.6.0'])
+        self.assertIn('linux_audio_mode=2', previous['arguments'])
+        project = previous['arguments'][previous['arguments'].index('--project') + 1]
+        self.assertEqual(project, str(self.folder.resolve() / 'saved-with-1.5.0.rpp'))
+        results = (self.folder / 'results.tsv').read_text(encoding='utf-8').splitlines()
+        self.assertIn('previous\tB1\tpass\tthe detail of B1', results)
+        self.assertIn('upgrade\tN.pair\tpass\tthe detail of N.pair', results)
+        self.assertIn('window\tscript.window.closed\tpass\tthe detail of script.window.closed', results)
+        self.assertIn('the part window was played', (self.folder / 'window-output.txt').read_text(encoding='utf-8'))
+        self.assertEqual(
+            (self.folder / 'convolver-log.txt').read_text(encoding='utf-8').splitlines(),
+            [f'the plug-in in the part {part}' for part in ('previous', 'upgrade', 'window')],
+        )
+
+    def test_a_finding_that_failed_was_skipped_or_is_missing_is_a_problem(self):
+        for number, (changed, problem) in enumerate(
+            (
+                ('upgrade:E1:fail', 'upgrade: E1 failed: the detail of E1'),
+                ('upgrade:N.pair:skip', 'upgrade: N.pair was skipped: the detail of N.pair'),
+                ('window:script.window.closed:none', 'window: script.window.closed was not answered'),
+                (
+                    'upgrade:script.reaper:skip',
+                    'upgrade: E1.version was not answered (script.reaper was skipped: REAPER did not start the script)',
+                ),
+            )
+        ):
+            self.folder = self.tmp / f'run-{number}'
+            status, said = self.play_upgrade(FAKE_UPGRADE=changed)
+            self.assertEqual(status, 1, said)
+            self.assertIn(problem, said)
+            self.assertNotIn('passed', said)
+        # A part that ends with a status of its own is one too, whatever it recorded.
+        self.folder = self.tmp / 'run-status'
+        status, said = self.play_upgrade(FAKE_UPGRADE_STATUS='130')
+        self.assertEqual(status, 1)
+        self.assertIn('previous: reaper_part.py ended with status 130', said)
+
+    def test_without_the_published_releases_project_the_package_is_not_played(self):
+        status, said = self.play_upgrade(FAKE_UPGRADE='previous:B1:fail', GITHUB_ACTIONS='true')
+        self.assertEqual(status, 1)
+        self.assertEqual([note['part'] for note in self.parts()], ['previous'])
+        self.assertIn('::error::Linux package in REAPER: previous: B1 failed', said)
+        self.assertIn('upgrade and window: not played', said)
+
+    def test_what_stops_the_run_before_it_starts(self):
+        self.folder.mkdir()
+        status, said = self.play_upgrade()
+        self.assertEqual(status, 2)
+        self.assertIn('exists already', said)
+        self.folder = self.tmp / 'no-display'
+        status, said = self.play_upgrade(DISPLAY='')
+        self.assertEqual(status, 2)
+        self.assertIn('xvfb-run', said)
+        self.assertFalse(self.folder.exists())
+        status, said = self.play_upgrade('--previous', '1.4.99')
+        self.assertEqual(status, 2)
+        self.assertIn('is Convolver 1.5.0, not the 1.4.99 asked for', said)
+        self.candidate = self.package('1.6.1', first_line='Convolver preview')
+        self.folder = self.tmp / 'no-version'
+        status, said = self.play_upgrade()
+        self.assertEqual(status, 2)
+        self.assertIn('not "Convolver X.Y.Z"', said)
+        self.candidate = self.tmp / 'empty'
+        self.candidate.mkdir()
+        self.folder = self.tmp / 'no-package'
+        status, said = self.play_upgrade()
+        self.assertEqual(status, 2)
+        self.assertIn('holds 0 files named Convolver-VERSION-linux-x86_64.zip', said)
+        self.assertEqual(self.parts(), [])
+
+    def test_the_package_is_found_in_a_ci_runs_folder_and_the_release_before_it_is_fetched(self):
+        run = self.tmp / 'candidate-linux-x86_64'
+        self.candidate = self.package('1.6.0', folder=run).parent
+        (run / 'linux-x86_64-candidate.json').write_text('{}', encoding='utf-8')
+        tools = self.tmp / 'tools'
+        executable(tools / 'gh', FAKE_UPGRADE_GH)
+        executable(tools / 'curl', FAKE_UPGRADE_CURL)
+        releases = [
+            {'tag_name': 'v1.6.0', 'draft': False, 'prerelease': False},
+            {'tag_name': 'v1.5.0', 'draft': False, 'prerelease': False},
+            {'tag_name': 'v1.4.99', 'draft': False, 'prerelease': False},
+        ]
+        environment = {
+            'PATH': f'{tools}{os.pathsep}{os.environ["PATH"]}',
+            'FAKE_RELEASES': json.dumps(releases),
+            'FAKE_DOWNLOADS': str(self.tmp),
+        }
+        status, said = self.play_upgrade(previous=False, **environment)
+        self.assertEqual(status, 0, said)
+        asked = [line for line in self.notes.read_text(encoding='utf-8').splitlines() if not line.startswith('{')]
+        self.assertEqual(
+            asked,
+            [
+                'gh api repos/jrp2014/convolver/releases?per_page=30',
+                'curl https://github.com/jrp2014/convolver/releases/download/v1.5.0/Convolver-1.5.0-linux-x86_64.zip',
+            ],
+        )
+        # A release that GitHub does not have ends the run before REAPER starts.
+        self.folder = self.tmp / 'no-release'
+        self.notes.unlink()
+        status, said = self.play_upgrade('--previous', '1.4.98', previous=False, **environment)
+        self.assertEqual(status, 2)
+        self.assertIn('curl could not fetch', said)
+        self.assertEqual(self.parts(), [])
 
 
 if __name__ == '__main__':

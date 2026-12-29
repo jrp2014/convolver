@@ -1,0 +1,20 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# HOST-31
+
+## For contributors
+
+- Releasing (HOST-31): the upgrade a user of the Linux package makes is
+  now played in REAPER by script, on each night's own package and when
+  the candidates workflow is started by hand with `rehearse_smoke` set
+  to `reaper`. `scripts/smoke/package_upgrade.py` installs the newest
+  published release as the install guide says, in a home folder of its
+  own, has REAPER save a project with it, puts the package's plug-in in
+  its place and has REAPER open the project: the version, the sound
+  against the command-line tool's render, Gain, the estimated gain,
+  bypass and a preset of two filters are checked with the scenarios of
+  the Mac smoke test. REAPER then shows Convolver's window, whose
+  program must run from the installed bundle and end with the window,
+  and a picture of the screen is kept. No person smoke-tests the Linux
+  package, and this is a check by script, not a test in a named host.
+  See
+  [the Linux package in REAPER](../docs/develop/host-testing.md#the-linux-package-in-reaper).

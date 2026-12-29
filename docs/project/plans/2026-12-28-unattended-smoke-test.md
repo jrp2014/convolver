@@ -478,6 +478,48 @@ On macOS 26 runners, 29 December 2026:
   change: the status pictures no longer in the accessibility text, and
   names on the three disclosure triangles.
 
+## What step 6 adds
+
+The Mac packages have a tester; the Linux package has none, so there the
+scripts stand alone and nothing is asked of anyone.
+
+- **The Linux package's upgrade in REAPER.**
+  `scripts/smoke/package_upgrade.py` does what the install guide tells a
+  Linux user to do, in a home folder of its own, and has REAPER play each
+  step with the scenarios of step 2: the published release copied into
+  `~/.vst3` saves a project, the package's bundle takes its place and
+  opens it, and the version, the sound against the command-line tool's
+  render, Gain, the estimated gain, bypass and a preset of two filters
+  are checked as on a Mac.
+- **The window from the installed bundle.** On Linux a program inside
+  the bundle draws the window. A new part of `reaper_part.py` has REAPER
+  show the window and checks that one such program runs from the
+  installed bundle under that REAPER, stays, and ends when the window is
+  closed; a picture of the screen is kept for a person.
+- **Where it runs.** The candidates workflow plays it on a run's own
+  Linux package whenever the Mac rehearsal has REAPER: every night that
+  tests `main` and by hand
+  ([the Linux package in REAPER](../../develop/host-testing.md#the-linux-package-in-reaper)).
+  It is a check by script, not a test in a named host by a person, so
+  what the release notes say of Linux is unchanged.
+- **Still to come.** The Windows packages, whose installers and REAPER
+  for Windows need a run of their own on Windows runners.
+
+### What the runs of step 6 showed
+
+- **In a cloud session, 29 December 2026**, REAPER 7.86 for Linux under
+  Xvfb on Ubuntu 24.04 with Qt 6.4.2, from the published 1.4.99 package
+  to the published 1.5.0 package: every finding passed (the echo at
+  -3 dB against the command-line tool, the version of each from the
+  installed bundle, Gain kept, the estimated gain and bypass,
+  `convolver-window-qt6` running from the installed bundle and ending
+  with the window), except the preset of two filters, which 1.5.0's
+  preset tool cannot write and the run rightly counted as a needed
+  finding that was skipped. The three REAPER sessions took 20 seconds.
+  The picture showed Convolver's window with the echo's name, Active and
+  its settings, beside REAPER's own notice of its evaluation licence,
+  which stops no script.
+
 ## Steps
 
 Each is its own pull request, and the questions leave `mac_smoke.sh` only
@@ -502,7 +544,11 @@ when the script that replaces them has passed on jrp's Mac.
 5. The production gate, host-testing guide and `evidence.py` brought into
    line; the rehearsal on a nightly candidate (built and rehearsed on Mac
    runners, 29 December 2026). No question leaves the smoke test for it.
-6. The same scenarios for the Linux and Windows packages.
+6. The same scenarios for the Linux and Windows packages. The Linux
+   package's upgrade in REAPER, with Convolver's window from the
+   installed bundle, is built (29 December 2026) and runs in CI beside
+   the rehearsal; no tester is involved, so nothing leaves a smoke test
+   for it. The Windows packages follow.
 
 ## Decisions
 
