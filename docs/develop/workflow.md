@@ -545,6 +545,42 @@ approve or merge; jrp does that.
   again from current `main`, even on a branch of the same name; a merged
   pull request is never reused.
 
+## Plan a change record
+
+1. For a **new** item, check the group before writing the draft title or
+   creating a fragment. For example, to find the next test item, run
+
+   ```sh
+   git fetch origin main
+   python3 scripts/plan_change.py new TEST
+   ```
+
+   This suggests a fragment path. Use `allocate` in place of `new` for just
+   the ID. The script reads the definitions on `origin/main`, local fragment
+   names and the titles and changed records of open pull requests, drafts
+   included. It reads GitHub and writes nothing. If the lookup fails, check
+   the [records and open requests](#recording-progress-in-todo) by hand.
+   A suggestion reserves nothing. Open the draft promptly and check Lint
+   for a concurrent claim.
+2. For an **existing** item, keep its ID. To see where to record progress,
+   run, for example,
+
+   ```sh
+   python3 scripts/plan_change.py progress HOST-31
+   ```
+
+   This prints `PR description`. For a new fragment on the same item use
+   `done`, `decision` or `changelog` as appropriate. These commands use
+   local filenames. Keep using this pull request's own fragment if it
+   already has one. See [change fragments](#change-fragments) for the
+   format and exceptions.
+3. When the pull request has a number, put it in each **Done** entry as
+   `PR #123` with the actual number. Lint warns about a missing or different
+   number in a changed fragment. Fix it with the next change on the branch.
+
+To test changes to these instructions, skills and tools, run the
+[agent evaluation](../../tests/agent_eval/README.md).
+
 ## Recording progress in TODO
 
 Each item in [TODO](../../TODO.md) has a stable ID. Do not reuse or renumber IDs;

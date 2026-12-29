@@ -124,6 +124,17 @@ repos:
         language: python
         pass_filenames: false
         files: ^(scripts/(check_repository|helpers)\.py|tests/repository_checks_tests\.py)$
+      - id: agent-eval
+        name: Agent change records and planner (offline)
+        entry: python tests/plan_change_tests.py
+        language: python
+        pass_filenames: false
+        files: |
+          (?x)^(
+            scripts/(plan_change|check_repository|fold_changes|helpers)\.py|
+            tests/(plan_change_tests\.py|agent_eval/)|
+            AGENTS\.md|CLAUDE\.md|\.claude/skills/|docs/develop/workflow\.md
+          )
       - id: change-fragments
         name: Change fragments for the CHANGELOG, TODO and decisions (DOC-20)
         entry: python scripts/fold_changes.py --check

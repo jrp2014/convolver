@@ -17,6 +17,9 @@ first for the rules that apply everywhere. If the procedure seems to be
 missing a check, add it to that page, not here. The link checker checks these
 links.
 
+When reviewing a new ID or changes to shared records, check
+[where the record belongs](../../../docs/develop/workflow.md#plan-a-change-record).
+
 The review is read-only ([kinds of task](../../../docs/develop/workflow.md#kinds-of-task)):
 change no files, commit nothing and post only what the report step says. Do
 not approve or merge; jrp does that.

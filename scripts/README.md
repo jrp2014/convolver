@@ -9,6 +9,10 @@ instead; where a new script goes is in
 Each script listed below explains its options with `--help` or in its
 opening comment, and has a test under [`tests/`](../tests/).
 
+Before claiming a new ID, [plan a change record](../docs/develop/workflow.md#plan-a-change-record)
+with [`plan_change.py`](plan_change.py). Its tests are in
+[`tests/plan_change_tests.py`](../tests/plan_change_tests.py).
+
 ## Checks that pre-commit runs
 
 | Script | What it does | Test |
