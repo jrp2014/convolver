@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "combine_cli.hpp"
 #include "advice.hpp"
 #include "cli_files.hpp"
+#include "cli_modes.hpp"
 #include "combine.hpp"
 #include "config_parse.hpp"
 #include "convolver/engine.hpp"
@@ -345,17 +345,11 @@ void report(const Series& series, const Configuration& result, const std::filesy
 }
 } // namespace
 
-bool is_combination(int argc, char** argv) {
-    return argc > 1 && std::string_view(argv[1]) == "--combine";
-}
-
 int run_combination(int argc, char** argv) {
-    for (int i = 2; i < argc; ++i)
-        if (std::string_view(argv[i]) == "--help" || std::string_view(argv[i]) == "-h") {
-            std::cout << usage;
-            return 0;
-        }
-    try {
+    if (help_requested(argc, argv)) {
+        std::cout << usage;
+        return 0;
+    } else {
         const auto request = parse(argc, argv);
         const auto& output = request.output;
         auto ir = output;
@@ -384,12 +378,6 @@ int run_combination(int argc, char** argv) {
         }
         report(series, result, output, ir);
         return 0;
-    } catch (const detail::UsageError& error) {
-        std::cerr << detail::cli_error("convolver", error.what());
-        return 2;
-    } catch (const std::exception& error) {
-        std::cerr << detail::cli_error("convolver", error.what());
-        return 1;
     }
 }
 } // namespace convolver::cli
