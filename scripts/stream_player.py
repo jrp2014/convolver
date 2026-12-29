@@ -162,19 +162,40 @@ class Client:
         self.channel = channel
         self.reader = channel.makefile('rb')
         self.lock = threading.Lock()
+        self.broken = False
+
+    def close(self):
+        # A request that still waits for its answer holds the reader, and
+        # closing that waits for it. The shutdown ends its wait.
+        with contextlib.suppress(OSError):
+            self.channel.shutdown(socket.SHUT_RDWR)
+        with contextlib.suppress(OSError):
+            self.reader.close()
 
     def exchange(self, data):
         if not 0 < len(data) <= MAX_REQUEST or b'\n' in data or b'\r' in data:
             raise ValueError('Expected one NDJSON record')
         with self.lock:
+            if self.broken:
+                raise ConnectionError('Control channel is closed')
             self.channel.sendall(data + b'\n')
             line = self.reader.readline(65536)
-        if not line.endswith(b'\n'):
-            raise ConnectionError('Player closed the control channel')
-        return json.loads(line)
+            if not line.endswith(b'\n'):
+                self.broken = True
+                self.close()
+                with contextlib.suppress(OSError):
+                    self.channel.close()
+                raise ConnectionError('Player closed the control channel or sent an oversized reply')
+        try:
+            return json.loads(line)
+        except json.JSONDecodeError as error:
+            raise ConnectionError('Player sent malformed JSON') from error
 
 
 class LoopbackServer(ThreadingHTTPServer):
+    daemon_threads = True
+    block_on_close = False
+
     def server_bind(self):
         # HTTPServer.server_bind looks up the host's fully qualified name,
         # which can wait about 30 s for DNS (seen on macOS runners). The
@@ -202,6 +223,11 @@ def controller(client, names):
             self.send_header('Cache-Control', 'no-store')
             self.send_header('Referrer-Policy', 'no-referrer')
             self.send_header('X-Frame-Options', 'DENY')
+            self.send_header(
+                'Content-Security-Policy',
+                "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                "connect-src 'self'; frame-ancestors 'none'",
+            )
             self.end_headers()
             self.wfile.write(data)
 
@@ -293,6 +319,7 @@ def main():
         ]
         with start(command, child, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr) as player:
             child.close()
+            client = None
             try:
                 client = Client(parent)
                 server, url = controller(client, [f'{i} - {p.name}' for i, p in enumerate(args.filters)])
@@ -316,6 +343,13 @@ def main():
             finally:
                 if player.poll() is None:
                     player.terminate()
+                    try:
+                        player.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        player.kill()
+                        player.wait()
+                if client is not None:
+                    client.close()
 
 
 if __name__ == '__main__':

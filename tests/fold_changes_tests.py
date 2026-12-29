@@ -526,6 +526,22 @@ class FoldChanges(unittest.TestCase):
             '## [Unreleased]\n\n### Added\n\n- New feature (PLUG-3).\n\n### Changed\n', self.read('CHANGELOG.md')
         )
 
+    def test_fenced_heading_does_not_end_section_and_absent_done_id_still_flags_mentions(self):
+        self.write(
+            'TODO.md',
+            SPDX_MD + '# TODO\n\n## Order\n\n- Follows PLUG-9.\n\n## Open\n\n'
+            '- [ ] **PLUG-3 — Open.** Example:\n  ```md\n  ## Done\n  ```\n\n'
+            '## Done\n\n- [x] **PLUG-1 — First.** 1 November 2026.\n',
+        )
+        self.commit('TODO with fence', '2026-11-19T00:00:00Z')
+        self.write('changes/PLUG-9.md', fragment('PLUG-9', '## Done\n\n- [x] **PLUG-9 — Already gone.** 20 Nov.\n'))
+        self.commit('PLUG-9', '2026-11-20T00:00:00Z')
+        result = self.run_fold()
+        self.assertIn('still names PLUG-9', result.stdout)
+        todo = self.read('TODO.md')
+        self.assertIn('## Done\n\n- [x] **PLUG-9 — Already gone.**', todo)
+        self.assertIn('  ```md\n  ## Done\n  ```', todo)
+
 
 if __name__ == '__main__':
     unittest.main()

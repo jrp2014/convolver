@@ -56,11 +56,8 @@ std::string named(const std::vector<std::string>& names, std::size_t most = 6) {
     return text;
 }
 // ASCII alone, whatever the locale.
-std::string lowered(std::string text) {
-    std::ranges::transform(text, text.begin(), [](char c) {
-        return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c;
-    });
-    return text;
+std::string lowered(std::string_view text) {
+    return detail::ascii_lower(text);
 }
 std::string channels(std::size_t count) {
     return std::to_string(count) + (count == 1 ? " channel" : " channels");

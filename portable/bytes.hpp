@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <span>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace convolver::detail {
@@ -31,6 +33,9 @@ inline std::uint64_t read_le64(std::span<const std::byte> bytes) {
         value |= std::to_integer<std::uint64_t>(bytes[i]) << (8 * i);
     return value;
 }
+inline std::uint64_t read_le64(std::string_view bytes) {
+    return read_le64(std::as_bytes(std::span(bytes)));
+}
 inline void write_le32(std::span<std::byte> bytes, std::uint32_t value) {
     if (bytes.size() < 4)
         throw std::invalid_argument("short 32-bit destination");
@@ -44,6 +49,10 @@ inline void append_le32(std::vector<std::byte>& out, std::uint32_t value) {
 inline void append_le64(std::vector<std::byte>& out, std::uint64_t value) {
     for (unsigned i = 0; i < 8; ++i)
         out.push_back(std::byte((value >> (8 * i)) & 255));
+}
+inline void append_le64(std::string& out, std::uint64_t value) {
+    for (unsigned i = 0; i < 8; ++i)
+        out.push_back(static_cast<char>((value >> (8 * i)) & 255));
 }
 // SplitMix64 (Steele, Lea and Flood, 2014): a small, fast generator for
 // seeded noise (dither), the same sequence on every system.

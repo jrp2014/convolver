@@ -2409,6 +2409,12 @@ void window_steps() {
     shows("c.wav", 3, 0);
     require(choose(unit, (folder / "Halls").string(), au::next_property), "the folder's first");
     shows("a.wav", 1, 0);
+    // ROBUST-66: with nothing else that suits, the window hears why at once.
+    const auto alone = make("Alone/a.wav", 48000, 2);
+    make("Alone/b.wav", 44100, 2);
+    require(choose(unit, alone), "the only one that suits");
+    require(!choose(unit, "", au::next_property), "stepped to a filter that does not suit");
+    shows("a.wav", 1, 1);
     make("Room/Room 44k.wav", 44100, 2);
     make("Room/Room 48k.wav", 48000, 2);
     require(choose(unit, (folder / "Room").string()), "a folder of rates");

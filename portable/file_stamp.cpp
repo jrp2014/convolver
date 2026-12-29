@@ -105,7 +105,8 @@ std::int64_t modified_seconds(const HostFileStamp& stamp) noexcept {
     // Tenths of a microsecond since 1601.
     return static_cast<std::int64_t>(stamp.modified / 10000000U) - 11644473600;
 #else
-    return static_cast<std::int64_t>(stamp.modified / 1000000000U);
+    // Signed: a date before 1970 is stored below zero.
+    return static_cast<std::int64_t>(stamp.modified) / 1000000000;
 #endif
 }
 } // namespace convolver::detail

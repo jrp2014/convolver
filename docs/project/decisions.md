@@ -2100,9 +2100,9 @@ Contents: [direction](#direction) · [releases](#releases) ·
   withholding them on a reload could lift a protective mute or attenuation.
   These replace the trim range, the layout rule and the trim's part in
   Clip-safe of 12 December 2026. See
-  [speaker safety](plans/2026-12-26-outputs-panel.md#speaker-safety)
+  [speaker safety](../archive/plans/2026-12-26-outputs-panel.md#speaker-safety)
   and
-  [when the filter changes](plans/2026-12-26-outputs-panel.md#when-the-filter-changes).
+  [when the filter changes](../archive/plans/2026-12-26-outputs-panel.md#when-the-filter-changes).
 - **26 December 2026.** The rest of the Outputs panel's design. A preset or
   undo that holds no output settings leaves the present ones alone, with a
   prominent notice: a protective mute comes before an exact undo. Solo lasts
@@ -2112,7 +2112,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   over, Gain mode becomes Manual and every loaded filter keeps the gain it was
   playing at, or the change is refused. Output delays are whole samples, and
   EDGE-9 is deferred. See
-  [the plan](plans/2026-12-26-outputs-panel.md#jrps-choices).
+  [the plan](../archive/plans/2026-12-26-outputs-panel.md#jrps-choices).
 - **26 December 2026.** Response's first view at 560 × 640 (PLUG-119) keeps
   the plot, its main controls and one finding: **Plot shows** moves into
   **Plot options**, the caption shows only when it adds something, and the

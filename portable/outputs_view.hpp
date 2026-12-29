@@ -2,7 +2,7 @@
 #pragma once
 // EDGE-20: what the Speakers workspace shows and what a user's action there
 // means, apart from how a system draws it, so that every window says and does
-// the same (docs/project/plans/2026-12-26-outputs-panel.md). A window draws a
+// the same (docs/archive/plans/2026-12-26-outputs-panel.md). A window draws a
 // row for each output and one Adjust box for the selected row, and sends each
 // OutputEdit given here to its plug-in. Control thread only (a window's main
 // thread).

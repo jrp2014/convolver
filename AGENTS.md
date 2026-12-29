@@ -205,7 +205,8 @@ Full rules: [source versioning](docs/develop/versioning.md).
   and update every workflow and surface it reaches, so that state and
   behaviour agree end to end: changes heard during playback (filter
   replacement, gain ramps, Latency), the Mac and Windows windows and their
-  Response view, the host's own controls and automation (all Linux has),
+  Response view, the Linux VST3 window, the host's own controls and automation
+  (all LV2 has, and VST3 on Linux without Qt 6 or GTK 4),
   all three formats, saved projects and presets, host undo, Status and the
   Convolver log, `.cfg` reading, the command-line tools (`convolver` with its
   inspection and comparison, `convolver-preset`, `convolver-equalizer-apo`,

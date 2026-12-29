@@ -291,7 +291,7 @@ static_assert(3 * most_name + 8 * most_text + 11 * 4 + 11                 // The
                       + 2 * (3 + most_short + most_name + 2 * most_act + 4 * 4) // and boxes.
                       + most_items * (4 + 2 * most_name + most_act + 3 * 4) + 4 // The filter menu.
                       + 4 * most_short + 4 * most_name + 8 * 4                  //
-                      + most_name + 4 + 8                                       // What is said.
+                      + most_name + 4 + 16                                      // What is said.
                   <= most_payload,
               "a summary must fit one packet whatever its texts");
 // `text` if it is within `most` bytes, else its start, cut between

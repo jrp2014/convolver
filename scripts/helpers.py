@@ -110,6 +110,51 @@ def step_outputs(path, values):
         stream.writelines(f'{name}={value}\n' for name, value in values.items())
 
 
+# CommonMark fenced code block opening: backtick fences cannot contain backticks in
+# their info string; tilde fences may contain anything. Leading indentation is
+# unconstrained so fences indented 4+ spaces inside list items are still skipped.
+FENCE_OPEN = re.compile(r'^\s*(?:(`{3,})[^`]*|(~{3,}).*)$')
+_CODE_SPAN = re.compile(r'(`+)(?!`)(.+?)(?<!`)\1(?!`)')
+
+
+def markdown_lines(text):
+    """Yield (line, in_fence) for each line in text, tracking CommonMark ``` and ~~~ fences."""
+    fence = None
+    for line in text.split('\n'):
+        if fence is None:
+            opened = FENCE_OPEN.match(line)
+            if opened:
+                marker = opened.group(1) or opened.group(2)
+                fence = (marker[0], len(marker))
+                yield line, True
+            else:
+                yield line, False
+        else:
+            stripped = line.strip()
+            if stripped and set(stripped) == {fence[0]} and len(stripped) >= fence[1]:
+                fence = None
+            yield line, True
+
+
+def sub_outside_code(line, pattern, repl):
+    """Apply pattern.sub(repl, ...) only to parts of line outside inline backtick code spans."""
+    parts = []
+    pos = 0
+    for span in _CODE_SPAN.finditer(line):
+        if span.start() > pos:
+            parts.append(pattern.sub(repl, line[pos : span.start()]))
+        parts.append(span.group(0))
+        pos = span.end()
+    if pos < len(line):
+        parts.append(pattern.sub(repl, line[pos:]))
+    return ''.join(parts)
+
+
+def strip_inline_code(line):
+    """Replace inline backtick code spans with empty strings so scanners ignore examples in code."""
+    return _CODE_SPAN.sub('', line)
+
+
 def sha256(path):
     """The SHA-256 of a file, as lowercase hex, read a megabyte at a time."""
     digest = hashlib.sha256()
