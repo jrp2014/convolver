@@ -238,10 +238,18 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   smoke test's questions that a script can answer with scripts, and have a
   person look only at what a release changed
   ([plan](docs/project/plans/2026-12-28-unattended-smoke-test.md#steps)).
-  **Remains:** steps 2 to 6; the
-  [trial](docs/develop/host-testing.md#trial-of-an-unattended-run) passed
+  The [trial](docs/develop/host-testing.md#trial-of-an-unattended-run) passed
   on jrp's Mac on 28 December 2026
-  ([what it showed](docs/project/plans/2026-12-28-unattended-smoke-test.md#what-the-trial-showed)).
+  ([what it showed](docs/project/plans/2026-12-28-unattended-smoke-test.md#what-the-trial-showed)),
+  and step 2 has a script answer in REAPER what a script can, beside the
+  questions.
+  **Remains:** steps 3 to 6 of the plan (the window in the run's own host
+  with its pictures; "Host look" lines and the look list; the production
+  gate, guide and `evidence.py` brought into line and a rehearsal on a
+  nightly candidate; the Linux and Windows packages); the first run of
+  step 2's scripted parts on jrp's Mac, beside his answers; and, once that
+  run agrees, the change that lets the script's answers stand
+  (`SCRIPT_STANDS`), which needs jrp's word.
   **Done when** `scripts/mac_smoke.sh` asks only what a
   script cannot measure, and the production gate and host-testing guide say
   the same.
@@ -439,6 +447,8 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **TEST-37 — Count the Response analyses once both are done.**
+  29 December 2026 (#952).
 - [x] **EDGE-20 — An Outputs panel: mute, solo, trim, delay, polarity and
   meters.** 28 December 2026, PRs #901, #913, #918 and #943: each output's
   controls, level and peak, **Never play unfiltered sound**, **Save Aligned
