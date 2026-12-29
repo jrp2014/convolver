@@ -424,6 +424,7 @@ inline constexpr const char* scale = "Scale:";
 // PLUG-136: where the plot would stand, while a long problem leaves no room
 // for the whole of it (FrameLayout::before_plot).
 inline constexpr const char* plot_below = "Scroll down for the plot, or make the window taller.";
+inline constexpr const char* more_below = "Scroll down, or make the window taller.";
 inline constexpr const char* start = "Start";
 inline constexpr const char* whole = "Whole";
 } // namespace words
@@ -434,11 +435,23 @@ inline constexpr double plot_height = 180;
 // The least height it is given while the workspace has more under it: more
 // with the difference under it.
 double least_plot_height(const ResponseContent&);
-// PLUG-134, PLUG-136: the least it gives up height to, so as to stand whole
-// in a workspace too short for that (FrameNeeds::plot_whole): its title, its
-// axis's labels and curves some 35 points high; more for two panels. 0 for the
-// Routing table, which scrolls and may be cut.
-double shortest_plot_height(const ResponseContent&);
+// PLUG-134, PLUG-136: where the curves of each panel of a plot `height` high go
+// with lines of text `line` high, from the plot's top: under a line for the
+// panel's title, and the axis's labels under the last.
+struct PanelSpan {
+    double top = 0;
+    double height = 0;
+};
+std::vector<PanelSpan> panel_spans(const ResponseContent&, double height, double line);
+// The least the plot gives up height to, so as to stand whole in a workspace
+// too short for more (FrameNeeds::plot_whole): two lines of text for the curves
+// of each panel, one for the difference, and all the words round them; or
+// the lines of a message in its place. 0 for the Routing table, which scrolls
+// and may be cut.
+double shortest_plot_height(const ResponseContent&, double line);
+// The words where the plot would stand while it starts under the workspace's
+// edge, with `room` over it; empty where they would not be clear of the cue there.
+std::string plot_below(const ResponseContent&, double room, double line);
 // PLUG-123: before each curve's end label, a sample of its line (12 points,
 // then 4 of space), so that the label can be in the text colour: the faded
 // curve colours of 1.4.71's labels fell to 2.3:1 against the plot.

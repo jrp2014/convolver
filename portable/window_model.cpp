@@ -334,9 +334,10 @@ FrameLayout frame_layout(const FrameNeeds& n) {
     // The plot's height for a visible workspace `shown` high, and the
     // workspace's whole height with it.
     const auto within = [&](double plot) { return n.list ? std::min(plot, n.plot) : plot; };
+    const double plot_least = std::max(n.plot_least, n.plot_whole); // In larger text.
     const auto fill = [&](double shown) {
         if (n.plot > 0)
-            f.plot = within(std::max(n.plot_least, n.plot + shown - n.workspace));
+            f.plot = within(std::max(plot_least, n.plot + shown - n.workspace));
         // Above the cue at the workspace's lower edge, which would fade the
         // axis's labels.
         const double left = shown - n.above_plot - more_fade;
@@ -345,7 +346,7 @@ FrameLayout frame_layout(const FrameNeeds& n) {
             if (left >= n.plot_whole) {
                 f.plot = left;
             } else {
-                f.plot = std::clamp(shown, n.plot_whole, std::max(n.plot_whole, n.plot_least));
+                f.plot = std::clamp(shown, n.plot_whole, plot_least);
                 f.before_plot = std::max(shown - n.above_plot, 0.0);
             }
         }
@@ -359,8 +360,7 @@ FrameLayout frame_layout(const FrameNeeds& n) {
         if (n.refill) {
             fill(f.workspace);
         } else {
-            const double least =
-                n.plot_whole > 0 ? std::min(n.plot_whole, n.plot_least) : n.plot_least;
+            const double least = n.plot_whole > 0 ? n.plot_whole : plot_least;
             if (n.plot > 0)
                 f.plot = within(std::max(least, n.held->plot > 0 ? n.held->plot : n.plot));
             f.before_plot = n.held->before_plot;
@@ -476,7 +476,7 @@ FrameChange frame_change(const std::optional<FrameKey>& laid, const FrameKey& no
         laid->drawn != now.drawn)
         return FrameChange::content;
     if (laid->view != now.view || laid->input != now.input || laid->caption != now.caption ||
-        laid->outputs != now.outputs)
+        laid->plot != now.plot || laid->outputs != now.outputs)
         return FrameChange::choice;
     return FrameChange::display;
 }
@@ -587,14 +587,18 @@ StepNote watched_note(const std::string& path, const std::vector<std::string>& f
 std::string fitted_note(const StepNote& note, const std::function<bool(const std::string&)>& fits) {
     if (note.name.empty() || fits(note.text))
         return note.text;
-    // Where each letter starts, a combining accent (U+0300 to U+036F) with its
-    // own, as macOS writes them in file names.
+    // Where each letter starts, a combining accent (U+0300 to U+036F) or kana
+    // voicing mark (U+3099, U+309A) with its own, as macOS file names have them.
     std::vector<std::size_t> letters;
     for (std::size_t i = 0; i < note.name.size(); ++i) {
         const auto byte = static_cast<unsigned char>(note.name[i]);
         const auto next =
             i + 1 < note.name.size() ? static_cast<unsigned char>(note.name[i + 1]) : 0U;
-        if ((byte & 0xC0U) != 0x80U && byte != 0xCCU && !(byte == 0xCDU && next < 0xB0U))
+        const auto last =
+            i + 2 < note.name.size() ? static_cast<unsigned char>(note.name[i + 2]) : 0U;
+        const bool accent = byte == 0xCCU || (byte == 0xCDU && next < 0xB0U) ||
+                            (byte == 0xE3U && next == 0x82U && (last == 0x99U || last == 0x9AU));
+        if ((byte & 0xC0U) != 0x80U && !accent)
             letters.push_back(i);
     }
     const std::string before = note.text.substr(0, note.name_at),

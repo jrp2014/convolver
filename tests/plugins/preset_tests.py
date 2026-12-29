@@ -575,6 +575,21 @@ def whole_list_tests(root):
         run(*options, formats, one)
         assert decode_state(read_vstpreset(one))['configuration'] == whole['list'][i][3], options
         one.unlink()
+    # Every raw filter the preset keeps is named once, in a list or alone.
+    raws = root / 'raw'
+    raws.mkdir()
+    for rate in (48000, 96000):
+        (raws / f'{rate}.raw').write_bytes(struct.pack('<4f', 1, 0, 0, 0))
+        (raws / f'{rate}.cfg').write_text(f'{rate} 1 1 0\n0\n0\n{rate}.raw\n0\n0\n0\n', encoding='utf-8')
+    (raws / 'both.txt').write_text('48000.cfg\n96000.cfg\n', encoding='utf-8')
+    for name, rates in (('both.txt', (48000, 96000)), ('48000.cfg', (48000,))):
+        said = run('--whole-list', raws / name, raws / f'{name}.vstpreset').stderr
+        assert [line for line in said.splitlines() if 'raw filter' in line] == [
+            f"convolver-preset: raw filter '{rate}.raw' read as mono f32le at {rate} Hz; "
+            'convert raw filters in other sample types to WAV first'
+            for rate in rates
+        ], said
+    shutil.rmtree(raws)
     # A filter that is no list is the same with it as without.
     for options in ((), ('--whole-list',)):
         run(*options, '--name', 'Same', CROSSOVER / 'filter.cfg', root / f'same{len(options)}.vstpreset')

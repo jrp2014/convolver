@@ -6356,12 +6356,20 @@ void small_window(const fs::path& picture) {
             in_view(plot, pane) &&
             (!scrolls(pane) || room.bottom - at.bottom >= units(convolver::view::more_fade) - 1);
         require(in || at.top >= room.bottom, where + ", is cut");
-        require(high(at) >= units(70) - 1 && high(at) <= std::max(high(room), units(110)),
+        // The least its labels stand apart at, in this text size.
+        const RECT placed = own_rect(words); // Though hidden.
+        const double line = high(placed) / scale;
+        require(high(at) >= units(4 * line + 10) - 2 &&
+                    high(at) <= std::max(high(room), units(110)),
                 where + ", cannot be seen whole");
         const bool said = IsWindowVisible(words);
-        require(!said || (!in && in_view(words, pane)), where + ", the words not in view");
-        const RECT line = own_rect(words); // Placed though hidden.
-        require(in || said || room.bottom - line.top < high(line), where + ", without the words");
+        require(!said ||
+                    (!in && in_view(words, pane) &&
+                     room.bottom - own_rect(words).bottom >= units(convolver::view::more_fade) - 1),
+                where + ", the words not in view");
+        require(in || said ||
+                    room.bottom - placed.top < high(placed) + units(convolver::view::more_fade),
+                where + ", without the words");
         return in;
     };
     // Down to where a host's lower window has the whole body scroll instead.

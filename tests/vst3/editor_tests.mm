@@ -343,6 +343,17 @@ void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown, NSScrollView* scrolled) {
     }
 }
 
+// Whether all of the plot is in the workspace, clear of the cue at its lower
+// edge that there is more (PLUG-134).
+bool plot_in_view(CONVOLVER_RESPONSE_WORKSPACE* r) {
+    NSScrollView* pane = r.enclosingScrollView;
+    const NSRect room = pane.contentView.bounds;
+    const NSRect at = [r.plot convertRect:r.plot.bounds toView:pane.documentView];
+    const bool more = NSHeight(pane.documentView.frame) > NSMaxY(room) + 1;
+    return NSMinY(at) >= NSMinY(room) &&
+           NSMaxY(at) <= NSMaxY(room) - (more ? convolver::view::more_fade : 0) + 1;
+}
+
 void window(const std::filesystem::path& picture) {
     HostApplication context;
     Handler handler; // Outlive the controller and the view, which hold them.
@@ -1286,7 +1297,8 @@ void window(const std::filesystem::path& picture) {
                     NSEqualRects(in_view(shown.descriptionField), described_then) &&
                     NSMinY(bar_then) >= NSMaxY(described_then) &&
                     NSMinY(in_view(shown.problemsArea)) >= NSMaxY(bar_then) &&
-                    NSHeight(response.plot.frame) >= convolver::view::least_plot - 1,
+                    NSHeight(response.plot.frame) >= response.shortestPlot - 1 &&
+                    plot_in_view(response),
                 "a refusal at 560 x 640: the bar " + text(NSStringFromRect(bar_then)) + " then " +
                     text(NSStringFromRect(in_view(shown.workspaceBar))) + ", the problem " +
                     text(NSStringFromRect(in_view(shown.problemsArea))) + ", plot " +
@@ -3821,20 +3833,18 @@ void small_window(const std::filesystem::path& picture) {
                                                     toView:pane.documentView];
         const auto where = "small: " + when + ": the plot " + text(NSStringFromRect(at)) + " in " +
                            text(NSStringFromRect(room));
-        const bool more = NSHeight(pane.documentView.frame) > NSMaxY(room) + 1;
-        const bool in = NSMinY(at) >= NSMinY(room) &&
-                        NSMaxY(at) <= NSMaxY(room) - (more ? convolver::view::more_fade : 0) + 1;
+        const bool in = plot_in_view(r);
         require(in || NSMinY(at) >= NSMaxY(room) - 1, where + ", is cut");
-        require(NSHeight(at) >= 69 && NSHeight(at) <= std::max(NSHeight(room), 110.),
+        require(NSHeight(at) >= r.shortestPlot - 1 &&
+                    NSHeight(at) <= std::max(NSHeight(room), 110.),
                 where + ", cannot be seen whole");
         const bool said = !r.plotBelowField.hidden && r.plotBelowField.stringValue.length;
-        require(!said ||
-                    (!in && NSMinY(words) >= NSMinY(room) &&
-                     NSMinY(words) + r.plotBelowField.cell.cellSize.height <= NSMaxY(room) + 1),
+        // Clear of the cue too, or there is no room for them.
+        const CGFloat over_cue = NSMaxY(room) - NSMinY(words) - convolver::view::more_fade -
+                                 r.plotBelowField.cell.cellSize.height;
+        require(!said || (!in && NSMinY(words) >= NSMinY(room) && over_cue >= -1),
                 where + ", the words not in view");
-        require(in || said ||
-                    NSMaxY(room) - NSMinY(words) < r.plotBelowField.cell.cellSize.height + 1,
-                where + ", without the words");
+        require(in || said || over_cue < 4, where + ", without the words");
         return in;
     };
     // Down to where a host's lower window has the whole body scroll instead.

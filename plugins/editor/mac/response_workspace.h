@@ -97,6 +97,8 @@ typedef void (^ConvolverResponseStop)(void);
 // window shares out its height (frame_layout()).
 - (void)setWidth:(CGFloat)wide;
 @property(nonatomic) CGFloat plotHeight;
+// PLUG-134: the least height the plot stands whole at (shortest_plot_height()).
+@property(readonly, nonatomic) CGFloat shortestPlot;
 // PLUG-136: the room left over the plot while all of it stands under the
 // workspace's edge (FrameLayout::before_plot), and the words there.
 @property(nonatomic) CGFloat beforePlot;

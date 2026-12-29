@@ -1245,6 +1245,7 @@ bool buttons_under(const TopMessage& m) {
                        .view = static_cast<int>(response.view),
                        .input = response.input,
                        .caption = plot ? _responseWorkspace.captionHeight : 0,
+                       .plot = plot ? _responseWorkspace.shortestPlot : 0,
                        .outputs = speakers ? _speakersWorkspace.rows.count : 0};
     const FrameChange change = frame_change(laidKey_, key);
     const BOOL held = laid_ && keeps_layout(change);
@@ -1266,7 +1267,7 @@ bool buttons_under(const TopMessage& m) {
                                  .plot = plot ? plot_height : rows,
                                  .plot_least = plot ? least_plot_height(response) : least_plot,
                                  .above_plot = above_plot,
-                                 .plot_whole = plot ? shortest_plot_height(response) : 0,
+                                 .plot_whole = plot ? _responseWorkspace.shortestPlot : 0,
                                  .list = list == YES,
                                  .playback = playback,
                                  .held = held ? &*laid_ : nullptr,

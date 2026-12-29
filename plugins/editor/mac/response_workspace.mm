@@ -20,6 +20,10 @@ NSFont* plot_font() {
     return [NSFont monospacedDigitSystemFontOfSize:[NSFont labelFontSize]
                                             weight:NSFontWeightRegular];
 }
+CGFloat plot_line() {
+    NSFont* font = plot_font();
+    return ceil(font.ascender - font.descender + font.leading);
+}
 
 // `colour`, 35% darker in Light so it keeps 3:1 against the plot's
 // background (the plan's Visual style); as it is in Dark.
@@ -296,7 +300,6 @@ NSString* legend_title(const LegendEntry& e) {
     std::vector<NSRect> rects;
     if (content_.panels.empty())
         return rects;
-    const CGFloat line = ceil(plot_font().ascender - plot_font().descender + plot_font().leading);
     CGFloat left = 0, right = 0;
     for (const auto& p : content_.panels) {
         for (const auto& t : p.y.ticks)
@@ -307,22 +310,9 @@ NSString* legend_title(const LegendEntry& e) {
     }
     left += 12;
     right = ceil(end_label_room(right, NSWidth(self.bounds))) + 12 + end_label_sample;
-    const CGFloat gap = 10, top = 4, bottom = line + 6;
-    const NSRect inside = NSMakeRect(left, top, NSWidth(self.bounds) - left - right,
-                                     NSHeight(self.bounds) - top - bottom);
-    double shares = 0;
-    for (const auto& p : content_.panels)
-        shares += p.share;
-    const CGFloat gaps = gap * static_cast<CGFloat>(content_.panels.size() - 1);
-    CGFloat y = NSMinY(inside);
-    for (const auto& p : content_.panels) {
-        const double weight =
-            shares > 0 ? p.share / shares : 1.0 / static_cast<double>(content_.panels.size());
-        const CGFloat h = (NSHeight(inside) - gaps) * static_cast<CGFloat>(weight);
-        // Each panel's title on the line above its curves.
-        rects.push_back(NSMakeRect(NSMinX(inside), y + line, NSWidth(inside), h - line));
-        y += h + gap;
-    }
+    for (const auto& span : panel_spans(content_, NSHeight(self.bounds), plot_line()))
+        rects.push_back(
+            NSMakeRect(left, span.top, NSWidth(self.bounds) - left - right, span.height));
     return rects;
 }
 
@@ -399,7 +389,7 @@ NSString* legend_title(const LegendEntry& e) {
     };
     const auto rects = [self panelRects];
     const CGFloat hairline = 1 / std::max<CGFloat>(self.window.backingScaleFactor, 1);
-    const CGFloat line = ceil(plot_font().ascender - plot_font().descender + plot_font().leading);
+    const CGFloat line = plot_line();
     for (std::size_t n = 0; n < content_.panels.size(); ++n) {
         const auto& p = content_.panels[n];
         const NSRect r = rects[n];
@@ -1065,14 +1055,18 @@ NSString* legend_title(const LegendEntry& e) {
     plotHeight_.constant = routingHeight_.constant = height;
 }
 
+- (CGFloat)shortestPlot {
+    return shortest_plot_height(content_, plot_line());
+}
+
 - (CGFloat)beforePlot {
     return _plotBelowField.hidden ? 0 : beforePlot_.constant;
 }
 
 - (void)setBeforePlot:(CGFloat)height {
-    // Words with no room for a line of them would be cut like the plot.
-    const CGFloat line = ceil([_plotBelowField.cell cellSize].height);
-    _plotBelowField.stringValue = height >= line ? @(words::plot_below) : @"";
+    NSFont* font = _plotBelowField.font;
+    const CGFloat line = ceil(font.ascender - font.descender + font.leading) + 2;
+    _plotBelowField.stringValue = ns(plot_below(content_, height, line));
     beforePlot_.constant = height;
     _plotBelowField.hidden = height <= 0;
 }

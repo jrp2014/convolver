@@ -365,6 +365,7 @@ struct FrameKey {
     int view = 0;
     std::size_t input = 0;
     double caption = 0; // PLUG-119: the height of the words under the plot.
+    double plot = 0;    // PLUG-134: the least height the plot stands whole at.
     std::size_t outputs = 0;
     bool operator==(const FrameKey&) const = default;
 };

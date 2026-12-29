@@ -139,6 +139,19 @@ struct Input {
     // there gives it (PLUG-22): the file's name with its extension.
     std::string file_name;
 };
+// Presets embed the decoded taps, so says what the raw filters in the filter of
+// `input` with `selection` were taken to be; each file in `said` once.
+void say_raw_filters(const std::vector<fs::path>& raw_filters, int sample_rate,
+                     std::vector<fs::path>& said) {
+    for (const auto& raw_filter : raw_filters) {
+        if (std::ranges::find(said, raw_filter) != said.end())
+            continue;
+        said.push_back(raw_filter);
+        std::cerr << program << "raw filter '" << utf8_string(raw_filter.filename())
+                  << "' read as mono f32le at " << sample_rate
+                  << " Hz; convert raw filters in other sample types to WAV first\n";
+    }
+}
 Input read_input(const fs::path& named, const Chosen& chosen) {
     // IO-23: /dev/stdin or /dev/fd/N open on a file is read by the file's own
     // path, as rendering and --inspect read it (IO-17): on macOS a second
@@ -189,18 +202,32 @@ Input read_input(const fs::path& named, const Chosen& chosen) {
                 std::move(failure.message));
         state = std::move(*read);
         filter_file_name = utf8_string(input.filename());
+        // That read does not say which filters were raw, so each kept .cfg is
+        // chosen again by its own rate and channels.
+        std::vector<fs::path> said;
+        const auto say = [&](const convolver::ConfigurationSelection& selection, int rate) {
+            std::vector<fs::path> raw_filters;
+            static_cast<void>(convolver::filter_file_state(
+                input, selection, convolver::detail::libsndfile_files(),
+                {.raw_filters = &raw_filters, .from_options = true}));
+            say_raw_filters(raw_filters, rate, said);
+        };
+        if (state.list) {
+            for (const auto& entry : *state.list)
+                if (const auto& kept = *entry.filter; !entry.sound_file)
+                    say({kept.sample_rate, kept.input_channels, kept.output_channels},
+                        kept.sample_rate);
+        } else if (state.configuration) {
+            say({}, state.configuration->sample_rate);
+        }
     } else {
-        std::vector<fs::path> raw_filters;
+        std::vector<fs::path> raw_filters, said;
         // The step the plug-ins use for a file chosen in their window (PLUG-9).
         state = convolver::filter_file_state(input, chosen.selection,
                                              convolver::detail::libsndfile_files(),
                                              {.raw_filters = &raw_filters, .from_options = true});
         filter_file_name = utf8_string(input.filename());
-        // Presets embed the decoded taps, so say what a raw filter was taken to be.
-        for (const auto& raw_filter : raw_filters)
-            std::cerr << program << "raw filter '" << utf8_string(raw_filter.filename())
-                      << "' read as mono f32le at " << state.configuration->sample_rate
-                      << " Hz; convert raw filters in other sample types to WAV first\n";
+        say_raw_filters(raw_filters, state.configuration->sample_rate, said);
     }
     return result;
 }

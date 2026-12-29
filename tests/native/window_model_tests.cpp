@@ -554,6 +554,18 @@ void frame_tests() {
                     "held: the plot " + std::to_string(held.plot) + " after " +
                         std::to_string(held.before_plot));
         }
+        // PLUG-134: a plot that needs more now (Show Difference) takes the
+        // room again, here under the edge.
+        h.workspace = 300;
+        h.height = 380;
+        h.held = &whole;
+        h.refill = true;
+        h.plot_least = 160;
+        h.plot_whole = 135;
+        within(135, 90, 130);
+        h.refill = false;
+        h.plot_least = least_plot;
+        h.plot_whole = 70;
         // Forced, the workspace is whole and the body scrolls: nothing cuts it.
         h.held = nullptr;
         h.height = 280;
@@ -705,6 +717,8 @@ void frame_tests() {
     require(changed([](FrameKey& k) { k.input = 1; }) == FrameChange::choice, "another Input");
     require(changed([](FrameKey& k) { k.caption = 34; }) == FrameChange::choice,
             "words on what is heard came, for which the plot gives the room");
+    require(changed([](FrameKey& k) { k.plot = 135; }) == FrameChange::choice,
+            "the difference shown, for which the plot needs more room");
 
     // PLUG-119: the notice of late blocks: three within ten seconds, until
     // ten seconds pass without one, read twice a second.
@@ -965,6 +979,10 @@ void watch_note_tests() {
         31, "Reloads when \u00e9\u00e9\u00e9\u00e9\u2026.cfg changes.");
     fitted(watched_note("/aaaaaaaae\u0301e\u0301e\u0301e\u0301", {}, true), 35,
            "Reloads when aaaa\u2026e\u0301e\u0301e\u0301e\u0301 changes.");
+    fitted(watched_note("/aaaa\u304b\u3099\u304b\u3099\u304b\u3099\u304b\u3099.wav", {}, true), 31,
+           "Reloads when aaaa\u2026.wav changes.");
+    fitted(watched_note("/aaaaaa\u304b\u3099\u304b\u3099\u304b\u3099\u304b\u3099", {}, true), 35,
+           "Reloads when aaaa\u2026\u304b\u3099\u304b\u3099\u304b\u3099\u304b\u3099 changes.");
     // One without a name to cut stays whole for the window to end.
     fitted(watched_note("/irs/Hall", {"/irs/Hall/44k.wav"}, true), 5,
            "Reloads when its files change.");

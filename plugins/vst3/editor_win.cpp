@@ -2092,7 +2092,7 @@ void Editor::create_controls() {
     colours_[r_.copied] = grey_;
     r_.options = make(L"BUTTON", options_title, WS_TABSTOP | BS_PUSHBUTTON, win::response_options);
     screen_readers_.menu_button(r_.options, wide(words::plot_options));
-    r_.plot_below = make(L"STATIC", wide(words::plot_below), label, win::response_plot_below);
+    r_.plot_below = make(L"STATIC", L"", label, win::response_plot_below);
     colours_[r_.plot_below] = grey_;
     r_.plot = make(win::plot_class, L"", WS_TABSTOP, win::response_plot);
     plot_.attach(r_.plot, {[this](std::size_t output) {
@@ -2869,6 +2869,8 @@ int Editor::arrange(bool place_controls, bool defer) {
     const int height_given = m.client_h - (sideways ? m.bar_high : 0);
     // PLUG-117: what changed since the last layout decides whether it is
     // kept.
+    const double shortest_plot =
+        m.on_response ? shortest_plot_height(response_, m.small_line / scale_) : 0;
     const FrameKey key{.width = static_cast<double>(m.client_w),
                        .height = static_cast<double>(m.client_h),
                        .scale = scale_,
@@ -2881,6 +2883,7 @@ int Editor::arrange(bool place_controls, bool defer) {
                        .view = static_cast<int>(response_.view),
                        .input = response_.input,
                        .caption = static_cast<double>(m.caption_h),
+                       .plot = shortest_plot,
                        .outputs = m.on_speakers ? output_rows() : 0};
     const FrameChange change = frame_change(laid_key_, key);
     const bool held = laid_ && keeps_layout(change);
@@ -2896,7 +2899,7 @@ int Editor::arrange(bool place_controls, bool defer) {
                       .plot = p.plot_h / scale_,
                       .plot_least = m.on_response ? least_plot_height(response_) : least_plot,
                       .above_plot = p.plot_top / scale_,
-                      .plot_whole = m.on_response ? shortest_plot_height(response_) : 0,
+                      .plot_whole = shortest_plot,
                       .list = list,
                       .playback = playback_h / scale_,
                       .held = held ? &*laid_ : nullptr,
@@ -3508,7 +3511,10 @@ int Editor::lay_response(Pass& p, const Measures& m, int y) {
         p.plot_top = y;
     // PLUG-136: where to find a plot that stands under the workspace's edge,
     // where there is room for the words.
-    p.put(r_.plot_below, left, y, full, small_line, on && p.before_plot >= small_line);
+    const auto below = plot_below(rc, p.before_plot / scale_, small_line / scale_);
+    if (p.placing && !below.empty())
+        set_text(r_.plot_below, wide(below));
+    p.put(r_.plot_below, left, y, full, small_line, on && !below.empty());
     y += p.before_plot;
     // The plot, or the Routing table in its place.
     p.put(r_.plot, left, y, full, p.plot_h, on && !routing);

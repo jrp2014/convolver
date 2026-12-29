@@ -1800,8 +1800,8 @@ How each adapter meets the contract where its format differs:
   host as errors, shown by the Status parameter and written to the Convolver
   log and the unified log.
 - **Accessibility names on macOS (PLUG-138, PLUG-139).** AppKit's
-  accessibility tree holds a control's cell. A program outside, as VoiceOver
-  is, is given the view's label too, but the tree the window's own process
+  accessibility tree holds a control's cell. A program outside, such as
+  VoiceOver, is given the view's label too, but the tree the window's own process
   reads is not, and a view left out of the tree leaves its cell in it. So
   `name_control()` and `leave_out_picture()` in
   `plugins/editor/mac/view_layout.h` tell both.
