@@ -1655,8 +1655,8 @@ draws it.
   nothing in the request but the filter. Otherwise the file is reloaded as
   before.
   - **In a bank** the two stand in one of its slots, the letter the file had
-    (`HostBankHead::now`, `is_version()`), and the version before takes a free
-    slot nobody is shown. `HostFilter::shown_number()`, `slot_number()` and
+    (`HostBankHead::before`, `is_version()`), and the version now takes a free
+    slot nobody is shown (`HostBankHead::now`). `HostFilter::shown_number()`, `slot_number()` and
     `numbered_slot()` turn between the letters held and those shown, for the
     host's Filter Slot and the window alike, so the host sees one filter there:
     the version that played last (`HostBankHead::before_chosen`), which is also

@@ -353,8 +353,9 @@ std::vector<ComparisonItem> comparison_items(const HostWindowFacts& facts, bool 
         if (c.holds_versions) {
             file.help = c.versions ? "Keep Before or Now first."
                                    : "Two versions of a filter are held. Remove one first.";
-            auto& none = add("Compare With No Filter", file.help, {.kind = Kind::no_filter});
-            none.enabled = false;
+            const auto why = file.help;
+            if (!c.sides[0].none && !c.sides[1].none)
+                add("Compare With No Filter", why, {.kind = Kind::no_filter}).enabled = false;
         } else if (!c.active || (!c.sides[0].none && !c.sides[1].none)) {
             // One held already needs no room.
             const bool fits = !full || std::ranges::any_of(c.others, &HostOther::none);

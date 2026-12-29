@@ -304,8 +304,8 @@ otherwise it has the current layout. From the top, the window has:
   matched ([compare two filters by ear](compare-two-filters.md)). The line
   below it then also says what to do first, or why something could not be done.
   With more than two filters, **Compare with…** under the one that does not play
-  chooses which of the others is there
-  ([compare more than two](compare-two-filters.md#compare-more-than-two)).
+  chooses which of the others is there; on Linux the Choose Filter menu has the
+  same choices ([compare more than two](compare-two-filters.md#compare-more-than-two)).
   On macOS and Windows, **Start Blind Test** hides which is which
   ([choose without knowing](compare-two-filters.md#3-choose-without-knowing-which-is-which)):
   the names, the levels and Response stay hidden until **Reveal**.

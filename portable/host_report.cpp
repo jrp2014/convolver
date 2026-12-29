@@ -1015,7 +1015,16 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
     }
     if (!no_filter(plays) && !no_filter(*other))
         to.no_filter_refused = no_filter_reason(filter, filter.no_filter_refusal());
-    if (!plays.reference)
+    // Two versions of a file are one slot, so the mark of either is both's.
+    const auto marked = [&](const HostSlotHead& slot) {
+        const auto& head = filter.comparison();
+        const auto of = [&](std::uint32_t letter) {
+            const auto* found = filter.slot(letter);
+            return found && found->reference;
+        };
+        return head.is_version(slot.letter) ? of(*head.before) || of(head.now) : slot.reference;
+    };
+    if (!marked(plays))
         to.reference_refused = detail::as_sentence(reference_refusal(filter).problem);
     to.match_levels = filter.comparison().match_levels;
     to.match_timing = filter.comparison().match_timing;
@@ -1026,15 +1035,6 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
         return filter.comparison().is_version(letter) ? *filter.comparison().before : letter;
     };
     const auto before = filter.comparison().before.value_or(0);
-    // Two versions of a file are one slot, so the mark of either is both's.
-    const auto marked = [&](const HostSlotHead& slot) {
-        const auto& head = filter.comparison();
-        const auto of = [&](std::uint32_t letter) {
-            const auto* found = filter.slot(letter);
-            return found && found->reference;
-        };
-        return head.is_version(slot.letter) ? of(*head.before) || of(head.now) : slot.reference;
-    };
     if (to.versions)
         to.changed_at =
             version_names(filter.version_before().changed, filter.version_now().changed).now_time;

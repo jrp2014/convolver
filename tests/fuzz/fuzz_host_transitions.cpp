@@ -219,7 +219,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         const auto what = b.next();
         ComparisonEdit e{static_cast<ComparisonEdit::Kind>(what % 10), 0, (what & 64) != 0,
                          what & 128 ? "Night" : "", accepted.filters_number()};
-        e.letter = what & 32 ? 7 : accepted.slot().letter;
+        // One of those held, which may not be compared, or a letter of none.
+        e.letter = !(what & 32) ? accepted.slot().letter
+                   : accepted.others() && !(what & 128)
+                       ? accepted.other(what % accepted.others()).letter
+                       : 7;
         if (const auto* other = accepted.partner(); other && what & 16)
             e.letter = other->letter;
         if (blind) {

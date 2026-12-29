@@ -53,7 +53,7 @@ of their own.
 | FFmpeg | [With FFmpeg](command-line.md#with-ffmpeg) |
 | FFT library | [FFT libraries](processing.md#fft-libraries) |
 | `fft-plan`, `fft-time-limit`, `fft-wisdom` | [FFTW plan tuning](command-line-fft-tuning.md) |
-| Filter Slot | [Switch from the host](compare-two-filters.md#switch-from-the-host) |
+| Filter Slot | [Switch from the host, or among more than two](compare-two-filters.md#switch-from-the-host-or-among-more-than-two) |
 | FLAC and Ogg | [FLAC and Ogg](command-line-formats.md#flac-and-ogg) |
 | Folder of sample rates | [A folder of sample rates](plugin-filters.md#a-folder-of-sample-rates) |
 | Gain, `gain-db` | [Gain and attenuation](command-line.md#gain-and-attenuation), [plug-in settings](plugin-settings.md#settings) |

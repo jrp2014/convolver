@@ -991,6 +991,8 @@ HostSnapshot HostFilter::snapshot(const HostSettings& now, std::size_t inputs) c
         auto& slot = alone->slots.front();
         alone->playing = slot.letter = *comparison_.before;
         alone->delays_known = slot.delay_ms != 0;
+        if (!alone->delays_known)
+            slot.entry = 0; // Which entry of a list the delay was for.
         const auto level = levels(now, inputs ? inputs : held_.chosen.filter->input_channels,
                                   both->match_levels)[0];
         slot.offset_db = level.offset_db + level.match_db;
@@ -1253,10 +1255,13 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
     HostSlot s;
     if (request.reloaded)
         static_cast<HostSlotHead&>(s) = now().slot;
-    if (request.aligned)
-        s.offset_db = 0;                        // In its Gain already.
-    else if (state.settings && !request.beside) // The offset goes with its Gain.
+    // But a file that brings a Gain, or an aligned copy given one, is as loud
+    // and as late as when it is chosen.
+    const bool brings = state.settings && !request.beside;
+    if (brings) {
         s.offset_db = alone ? alone->offset_db : 0;
+        s.delay_ms = alone ? alone->delay_ms : 0;
+    }
     s.letter = ends ? *comparison_.before
                : begins || (request.beside && !keeps)
                    ? *first_free_slot(this->bank()->slots) // load() refuses a ninth.
@@ -1276,7 +1281,8 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
             head = {};
             head.playing = s.letter;
         }
-        s.delay_ms = 0;
+        if (!brings)
+            s.delay_ms = 0;
         // What the version before was called, which only a comparison marks
         // so: this file brings its own.
         if (std::exchange(s.preset_name, false))
@@ -1312,6 +1318,10 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
         return {}; // The filter needs no slot. One that came in one keeps it.
     }
     s.entry = 0;
+    if (brings && !pair) {
+        head.delays_known = alone && left->delays_known;
+        s.entry = alone ? alone->entry : 0;
+    }
     s.kind = state.list ? HostSlotHead::Kind::list : HostSlotHead::Kind::filter;
     s.list = std::move(state.list);
     if (state.configuration)
@@ -2113,6 +2123,10 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         };
         // Those compared with what plays: No filter last, as it depends on the
         // others.
+        const auto held_now = all_of(*this);
+        const bool adds_none =
+            edited && !again &&
+            std::ranges::none_of(held_now, [](const auto* h) { return h->none(); });
         const auto hold_others = [&] {
             partner = hold_other(*compared);
             for (const auto* slot : rest)
@@ -2130,9 +2144,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                               *host, beside && request.beside ? "the filter" : "the other filter");
                 // As one that is to play (`check`), but nothing here plays silence.
                 const bool new_here =
-                    beside &&
-                    ((request.beside && check != HostLoadCheck::keep_until_suited) ||
-                     (edited && empty && !held_.none() && !(partner_ && partner_->none())));
+                    beside && ((request.beside && check != HostLoadCheck::keep_until_suited) ||
+                               (adds_none && empty));
                 if (new_here && !other->unsuited.empty())
                     refuse(kind, std::move(other->unsuited), request, other->chosen.filter.get(),
                            host, other->list != nullptr);
@@ -2301,7 +2314,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         }
         if (partner)
             second = second_after(accepted.slot.letter, partner->slot.letter, comparison,
-                                  edited || request.beside);
+                                  edited || request.beside || in_place);
         if (edited && !again && comparison_.before && !comparison.before && filter)
             for (auto* const kept : everyone()) {
                 // The version kept takes the slot both stood for. The file

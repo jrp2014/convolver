@@ -524,7 +524,7 @@ std::string held_title(const HostFilter& filter, const HostSlotHead& slot) {
 std::string slot_label(const HostFilter& filter, std::uint32_t number) {
     const auto* slot = filter.filter() ? filter.numbered_slot(number) : nullptr;
     const auto& blind = filter.blind();
-    if (blind && slot && filter.versions())
+    if (blind && slot && filter.versions() && filter.comparison().is_version(slot->letter))
         return slot_letter(number) + " · Blind comparison";
     if (blind && slot)
         for (std::size_t i = 0; i < blind->letters.size(); ++i)

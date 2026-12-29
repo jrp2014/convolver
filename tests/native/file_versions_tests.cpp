@@ -457,6 +457,110 @@ void one_mark_and_one_name() {
     marked(false, "the mark taken away by the other");
 }
 
+// The host's Filter Slot for a slot, as it says another was chosen there.
+void switch_to(Window& w, std::uint32_t slot) {
+    w.core.host_slot(w.playing(), slot);
+    w.settled();
+    const HostInstance::Locked lock(w.core);
+}
+
+// The mark of either is cleared through the other, though no other could be
+// marked: the filters are not all for the same speakers.
+void the_mark_is_cleared() {
+    auto w = std::make_unique<Window>();
+    choose(*w, state(level(.5f)), noon, "/music/a.cfg");
+    auto r = reads(noon, revised);
+    r.beside = true;
+    w->load(state(level(.25f)), r);
+    w->does(Do::play, B);
+    w->does(Do::reference, B, true);
+    auto one = level(.125f);
+    one.output_channels = 1;
+    one.paths.pop_back();
+    w->beside(state(one), "/music/one speaker.cfg");
+    w->settled();
+    follow(*w, state(level(.2f)), noon + 60, revised);
+    w->settled();
+    switch_to(*w, A);
+    switch_to(*w, B);
+    const auto c = w->compared();
+    const auto& plays = c.sides[w->filter().plays_second() ? 1 : 0];
+    require(!c.versions && c.holds_versions && plays.plays && plays.reference &&
+                plays.letter == static_cast<int>(w->filter().comparison().now) &&
+                c.reference_refused.empty(),
+            "the mark cannot be cleared: " + c.reference_refused);
+    w->does(Do::reference, w->filter().slot().letter, false);
+    const auto cleared = w->compared();
+    require(!cleared.sides[0].reference && !cleared.sides[1].reference, "still marked");
+    require_text(cleared.reference_refused, "different speakers");
+}
+
+// A blind test of the two hides which is which, and no other filter's name.
+void names_in_a_blind_test() {
+    const auto w = among();
+    w->does(Do::blind_start, 0, true);
+    const auto labels = w->report().slot_labels;
+    require(labels[A] == "A · a.cfg" && labels[B] == "B · Blind comparison" &&
+                labels[C] == "C · c.cfg",
+            labels[A] + ", " + labels[B] + ", " + labels[C]);
+}
+
+// Another file in the place of the version that plays leaves it on its side.
+void replaced_on_its_side() {
+    for (const std::uint32_t beside : {A, C})
+        for (const bool before : {false, true}) {
+            const auto w = among();
+            play(*w, before);
+            w->settled();
+            switch_to(*w, beside);
+            switch_to(*w, B);
+            const bool second = w->filter().plays_second();
+            require(!w->filter().versions() && w->filter().partner()->letter == beside,
+                    "beside another");
+            choose(*w, state(level(.02f)), noon, "/music/other.wav");
+            require(w->filter().slot().letter == B && w->filter().plays_second() == second,
+                    "another file changed sides");
+        }
+}
+
+// No filter, held where it cannot play, is in the way of no edit but the one that
+// would play it.
+void beside_no_filter() {
+    const auto crossover = [](float gain) {
+        auto c = level(gain);
+        c.paths[1].inputs = c.paths[0].inputs;
+        return state(std::move(c));
+    };
+    const auto dimmed = [](Window& w) {
+        const auto c = w.compared();
+        require_text(c.sides[c.sides[0].none ? 0 : 1].unavailable, "tweeter");
+    };
+    for (const bool before : {false, true}) {
+        const auto w = std::make_unique<Window>();
+        choose(*w, state(level(.5f)), noon, "/music/a.cfg");
+        w->does(Do::no_filter);
+        choose(*w, crossover(.3f), noon, revised);
+        follow(*w, crossover(.2f), noon + 60, revised);
+        w->settled();
+        require(w->filter().versions(), "two versions of a crossover");
+        keep(*w, before);
+        require(w->filter().partner()->kind == HostSlotHead::Kind::no_filter &&
+                    !w->filter().comparison().before,
+                "one kept beside No filter");
+        dimmed(*w);
+        // Removed, it can be put back as it was; adding it is refused.
+        w->does(Do::remove, w->filter().partner()->letter);
+        require(w->compared().put_back == "No filter", w->compared().put_back);
+        require(!w->edit(Do::no_filter).refused.empty(), "No filter beside a crossover");
+        w->does(Do::put_back);
+        dimmed(*w);
+        // Or chosen again beside the one that plays.
+        w->beside(crossover(.1f), "/music/c.cfg");
+        w->does(Do::compare, w->filter().other(0).letter);
+        require(!w->edit(Do::play, w->filter().partner()->letter).refused.empty(), "it may play");
+    }
+}
+
 // Nor is one kept that would leave the host unable to switch them.
 void not_past_the_hosts_limit() {
     const auto w = std::make_unique<Window>();
@@ -592,6 +696,20 @@ void lists() {
     keep(w, true);
     alone(w, .25, "the list before, kept");
     require(w.filter().list() && w.filter().list()->size() == 2, "the whole list is kept");
+    // Matched in timing too, at a rate that plays the second entry.
+    Window v({}, {96000, 2, 2});
+    choose(v, listed(.5f), noon);
+    v.settled();
+    follow(v, listed(.25f), noon + 60);
+    v.does(Do::match_timing, 0, true);
+    for (const bool before : {false, true}) {
+        play(v, before);
+        const double heard = v.settled();
+        const auto bytes = encode_host_state(v.filter().snapshot(v.settings, 2).view());
+        Window again(v.settings, v.host);
+        again.load(decode_host_state(bytes), Kind::session);
+        is(again.settled(), heard, "a list's second entry, saved");
+    }
 }
 
 void one_is_kept() {
@@ -677,7 +795,7 @@ void another_file_ends_it() {
     // version played and whether the file had named itself.
     for (const std::string name : {"", "Room"})
         for (const bool before : {false, true})
-            for (const int kind : {0, 1, 2, 3}) {
+            for (const int kind : {0, 1, 2, 3, 4}) {
                 const std::string what = "preset " + std::to_string(kind) + " over " +
                                          (before ? "before" : "now") + " named \"" + name + "\"";
                 const auto saved = [&] {
@@ -685,6 +803,7 @@ void another_file_ends_it() {
                         auto kept = kind == 3 ? list_slot(B, .75f) : pairs::slot(B, level(.75f));
                         kept.offset_db = kind == 1 ? 0 : -6;
                         kept.name = kind == 1 ? "" : "Night";
+                        kept.delay_ms = kind == 4 ? 5 : 0;
                         return kept;
                     }()));
                     s.settings = with_gain(0);
@@ -700,19 +819,29 @@ void another_file_ends_it() {
                 v.settled();
                 follow(v, saved(), noon + 120);
                 alone(v, heard, what);
+                require(v.filter().slot().delay_ms == afresh.filter().slot().delay_ms,
+                        what + ": its delay");
                 require(v.report().filter_name == (kind > 1 ? "Night" : "room.cfg"),
                         what + ": " + v.report().filter_name);
                 saved_as(v, heard, what);
             }
-    // One with an offset and a Gain, read again as one with others.
-    Window v;
-    for (const double offset : {-6., -3.}) {
-        auto kept = pairs::slot(B, level(.75f));
-        kept.offset_db = offset;
-        auto s = state(pairs::alone(std::move(kept)));
-        s.settings = with_gain(0);
-        follow(v, std::move(s), noon);
-        is(v.settled(), .75 * std::pow(10, offset / 20), "an offset read again");
+    // One with an offset, a delay and a Gain, read again as one with others,
+    // and then as one with neither. By Reload too.
+    for (const bool followed : {true, false}) {
+        Window v;
+        for (const double offset : {-6., -3., 0.}) {
+            auto kept = pairs::slot(B, level(.75f));
+            kept.offset_db = offset;
+            kept.delay_ms = -offset;
+            auto s = offset != 0 ? state(pairs::alone(std::move(kept))) : state(level(.75f));
+            s.settings = with_gain(0);
+            if (followed)
+                follow(v, std::move(s), noon);
+            else
+                reload(v, std::move(s), noon);
+            is(v.settled(), .75 * std::pow(10, offset / 20), "an offset read again");
+            require(v.filter().slot().delay_ms == -offset, "a delay read again");
+        }
     }
 }
 
@@ -1016,6 +1145,10 @@ int main(int argc, char** argv) {
             {"the_version_chosen_last", the_version_chosen_last},
             {"each_keeps_its_side", each_keeps_its_side},
             {"one_mark_and_one_name", one_mark_and_one_name},
+            {"the_mark_is_cleared", the_mark_is_cleared},
+            {"names_in_a_blind_test", names_in_a_blind_test},
+            {"replaced_on_its_side", replaced_on_its_side},
+            {"beside_no_filter", beside_no_filter},
             {"not_past_the_hosts_limit", not_past_the_hosts_limit},
             {"a_bank_is_restored", a_bank_is_restored},
             {"another_file_in_a_bank", another_file_in_a_bank},

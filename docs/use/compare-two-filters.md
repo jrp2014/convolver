@@ -29,7 +29,7 @@ equally loud and with no gap.
 
 **Status:** the window has these controls on macOS (VST® 3 and Audio Unit),
 Windows (VST3) and Linux (VST3), but on Linux no blind test. LV2 has no window:
-switch there with the host's [Filter Slot](#switch-from-the-host), between the
+switch there with the host's [Filter Slot](#switch-from-the-host-or-among-more-than-two), between the
 filters of a [preset that holds them](presets.md#two-or-more-filters-in-one-preset).
 
 ## Before you start
@@ -169,7 +169,7 @@ held, ready to be compared.
   the others down.
 - **Two filters run at a time,** the two you see. One you choose first catches
   up with the music while the other plays on, so its first switch may take a
-  moment ([how long](#switch-from-the-host)). The window says when it plays.
+  moment ([how long](#switch-from-the-host-or-among-more-than-two)). The window says when it plays.
 - **Remove** in the menu is for the two you see. When you remove the one that
   plays, the other plays, and one of those held takes the empty side. The rest
   keep their letters and stay as loud as they were, so none jumps in level.
@@ -204,7 +204,7 @@ save.
   filter you saved, as `C · Before (19:42)` and `C · Now (19:47)`, and the others
   wait until you keep one. The version before is kept for one file at a time. It
   is not kept with eight filters held, nor where the host could then no longer
-  [switch between them](#switch-from-the-host): the new version then takes the
+  [switch between them](#switch-from-the-host-or-among-more-than-two): the new version then takes the
   place of the old one, as **Reload** does.
 - A save that cannot be loaded leaves both versions, and the window says why.
   The reason stays as you switch between them.
@@ -240,7 +240,7 @@ save.
   prefer?`. The mark is a label: it changes no sound, and Convolver cannot
   check that the filter has no correction in it.
 
-## Switch from the host
+## Switch from the host, or among more than two
 
 The host has a control named **Filter Slot**, with a value for each letter
 from A to H. It shows each filter's name where the host can. Use it to switch
