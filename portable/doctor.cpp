@@ -20,13 +20,8 @@ namespace {
 
 // --- Text ---------------------------------------------------------------
 
-char lower(char c) {
-    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-}
 std::string lowered(std::string_view text) {
-    std::string out(text);
-    std::ranges::transform(out, out.begin(), lower);
-    return out;
+    return detail::ascii_lower(text);
 }
 bool contains_ignoring_case(std::string_view text, std::string_view part) {
     return lowered(text).find(lowered(part)) != std::string::npos;

@@ -393,9 +393,10 @@ How each format reports a refusal:
   its own way, or not at all. The plug-in's **Status** parameter says in one
   line what is wrong, and the [Convolver log](plugin-status.md#the-convolver-log)
   explains it in full.
-- **LV2:** the host's restore fails, the `status` output shows Load failed
-  until a filter loads, and the host's log explains what differs and what to
-  change.
+- **LV2:** a Filter parameter choice that does not fit is refused (the
+  `status` output shows Load failed when no earlier filter is kept); a
+  restored session or preset whose filter does not fit is kept as Mismatch,
+  and the host's log explains what differs and what to change.
 
 ## Replacing a filter
 

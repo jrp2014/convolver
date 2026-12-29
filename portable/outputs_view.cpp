@@ -28,10 +28,7 @@ std::string speaker_name(const HostWindowFacts& facts, std::size_t c) {
 }
 // "Left treble", "Left treble and Out 6", "Left treble, Out 6 and Out 7".
 std::string listed(const std::vector<std::string>& names) {
-    std::string text;
-    for (std::size_t i = 0; i < names.size(); ++i)
-        text += (i == 0 ? "" : i + 1 == names.size() ? " and " : ", ") + names[i];
-    return text;
+    return detail::join_words(names);
 }
 std::string trim_number(double db) {
     return detail::signed_text(detail::fixed_text(db, 1));
@@ -224,14 +221,10 @@ TypedOutput typed_delay(std::size_t output, std::string_view text, DelayUnit uni
 }
 
 TypedOutput typed_name(std::size_t output, std::string_view text) {
-    constexpr std::string_view spaces = " \t\r\n";
-    const auto from = std::min(text.size(), text.find_first_not_of(spaces));
-    text.remove_prefix(from);
-    text = text.substr(0, text.find_last_not_of(spaces) + 1);
     OutputEdit edit;
     edit.kind = OutputEdit::Kind::name;
     edit.output = output;
-    edit.name = std::string(text);
+    edit.name = std::string(detail::trim_ascii(text));
     return checked(std::move(edit));
 }
 
@@ -446,12 +439,9 @@ OutputsLine outputs_line(const HostWindowFacts& facts, const OutputsContent& con
                          const std::optional<HostMeters>& meters, const Advice& refused) {
     if (!refused.empty()) {
         // "the trim of Out 5 must be…": as sentences of its own.
-        auto text = refused.problem;
-        text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])));
-        text += '.';
-        for (const auto& more : {refused.cause, refused.fix})
-            if (!more.empty())
-                text += ' ' + more;
+        auto text = detail::as_sentence(refused.problem);
+        detail::append(text, refused.cause);
+        detail::append(text, refused.fix);
         return {text, text, true};
     }
     if (const auto soloed = solo_words(facts); !soloed.empty())
@@ -483,7 +473,9 @@ AlignedCopyItem aligned_copy_item(const HostWindowFacts& facts) {
     if (facts.filter_path.empty() || facts.filter_files.size() < 2 ||
         pair_or_folder(facts.filter_path))
         return {false, "choose a .cfg first"};
-    const auto plays = alignment_of(facts.speaker_settings, max_host_outputs, facts.sample_rate);
+    // Before the host says its rate, a delay counts as at any usual one.
+    const auto plays = alignment_of(facts.speaker_settings, max_host_outputs,
+                                    facts.sample_rate > 0 ? facts.sample_rate : 48000);
     if (!convolver::aligns(plays))
         return {false, "set a trim, delay or polarity in Speakers first"};
     return {true, "Writes a new .cfg with the trims, delays and polarities set in Speakers, for "
@@ -497,7 +489,8 @@ AlignedCopyMessage aligned_copy_refused(const Advice& why) {
 
 AlignedCopyMessage files_refused(const Advice& why) {
     auto title = detail::as_sentence(why.problem);
-    title.pop_back(); // Its full stop.
+    if (title.ends_with('.'))
+        title.pop_back(); // Its full stop.
     return {std::move(title), why.cause + " " + why.fix, {}};
 }
 

@@ -1199,6 +1199,8 @@ std::array<HostSideLevel, 2> HostFilter::levels(const HostSettings& settings, st
 }
 
 std::optional<double> HostFilter::level_db(const HeldFilter& held, std::size_t inputs) noexcept {
+    if (!inputs)
+        return std::nullopt;
     if (held.none())
         return channels_level_db(inputs);
     if (held.entry >= held.loudness.size() ||

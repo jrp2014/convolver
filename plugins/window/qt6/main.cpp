@@ -327,6 +327,7 @@ class Note final : public QLabel {
     }
     void show_note(const QString& text, const QString& room, int width) {
         setText(text);
+        width = std::max(width, 1);
         if (room == room_ && width == width_)
             return;
         room_ = room;
@@ -1033,9 +1034,10 @@ class Window final : public QWidget {
         if (auto* x = display(); x && dialog_->windowHandle()) {
             // Qt's object for the host's window (not the window itself)
             // goes with the dialog.
-            host_ = QWindow::fromWinId(convolver::window::host_window(x, parent_));
-            dialog_->windowHandle()->setTransientParent(host_);
-            connect(dialog_, &QObject::destroyed, host_, &QObject::deleteLater);
+            if (auto* host = QWindow::fromWinId(convolver::window::host_window(x, parent_))) {
+                dialog_->windowHandle()->setTransientParent(host);
+                connect(dialog_, &QObject::destroyed, host, &QObject::deleteLater);
+            }
         }
         connect(dialog_, &QFileDialog::fileSelected, this,
                 [this](const QString& path) { session_.choose(path.toStdString()); });
@@ -1166,7 +1168,6 @@ class Window final : public QWidget {
     QTimer looking_;
     QPointer<QFileDialog> dialog_;
     bool closed_for_user_ = false; // end_choice() closed the dialog, not the user.
-    QPointer<QWindow> host_;
 };
 
 // A click in the window takes the keyboard for it, and the pointer coming
@@ -1328,6 +1329,12 @@ int main(int argc, char** argv) {
     qputenv("QT_QPA_PLATFORM", "xcb");
     starting = &session;
     qt_says = qInstallMessageHandler(said_by_qt);
+    struct StartingGuard {
+        ~StartingGuard() {
+            starting = nullptr;
+            qInstallMessageHandler(qt_says);
+        }
+    } starting_guard;
     QApplication application(argc, argv);
     // What a screen reader calls the program.
     QApplication::setApplicationName(QStringLiteral("Convolver"));
@@ -1350,6 +1357,13 @@ int main(int argc, char** argv) {
     // below; that this comes first does not depend on it.)
     Notices notices(session, window, arguments->parent);
     application.installNativeEventFilter(&notices);
+    struct NativeFilterGuard {
+        QApplication& app;
+        Notices& filter;
+        ~NativeFilterGuard() {
+            app.removeNativeEventFilter(&filter);
+        }
+    } notices_guard{application, notices};
     convolver::window::follow(x, arguments->parent);
     const auto size = convolver::window::area_of(x, arguments->parent);
     if (size)

@@ -43,7 +43,10 @@ def main(argv=None):
         ''.join(f'{asset["sha256"]}  {asset["name"]}\n' for asset in sorted(assets.values(), key=lambda a: a['name'])),
         encoding='utf-8',
     )
-    print('Complete developer-preview candidate collected; production gates remain incomplete')
+    if policy.get('channel') == 'release':
+        print('Complete release candidate collected')
+    else:
+        print('Complete developer-preview candidate collected; production gates remain incomplete')
 
 
 if __name__ == '__main__':

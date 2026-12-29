@@ -768,22 +768,22 @@ say "== A2. The ZIPs (unzipped into $WORK, for the tools, examples and checker)"
 # Only this run's own work folder, inside FOLDER: earlier runs keep theirs.
 rm -rf "$WORK"
 mkdir -p "$WORK" || exit 1
-unzip -q "$ARM_ZIP" -d "$WORK/arm64"
-unzip -q "$X86_ZIP" -d "$WORK/x86_64"
+unzip -q "$ARM_ZIP" -d "$WORK/arm64" || exit 1
+unzip -q "$X86_ZIP" -d "$WORK/x86_64" || exit 1
 ARM="$WORK/arm64"
 X86="$WORK/x86_64"
-cp "$ARM/examples/host-audio/"transients-*.wav "$WORK/" 2>/dev/null
+cp "$ARM/examples/host-audio/"transients-*.wav "$WORK/" 2>/dev/null || true
 for name in echo-48000-stereo echo-44100-stereo; do
-  cp -R "$ARM/examples/$name" "$WORK/"
+  cp -R "$ARM/examples/$name" "$WORK/" || exit 1
 done
 # The audible list for parts F and I: the echo at 48 kHz, the repeat at
 # 96 kHz and nothing for 44.1 kHz. It has a folder of its own, so that part
 # F can move it away and reopen the project without its files.
 LIST_DIR="$WORK/audible-list"
-mkdir -p "$LIST_DIR"
-cp -R "$ARM/examples/echo-48000-stereo" "$ARM/examples/repeat-96000-stereo" "$LIST_DIR/"
+mkdir -p "$LIST_DIR" || exit 1
+cp -R "$ARM/examples/echo-48000-stereo" "$ARM/examples/repeat-96000-stereo" "$LIST_DIR/" || exit 1
 LIST="$LIST_DIR/echo-48k-repeat-96k.txt"
-printf '%s\n' echo-48000-stereo/filter.cfg repeat-96000-stereo/filter.cfg >"$LIST"
+printf '%s\n' echo-48000-stereo/filter.cfg repeat-96000-stereo/filter.cfg >"$LIST" || exit 1
 # Candidate CI renders the examples and compares this list with its entries.
 FORMATS="$ARM/examples/first-use/formats"
 # Files for part N, each clear by ear and on the meter: a folder to step

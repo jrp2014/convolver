@@ -710,10 +710,7 @@ Configuration configuration_graph(const ParsedConfiguration& parsed) {
 }
 
 static std::string lower_extension(const std::filesystem::path& path) {
-    auto extension = utf8_string(path.extension());
-    std::ranges::transform(extension, extension.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return extension;
+    return ascii_lower(utf8_string(path.extension()));
 }
 
 bool raw_filter_name(const std::filesystem::path& path) {

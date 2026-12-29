@@ -1502,7 +1502,7 @@ one passes and says so, and anything else fails:
 The job runs only when the LV2 workflow is started by hand, which the
 [overnight full CI](ci.md#overnight-full-ci) and the release tag runs do,
 and on its Monday run; never for pull requests or pushes to `main` (jrp,
-15 December 2026). The ten cases take about 7 seconds. A pull request that
+15 December 2026). The seventeen cases take about 12 seconds. A pull request that
 changes the test builds nothing for it (`HOST_CHECKS` in
 `scripts/ci_scope.py`); to check such a change before merging, start the
 LV2 workflow by hand on the branch. To

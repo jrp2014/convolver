@@ -98,8 +98,8 @@ To load one of these files instead of a Try an Example entry:
 1. Set the host to 44100, 48000 or 96000 Hz, and select a mono or stereo
    track.
 2. Add Convolver to the track, as above.
-3. Choose **Choose Filter** > **Choose File…** under the filter's name, or drop
-   the file on the window,
+3. Choose **Choose Filter** > **Choose File…** at the top of the window, or drop
+   the file on the window (macOS and Windows),
    and pick `examples/identity-RATE-LAYOUT/filter.cfg` for your track's rate
    and layout.
 

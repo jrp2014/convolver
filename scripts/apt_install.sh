@@ -64,7 +64,7 @@ switch_mirror() {
   else
     echo "::warning::Using archive.ubuntu.com in place of azure.archive.ubuntu.com for this job (CI-99)."
     local sources=()
-    for file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+    for file in /etc/apt/sources.list "$sources_dir"/*.list "$sources_dir"/*.sources; do
       [[ -f $file ]] && sources+=("$file")
     done
     if ((${#sources[@]})); then

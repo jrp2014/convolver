@@ -25,7 +25,7 @@ and are maintained here.
   sample rate and channels as soon as the host has settled them.
 - Every failure keeps a structured reason on the control side, for the host's
   log, LV2's status port, and the Status parameter in VST3 and the Audio
-  Unit and their window on macOS and Windows
+  Unit and their window on macOS, Windows and Linux
   ([plug-in diagnostics](plugin-diagnostics.md)).
 - A filter plays on exactly its outputs and at least its inputs: on a wider
   input bus it reads the first inputs and ignores the rest, and says so.
@@ -82,10 +82,10 @@ sections and the tests' expected answers follow it. Three rules shape it:
   counts, corrupt state) plays silence, never a silent fallback to identity:
   a room correction or crossover that quietly plays unfiltered audio is worse
   than an obvious failure. In VST3 and the Audio Unit, whose host may still
-  change its rate or channels, a first filter whose only fault is that it
-  does not suit the host's rate or channel counts is kept instead: it plays
-  silence, with no dry share and silent in bypass too, until a start that
-  suits it (PLUG-27, PLUG-42, PLUG-84, below).
+  change its rate or channels — and on restore in LV2 (LV2-12) — a first
+  filter whose only fault is that it does not suit the host's rate or channel
+  counts is kept instead: it plays silence, with no dry share and silent in
+  bypass too, until a start that suits it (PLUG-27, PLUG-42, PLUG-84, below).
 - **A rejected replacement** leaves the working filter playing, unchanged,
   and saved.
 
@@ -515,7 +515,7 @@ rules it follows.
 | --- | --- | --- | --- |
 | **Empty:** nothing accepted, or an empty state accepted | Equal host counts: identity, at the level Gain and Mix give it. Unequal: silence | No filter | No filter |
 | **Active:** an accepted filter that suits the host | The filter at Gain, with Mix's dry share when the filter has a [dry signal](#bypass) | The filter (VST3: with the settings and bypass) | Active; Waiting for host while the host's configuration is not known, as the filter is not checked yet; Silent when its outputs are silent and no dry share plays (DIAG-40) |
-| **Kept, unsuited:** an accepted filter that does not suit the host's rate or counts: found at activation, restored into VST3 or the Audio Unit (PLUG-84), chosen in VST3 or the Audio Unit while the host was not playing audio through the plug-in (PLUG-27), or chosen while the host played but with no filter that suits it playing (PLUG-42) | Silence, with no dry share whatever Mix and the counts (PLUG-84, jrp, 6 December 2026: "make Mismatch play pure silence (same as Load failed)") | The filter, so correcting the host brings it back | Mismatch (DIAG-28) with what it waits for: "Silent, waiting for 44100 Hz: the host runs at 48000 Hz.", or "Silent, bypass too, waiting for …" while bypassed (PLUG-44, `HostFilter::waits_for_settings()`); while a refused request is still shown, Load failed with the same reason ("Silent: …") |
+| **Kept, unsuited:** an accepted filter that does not suit the host's rate or counts: found at activation, restored into VST3, the Audio Unit or LV2 (PLUG-84, LV2-12), chosen in VST3 or the Audio Unit while the host was not playing audio through the plug-in (PLUG-27), or chosen while the host played but with no filter that suits it playing (PLUG-42) | Silence, with no dry share whatever Mix and the counts (PLUG-84, jrp, 6 December 2026: "make Mismatch play pure silence (same as Load failed)") | The filter, so correcting the host brings it back | Mismatch (DIAG-28) with what it waits for: "Silent, waiting for 44100 Hz: the host runs at 48000 Hz.", or "Silent, bypass too, waiting for …" while bypassed (PLUG-44, `HostFilter::waits_for_settings()`); while a refused request is still shown, Load failed with the same reason ("Silent: …") |
 | **Failed:** a first load failed, or a saved failure was restored | Silence, with no dry signal whatever the counts or Mix | The failure (flag 4), no filter | Load failed: "Silent:" with the reason, or "an earlier load failed" |
 
 The events are in three tables, each of one kind: requests, which change
@@ -829,8 +829,8 @@ host controls, automation and host presets without a window. The defaults
 sample exactly as a processor built without settings at that latency plays it, which `native.host_settings` checks
 bit for bit. The first version had Gain and Mix only (jrp asked to keep it
 simple, 25 October 2026); Latency followed (PLUG-10, 31 October 2026), then
-the plan's Gain modes (12 November 2026); its meters follow later
-([TODO PLUG-10](../../TODO.md)).
+the plan's Gain modes (12 November 2026), output meters (PLUG-10) and
+Processing time figures (EDGE-23).
 
 - **The shared code.** `HostSettings` in
   [`host.hpp`](../../include/convolver/host.hpp), and `settings_words()` for
@@ -917,8 +917,8 @@ the plan's Gain modes (12 November 2026); its meters follow later
   signal ([bypass](#bypass): unequal counts, an output its own input does not
   feed, a load failed and no filter
   is kept, or a kept filter does not suit the host) the mix is always 1, and
-  the window report's `mix_note` field says why; the macOS window shows it
-  under Mix and dims the Mix slider (PLUG-22).
+  the window report's `mix_note` field says why; the macOS and Windows windows
+  show it under Mix and dim the Mix slider (PLUG-22).
 - **Latency** is the latency `HostProcessor` and its engine are built with
   (the CLI's `--block-size`): one of `host_latencies`, 0 or 64 to 4096 frames
   in powers of two (jrp, 25 October 2026), with 0 first and the default (jrp,
@@ -944,13 +944,13 @@ the plan's Gain modes (12 November 2026); its meters follow later
   position: long for a linear-phase filter), and the audio still inside the
   old processor, including a sounding tail, is dropped.
   The host is told the new latency when the new processor is handed over.
-  Not automatable. The load meter the archived
-  [editor plan](../archive/plans/2026-10-24-plugin-editor.md#settings) puts
-  beside it is for a later preview (PLUG-10).
+  Not automatable. Processing time figures beside it are shown in Details
+  (EDGE-23).
 - **Saved form:** each format's own way. The Audio Unit's parameters are
   saved by `AUBase::SaveState` in `ClassInfo` ("data"); VST3 saves them in
-  host state version 3, defaults included since PLUG-35 (VST3-4,
-  [host state](plugin-state-format.md#host-state)), or version 4 when the Gain mode is not Manual;
+  host state versions 3 to 7, defaults included since PLUG-35 (VST3-4,
+  [host state](plugin-state-format.md#host-state)), using the oldest version
+  that holds everything recorded;
   LV2 has control ports, which the host saves (LV2-7). A preset
   `convolver-preset` makes from a filter carries the filter only (one it
   converts from a host's `.vstpreset` keeps that preset's settings), and a
@@ -1187,7 +1187,7 @@ and words its notes alike.
 
 ## Output settings
 
-EDGE-20 ([design](../project/plans/2026-12-26-outputs-panel.md)). Each instance
+EDGE-20 ([design](../archive/plans/2026-12-26-outputs-panel.md)). Each instance
 holds its outputs' settings (name, trim, delay, polarity, mute), the outputs
 soloed and **Never play unfiltered sound** in `HostFilter` (`HostOutputs`,
 `outputs()`), because LV2 has no `HostInstance`. They arrive with a project or a preset;
