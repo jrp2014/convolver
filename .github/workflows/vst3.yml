@@ -418,10 +418,8 @@ jobs:
           fi
           version=$VERSION
           if [ "${version%%.*}" -lt 2 ]; then
-            problem="pluginval $version cannot run the acceptance test (it needs pluginval 2)."
-            if [ "$required" = true ]; then give_up "$problem"; fi
-            advise "$problem"
-            if [ "$ADVISORY" != true ]; then exit 0; fi
+            if [ "$required" = true ]; then give_up "The newest pre-release is pluginval $version."; fi
+            advise "pluginval $version cannot run the acceptance test (it needs pluginval 2)."
           fi
           arguments=''
           if [ "$RUNNER_OS" = macOS ]; then arguments='--rtcheck;relaxed'; fi
