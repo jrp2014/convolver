@@ -591,12 +591,15 @@ class WholeSession(StandIns):
         # What is fetched is empty, but for the script that answers in REAPER and
         # the one that works the window when a test supplies a stand-in for it
         # (scripted(), window()). Only the window's host "compiles", and only then.
+        # The look list has no entry unless a test gives the page (look()).
+        (self.tmp / 'host-look.md').write_text('# Look\n\n## To look at\n\nProse.\n', encoding='utf-8')
         self.stand_in(
             'curl',
             'while [ "$1" != -o ]; do url=$1; shift; done\n'
             'case "$url" in\n'
             '  */smoke/reaper_part.py) cat "${FAKE_PART:-/dev/null}" >"$2" ;;\n'
             '  */smoke/window_part.py) cat "${FAKE_WINDOW:-/dev/null}" >"$2" ;;\n'
+            f'  */docs/project/host-look.md) cat "${{FAKE_LOOK:-{self.tmp}/host-look.md}}" >"$2" || exit 22 ;;\n'
             '  *) : >"$2" ;;\n'
             'esac',
         )
@@ -720,7 +723,13 @@ class WholeSession(StandIns):
         )
         return str(stand_in)
 
-    def session(self, mode, answers='ok\n' * 200, own=None, part=None, *, stands=False, window=None):
+    def look(self, text):
+        """A stand-in for docs/project/host-look.md at the commit under test."""
+        page = self.tmp / 'look-list.md'
+        page.write_text(text, encoding='utf-8')
+        return str(page)
+
+    def session(self, mode, answers='ok\n' * 200, own=None, part=None, *, stands=False, window=None, look=None):
         # Each session starts with no plug-ins of the user's own to park and none
         # parked in the same second, or with a VST3 of version `own`.
         for old in (self.home / 'Library/Audio', *self.home.glob('convolver-parked-*')):
@@ -738,6 +747,7 @@ class WholeSession(StandIns):
                 CONVOLVER_SMOKE=mode,
                 **({'FAKE_PART': part} if part else {}),
                 **({'FAKE_WINDOW': window} if window else {}),
+                **({'FAKE_LOOK': look} if look else {}),
                 **({'CONVOLVER_SMOKE_SCRIPT_STANDS': 'yes'} if stands else {}),
             ),
             input=answers,
@@ -1080,6 +1090,59 @@ class WholeSession(StandIns):
         return tuple(
             (contents / part).read_text(encoding='utf-8').strip() for part in ('Info.plist', 'MacOS/Convolver')
         )
+
+    LOOK_PAGE = (
+        '# What to look at\n\n## To look at\n\nEach entry is plain text.\n\n'
+        '- EDGE-4: In REAPER, add a third filter to compare and click\n'
+        '  Play C. Does the third filter play at once, with no gap?\n'
+        '- PLUG-140, PLUG-141: Close and reopen the window. Is it the size you left it?\n\n'
+        '## Elsewhere\n\n- DOC-1: not part of the list?\n'
+    )
+
+    def test_the_look_list_of_the_commit_is_asked_entry_by_entry(self):
+        result, text = self.session('window', 'ok seen\n' * 200, look=self.look(self.LOOK_PAGE))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('== L. The look list', result.stdout)
+        self.assertIn('2 to look at', result.stdout)
+        self.assertLess(result.stdout.index('??? N8.'), result.stdout.index('??? L1.'))
+        found = evidence.smoke_facts(text)
+        self.assertEqual(
+            found['answers']['L1'],
+            {
+                'result': 'ok',
+                'label': 'EDGE-4: In REAPER, add a third filter to compare and click Play C. '
+                'Does the third filter play at once, with no gap?',
+                'note': 'seen',
+            },
+        )
+        self.assertIn('PLUG-140, PLUG-141: Close and reopen', found['answers']['L2']['label'])
+        # The entries are not read from the terminal, so every later question still has its answer.
+        self.assertEqual(sorted(found['answers']), sorted([*CORE_QUESTIONS, *WINDOW_QUESTIONS, 'L1', 'L2']))
+        self.assertIn('fact\tlook_list\t2\n', text)
+
+    def test_an_empty_look_list_says_so_and_asks_nothing(self):
+        result, text = self.session('window')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('Nothing to look at', result.stdout)
+        self.assertIn('fact\tlook_list\t0\n', text)
+        self.assertNotIn('??? L1.', result.stdout)
+
+    def test_a_look_list_that_cannot_be_read_is_a_skip_that_says_what_to_do(self):
+        for look in (str(self.tmp / 'no-such-page.md'), self.look('# A page with no such section\n')):
+            with self.subTest(look=look):
+                result, text = self.session('window', look=look)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                found = evidence.smoke_facts(text)
+                self.assertEqual(found['automatic']['L.list']['result'], 'skip')
+                self.assertIn('look at each entry by hand', found['automatic']['L.list']['note'])
+                self.assertNotIn('look_list', text.replace('L.list', ''))
+
+    def test_the_core_run_leaves_the_look_list_out_and_says_so(self):
+        result, text = self.session('core', look=self.look(self.LOOK_PAGE))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn('== L.', result.stdout)
+        self.assertNotIn('host-look.md', result.stdout)
+        self.assertIn(' L ', evidence.smoke_facts(text)['omitted'])
 
     def test_an_audio_unit_the_installer_left_behind_is_no_garageband_evidence(self):
         # REL-57: the echo is heard and every answer is ok, from the old build.

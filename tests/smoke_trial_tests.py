@@ -181,6 +181,12 @@ FAKE_REAPER = textwrap.dedent(
 
 # A stand-in convolver: --compare says the files match when both are silent
 # or neither is, and --filter writes the input as the output.
+# Every test's folder has "48" and "96" in its name, between letters, as a
+# random name can: a stand-in host that reads a filter's sample rate from its
+# name must read it from the filter's own name and not from the folders above
+# it (Lint on main, run 5043: a folder named tmpx8m48dv6 made the 44.1 kHz echo
+# pass for a 48 kHz filter).
+RATES_IN_A_NAME = 'tmp-m48d-k96x-'
 FAKE_CLI = textwrap.dedent(
     """
     #!/usr/bin/env python3
@@ -255,6 +261,13 @@ FAKE_HOST = textwrap.dedent(
     """
     #!/usr/bin/env python3
     import os, re, sys, time
+
+    def named(path):
+        # The part of a path that names the filter: an example's folder for
+        # its filter.cfg, otherwise the file alone. Never the folders above.
+        folder, name = os.path.split(path)
+        return os.path.basename(folder) + '/' + name if name == 'filter.cfg' else name
+
     counter = os.environ['FAKE_COUNTER']
     if os.environ.get('FAKE_HOST') == 'exit':
         print('trial_host: cannot instantiate the unit', flush=True)
@@ -270,7 +283,7 @@ FAKE_HOST = textwrap.dedent(
     def status():
         if not state['filter']:
             return 'No filter'
-        rates = re.findall(r'(?<![0-9])(44100|48000|96000|48|96)(?![0-9])', state['filter'])
+        rates = re.findall(r'(?<![0-9])(44100|48000|96000|48|96)(?![0-9])', named(state['filter']))
         rates = {rate if len(rate) > 2 else rate + '000' for rate in rates}
         return 'Loaded' if state['rate'] in rates else 'Silent, waiting for another rate'
 
@@ -453,7 +466,7 @@ class Entry(unittest.TestCase):
 
 class EntryRun(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
+        self.directory = tempfile.TemporaryDirectory(prefix=RATES_IN_A_NAME)
         self.addCleanup(self.directory.cleanup)
         base = pathlib.Path(self.directory.name)
         self.base = base
@@ -633,7 +646,7 @@ class EntryRun(unittest.TestCase):
 
 class Wav(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
+        self.directory = tempfile.TemporaryDirectory(prefix=RATES_IN_A_NAME)
         self.addCleanup(self.directory.cleanup)
         self.base = pathlib.Path(self.directory.name)
 
@@ -668,7 +681,7 @@ class Wav(unittest.TestCase):
 
 class Exchange(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
+        self.directory = tempfile.TemporaryDirectory(prefix=RATES_IN_A_NAME)
         self.addCleanup(self.directory.cleanup)
         self.base = pathlib.Path(self.directory.name)
         self.reaper = executable(self.base / 'REAPER', FAKE_REAPER)
@@ -746,7 +759,7 @@ class Exchange(unittest.TestCase):
 
 class Run(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
+        self.directory = tempfile.TemporaryDirectory(prefix=RATES_IN_A_NAME)
         self.addCleanup(self.directory.cleanup)
         base = pathlib.Path(self.directory.name)
         self.base = base
@@ -1461,7 +1474,7 @@ class ReaperPart(unittest.TestCase):
     what it leaves for the person."""
 
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
+        self.directory = tempfile.TemporaryDirectory(prefix=RATES_IN_A_NAME)
         self.addCleanup(self.directory.cleanup)
         base = pathlib.Path(self.directory.name)
         self.base = base
@@ -1760,6 +1773,13 @@ FAKE_WINDOW_HOST = textwrap.dedent(
     """
     #!/usr/bin/env python3
     import os, re, struct, sys, time
+
+    def named(path):
+        # The part of a path that names the filter: an example's folder for
+        # its filter.cfg, otherwise the file alone. Never the folders above.
+        folder, name = os.path.split(path)
+        return os.path.basename(folder) + '/' + name if name == 'filter.cfg' else name
+
     wrong = os.environ.get('FAKE_WINDOW', '')
     where = os.environ['FAKE_WINDOW_AU'] if wrong != 'elsewhere' else '/somewhere/else/Convolver.component'
     if wrong == 'no-unit':
@@ -1783,7 +1803,7 @@ FAKE_WINDOW_HOST = textwrap.dedent(
         }
 
     def rates(name):
-        found = re.findall(r'(?<![0-9])(44100|48000|96000|48|96)(?![0-9])', name)
+        found = re.findall(r'(?<![0-9])(44100|48000|96000|48|96)(?![0-9])', named(name))
         return {rate if len(rate) > 2 else rate + '000' for rate in found}
 
     def status():
@@ -1912,7 +1932,7 @@ class WindowPart(unittest.TestCase):
     window, what it keeps, and what it does when the host fails it."""
 
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
+        self.directory = tempfile.TemporaryDirectory(prefix=RATES_IN_A_NAME)
         self.addCleanup(self.directory.cleanup)
         base = pathlib.Path(self.directory.name)
         self.base = base
@@ -2300,7 +2320,7 @@ class WindowCompare(unittest.TestCase):
     """window_compare.py: what the window says now against what was kept."""
 
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
+        self.directory = tempfile.TemporaryDirectory(prefix=RATES_IN_A_NAME)
         self.addCleanup(self.directory.cleanup)
         self.base = pathlib.Path(self.directory.name)
 

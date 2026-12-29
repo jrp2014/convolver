@@ -646,6 +646,45 @@ class Stream(unittest.TestCase):
             self.assertEqual(code, 130)
             self.assertNotIn(b'Traceback', proc.stderr.read())
 
+    @unittest.skipUnless(POSIX, 'runs a script as the player')
+    def test_stop_while_a_request_waits(self):
+        # ROBUST-66: a player that never answers, and one that ignores the
+        # request to end as well, which the script then kills after 5 s.
+        for ignores in (False, True):
+            with self.subTest(ignores=ignores), tempfile.TemporaryDirectory() as folder:
+                engine, asked = Path(folder) / 'player', Path(folder) / 'asked'
+                engine.write_text(
+                    f'#!{sys.executable}\n'
+                    'import pathlib, signal, socket, sys, time\n'
+                    f'if {ignores}: signal.signal(signal.SIGTERM, signal.SIG_IGN)\n'
+                    "control = socket.socket(fileno=int(sys.argv[sys.argv.index('--control-fd') + 1]))\n"
+                    'control.recv(1)\n'
+                    f'pathlib.Path({str(asked)!r}).touch()\n'
+                    'time.sleep(60)\n',
+                    encoding='utf-8',
+                )
+                engine.chmod(0o755)
+                cmd = [sys.executable, SCRIPT, '--engine', engine, *self.args]
+                with subprocess.Popen(cmd, **PIPES) as proc:
+                    try:
+                        url = urlsplit(proc.stderr.readline().decode().strip())
+                        headers = {
+                            'Origin': f'http://{url.netloc}',
+                            'Content-Type': 'application/json',
+                            'X-Control': url.fragment,
+                        }
+                        conn = http.client.HTTPConnection(url.hostname, url.port, timeout=20)
+                        self.addCleanup(conn.close)
+                        conn.request('POST', '/control', '{"status":true}', headers)
+                        until = time.monotonic() + 10
+                        while not asked.exists():
+                            self.assertLess(time.monotonic(), until, 'the player was never asked')
+                            time.sleep(0.01)
+                        proc.send_signal(signal.SIGINT)
+                        self.assertEqual(proc.wait(timeout=15), 130)
+                    finally:
+                        proc.kill()
+
     @unittest.skipUnless(POSIX, 'sends Ctrl-C to one thread')
     def test_ctrl_c_that_does_not_wake_the_wait(self):
         # TEST-12, TEST-30: a SIGINT that another thread takes, or that comes

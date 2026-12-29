@@ -718,7 +718,7 @@ def make_preset(tool, source, preset, *, timeout=None):
         finished = subprocess.run(
             [str(tool), str(source), str(preset)], capture_output=True, text=True, check=False, timeout=timeout
         )
-    except OSError as error:
+    except (OSError, subprocess.TimeoutExpired) as error:
         return f'{tool.name} did not run: {error}'
     if finished.returncode != 0 or not preset.is_file():
         said = (finished.stdout + finished.stderr).strip() or f'status {finished.returncode}'

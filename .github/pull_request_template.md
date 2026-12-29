@@ -36,7 +36,7 @@ Open as a draft when you start; that is the claim. See docs/develop/workflow.md.
 
 - [ ] Owning guide updated (docs/develop/documentation.md#one-home-for-each-topic)
 - [ ] Affected product claims and summaries checked against current evidence (docs/develop/documentation.md#current-claims-and-dated-evidence)
-- [ ] Change fragment `changes/<ID>.md` added (docs/develop/workflow.md#change-fragments): a changelog entry for user-visible changes and for every finished TODO item (by ID), the Done line, any decision of jrp's; CHANGELOG.md, TODO's done list, decisions.md and VERSION not edited (a version step is a `version:minor` or `version:major` label)
+- [ ] Change fragment `changes/<ID>.md` added (docs/develop/workflow.md#change-fragments): a changelog entry for user-visible changes and for every finished TODO item (by ID), the Done line, any decision of jrp's, and a Host look entry when the change alters what a plug-in host shows; CHANGELOG.md, TODO's done list, decisions.md and VERSION not edited (a version step is a `version:minor` or `version:major` label)
 - [ ] TODO.md not edited, but for a new open item (docs/develop/workflow.md#recording-progress-in-todo): a finished item has its Done line in the fragment, and an advanced one has its new Remains under "TODO items" above
 - [ ] Processed records cleared: folded fragments, finished plans, scratch files (docs/develop/workflow.md#clearing-processed-records)
 - [ ] Shared files touched (CMakeLists.txt, release policy, docs index, plug-in plan) are listed here:

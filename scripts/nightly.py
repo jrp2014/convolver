@@ -369,8 +369,17 @@ def realign(api, repository, started):
         stale = [name for name, commit in commits.items() if commit != newest]
         listed = ', '.join(f'{name} ({commits[name][:12]})' for name in stale)
         print(f'main moved to {newest[:12]} while the workflows started; starting again: {listed}.')
+
+        def _cancel(name, run_id):
+            try:
+                api(f'/repos/{repository}/actions/runs/{run_id}/cancel', body={})
+            except urllib.error.HTTPError as error:
+                if error.code != 409:
+                    raise
+                print(f'Run {run_id} ({name}) already finished before cancel.')
+
         for name in stale:
-            api(f'/repos/{repository}/actions/runs/{started[name]}/cancel', body={})
+            _cancel(name, started[name])
         started = dict(started, **dispatch(api, repository, stale))
     return started, None
 
@@ -744,7 +753,7 @@ def main(argv=None):
             return 0
         if args.command == 'run':
             server = os.environ.get('GITHUB_SERVER_URL', 'https://github.com')
-            run_id = os.environ.get('GITHUB_RUN_ID')
+            run_id = args.run_id
             url = f'{server}/{args.repository}/actions/runs/{run_id}' if run_id else ''
             return run_nightly(
                 github, args.repository, args.head, args.since, args.owner, nightly_url=url, run_id=run_id or ''

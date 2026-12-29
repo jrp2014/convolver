@@ -480,6 +480,17 @@ What it takes care of, and what you do:
   each feature merged since the previous release that nobody has tried in
   a real host, the common journeys first. A step leaves the list once a
   script checks its feature or a release has passed with it.
+- **The look list (part L).** Straight after part N, with REAPER as it
+  stands, the window run asks each entry of
+  [what to look at in a host](../project/host-look.md) as the commit under
+  test has it: what merged since the last release and alters what a host
+  shows, each entry one journey that ends with its question. The entries
+  come from the **Host look** sections of
+  [change fragments](workflow.md#change-fragments), and the answers are
+  recorded as L1, L2 and so on with the entry's own words. An empty list
+  says so and asks nothing; a page that cannot be fetched or read is a
+  skipped check (`L.list`) that says to read it and look by hand. Part N
+  holds the steps for what merged before the list existed.
 - **Audio fault.** If the window or Status ever shows Audio fault (orange),
   note when; the script asks at the end, and checks the hosts' lines in
   the Convolver log for it, leaving out `auval`'s, which come from calls
@@ -491,9 +502,10 @@ The command above uses **window**. It includes the core run and the
 [window questions](#the-window-in-a-host) in the two native host sessions.
 Choose the run using [the release guide](releasing.md#production-gates).
 
-- With no window changes or outstanding window checks,
+- With no window changes or outstanding window checks, and nothing on
+  [the look list](../project/host-look.md),
   `CONVOLVER_SMOKE=core bash mac_smoke.sh . RUN_ID` leaves out E3,
-  Q1–Q9, M1–M2, part N and three of the pictures. It still checks the previous project,
+  Q1–Q9, M1–M2, parts N and L and three of the pictures. It still checks the previous project,
   both installers, both formats, the audible list switch and Downloads.
 - For changes to lists, routing, project storage or window preferences,
   or a suspect reopened render, use
@@ -893,13 +905,14 @@ Diagnostics** and paste it into the report with the log.
 2. Set *File › Project settings* to 48000 Hz and the audio device to 48 kHz.
    Import the 48 kHz test file onto a track.
 3. Open the track's FX window and add Convolver. With no preset loaded it
-   passes stereo audio unchanged. On macOS REAPER shows
-   [Convolver's window](../use/plugin-window.md) (VST3-11), with
-   the status **No filter**; elsewhere, or with the FX window's **UI** button
-   off, it shows its generic controls: Gain, Mix, Latency, Bypass and a
-   read-only **Status**, which should read `No filter: audio passes
-   unchanged. Choose a filter or load a Convolver preset.` (on Linux, with
-   no window, `… Load a Convolver preset.`). Record what REAPER shows.
+   passes stereo audio unchanged. On macOS, Windows and Linux (with Qt 6 or
+   GTK 4) REAPER shows [Convolver's window](../use/plugin-window.md)
+   (VST3-11, VST3-12, VST3-13), with the status **No filter**; without a
+   window, or with the FX window's **UI** button off, it shows its generic
+   controls: Gain, Mix, Latency, Bypass and a read-only **Status**, which
+   should read `No filter: audio passes unchanged. Choose a filter or load a
+   Convolver preset.` (or `… Load a Convolver preset.` where no window is
+   built). Record what REAPER shows.
 4. From the **+** button beside the FX window's preset menu, import
    `examples/identity-48000-stereo/identity-48000-stereo.vstpreset` (the import item for VST
    preset files). Play: the sound is unchanged. Import
@@ -1009,7 +1022,7 @@ Diagnostics** and paste it into the report with the log.
     the host to 44100 Hz. Importing the same preset with REAPER's **+**
     menu instead is a preset the host restores, which is always kept
     (PLUG-84): the echo stops and Status reads Mismatch, as in step 12,
-    until the echo preset is imported again (on Linux, without the window,
+    until the echo preset is imported again (on Linux without Qt 6 or GTK 4,
     that is the only route). Copy the log into the report.
 
 ### REAPER from one command
@@ -1371,7 +1384,7 @@ Steps 1 to 9 are the journeys; step 10 holds the corner cases.
 
     While the 44.1 kHz echo plays, choose `examples/echo-48000-stereo/filter.cfg`
     with **Choose Filter** > **Choose File…** in Convolver's window: the
-    echo keeps playing, the badge stays Active, and a red box gives the
+    echo keeps playing, the badge stays Loaded, and a red box gives the
     reason (`The filter is for 48000 Hz, and the host runs at 44100 Hz.`);
     Status, where it is shown (Apple's generic view, or the `Status:` line
     of **Copy Diagnostics**), reads `Load failed, previous filter kept: the
@@ -1471,7 +1484,8 @@ needs another person and is separate.
 
 It leaves out what is settled:
 
-- The editor tests (`vst3.editor` on macOS and Windows, `au.editor`) check
+- The editor tests (`vst3.editor` on macOS, Windows and Linux, `window.*` on
+  Linux, and `au.editor`) check
   each control's action and name, that the frame, the **Show** bar and
   playback stay put, every note at the smallest width, and the bypass
   messages: none for stereo, and silent outputs for a crossover.

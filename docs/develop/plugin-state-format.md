@@ -267,8 +267,10 @@ length word and its refusals.
 `convolver-preset` ([user guide](../use/presets.md)) writes the same **encoded
 host state** into every format: the magic `CNVS`, state version 5 with the
 preset's own name (PLUG-53: `--name`, or the first AU or LV2 output's file
-name, or with only `.vstpreset` outputs the first one's), or version 1 for
-a name the state cannot hold, then the sample rate, channel counts, output channel mask, delays, and every filter
+name, or with only `.vstpreset` outputs the first one's), version 6 for a
+configuration list (EDGE-1), version 7 for a two-filter comparison bank
+(`--bank`, EDGE-4) or packed samples, or version 1 for a single unnamed
+filter, then the sample rate, channel counts, output channel mask, delays, and every filter
 path's coefficients, routes and gains, as the plug-ins save it in a host's
 project. The containers around it are fixed, so presets made today keep
 loading. These names are permanent, like the
@@ -313,11 +315,12 @@ VST3 length prefix) were decided by jrp
 
 Compatibility rules for presets:
 
-- Presets hold host state version 1, or version 5 when they carry the
-  preset's own name, which records channel counts and an
-  advisory output channel mask but no layout. Plug-ins must load every
-  version-1 preset whose rate and counts fit; a stricter layout check never
-  rejects one ([old presets](plugin-identities.md#presets-without-a-layout)).
+- Presets hold host state version 1, version 5 when they carry the preset's
+  own name, version 6 for a configuration list, or version 7 for a
+  two-filter comparison bank or packed samples; none records an input layout
+  and each carries an advisory output channel mask only. Plug-ins must load
+  every version-1 preset whose rate and counts fit; a stricter layout check
+  never rejects one ([old presets](plugin-identities.md#presets-without-a-layout)).
 - Host state version 2 only marks a plug-in saved after its first filter failed
   to load; it holds no filter. The tool never writes it and refuses to convert a
   `.vstpreset` that holds it. VST3 builds before VST3-7 reject version 2, so a

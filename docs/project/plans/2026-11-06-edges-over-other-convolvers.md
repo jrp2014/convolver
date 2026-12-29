@@ -563,7 +563,7 @@ that stays. One sample at 48 kHz is about 7 mm of speaker distance, which
 matters when aligning a crossover's drivers.
 
 **Deferred (jrp, 26 December 2026).** The Outputs panel delays whole samples
-for now; the [reasons and figures](2026-12-26-outputs-panel.md#delays-finer-than-a-sample)
+for now; the [reasons and figures](../../archive/plans/2026-12-26-outputs-panel.md#delays-finer-than-a-sample)
 are in its plan, with where a finer delay would go if one is built.
 
 ### 8. Show what a filter does
@@ -733,7 +733,7 @@ change needs a new filter preparation.
 filter bank; host automation deferred; Delay 0 to 50 ms in whole samples;
 mute over solo. On 26 December 2026 he limited Trim to −24 to 0 dB and kept
 the settings with their output number when a filter's routing changes. The
-[design](2026-12-26-outputs-panel.md) has its own plan.
+[design](../../archive/plans/2026-12-26-outputs-panel.md) has its own plan.
 
 ### 16. Control from other applications
 

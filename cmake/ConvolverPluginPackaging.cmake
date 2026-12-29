@@ -244,6 +244,10 @@ if(CONVOLVER_BUILD_TESTS)
     foreach(release_test IN ITEMS manifest source artifact installer gate docs symbols)
         add_test(NAME release.${release_test} COMMAND "${Python3_EXECUTABLE}"
             "${PROJECT_SOURCE_DIR}/tests/release/${release_test}_tests.py")
+        set_tests_properties(release.${release_test} PROPERTIES
+            LABELS "packaging;backend-independent"
+            TIMEOUT 60
+            ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
     endforeach()
     set(validator_argument)
     # As plugins/vst3: the SDK's validator cannot load an instrumented bundle.

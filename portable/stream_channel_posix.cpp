@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "stream_channel.hpp"
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <cstring>
 #include <poll.h>
@@ -17,8 +18,18 @@ bool again() {
 } // namespace
 struct StreamChannel::Impl {
     explicit Impl(int number) : fd(number) {}
+    ~Impl() {
+        close_stop_write();
+        if (stop_read >= 0)
+            ::close(stop_read);
+    }
+    void close_stop_write() noexcept {
+        if (const int w = stop_write.exchange(-1, std::memory_order_acq_rel); w >= 0)
+            ::close(w);
+    }
     int fd;
-    std::array<int, 2> stopping{};
+    int stop_read = -1;
+    std::atomic<int> stop_write{-1};
     // ROBUST-26: the control thread waits in poll() for the socket and for
     // `stopping`, a pipe whose write end stop() closes when the stream ends, and
     // never blocks in recv() or send(). The pump's shutdown() of the socket used
@@ -28,7 +39,7 @@ struct StreamChannel::Impl {
     // closed, so the stop cannot be missed. False once the stream has ended or
     // the wait failed.
     bool wait_for(short events) const {
-        std::array<pollfd, 2> fds{{{fd, events, 0}, {stopping[0], POLLIN, 0}}};
+        std::array<pollfd, 2> fds{{{fd, events, 0}, {stop_read, POLLIN, 0}}};
         while (poll(fds.data(), fds.size(), -1) < 0)
             if (errno != EINTR)
                 return false;
@@ -41,13 +52,14 @@ StreamChannel::StreamChannel(int number) : impl_(std::make_unique<Impl>(number))
     if (number < 3 || getsockopt(number, SOL_SOCKET, SO_TYPE, &type, &length) != 0 ||
         type != SOCK_STREAM)
         throw std::invalid_argument("Expected a separate connected stream socket");
-    if (pipe(impl_->stopping.data()) != 0)
+    int fds[2]{-1, -1};
+    if (pipe(fds) != 0)
         throw std::runtime_error(std::string("Could not create the control thread's stop pipe: ") +
                                  std::strerror(errno));
+    impl_->stop_read = fds[0];
+    impl_->stop_write.store(fds[1], std::memory_order_release);
 }
-StreamChannel::~StreamChannel() {
-    ::close(impl_->stopping[0]);
-}
+StreamChannel::~StreamChannel() = default;
 std::size_t StreamChannel::read(std::span<char> into) {
     while (impl_->wait_for(POLLIN)) {
         const auto n = recv(impl_->fd, into.data(), into.size(), MSG_DONTWAIT);
@@ -76,7 +88,7 @@ void StreamChannel::close() noexcept {
 }
 void StreamChannel::stop() noexcept {
     close();
-    ::close(impl_->stopping[1]);
+    impl_->close_stop_write();
 }
 bool prepare_pcm_streams() {
     return !isatty(STDIN_FILENO) && !isatty(STDOUT_FILENO);

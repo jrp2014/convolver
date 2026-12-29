@@ -487,6 +487,8 @@ void draw_mark(GtkDrawingArea* area, cairo_t* cairo, int width, int height, gpoi
             cairo_line_to(cairo, point.x, point.y);
     };
     const int side = std::min(width, height);
+    if (side <= 0 || (shape.circle <= 0 && shape.corners.empty() && shape.strokes.empty()))
+        return;
     cairo_translate(cairo, (width - side) / 2.0, (height - side) / 2.0);
     cairo_scale(cairo, side, side);
     cairo_set_line_width(cairo, convolver::window::mark_line);
@@ -1490,6 +1492,8 @@ int main(int argc, char** argv) {
     while (!face.done)
         g_main_context_iteration(nullptr, TRUE);
     g_clear_handle_id(&face.settling, g_source_remove);
+    g_clear_handle_id(&face.looking, g_source_remove);
+    g_clear_weak_pointer(&face.before);
     return 0;
 }
 

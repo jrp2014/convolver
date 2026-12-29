@@ -56,6 +56,7 @@ you need that proof.
 | Page | Kind | What it covers |
 | --- | --- | --- |
 | [Concepts](concepts.md) | Background | What a filter, an impulse response, a configuration and a preset are and where each comes from; audio terms, latency, tails, files versus streams |
+| [Features and performance measurements](features.md) | Background | Overview of what Convolver does, accuracy, processor load and measured examples |
 | [How Convolver processes audio](processing.md) | Background | How a filter is split into blocks, precision, what costs processor time and how to lower it, measuring it on your computer, clocks |
 | [Crossovers, Bypass and Mix](crossovers-and-bypass.md) | Background | Why unfiltered sound can damage a tweeter, when Bypass and Mix let it through, which crossovers Convolver cannot recognise, and how to stay safe |
 | [Your first filter](first-filter.md) | Tutorial | The bundled example filters with the command-line tool |

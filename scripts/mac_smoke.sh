@@ -43,6 +43,7 @@
 # (D) REAPER under load; (E) the old project reopened; (F) list rates,
 # with mismatch and refusal pictures in the window pass;
 # (N) what is new since the previous release, in a host for the first time;
+# (L) the look list of the commit under test, one question an entry;
 # (G) GarageBand; (H) the Intel installer and REAPER under Rosetta;
 # (J) restoration and the Convolver log. The former I questions keep their
 # IDs inside F. Five optional guide captures go into FOLDER/screenshots.
@@ -251,6 +252,48 @@ new_checks() {
   run ls -l "$WORK/echo-48000-stereo"
   observe "Show > Response, make the window wider than about 1,100 points and tick Speakers beside Response at the end of the Show bar. Set Gain to -20 first, then select the clip in REAPER, press F2 and set its Volume to +20 dB (or raise the clip's own volume by 20 dB another way), and play. Afterwards set the clip's Volume back to 0 dB, Gain to 0 and press Clear Peaks, and untick Speakers beside Response if it was not ticked before." \
     N8 "Speakers in a column to the right of the plot, with the bar offering Response and Details? With the clip 20 dB up: the Input peak line orange after a warning sign, over full scale? After Clear Peaks at 0 dB: no warning?"
+}
+# Part L, after N: the look list (HOST-31, step 4). A change that alters
+# what a host shows says in its change fragment what a person should see
+# once in a real host; folding gathers those entries in
+# docs/project/host-look.md, and this asks each one as it stands in the
+# commit under test. REAPER is still open from part N.
+look_entries() {
+  # One entry a line, without its "- ": it goes on through lines indented by
+  # two spaces or more, as the fold's check of the page reads it (its tests
+  # hold the two to each other). Status 3: the page has no such section.
+  awk '
+    /^## / { inside = ($0 == "## To look at"); if (inside) found = 1; next }
+    !inside { next }
+    /^- / { if (entry != "") print entry; entry = substr($0, 3); next }
+    /^   *[^ ]/ && entry != "" { sub(/^ +/, ""); entry = entry " " $0; next }
+    { if (entry != "") print entry; entry = "" }
+    END { if (entry != "") print entry; exit found ? 0 : 3 }
+  ' "$1"
+}
+look_checks() {
+  [ "$MODE" != core ] || return 0
+  local entries entry count number=0
+  say ""
+  say "== L. The look list: what merged since $PREVIOUS and asks for a look in a real host"
+  if [ -z "$LOOK_LIST" ] || ! entries=$(look_entries "$LOOK_LIST"); then
+    skipped L.list "Look list" "docs/project/host-look.md could not be read from $COMMIT: read it there and look at each entry by hand"
+    return 0
+  fi
+  if [ -z "$entries" ]; then
+    say "Nothing to look at: no change since the last release asked for a look in a host."
+    record fact look_list 0
+    return 0
+  fi
+  count=$(printf '%s\n' "$entries" | wc -l | tr -d ' ')
+  record fact look_list "$count"
+  say "$count to look at, about a minute each, in REAPER as it stands, with the clip looping."
+  [ "$count" -le 10 ] || say "That is more than the ten the releasing guide keeps the list to."
+  # The answers come from the terminal, so the entries are read from elsewhere.
+  while IFS= read -r entry <&3; do
+    number=$((number + 1))
+    ask "L$number" "$entry"
+  done 3<<<"$entries"
 }
 # Screenshots for the user guides (jrp, 13 December 2026): macOS's own
 # window capture, saved in FOLDER/screenshots. Never a gate: a capture
@@ -708,7 +751,7 @@ record fact format 1
 record fact mode "$MODE"
 record fact script_answers "$([ "$SCRIPT_STANDS" = yes ] && echo stand || echo beside)"
 case "$MODE" in
-  core) record fact omitted "E3 F3-F6 G4 I1-I3 N1-N8 Q1-Q9 M1-M2" ;;
+  core) record fact omitted "E3 F3-F6 G4 I1-I3 N1-N8 L Q1-Q9 M1-M2" ;;
   window) record fact omitted "F3-F6 G4 I1-I3 Q7-restart" ;;
 esac
 record fact version "$VERSION"
@@ -768,22 +811,22 @@ say "== A2. The ZIPs (unzipped into $WORK, for the tools, examples and checker)"
 # Only this run's own work folder, inside FOLDER: earlier runs keep theirs.
 rm -rf "$WORK"
 mkdir -p "$WORK" || exit 1
-unzip -q "$ARM_ZIP" -d "$WORK/arm64"
-unzip -q "$X86_ZIP" -d "$WORK/x86_64"
+unzip -q "$ARM_ZIP" -d "$WORK/arm64" || exit 1
+unzip -q "$X86_ZIP" -d "$WORK/x86_64" || exit 1
 ARM="$WORK/arm64"
 X86="$WORK/x86_64"
-cp "$ARM/examples/host-audio/"transients-*.wav "$WORK/" 2>/dev/null
+cp "$ARM/examples/host-audio/"transients-*.wav "$WORK/" 2>/dev/null || true
 for name in echo-48000-stereo echo-44100-stereo; do
-  cp -R "$ARM/examples/$name" "$WORK/"
+  cp -R "$ARM/examples/$name" "$WORK/" || exit 1
 done
 # The audible list for parts F and I: the echo at 48 kHz, the repeat at
 # 96 kHz and nothing for 44.1 kHz. It has a folder of its own, so that part
 # F can move it away and reopen the project without its files.
 LIST_DIR="$WORK/audible-list"
-mkdir -p "$LIST_DIR"
-cp -R "$ARM/examples/echo-48000-stereo" "$ARM/examples/repeat-96000-stereo" "$LIST_DIR/"
+mkdir -p "$LIST_DIR" || exit 1
+cp -R "$ARM/examples/echo-48000-stereo" "$ARM/examples/repeat-96000-stereo" "$LIST_DIR/" || exit 1
 LIST="$LIST_DIR/echo-48k-repeat-96k.txt"
-printf '%s\n' echo-48000-stereo/filter.cfg repeat-96000-stereo/filter.cfg >"$LIST"
+printf '%s\n' echo-48000-stereo/filter.cfg repeat-96000-stereo/filter.cfg >"$LIST" || exit 1
 # Candidate CI renders the examples and compares this list with its entries.
 FORMATS="$ARM/examples/first-use/formats"
 # Files for part N, each clear by ear and on the meter: a folder to step
@@ -841,6 +884,17 @@ else
   CHECKER=""
   SCENARIOS=""
   WINDOW_PART=""
+fi
+# The look list of the commit under test (part L), for the runs with window steps.
+LOOK_LIST=""
+if [ "$MODE" != core ]; then
+  LOOK_LIST="$WORK/host-look.md"
+  if curl -fsSL "https://raw.githubusercontent.com/$REPO/$COMMIT/docs/project/host-look.md" -o "$LOOK_LIST"; then
+    say "Fetched docs/project/host-look.md from $COMMIT."
+  else
+    say "Could not fetch docs/project/host-look.md from $COMMIT; part L is skipped."
+    LOOK_LIST=""
+  fi
 fi
 # The scripted parts put the sound output's sample rate back with this tool;
 # without it the output is left at the 48 kHz REAPER asks it for.
@@ -1031,6 +1085,7 @@ window_reopen REAPER
 observe "Open Convolver's window. Drag its corner to make it as large as your screen allows, then close the window and open it again." \
   REAPER.large "Reopened at about that large size, with the FX window's title bar and Convolver's top line (Choose Filter, the status, Bypass) still on the screen?"
 new_checks
+look_checks
 pause "Quit REAPER (don't save)."
 
 say ""

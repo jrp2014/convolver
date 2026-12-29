@@ -528,18 +528,28 @@ LRESULT ResponsePlot::handle(UINT message, WPARAM w, LPARAM l) {
             break;
         if (message == WM_LBUTTONDOWN && !content_.panels.empty()) {
             SetFocus(hwnd_);
+            if (!hwnd_)
+                return 0;
             SetCapture(hwnd_); // The drag follows the pointer past the plot's edge.
         }
         const bool dragging = message == WM_MOUSEMOVE && GetCapture() == hwnd_;
-        HDC dc = GetDC(hwnd_);
-        std::optional<Selected> font;
-        if (font_)
-            font.emplace(dc, font_);
-        RECT all;
-        GetClientRect(hwnd_, &all);
-        const auto rects = panel_rects(dc, all);
-        font.reset();
-        ReleaseDC(hwnd_, dc);
+        struct DcGuard {
+            HWND window;
+            HDC dc;
+            ~DcGuard() {
+                if (dc)
+                    ReleaseDC(window, dc);
+            }
+        } dc_guard{hwnd_, GetDC(hwnd_)};
+        std::vector<RECT> rects;
+        if (dc_guard.dc) {
+            std::optional<Selected> font;
+            if (font_)
+                font.emplace(dc_guard.dc, font_);
+            RECT all;
+            GetClientRect(hwnd_, &all);
+            rects = panel_rects(dc_guard.dc, all);
+        }
         const POINT at{static_cast<short>(LOWORD(l)), static_cast<short>(HIWORD(l))};
         // While dragging, the panel nearest the pointer, wherever it is.
         std::size_t nearest = 0;

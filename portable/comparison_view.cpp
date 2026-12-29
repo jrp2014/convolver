@@ -3,6 +3,7 @@
 #include "decimal_text.hpp"
 #include "host_common.hpp"
 #include "host_log.hpp"
+#include "utf8.hpp"
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -370,9 +371,6 @@ std::string name_question(const ComparisonItem& item) {
 }
 
 std::string typed_slot_name(std::string_view text) {
-    const auto first = text.find_first_not_of(" \t\r\n");
-    if (first == std::string_view::npos)
-        return {};
-    return std::string(text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1));
+    return std::string(detail::trim_ascii(text));
 }
 } // namespace convolver::view

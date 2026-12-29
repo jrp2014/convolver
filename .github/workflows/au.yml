@@ -46,6 +46,7 @@ jobs:
   # (scripts/ci_scope.py, docs/develop/ci.md#documentation-only-pull-requests).
   scope:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # Reads this workflow's earlier runs, and the main commit each tested
     # against (its scope job's notice), to carry a passed result forward
     # (CI-53).

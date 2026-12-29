@@ -1192,7 +1192,7 @@ these details:
 
 Each output's level, peak, Mute, Solo, Trim, Delay and Polarity, for the
 instance and not for a slot. The design, with what Clip-safe guarantees and
-jrp's choices, is in [its own plan](2026-12-26-outputs-panel.md),
+jrp's choices, is in [its own plan](../../archive/plans/2026-12-26-outputs-panel.md),
 which replaced this section on 26 December 2026.
 
 ## The filter display
