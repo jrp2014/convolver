@@ -15,15 +15,17 @@ namespace {
 // be, against the whole, in energy: -40 dB. A 16-bit file with dither is at
 // about -43 dB, a minimum-phase filter at -18 dB or more.
 constexpr double largest_uneven_share = 1e-4;
-// Pairs of taps middle_of() compares for all the routes of a filter: under a
-// second, however hard the filter is. Few filters come near it.
+// Pairs of taps middle_of() compares for all the routes of a filter before it
+// tries only the likeliest few for each.
 constexpr std::ptrdiff_t most_work = std::ptrdiff_t{1} << 27;
 // The middle of taps in half samples, if they mirror about it: tap i is near
 // tap middle - i, one past either end counting as zero. Of several such, as a
-// low-pass has, the one about which they mirror best. `work` counts what it cost. before[i] is the
-// energy of the taps before i, and before[n] that of all n.
+// low-pass has, the one about which they mirror best. before[i] is the energy
+// of the taps before i, and before[n] that of all n; `likely` is a middle to
+// try first, and `work` counts the pairs compared.
 template <class Tap>
 std::optional<std::ptrdiff_t> middle_of(const Tap& tap, const std::vector<double>& before,
+                                        const std::optional<std::ptrdiff_t>& likely,
                                         std::ptrdiff_t& work) {
     const auto size = static_cast<std::ptrdiff_t>(before.size()) - 1;
     const double energy = before.back();
@@ -57,22 +59,22 @@ std::optional<std::ptrdiff_t> middle_of(const Tap& tap, const std::vector<double
         const auto rest = energy - before[static_cast<std::size_t>(t + 1)];
         about.push_back(t + (std::ranges::lower_bound(before, rest) - before.begin()));
     }
+    // Only the taps from the first to the last that is not zero: many files are
+    // padded.
+    const auto low_end = std::ranges::upper_bound(before, 0.) - before.begin() - 1,
+               high_end = std::ranges::lower_bound(before, energy) - before.begin() - 1;
     // Every pair of taps counts twice below, and so does the energy of an odd
     // part of half the difference: four times in all.
     double least = 4 * largest_uneven_share * energy;
     std::optional<std::ptrdiff_t> best;
-    // From the likeliest outwards. That is soonest the best, and the others are
-    // given up at the first taps that differ more; most_work bounds the time
-    // of a long response that hardly changes from one tap to the next.
-    std::ranges::sort(about);
-    const auto from = std::clamp(about[about.size() / 2], first, std::max(first, last));
-    for (std::ptrdiff_t n = 0; n <= 2 * (last - first) + 1 && work < most_work; ++n) {
-        const auto middle = n % 2 != 0 ? from + (n + 1) / 2 : from - n / 2;
+    const auto try_middle = [&](std::ptrdiff_t middle) {
         if (middle < first || middle > last)
-            continue;
+            return;
         // Those taps whose mirror is past an end: for the empty place too.
-        const auto low = std::max<std::ptrdiff_t>(middle - size + 1, 0),
-                   high = std::min(middle, size - 1);
+        const auto low = std::max(middle - high_end, low_end),
+                   high = std::min(middle - low_end, high_end);
+        if (low > high)
+            return;
         double uneven = 2 * (before[static_cast<std::size_t>(low)] + energy -
                              before[static_cast<std::size_t>(high) + 1]);
         auto i = low;
@@ -87,7 +89,19 @@ std::optional<std::ptrdiff_t> middle_of(const Tap& tap, const std::vector<double
             least = uneven;
             best = middle;
         }
-    }
+    };
+    // From the likeliest outwards, after the one found for the route before,
+    // which is most often the same. That is soonest the best, and the others
+    // are given up at the first taps that differ more. most_work ends the
+    // search in a long response that hardly changes from one tap to the next,
+    // but not before the first few, so that no route goes without.
+    std::ranges::sort(about);
+    const auto from = std::clamp(about[about.size() / 2], first, std::max(first, last));
+    if (likely)
+        try_middle(*likely);
+    for (std::ptrdiff_t n = 0;
+         n <= 2 * (last - first) + 1 && (!best || least > 0) && (n < 3 || work < most_work); ++n)
+        try_middle(n % 2 != 0 ? from + (n + 1) / 2 : from - n / 2);
     return best;
 }
 } // namespace
@@ -104,6 +118,7 @@ FilterDelay filter_delay(const Configuration& c) {
     FilterDelay found;
     double loudest = 0;
     std::ptrdiff_t work = 0;
+    std::optional<std::ptrdiff_t> likely;
     std::vector<double> before;
     detail::visit_kernels(c, [&](std::size_t o, std::size_t i, std::size_t n, const auto& tap) {
         double energy = 0, largest = 0;
@@ -129,8 +144,10 @@ FilterDelay filter_delay(const Configuration& c) {
         }
         heard[o] += energy;
         Feed route{o, energy, std::nullopt};
-        if (const auto middle = middle_of(tap, before, work))
+        if (const auto middle = middle_of(tap, before, likely, work)) {
+            likely = middle;
             route.middle = 2 * late + static_cast<std::size_t>(*middle);
+        }
         routes.push_back(route);
     });
     // A route too quiet to be a feed (own_input_share), such as the dither in

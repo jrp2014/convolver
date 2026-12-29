@@ -180,6 +180,23 @@ void delay_found() {
     found(straight({twins}), Kind::shared, 1500, "two peaks about a middle");
     twins[2900] = .05f;
     found(straight({twins}), Kind::uneven, 0, "a tail too loud to leave out");
+    // Long ones that hardly change from tap to tap, padded with silence, which
+    // take the search longest: every route has the delay one alone has.
+    for (const bool sine : {false, true})
+        for (const float nudge : {1.f, .99f}) {
+            constexpr std::size_t second = 48000;
+            Taps padded(3 * second);
+            for (std::size_t t = 0; t < second; ++t)
+                padded[second + t] =
+                    sine ? static_cast<float>(
+                               1e-4 * std::sin(std::numbers::pi * (static_cast<double>(t) + .5) /
+                                               static_cast<double>(second)))
+                         : 1e-4f;
+            padded[second + 1] *= nudge;
+            for (const std::size_t channels : {1U, 2U, 8U})
+                found(straight(std::vector<Taps>(channels, padded)), Kind::shared, 71999,
+                      "a long flat filter on each channel");
+        }
     // Low-pass filters written as 16-bit samples: a sample more or less hardly
     // changes how they mirror.
     for (unsigned seed = 1; seed < 9; ++seed) {
