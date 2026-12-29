@@ -98,6 +98,98 @@ jobs:
       - name: Explain a failure that may come from a new upstream release
         if: failure()
         run: python3 scripts/release/resolve.py explain-failure --suspect audiounitsdk
+  # TEMPORARY (HOST-31, step 2): a rehearsal of scripts/mac_smoke.sh with its
+  # scripted REAPER parts on a Mac runner, started by hand. Removed before
+  # the pull request is marked ready.
+  smoke-rehearsal:
+    needs: scope
+    if: needs.scope.outputs.build == 'true' && needs.scope.outputs.full == 'true'
+    runs-on: macos-26
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # main's candidates at 6f994072 (unsigned), which hold what is new since 1.5.0.
+      CANDIDATE_RUN: '52412285257'
+    steps:
+      - name: REAPER, Rosetta, the candidates and stand-ins for what needs a person
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          sw_vers
+          brew install --cask reaper
+          softwareupdate --install-rosetta --agree-to-license || echo "rosetta status $?"
+          arch -x86_64 /usr/bin/true && echo "Rosetta works"
+          gh run download "$CANDIDATE_RUN" -R "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/run" \
+            -n candidate-macos-arm64 -n candidate-macos-x86_64
+          find "$RUNNER_TEMP/run" -maxdepth 2 | sed -n 1,40p
+          # The receipts as a signed run writes them, naming this commit, so that the smoke test
+          # goes past part A and fetches this branch's scripts.
+          for receipt in "$RUNNER_TEMP"/run/*/macos-*-candidate.json; do
+            python3 - "$receipt" "$GITHUB_SHA" <<'PY'
+          import json, sys
+          path, commit = sys.argv[1:]
+          record = json.load(open(path, encoding='utf-8'))
+          print(path, record['version'], record['source_commit'], record.get('platform'))
+          record['source_commit'] = commit
+          record.setdefault('platform', {}).update(signed=True, notarized=True)
+          json.dump(record, open(path, 'w', encoding='utf-8'))
+          PY
+          done
+          mkdir -p "$RUNNER_TEMP/bin"
+          cat >"$RUNNER_TEMP/bin/open" <<'SH'
+          #!/bin/sh
+          case "$1" in *.pkg) exec installer -pkg "$1" -target CurrentUserHomeDirectory ;; esac
+          exec /usr/bin/open "$@"
+          SH
+          printf '#!/bin/sh\nexit 0\n' >"$RUNNER_TEMP/bin/screencapture"
+          chmod +x "$RUNNER_TEMP/bin/open" "$RUNNER_TEMP/bin/screencapture"
+          # REAPER's ordinary settings name the sound devices, so that part D's own run asks nothing.
+          mkdir -p "$HOME/Library/Application Support/REAPER"
+          {
+            echo '[REAPER]'
+            echo 'coreaudiobs=512'
+            echo 'coreaudioindevnew=<none>'
+            echo 'coreaudiooutdevnew=<default system output>'
+            echo 'coreaudiosrate=48000'
+            echo 'coreaudiosrateuse=1'
+            echo 'verchk=0'
+          } >"$HOME/Library/Application Support/REAPER/reaper.ini"
+          # No permission to control other programs, and the sound output at another rate.
+          sudo tccutil reset Accessibility || echo "tccutil status $?"
+          tccutil reset Accessibility || echo "tccutil status $?"
+          RAW=https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/scripts
+          curl -fsSL "$RAW/smoke/window_tool.swift" -o "$RUNNER_TEMP/window_tool.swift"
+          xcrun swiftc -O -o "$RUNNER_TEMP/window_tool" "$RUNNER_TEMP/window_tool.swift"
+          output=$("$RUNNER_TEMP/window_tool" sound | awk -F '\t' '$1 == "output" {print $2}')
+          "$RUNNER_TEMP/window_tool" sound-rate "$output" 96000 || echo "status $?"
+          "$RUNNER_TEMP/window_tool" sound
+          curl -fsSL "$RAW/mac_smoke.sh" -o "$RUNNER_TEMP/mac_smoke.sh"
+      - name: The smoke test, every question skipped
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          yes skip | bash "$RUNNER_TEMP/mac_smoke.sh" "$RUNNER_TEMP/run" "" 1.5.0 ||
+            echo "the smoke test ended with status $?"
+          pkill -x REAPER || true
+      - name: What it found
+        if: always() && github.event_name == 'workflow_dispatch'
+        run: |
+          cd "$RUNNER_TEMP/run"
+          echo "== results"; cat smoke-results.tsv || true
+          for part in previous upgrade intel; do
+            echo "== script-$part"; cat "work/script-$part/results.tsv" || true
+            echo "== script-$part: REAPER's output"; cat "work/script-$part/reaper-serve.log" || true
+            echo "== script-$part: start-up"; tail -n 5 "work/script-$part/reaper-serve-start.log" || true
+            echo "== script-$part: settings folder"; ls "work/script-$part/reaper-profile" || true
+            for list in "work/script-$part"/reaper-profile/reaper-au*.ini; do
+              echo "== $list"; grep -n -i 'convolver\|^\[' "$list" | cut -c1-160 || true
+            done
+          done
+          echo "== the sound devices afterwards"; "$RUNNER_TEMP/window_tool" sound || true
+          echo "== Convolver log"; cut -c1-400 "$HOME/Library/Logs/Convolver/Convolver.log" | tail -n 150 || true
+          echo "== the transcript"; cut -c1-600 smoke-log.txt || true
   au:
     # Skipped with the sdk job when the scope job finds nothing to build.
     needs: [scope, sdk]
