@@ -110,6 +110,13 @@ class EvidenceTests(Fixture):
             for key in answers.split():
                 self.session['answers'][key] = {'label': key, 'result': 'ok', 'note': ''}
         self.session['answers']['G2'].update(label='Did the echo fade three times?', note='three repeats')
+        # Parts W and L as a session with nothing to report has them (HOST-31).
+        self.session['automatic']['window.look'] = {
+            'label': 'Window by script',
+            'result': 'pass',
+            'note': '89 findings passed, and the script reached its end',
+        }
+        self.session['look_list'] = '0'
 
     @property
     def smoke_log(self):
@@ -502,6 +509,153 @@ class EvidenceTests(Fixture):
         )
         self.assertIn("The script's findings in REAPER beside the person's answers:", text)
         self.assertIn('- H2: the script fail, the person ok', text)
+
+    def report(self, notes):
+        return evidence.report(
+            self.candidate,
+            notes,
+            run=self.run,
+            tag='v' + self.version,
+            tag_runs=self.tag_runs,
+            smoke=evidence.smoke_facts(self.smoke_log),
+            responsiveness=[],
+            today=dt.date(2026, 12, 29),
+        )
+
+    def test_where_the_script_and_the_person_differ(self):
+        # HOST-31, step 5: before the script's answers may stand, the report
+        # sets each of its findings beside the person's answer to the same
+        # question, whichever host test the question belongs to, and names
+        # the ones that differ. A skip on either side compares nothing.
+        self.session['script_answers'] = 'beside'
+        found = {'B1': 'pass', 'E1': 'pass', 'H2': 'fail', 'H1': 'skip', 'E2.undo': 'pass'}
+        for key, result in found.items():
+            self.session['automatic'][key] = {
+                'label': f'REAPER by script: {key}',
+                'result': result,
+                'note': f'{key} read',
+            }
+        self.session['answers']['E2.undo'] = {
+            'label': 'Did Undo take the gain back?',
+            'result': 'fail',
+            'note': 'no step',
+        }
+        self.session['answers']['E1']['result'] = 'skip'
+        # A finding with no question of its own, and a question the script did not try.
+        self.session['automatic']['script.upgrade.log'] = {
+            'label': 'REAPER by script: log',
+            'result': 'pass',
+            'note': '',
+        }
+        _, notes = self.draft()
+        text = self.report(notes)
+        for line in (
+            '- B1: the script pass, the person ok',
+            '- H2: the script fail, the person ok',
+            '- E2.undo: the script pass, the person fail',
+            'They differ on 2 of the 3 that both answered: H2, E2.undo.',
+            '  - E2.undo. Did Undo take the gain back?',
+            '    - the script: pass (E2.undo read)',
+            '    - the person: fail (no step)',
+            'One of the two skipped 2, which compares nothing: E1, H1.',
+        ):
+            self.assertIn(line + '\n', text)
+        self.assertNotIn('- script.upgrade.log: the script', text)
+        self.assertNotIn('- F1: the script', text)
+        # With nothing between them, it says so; with nothing to compare, nothing.
+        self.session['answers']['E2.undo']['result'] = 'ok'
+        self.session['automatic']['H2']['result'] = 'pass'
+        _, notes = self.draft()
+        self.assertIn('They agree on all 3 that both answered.\n', self.report(notes))
+        for key in found:
+            del self.session['automatic'][key]
+        _, notes = self.draft()
+        self.assertNotIn('beside the person', self.report(notes))
+
+    def test_the_window_by_script_is_reported_for_the_review_of_its_pictures(self):
+        # Part W takes no question's place: the report says what its script
+        # found and asks for the review of the pictures; a part that left
+        # none is missing evidence, and a finding that failed is a failed check.
+        _, notes = self.draft()
+        text = self.report(notes)
+        self.assertEqual(notes['missing'], [])
+        self.assertIn('### The window by script\n\n`window.look`: **pass** (89 findings passed, and the script', text)
+        self.assertIn('**To write:** what `scripts/smoke/window_compare.py` printed', text)
+        checks = self.session['automatic']
+        checks['window.look'].update(result='skip', note='its script was not fetched or its host did not compile')
+        _, notes = self.draft()
+        gap = 'the window by script: skipped (its script was not fetched or its host did not compile), so there'
+        self.assertTrue([line for line in notes['missing'] if line.startswith(gap)], notes['missing'])
+        self.assertEqual(len([e for e in self.draft()[0]['evidence'] if e['kind'] == 'host']), 4)
+        # mac_smoke.sh records a failed finding under its own key and no window.look.
+        del checks['window.look']
+        checks['window.gain.typed'] = {
+            'label': 'Window by script: window.gain.typed',
+            'result': 'fail',
+            'note': 'still 0',
+        }
+        _, notes = self.draft()
+        text = self.report(notes)
+        self.assertEqual(notes['missing'], ['smoke test: "Window by script: window.gain.typed" failed'])
+        self.assertIn('The script did not count the window as looked at (`window.look`), for what failed below.', text)
+        self.assertIn('- window.gain.typed: **fail** (still 0)', text)
+        del checks['window.gain.typed']
+        _, notes = self.draft()
+        self.assertTrue(notes['missing'][0].startswith('the window by script: part W recorded nothing'))
+        self.assertIn('Part W recorded nothing', self.report(notes))
+        # A session that stopped early says so once, not part by part.
+        self.session['finished'] = False
+        self.assertFalse([line for line in self.draft()[1]['missing'] if 'window' in line or 'look list' in line])
+
+    def test_the_look_list_is_listed_with_what_leaves_the_page(self):
+        # Part L asks each entry of docs/project/host-look.md at the commit
+        # under test: an entry answered ok leaves the page once the release
+        # is published, and any other stays.
+        entries = {
+            'L1': ('ok', 'PLUG-9: drop a file on the window. Does the badge say Active?', ''),
+            'L2': ('fail', 'EDGE-4: press B. Does the echo change?', 'no change'),
+            'L3': ('skip', 'PLUG-7: open Speakers. Do both meters move?', 'no time'),
+        }
+        self.session['look_list'] = '4'
+        for key, (result, label, note) in entries.items():
+            self.session['answers'][key] = {'label': label, 'result': result, 'note': note}
+        _, notes = self.draft()
+        text = self.report(notes)
+        self.assertIn(
+            '### The look list\n\n- L1. PLUG-9: drop a file on the window. Does the badge say Active? **ok**\n', text
+        )
+        self.assertIn('- L2. EDGE-4: press B. Does the echo change? **fail** no change\n', text)
+        self.assertIn('- L4. **no answer**\n', text)
+        self.assertIn('Answered ok, to take out of the page once the release is published: L1.\n', text)
+        self.assertIn('To stay on the page, or to become an open item: L2 (fail), L3 (skip), L4 (no answer).\n', text)
+        self.assertIn('the look list: L4 has no answer', notes['missing'])
+        self.assertTrue([line for line in notes['missing'] if line.startswith('smoke test: L2 "EDGE-4')])
+        self.assertEqual(len([e for e in self.draft()[0]['evidence'] if e['kind'] == 'host']), 4)
+        # No entry, a page that could not be read, a core run, and results that never say.
+        self.session['look_list'] = '0'
+        _, notes = self.draft()
+        self.assertIn('The list at the commit under test had no entry.', self.report(notes))
+        self.assertEqual(
+            notes['missing'][:1], ['smoke test: L2 "EDGE-4: press B. Does the echo change?" failed (no change)']
+        )
+        for key in entries:
+            del self.session['answers'][key]
+        del self.session['look_list']
+        _, notes = self.draft()
+        self.assertEqual(notes['missing'], ['the look list: the results do not say that part L was reached'])
+        self.session['automatic']['L.list'] = {'label': 'Look list', 'result': 'skip', 'note': 'could not be read'}
+        _, notes = self.draft()
+        self.assertEqual(notes['missing'], ['the look list: not asked (could not be read)'])
+        self.assertIn('### The look list\n\nNot asked: could not be read.\n', self.report(notes))
+        del self.session['automatic']['L.list']
+        self.session.update(mode='core', omitted='E3 F3-F6 G4 I1-I3 N1-N8 L Q1-Q9 M1-M2')
+        _, notes = self.draft()
+        self.assertEqual(notes['missing'], [])
+        self.assertIn('Not asked: a core run leaves part L out.', self.report(notes))
+        for damaged in ('ten', '-1', '1.5', ''):
+            self.session['look_list'] = damaged
+            with self.assertRaisesRegex(ValueError, 'look_list'):
+                evidence.smoke_facts(self.smoke_log)
 
     def test_report_lists_what_a_person_writes(self):
         self.session['automatic']['H.restore'] = {'label': 'Restore', 'result': 'skip', 'note': 'No Rosetta'}

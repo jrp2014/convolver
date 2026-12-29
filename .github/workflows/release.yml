@@ -27,6 +27,14 @@ name: Plug-in distribution candidates
           vX.Y.Z tag; REL-47)
         type: boolean
         default: false
+      rehearse_smoke:
+        description: >-
+          Rehearse the Mac release smoke test on this run's own packages (HOST-31; every night
+          as "window"): "window" installs them and works Convolver's window in the smoke test's
+          own host, "reaper" also installs REAPER for the parts a script plays in it
+        type: choice
+        options: ['no', window, reaper]
+        default: 'no'
   # Each Monday, so that a new upstream release of a library or NSIS shows up
   # within a week even when nothing here changes (CI-6).
   schedule:
@@ -489,6 +497,95 @@ jobs:
           scripts/apt_install.sh --no-install-recommends qemu-user
           python scripts/release/resolve.py packages qemu-user
           python tests/release/without_avx2.py --archive "build/assets/Convolver-$(cat VERSION)-linux-x86_64.zip"
+
+  # HOST-31: the Mac release smoke test (scripts/mac_smoke.sh) rehearsed on
+  # this run's own packages, unsigned, with stand-ins for the person and for
+  # signing (scripts/smoke/rehearsal.py), so that a fault in the smoke test,
+  # or in what it installs, fetches and checks, shows the night it is merged
+  # and not in the person's hour on a release
+  # (docs/develop/host-testing.md#rehearsal-on-a-ci-mac). In the overnight
+  # full CI it runs without REAPER: the installers, Convolver's window in
+  # the smoke test's own host with its pictures, and the end of the session.
+  # A run started by hand on a branch that changes the smoke test chooses
+  # with rehearse_smoke, and "reaper" adds the parts a script plays in
+  # REAPER. Never on a release tag: jrp's own smoke test follows that run.
+  smoke-rehearsal:
+    needs: [scope, candidates]
+    if: >-
+      github.event_name == 'workflow_dispatch' && (inputs.overnight || inputs.rehearse_smoke != 'no') &&
+      !startsWith(github.ref, 'refs/tags/') && needs.candidates.result == 'success' && !cancelled()
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      # The smoke test asks GitHub for the latest published release.
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: candidate-macos-*
+          path: ${{ runner.temp }}/candidates
+      - name: Rosetta, for the Intel package
+        run: |
+          sw_vers
+          softwareupdate --install-rosetta --agree-to-license || echo "softwareupdate ended with status $?"
+          arch -x86_64 /usr/bin/true
+      # The smoke test must need no permission to control other programs
+      # (jrp, 28 December 2026), so the runner's own is taken away first.
+      - name: Take away the permission to control other programs
+        run: sudo tccutil reset Accessibility || tccutil reset Accessibility
+      - name: REAPER, with settings that ask nothing
+        if: inputs.rehearse_smoke == 'reaper'
+        run: |
+          brew install --cask reaper
+          # Sound devices named in REAPER's ordinary settings, so that part D's own run
+          # is not met by REAPER's first question (docs/develop/host-testing.md).
+          mkdir -p "$HOME/Library/Application Support/REAPER"
+          {
+            echo '[REAPER]'
+            echo 'coreaudiobs=512'
+            echo 'coreaudioindevnew=<none>'
+            echo 'coreaudiooutdevnew=<default system output>'
+            echo 'coreaudiosrate=48000'
+            echo 'coreaudiosrateuse=1'
+            echo 'verchk=0'
+          } >"$HOME/Library/Application Support/REAPER/reaper.ini"
+          # REAPER's Intel build links its ReWire device into /Library when it starts and
+          # waits for an administrator where it cannot: a folder it can write is what a
+          # Mac has where REAPER once ran under Rosetta.
+          sudo mkdir -p "/Library/Application Support/Propellerhead Software/ReWire"
+          sudo chown -R "$(id -un)" "/Library/Application Support/Propellerhead Software"
+      - name: Rehearse the smoke test
+        timeout-minutes: 45
+        run: python scripts/smoke/rehearsal.py "$RUNNER_TEMP/candidates" "$RUNNER_TEMP/rehearsal"
+      # Not a verdict: between releases the window is meant to change, and the
+      # evidence pull request of the next release reviews what did.
+      - name: The window against the text kept from the last release
+        if: always()
+        run: |
+          {
+            echo "### Convolver's window against the text kept from the last release"
+            echo
+            echo '```text'
+            python scripts/smoke/window_compare.py tests/smoke/window-text.txt \
+              "$RUNNER_TEMP/rehearsal/window-look.zip" || echo "(window_compare.py ended with status $?)"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY" 2>&1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-rehearsal
+          path: |
+            ${{ runner.temp }}/rehearsal/smoke-results.tsv
+            ${{ runner.temp }}/rehearsal/smoke-log.txt
+            ${{ runner.temp }}/rehearsal/output.txt
+            ${{ runner.temp }}/rehearsal/convolver-log.txt
+            ${{ runner.temp }}/rehearsal/window-look.zip
+          retention-days: 14
+          if-no-files-found: warn
 
   # CI-88: the Windows packages installed, their plug-in loaded and run by
   # the SDK validator of the same architecture (a host processing audio

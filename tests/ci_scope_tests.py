@@ -82,6 +82,7 @@ OVERNIGHT = {
     ('regression.yml', 'next-compilers'),
     ('fuzz.yml', 'overnight'),
     ('release.yml', 'clean-machines'),
+    ('release.yml', 'smoke-rehearsal'),
 }
 OVERNIGHT_GATE = re.compile(
     r"^    if: needs\.scope\.outputs\.build == 'true' && "
@@ -801,7 +802,8 @@ class Workflows(unittest.TestCase):
         run started by hand sets the overnight input, which each workflow
         declares as a boolean that is off unless set. The clean machines also
         run on a release tag's manual candidate run (REL-47), and on nothing
-        else."""
+        else; the smoke test's rehearsal also runs when asked for by itself
+        (HOST-31)."""
         for workflow_name, job in sorted(OVERNIGHT):
             with self.subTest(workflow=workflow_name, job=job):
                 text = (WORKFLOWS / workflow_name).read_text(encoding='utf-8')
@@ -815,6 +817,16 @@ class Workflows(unittest.TestCase):
                         "(inputs.overnight || startsWith(github.ref, 'refs/tags/v'))",
                         condition,
                     )
+                elif (workflow_name, job) == ('release.yml', 'smoke-rehearsal'):
+                    # HOST-31: also when a run started by hand asks for the
+                    # rehearsal itself, and never on a release tag.
+                    self.assertIn(
+                        "github.event_name == 'workflow_dispatch' && "
+                        "(inputs.overnight || inputs.rehearse_smoke != 'no') && "
+                        "!startsWith(github.ref, 'refs/tags/')",
+                        condition,
+                    )
+                    self.assertIn("        options: ['no', window, reaper]\n        default: 'no'\n", text)
                 else:
                     self.assertIn("github.event_name == 'workflow_dispatch' && inputs.overnight", condition)
                 declared = text.split('  workflow_dispatch:\n', 1)[1].split('\n\n', 1)[0]
@@ -1226,6 +1238,9 @@ RELEASE_REFERENCES = {
     'scripts/maintenance/signing_secrets.py': "run by hand; Lint's pre-commit runs its tests for every pull request",
     'scripts/build_user_site.py': "Lint's pre-commit builds the user-guide website for every pull request (DOC-64)",
     '.github/workflows/site.yml': 'publishes the user-guide website from main; not gated by ci_scope.py',
+    'scripts/smoke/rehearsal.py': "reads the smoke test's results with evidence.py's own reader (HOST-31); "
+    "Lint's pre-commit runs its tests for every pull request",
+    'tests/smoke_trial_tests.py': "the rehearsal's tests, which Lint's pre-commit runs for every pull request",
 }
 
 
