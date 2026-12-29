@@ -1268,6 +1268,9 @@ void level_differences() {
         a[i] = -30;
         b[i] = -39;
     }
+    require(words() == "A is as loud as B, except where both are more than 20 dB below the "
+                       "loudest frequency.",
+            words());
     a[100] = 2;
     auto d = level_difference(a, b, cells);
     require(d.largest == 100u && d.weight == 2 && d.db[400] == 9, "a slope's foot counts less");
@@ -1293,6 +1296,25 @@ void cursor_and_data() {
                 text.find("Out 2 ") != std::string::npos,
             text);
     require(cursor_step(c, x, 1) > x && cursor_step(c, x, -1) < x, "one cell each way");
+    // A decay shorter than its curve has points draws several at one frame.
+    const auto brief = analyse_response(mono(48000, {1, .5f, .25f}));
+    ch.view = ResponseView::decay;
+    const auto fade = response_content(ready(brief), ch);
+    const auto& points = fade.panels.at(0).curves.back().x;
+    require(points.back() == 2. / 48000, "three frames");
+    for (const auto& [from, key, to] :
+         {std::tuple(0, CursorKey::right, 1), std::tuple(1, CursorKey::right, 2),
+          std::tuple(2, CursorKey::left, 1), std::tuple(1, CursorKey::left, 0)})
+        require(cursor_key(fade, from / 48000., key, false) == to / 48000.,
+                "an arrow key from frame " + std::to_string(from));
+    ch.view = ResponseView::frequency;
+    // A pair that is silent has no bands at all.
+    ch.view = ResponseView::decay;
+    const auto none = response_content(ready(analyse_response(mono(48000, {0, 0}))), ch);
+    require(std::ranges::all_of(none.decay_times,
+                                [](const auto& line) { return line.ends_with(": silent."); }),
+            "a silent pair's decay times: " + none.decay_times.front());
+    ch.view = ResponseView::frequency;
     require(cursor_step(c, 0, -5) == c.panels[0].curves.back().x.front(), "held to the ends");
     const auto data = copy_data(c);
     require(data.starts_with(c.caption + "\nFrequency (Hz)\t"), "Copy Data names the mode first");

@@ -67,11 +67,14 @@ std::string level_words(const ComparedNames& n, const LevelDifference& d,
     for (const auto v : d.db)
         if (std::isfinite(v))
             most = std::max(most, std::abs(v));
-    if (!d.largest || most < level_step_db)
+    if (most < level_step_db)
         return n.name + " is as loud as " + n.against + " at every frequency.";
     const double at = d.db[*d.largest];
     if (most < close_db)
         return n.name + " is " + within(most) + " of " + n.against + " at every frequency.";
+    if (!d.largest)
+        return n.name + " is as loud as " + n.against + ", except where both are more than " +
+               detail::fixed_text(least_weighed_db, 0) + " dB below the loudest frequency.";
     std::string text = n.name + " is " + decibels(at) + (at > 0 ? " louder" : " quieter") +
                        " than " + n.against + " at " + hertz_text(centres_hz[*d.largest]);
     // The wider of the bands at either end where they are close.

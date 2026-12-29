@@ -1472,7 +1472,8 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
             const auto times = [&](const PairResponse& p, const std::string& whose) {
                 const auto& curve_b = p.decay[b];
                 if (!curve_b.analysed) {
-                    c.decay_times.push_back(band + ": above the Nyquist frequency.");
+                    c.decay_times.push_back(
+                        band + (p.silent ? ": silent." : ": above the Nyquist frequency."));
                     return;
                 }
                 std::string line = band + whose + ":";
@@ -1731,7 +1732,10 @@ double cursor_step(const ResponseContent& c, double x, int steps) {
     const auto& xs = c.panels.front().curves.back().x; // The selected speaker's.
     if (xs.empty())
         return x;
+    // A short decay has several points at one frame: right leaves the last.
     auto at = std::ranges::lower_bound(xs, x);
+    if (steps > 0 && at != xs.end() && *at == x)
+        at = std::prev(std::ranges::upper_bound(xs, x));
     auto i = static_cast<std::ptrdiff_t>(at - xs.begin());
     if (at == xs.end())
         i = static_cast<std::ptrdiff_t>(xs.size()) - 1;
