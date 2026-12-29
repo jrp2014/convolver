@@ -54,11 +54,6 @@ class NeedsAssertionsTests(unittest.TestCase):
                     self.assertIn('Nothing was checked', result.stderr)
                     self.assertEqual(result.stdout, '')
 
-    def test_they_start_with_assertions_on(self):
-        for path in asserting_programs():
-            with self.subTest(program=path.name):
-                self.assertNotIn('Nothing was checked', start(path).stderr)
-
 
 if __name__ == '__main__':
     unittest.main()

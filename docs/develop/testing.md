@@ -1303,8 +1303,8 @@ and removes its own tools with nothing left behind (REL-30), and uninstalls it
 ([what a package holds](releasing.md#what-a-package-holds)). The Linux
 candidate also builds the LV2 plug-in against the lv2 headers in the
 archive, runs the `lv2.*` tests with the runner's lilv, and
-`package_smoke.py` loads the packaged LV2 library and checks its plug-ins,
-and the version each declares, against its Turtle files
+`package_smoke.py` loads the packaged LV2 library and checks that its plug-ins
+are those its Turtle files list, each declaring the package's version once
 ([`lv2_bundle.py`](../../tests/release/lv2_bundle.py)). The programs in
 `tests/release/` that check a package with `assert` stop at once when Python
 runs with `-O` or `PYTHONOPTIMIZE`, which would leave those checks out

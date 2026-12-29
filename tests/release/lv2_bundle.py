@@ -52,16 +52,17 @@ def checkout_version():
 
 
 def declared_versions(turtle):
-    """Each subject of the bundle's Turtle that declares an LV2 version, with
-    all its declarations in order: {URI: [('minor', '212'), ('micro', '30')]}.
+    """Each subject of the bundle's Turtle that names an LV2 version, with every
+    line that does, whole, so that nothing else on the line goes unseen:
+    {URI: ['lv2:minorVersion 212 ;', 'lv2:microVersion 30 ;']}.
     generate_ttl.py starts each subject on a line of its own, unindented."""
     declared = {}
     subject = None
     for line in turtle.splitlines():
         if start := re.match(r'<([^>]*)>', line):
             subject = start.group(1)
-        for declaration in re.findall(r'lv2:(minor|micro)Version\s+([^\s;,.]+)', line):
-            declared.setdefault(subject, []).append(declaration)
+        if re.search('(minor|micro)Version', line):
+            declared.setdefault(subject, []).append(line.strip())
     return declared
 
 
@@ -93,7 +94,7 @@ def check(bundle, version=None):
     described = (bundle / 'convolver.ttl').read_text(encoding='utf-8')
     # Plug-in by plug-in: one without a version and one with two add up to the right total (REL-66).
     declared = declared_versions(described)
-    once = [('minor', str(minor)), ('micro', str(micro))]
+    once = [f'lv2:minorVersion {minor} ;', f'lv2:microVersion {micro} ;']
     wrong = {
         uri: declared.get(uri, []) for uri in [*expected, *declared] if uri not in expected or declared.get(uri) != once
     }

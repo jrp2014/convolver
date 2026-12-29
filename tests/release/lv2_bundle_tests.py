@@ -37,7 +37,10 @@ def library(uris):
 
 class Lv2BundleTests(unittest.TestCase):
     def setUp(self):
-        self.bundle = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'LV2' / IDENTITIES['lv2']['bundle']
+        # The checks' oldest Python (REL-35) has no enterContext.
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.bundle = Path(temporary.name) / 'LV2' / IDENTITIES['lv2']['bundle']
         generate_ttl.main(['', ROOT / 'plugins/identities.json', ROOT / 'VERSION', 'convolver.so', self.bundle])
         (self.bundle / 'convolver.so').touch()
         self.turtle = self.bundle / 'convolver.ttl'
@@ -81,10 +84,22 @@ class Lv2BundleTests(unittest.TestCase):
         self.refused(URIS[0], URIS[1])
 
     def test_another_version_fails(self):
-        def change(declarations):
-            declarations[2] = re.sub(r'microVersion \d+', 'microVersion 99999', declarations[2])
+        whole = self.turtle.read_text(encoding='utf-8')
+        for edit in (r'99999 ;', r'\1 , 99999 ;', r'\1.5 ;', r'\1', r'\1 ; lv2:microVersion 99999 ;'):
+            with self.subTest(declared=edit):
+                self.turtle.write_text(whole, encoding='utf-8')
 
-        self.edit_plugins(change)
+                def change(declarations, edit=edit):
+                    declarations[2] = re.sub(r'(?<=microVersion )(\d+) ;', edit, declarations[2])
+
+                self.edit_plugins(change)
+                self.refused(URIS[2])
+
+    def test_a_version_in_a_comment_does_not_count(self):
+        def comment(declarations):
+            declarations[2] = declarations[2].replace('\t', '#\t')
+
+        self.edit_plugins(comment)
         self.refused(URIS[2])
 
     def test_a_version_on_anything_but_a_plugin_fails(self):
