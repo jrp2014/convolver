@@ -151,7 +151,9 @@ Full rules: [source versioning](docs/develop/versioning.md).
 
 - Shared records: add new entries to `CHANGELOG.md`, TODO's done list and
   `docs/project/decisions.md` only through the pull request's fragment,
-  `changes/<ID>.md`; every finished TODO item gets a changelog entry there
+  `changes/<ID>.md`; every finished TODO item gets a changelog entry there,
+  and a change that alters what a plug-in host shows says under
+  **Host look** what a person should see once in a real host
   ([change fragments](docs/develop/workflow.md#change-fragments)). Do not
   edit `TODO.md` in a pull request, except to add a new open item: the
   fragment's **Done** line finishes an item, the pull request says what an

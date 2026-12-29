@@ -1,0 +1,25 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# What to look at in a host at the next release
+
+[Documentation index](../README.md) · [Status](status.md) · [TODO](../../TODO.md)
+
+For whoever runs the release smoke test, and for anyone whose change alters
+what a plug-in host shows. This is the list of what merged since the last
+release that a person should see once in a real host. The
+[smoke test](../develop/host-testing.md#smoke-test-for-a-release) reads it
+from the commit it tests and asks each entry in its part L.
+
+**In short:** a pull request never edits this page. It says what to look at
+in a **Host look** section of its
+[change fragment](../../changes/README.md#the-form), and folding moves the
+entry here. The release-notes pull request brings the list to ten entries
+at most, the common journeys first, and the pull request that records
+the published version takes out what the tag held
+([releasing](../develop/releasing.md#the-look-list)).
+
+## To look at
+
+Each entry starts with its TODO ID and ends with the question the tester
+answers ok, fail or skip. It is plain text, as a terminal shows it. Until a
+change says otherwise, the smoke test's part N holds the steps for what
+merged before this page existed.

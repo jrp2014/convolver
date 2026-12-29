@@ -10,7 +10,9 @@ deletes the fragments (DOC-20, docs/develop/workflow.md#change-fragments).
 A pull request leaves TODO.md's open items alone as well (DOC-113): folding
 a finished item's line takes its open item out of TODO.md, and says which
 mentions of it, and which items a fragment only advanced, are left to bring
-up to date by hand.
+up to date by hand. A change that alters what a plug-in host shows also
+says what a person should look at in a real host (HOST-31): folding gathers
+those lines in docs/project/host-look.md, which the release smoke test asks.
 
     python3 scripts/fold_changes.py --check   # validate only (pre-commit)
     python3 scripts/fold_changes.py           # fold, then delete the fragments
@@ -31,11 +33,21 @@ FRAGMENTS = 'changes'
 CHANGELOG = 'CHANGELOG.md'
 TODO = 'TODO.md'
 DECISIONS = 'docs/project/decisions.md'
+LOOK = 'docs/project/host-look.md'
 
 # CHANGELOG groups under [Unreleased], in the order the changelog keeps them.
 GROUPS = ('Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security', 'For contributors')
 DONE = 'Done'
 DECISION_PREFIX = 'Decisions: '
+# What to look at in a real host at the next release: the page's section the
+# entries fold into, oldest first, and what an entry may be. The smoke test
+# prints each entry in a terminal and asks ok, fail or skip, so an entry is
+# plain text that starts with its TODO ID and ends with a question.
+HOST_LOOK = 'Host look'
+LOOK_SECTION = 'To look at'
+LOOK_ENTRY = re.compile(r'^- [A-Z][A-Z0-9]*-\d+(?:, [A-Z][A-Z0-9]*-\d+)*: \S')
+LOOK_LONGEST = 600
+LOOK_MOST = 10
 # decisions.md runs each section oldest first, except this one, newest first.
 NEWEST_FIRST_DECISIONS = {'Releases'}
 # The paragraph that opens TODO's list of items finished since the last move
@@ -81,8 +93,8 @@ def parse(path):
         heading = re.match(r'^##\s+(.+?)\s*$', line)
         if heading:
             section = heading.group(1)
-            if not (section in GROUPS or section == DONE or section.startswith(DECISION_PREFIX)):
-                allowed = ', '.join((*GROUPS, DONE, DECISION_PREFIX + '<section of decisions.md>'))
+            if not (section in (*GROUPS, DONE, HOST_LOOK) or section.startswith(DECISION_PREFIX)):
+                allowed = ', '.join((*GROUPS, DONE, HOST_LOOK, DECISION_PREFIX + '<section of decisions.md>'))
                 raise FragmentError(f'{name}:{number}: unknown section "{section}"; use one of: {allowed}')
             if any(section == seen for seen, _ in sections):
                 raise FragmentError(f'{name}:{number}: section "{section}" appears twice; merge them')
@@ -128,7 +140,36 @@ def parse(path):
                         f'{name}: "{line[:40]}…" in Done is not a ticked TODO line, '
                         'such as "- [x] **DOC-20 — Title.** 21 November 2026, PR #257 (…)."'
                     )
+        if section == HOST_LOOK:
+            for entry in look_entries(lines):
+                problem = look_problem(entry)
+                if problem:
+                    raise FragmentError(f'{name}: "{entry[:40]}…" in {HOST_LOOK} {problem}')
     return sections
+
+
+def look_entries(lines):
+    """Each list entry of a section as one line of text, "- " included."""
+    entries = []
+    for line in lines:
+        if line.startswith('- '):
+            entries.append(line.rstrip())
+        elif entries:
+            entries[-1] += ' ' + line.strip()
+    return entries
+
+
+def look_problem(entry):
+    """Why the smoke test could not ask this entry of a person, or ''."""
+    if not LOOK_ENTRY.match(entry):
+        return 'must start with its TODO ID and a colon, such as "- PLUG-40: In REAPER, …"'
+    if not entry.endswith('?'):
+        return 'must end with the question a person answers ok, fail or skip, such as "… Does the echo play on?"'
+    if '](' in entry or '`' in entry or '**' in entry:
+        return 'is shown in a terminal as it is written: use plain text, with no link, code span or bold'
+    if len(entry) > LOOK_LONGEST:
+        return f'is {len(entry)} characters long; say what to do and what to see in {LOOK_LONGEST} at most'
+    return ''
 
 
 def rewrite_links(lines, page):
@@ -333,6 +374,8 @@ def check(root):
     decisions = None
     for path, sections in parsed:
         for section, _ in sections:
+            if section == HOST_LOOK and section_bounds(read_page(root, LOOK), LOOK_SECTION, 2) is None:
+                raise FragmentError(f'{LOOK}: no "## {LOOK_SECTION}" section to fold into')
             if section.startswith(DECISION_PREFIX):
                 decisions = decisions if decisions is not None else read_page(root, DECISIONS)
                 target = section[len(DECISION_PREFIX) :]
@@ -362,6 +405,8 @@ def fold(root):
     line = main_line(root)
     parsed.sort(key=lambda item: (added_time(root, item[0], line), item[0].name))
     pages = {name: read_page(root, name) for name in (CHANGELOG, TODO, DECISIONS)}
+    if any(section == HOST_LOOK for _, sections in parsed for section, _ in sections):
+        pages[LOOK] = read_page(root, LOOK)
     # Oldest first: newest-first lists insert at the top, so the newest ends up
     # there; oldest-first decision sections append.
     finished, advanced = [], []
@@ -376,6 +421,9 @@ def fold(root):
                     if done and remove_open_item(pages[TODO], done.group(1)):
                         finished.append(done.group(1))
                 fold_done(pages[TODO], rewrite_links(entries, TODO))
+            elif section == HOST_LOOK:
+                # No links to rewrite: an entry has none.
+                insert_bottom(pages[LOOK], *section_bounds(pages[LOOK], LOOK_SECTION, 2), entries)
             else:
                 target = section[len(DECISION_PREFIX) :]
                 fold_decision(pages[DECISIONS], target, rewrite_links(entries, DECISIONS))
@@ -383,7 +431,15 @@ def fold(root):
         (root / name).write_text('\n'.join(lines) + '\n', encoding='utf-8')
     for path, _ in parsed:
         path.unlink()
-    return [path for path, _ in parsed], by_hand(pages[TODO], finished, advanced)
+    notes = by_hand(pages[TODO], finished, advanced)
+    if LOOK in pages:
+        count = len(look_entries(pages[LOOK][slice(*section_bounds(pages[LOOK], LOOK_SECTION, 2))]))
+        if count > LOOK_MOST:
+            notes.append(
+                f'{LOOK} has {count} entries, more than the {LOOK_MOST} a release asks of a person: '
+                'put those on one journey into one entry, the common journeys first'
+            )
+    return [path for path, _ in parsed], notes
 
 
 def main():
@@ -406,7 +462,10 @@ def main():
         return 0
     for path in folded:
         print(f'Folded and deleted {FRAGMENTS}/{path.name}')
-    print(f'Folded {len(folded)} fragment(s) into {CHANGELOG}, {TODO} and {DECISIONS}; review and commit the result')
+    print(
+        f'Folded {len(folded)} fragment(s) into {CHANGELOG}, {TODO}, {DECISIONS} and {LOOK}; '
+        'review and commit the result'
+    )
     if notes:
         print('Left to edit by hand before committing:')
         for note in notes:

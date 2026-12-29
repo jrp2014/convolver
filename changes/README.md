@@ -3,7 +3,8 @@
 
 Each pull request adds its own file here instead of editing the top of
 [`CHANGELOG.md`](../CHANGELOG.md), the [done list](../TODO.md#done) in
-`TODO.md` or the [decisions log](../docs/project/decisions.md). Two pull
+`TODO.md`, the [decisions log](../docs/project/decisions.md) or the list of
+[what to look at in a host](../docs/project/host-look.md). Two pull
 requests then never edit the same lines, so these records stop causing
 merge conflicts. `scripts/fold_changes.py` later moves every fragment's
 entries into those pages and deletes the fragments. When to write one and
@@ -40,6 +41,12 @@ already on `main`. A pull request with several IDs has one file for each
 
 - **21 November 2026.** What jrp decided, in his words where they help. See
   [loading a filter](../docs/use/plugin-filters.md#loading-a-filter).
+
+## Host look
+
+- PLUG-40: In REAPER, with the echo playing, drop a filter for another
+  sample rate on Convolver's window. Does the window refuse it in a
+  sentence and the echo play on?
 ```
 
 - Start with the SPDX line and a level-one heading as the title (the ID is enough).
@@ -55,7 +62,16 @@ already on `main`. A pull request with several IDs has one file for each
     decisions log (Direction, Releases, Plug-in behaviour, Identities and
     file formats, Configuration and sound, Diagnostics, Licences and
     dependencies, Documentation) holds jrp's decision, dated, as a log
-    entry.
+    entry;
+  - **Host look** says what a person should see once in a real host, for
+    a change that alters what a host shows: the window, the host's own
+    controls, a project or preset reopened. The release smoke test prints
+    each entry in a terminal and asks ok, fail or skip, so an entry starts
+    with its TODO ID and a colon, says what to do in a host that already
+    plays the smoke test's echo, ends with the question, and is plain
+    text of 600 characters at most: no link, code span or bold. One
+    entry for a journey, not one for each control. A change that a script
+    or test already shows in a host needs none.
 - Write links relative to the fragment, as in any page
   (`../docs/use/plugins.md`), so that they work where the fragment is read.
   Folding rewrites each for the page it lands in. Use inline links, not
@@ -65,6 +81,7 @@ already on `main`. A pull request with several IDs has one file for each
 
 `python3 scripts/fold_changes.py --check` (run by pre-commit) refuses a
 fragment it could not fold: a wrong name or section, an empty section,
-prose instead of a list, a Done line that is not a ticked TODO line, or a
-TODO line outside Done. The
+prose instead of a list, a Done line that is not a ticked TODO line, a
+TODO line outside Done, or a Host look entry the smoke test could not ask.
+The
 repository checks treat an ID ticked in a fragment as defined and done.

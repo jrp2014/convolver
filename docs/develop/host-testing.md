@@ -480,6 +480,17 @@ What it takes care of, and what you do:
   each feature merged since the previous release that nobody has tried in
   a real host, the common journeys first. A step leaves the list once a
   script checks its feature or a release has passed with it.
+- **The look list (part L).** Straight after part N, with REAPER as it
+  stands, the window run asks each entry of
+  [what to look at in a host](../project/host-look.md) as the commit under
+  test has it: what merged since the last release and alters what a host
+  shows, each entry one journey that ends with its question. The entries
+  come from the **Host look** sections of
+  [change fragments](workflow.md#change-fragments), and the answers are
+  recorded as L1, L2 and so on with the entry's own words. An empty list
+  says so and asks nothing; a page that cannot be fetched or read is a
+  skipped check (`L.list`) that says to read it and look by hand. Part N
+  holds the steps for what merged before the list existed.
 - **Audio fault.** If the window or Status ever shows Audio fault (orange),
   note when; the script asks at the end, and checks the hosts' lines in
   the Convolver log for it, leaving out `auval`'s, which come from calls
@@ -493,7 +504,7 @@ Choose the run using [the release guide](releasing.md#production-gates).
 
 - With no window changes or outstanding window checks,
   `CONVOLVER_SMOKE=core bash mac_smoke.sh . RUN_ID` leaves out E3,
-  Q1–Q9, M1–M2, part N and three of the pictures. It still checks the previous project,
+  Q1–Q9, M1–M2, parts N and L and three of the pictures. It still checks the previous project,
   both installers, both formats, the audible list switch and Downloads.
 - For changes to lists, routing, project storage or window preferences,
   or a suspect reopened render, use

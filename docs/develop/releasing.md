@@ -438,7 +438,9 @@ done list and the decisions log and deletes them, so that the tag carries
 the whole changelog, and makes the edits to `TODO.md` that the fold lists
 as left by hand. Just before jrp merges it, it merges `main` and folds
 again, so that fragments merged meanwhile are in the tag's changelog too
-and `changes/` holds only its README. Then
+and `changes/` holds only its README. The fold also gathers what to look
+at in a host, which the same pull request puts in order
+([the look list](#the-look-list)). Then
 [`packaging/release-notes.md`](../../packaging/release-notes.md), which
 [`prepare_release.py`](../../scripts/release/prepare_release.py) reads for
 the words that change between releases, names the preview published before
@@ -639,8 +641,9 @@ full releases only. Its merge makes the tag.
    contains. If `main` holds fragments that the tag holds too (compare
    `git ls-tree --name-only vX.Y.Z changes/` with `changes/`), merged after
    the release-notes pull request's last fold, fold them in the same pull
-   request and move their entries under that heading. The change
-   touches no source, so it gets no new version.
+   request and move their entries under that heading. In the same pull
+   request, take out of [the look list](#the-look-list) every entry the
+   tag held. The change touches no source, so it gets no new version.
 7. Keep the release's files for later builds (COMPAT-1), for a formal
    release such as 1.0.0, and for a preview only when it changes the saved
    state; every folder already kept stays (jrp, 4 December 2026,
@@ -1033,6 +1036,33 @@ installation's does, whatever the tester's own choices in the Response
 view are. The review reads the window in the smoke test's own host
 only. The window in REAPER and GarageBand, a click, Choose File… and
 VoiceOver stay with the tester's answers.
+
+### The look list
+
+[What to look at in a host](../project/host-look.md) holds one entry for
+each change merged since the last release that alters what a plug-in host
+shows and that no script or test shows in a real host. Entries arrive
+from the **Host look** sections of
+[change fragments](workflow.md#change-fragments) when they are folded,
+and the smoke test's part L asks each one of the tester
+([what it does](host-testing.md#smoke-test-for-a-release)).
+
+1. **Before the tag,** the release-notes pull request reads the list
+   after its fold. It puts the common journeys first, puts entries on one
+   journey into one entry, and takes out an entry that a script, a test
+   or a later change has made unnecessary, saying which in the pull
+   request. Ten entries at most go to the tester: the fold says when
+   there are more. Each entry still starts with its TODO IDs and ends
+   with its question, in plain text.
+2. **After the smoke test,** each answer is in `smoke-results.tsv` under
+   L1, L2 and so on with the entry's words, and `evidence.py` lists them
+   among the guided answers. An entry answered fail is named under the
+   record's **Missing evidence**, like any failed answer.
+3. **After publishing,** the pull request that records the published
+   version takes out of the page every entry the tag held (compare
+   `git show vX.Y.Z:docs/project/host-look.md`), so that the next release
+   asks only what merged since. An entry answered skip stays for the next
+   release, or goes to `TODO.md` as an open item when it should not wait.
 
 ## Licences and corresponding source
 

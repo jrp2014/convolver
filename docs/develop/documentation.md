@@ -188,6 +188,7 @@ can act on it without a separate copy of the rules:
 | Verification | [Testing](testing.md), [plug-in tests](plugin-testing.md); the load-timing method on [load timing](load-timing.md) | CMake registrations, actual run results |
 | When CI runs what, and what to do when it fails | [CI](ci.md) | The workflow files and their `scope` jobs, `scripts/ci_scope.py`, `scripts/ci_evidence.py` |
 | Open work | [TODO](../../TODO.md) | Current source and linked issues/plans |
+| What a person should see in a real host at the next release | [What to look at in a host](../project/host-look.md), filled from [change fragments](workflow.md#change-fragments); how a release uses it in [releasing](releasing.md#the-look-list) | The smoke test's part L, which reads the page |
 | Claiming, handing over and reviewing work | [Workflow](workflow.md) | Pull request template, repository checks, `.claude/skills/` (pointers only) |
 | How documentation is organised and written | This page | The index, the link and repository checks |
 | Product claims in the README, user guides and release notes | [Current claims](#current-claims-and-dated-evidence) on this page; the workflow, the pull request template and AGENTS.md link to it | The guide, test or dated measurement behind each claim; the published release |
