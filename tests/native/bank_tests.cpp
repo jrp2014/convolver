@@ -192,6 +192,33 @@ void added_and_chosen() {
             "the wait: " + std::to_string(waits[0]) + " and " + std::to_string(waits[1]));
 }
 
+// A bank restored whose settings come some other way, as LV2's do, keeps the
+// filter that plays. Left for another slot while the rest is prepared, that one
+// still plays no louder before it goes.
+void unknown_settings_kept() {
+    std::vector<float> late(4000);
+    late.front() = .1f;
+    const std::vector<float> ones(8000, 1.f);
+    HostProcessor host(bank_of({mono({.1f}), mono({.2f}), mono(late)}), 64);
+    play(host, ones, 64);
+    auto next = bank_of({mono({.1f}), mono({.3f}), mono(late)});
+    next.unknown_settings = true;
+    next.held = 0;
+    next.idle[0].held = 2;
+    next.asked = host.requests();
+    auto ready = host.prepare(next);
+    require(host.host_select(2), "a slot was refused");
+    play(host, std::vector<float>(64, 1.f), 64);
+    require(host.waiting_frames().has_value(), "the slot chosen does not wait");
+    host.publish(std::move(ready));
+    host.set_gain_db(12);
+    const auto output = play(host, std::vector<float>(64, 1.f), 64);
+    require(host.waiting_frames().has_value(), "the slot chosen is heard too soon");
+    require(std::ranges::all_of(output, [](float v) { return v <= .1001f; }),
+            "what plays before the slot chosen got louder: " +
+                std::to_string(std::ranges::max(output)));
+}
+
 // A bank loaded while music plays has kept only what came since: a filter chosen
 // then waits until all it did not hear has left its tail.
 void loaded_in_the_music() {
@@ -1065,6 +1092,7 @@ int main(int argc, char** argv) {
         {"rapid_requests", rapid_requests},
         {"loaded_in_the_music", loaded_in_the_music},
         {"added_and_chosen", added_and_chosen},
+        {"unknown_settings_kept", unknown_settings_kept},
         {"longer_than_kept", longer_than_kept},
         {"bank_shrinks", bank_shrinks},
         {"restored_while_stopped", restored_while_stopped},
