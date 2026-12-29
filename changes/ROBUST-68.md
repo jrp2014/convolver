@@ -14,5 +14,5 @@
 ## Done
 
 - [x] **ROBUST-68 — A preset saved over a file being compared can lose its filter.** 29 December
-  2026, PR #NNN
+  2026, PR #962
   ([compare a file before and after an edit](../docs/use/compare-two-filters.md#compare-a-file-before-and-after-an-edit)).
