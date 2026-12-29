@@ -1518,6 +1518,10 @@ filters come and go.
   the host, or any other in a bank too large. What plays goes on and stays
   what is saved. The report's note and the log say so once
   (`slot_refusal()`), and the parameter stays where the host put it.
+- **No filter while Never play unfiltered sound is ticked is refused too**, as
+  in the window (`withheld()`). The processor looks at the box as the choice
+  comes (`Impl::may_ask()`), so ticking or unticking it prepares nothing again.
+  Ticked while No filter plays, it silences that, and the host can leave it.
 - **VST3** makes the parameter the program change of one program list,
   **Filter Bank**, in the root unit, whose programs are named after the
   filters. The Audio Unit gives the names as the parameter's value strings.
@@ -1535,8 +1539,8 @@ filters come and go.
     and the names say `Blind 1` and `Blind 2` (`Blind comparison` for two versions
     of a file), so the host's control tells no more than the window. No other slot may be chosen until Reveal
     (`host_may_choose()`), which gives the letters back.
-  - One word (`Impl::slot_map`) holds the place of each slot and which the host may
-    choose. A load that changes it then makes a request of its own, and a choice of
+  - One word (`Impl::slot_map`) holds the place of each slot, which the host may
+    choose and which are No filter. A load that changes it then makes a request of its own, and a choice of
     the host's counts only if nothing was asked for since it read the word, so the
     load decides or the choice is looked up again (`Impl::select()`).
 - A switch by the host keeps the meters and the count of faults.

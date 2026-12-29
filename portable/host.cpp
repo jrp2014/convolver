@@ -774,7 +774,7 @@ bool HostFilter::follow(const HostProcessor* processor, const std::optional<Host
     const auto may_play = [&] {
         try {
             const auto* found = numbered_slot(*asked);
-            return found && host_may_choose(comparison_, found->letter) &&
+            return found && host_may_choose(comparison_, found->letter) && !withheld(*found) &&
                    unsuited(found->letter).empty() && (!host || host_switching(*host).on);
         } catch (...) { // Out of memory: said the next time.
             return true;
@@ -1309,6 +1309,10 @@ HostFailureKind HostFilter::fit_other(HeldFilter& other, bool beside_dry, const 
                    found.pick && found.pick->true_stereo);
     other.unsuited = found.unsuited ? found.unsuited->why : Advice{};
     return found.unsuited ? found.unsuited->kind : HostFailureKind::channels;
+}
+
+bool HostFilter::withheld(const HostSlotHead& slot) const noexcept {
+    return slot.kind == HostSlotHead::Kind::no_filter && outputs_.never_unfiltered.value_or(false);
 }
 
 Advice HostFilter::no_filter_refusal() const {

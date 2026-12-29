@@ -7,7 +7,8 @@
   instance holds, by a new control named **Filter Slot**, which can be
   automated. In VST3 it is also the program list **Filter Bank**, and in LV2
   the control `filter_slot`. A letter with no filter, or whose filter does not
-  suit the track, changes nothing, and Convolver says why. See
+  suit the track, changes nothing, and so does **No filter** while **Never
+  play unfiltered sound** is ticked. Convolver says why. See
   [switch from the host](../docs/use/compare-two-filters.md#switch-from-the-host-or-among-more-than-two).
 - Plug-ins and `convolver-preset` (EDGE-4): a preset or project holds up to
   eight filters to compare, not two. `convolver-preset --bank` takes two to

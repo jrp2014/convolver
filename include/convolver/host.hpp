@@ -616,7 +616,8 @@ struct HostPlayback {
     // does not suit the host. It takes part in Match levels and cannot be
     // selected.
     bool unprepared = false;
-    // EDGE-4: whether the host may select it (HostProcessor::host_select()).
+    // EDGE-4: whether the host may select it (HostProcessor::host_select());
+    // one that is `plain`, only while unfiltered sound may play.
     bool offered = false;
     // EDGE-4: HostProcessor::requests() when HostFilter::load() began. A slot
     // selected since then stays selected.
@@ -1283,6 +1284,9 @@ class HostFilter {
     // Why No filter cannot be compared with filter(), or where it is one of the
     // two, cannot play; empty when it can.
     Advice no_filter_refusal() const;
+    // Whether `slot` is No filter while Never play unfiltered sound is on: it
+    // cannot be chosen, in the window or by the host.
+    bool withheld(const HostSlotHead& slot) const noexcept;
     // What Put Back restores; null when there is nothing. An accepted load
     // of anything else forgets it.
     const HostPutBack* put_back() const noexcept {

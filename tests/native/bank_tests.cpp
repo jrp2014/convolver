@@ -318,6 +318,30 @@ void choice_while_prepared() {
                         std::abs(play(host, ones, 64).back() - level(plays, fresh)) < 1e-6f,
                     "what plays after a choice while a bank was prepared");
         }
+    // No filter chosen just before the load says that it may never play.
+    for (const bool fresh : {false, true}) {
+        auto before = bank_of({mono({.1f}), mono({1.f}), mono({.3f})});
+        auto none = *before.partner;
+        none.plain = true;
+        before.partner = std::make_shared<const HostPlayback>(none);
+        HostProcessor host(before, 64);
+        play(host, ones, 64);
+        auto next = before;
+        next.asked = host.requests();
+        if (!fresh) {
+            next.held = 0;
+            none.held = 1;
+            next.partner = std::make_shared<const HostPlayback>(none);
+            next.idle[0].held = 2;
+        }
+        require(host.host_select(1), "No filter was refused while it may play");
+        host.set_never_unfiltered(true, host.publications());
+        if (!host.keep(next))
+            host.publish(host.prepare(next));
+        play(host, ones, 64);
+        require(host.slots().plays == 0 && !host.host_select(1) && host.host_select(2),
+                "No filter plays on after a load that forbids it");
+    }
 }
 
 // A load that changes which slots the host may choose asks again for what plays,
@@ -546,6 +570,87 @@ void chosen_while_loading() {
                         i.filter().refused_slot().has_value() == (chosen > 3),
                     what + "the host's control");
         }
+}
+
+// No filter, while Never play unfiltered sound is on, is refused to the host as
+// the window refuses it: restored so, set so, stopped, or chosen during a load.
+void no_filter_refused() {
+    const std::string why = "Filter Slot chose B, but Never play unfiltered sound is on; ";
+    const auto saved = [](float scale, bool never) {
+        auto bank = bank_of_levels({scale, 1.f, .5f * scale});
+        HostSlot none;
+        none.letter = 1;
+        none.kind = HostSlotHead::Kind::no_filter;
+        bank.slots[1] = none;
+        auto s = pairs::state(bank);
+        s.never_unfiltered = never;
+        return s;
+    };
+    pairs::Instance i;
+    const auto stays = [&](std::uint32_t slot, float heard) {
+        i.log();
+        ask(i, 1);
+        require(i.settled() == heard, "what played before does not play on");
+        look(i);
+        require(i.filter().refused_slot() == 1u && i.bank().playing == slot, "not refused");
+        pairs::require_text(i.log(), why + slot_letter(slot) + " plays");
+        pairs::require_text(note(i), why + slot_letter(slot) + " plays");
+    };
+    const auto box = [&](bool on) {
+        require(i.core.set_never_unfiltered(on).empty(), "the box was refused");
+    };
+    i.load(saved(.5f, true));
+    require(i.settled() == .5f, "the project's own slot");
+    stays(0, .5f);
+    box(false);
+    look(i);
+    require(!i.filter().refused_slot(), "refused with the box off");
+    ask(i, 2);
+    ask(i, 1);
+    require(i.settled() == 1, "refused to the host with the box off");
+    look(i);
+    require(i.bank().playing == 1, "the host's choice is not saved");
+    box(true);
+    require(i.settled() == 0, "unfiltered sound that may not play");
+    ask(i, 2);
+    require(i.settled() == .25f, "a filter after silence");
+    stays(2, .25f);
+    // Chosen while a load is prepared: what the load says of the box decides.
+    for (const bool never : {true, false})
+        for (const bool in_call : {true, false}) {
+            i.load(saved(.5f, !never));
+            i.settled();
+            loading = &i;
+            in_a_call = in_call;
+            preparing_filter_for_tests = [] {
+                if (auto* const now = std::exchange(loading, nullptr)) {
+                    if (in_a_call)
+                        ask(*now, 1);
+                    else
+                        now->core.ask_slot(1);
+                    now->heard(64);
+                }
+            };
+            i.load(saved(.8f, never));
+            preparing_filter_for_tests = nullptr;
+            i.core.take_slot(i.playing());
+            const auto what = std::string("chosen while a project with the box ") +
+                              (never ? "on" : "off") + " was loaded";
+            const auto heard = i.settled();
+            require(heard == (never ? .8f : 1.f), what + ": heard " + std::to_string(heard));
+            look(i);
+            require(i.bank().playing == !never, what + ", as it is saved");
+            require(i.filter().refused_slot().has_value() == never, what + ": refused, or not");
+        }
+    // While nothing plays.
+    i.load(saved(.5f, true));
+    i.settled();
+    i.core.stop(true);
+    i.core.ask_slot(1);
+    look(i);
+    require(i.filter().refused_slot() == 1u && i.bank().playing == 0, "chosen while stopped");
+    require(i.core.start(i.host, 512, i.settings, false), "a start");
+    require(i.settled() == .5f, "a start plays the slot refused");
 }
 
 // What plays keeps its own Gain until a filter of the project opened over it is
@@ -816,6 +921,7 @@ int main(int argc, char** argv) {
         {"host_choices", host_choices},
         {"bank_restored", bank_restored},
         {"bank_refused", bank_refused},
+        {"no_filter_refused", no_filter_refused},
         {"chosen_before_playing", chosen_before_playing},
         {"bank_matched", bank_matched},
         {"bank_edited", bank_edited},

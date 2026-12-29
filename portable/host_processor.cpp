@@ -408,20 +408,32 @@ struct HostProcessor::Impl {
     }
     // Control side: the slot each place stands for (HostPlayback::slot), three
     // bits a place, so that a filter given another slot plays on where it is.
-    // Above them, a bit for each place the host may ask for: one word, so that
-    // what the host asks for is looked up in one state of both.
-    std::atomic<std::uint32_t> slot_map{076543210};
+    // Above them, offer() of each place: one word, so that what the host asks
+    // for is looked up in one state of all.
+    std::atomic<std::uint64_t> slot_map{076543210};
     static constexpr unsigned offered_at = 3 * places;
-    static std::uint32_t slot_word(std::uint32_t map, unsigned offered) noexcept {
-        return map | offered << offered_at;
+    static std::uint64_t slot_word(std::uint64_t map, unsigned offered) noexcept {
+        return map | std::uint64_t{offered} << offered_at;
     }
-    static std::size_t slot_in(std::uint32_t map, std::size_t place) noexcept {
+    // Whether the host may ask for the filter of `place`, and, `places` bits
+    // above, whether it is No filter, which it may not ask for while unfiltered
+    // sound may never play.
+    static unsigned offer(const HostPlayback& p, std::size_t place) noexcept {
+        return ((p.offered ? 1U : 0U) | (p.plain ? 1U << places : 0U)) << place;
+    }
+    // Any thread: whether the host may ask for `place` now.
+    bool may_ask(unsigned offered, std::size_t place) const noexcept {
+        return (offered >> place & 1) &&
+               !((offered >> (places + place) & 1) &&
+                 unfiltered_after.load(std::memory_order_acquire) == never);
+    }
+    static std::size_t slot_in(std::uint64_t map, std::size_t place) noexcept {
         return map >> 3 * place & 7;
     }
     std::size_t slot_at(std::size_t place) const noexcept {
         return slot_in(slot_map.load(std::memory_order_acquire), place);
     }
-    static std::size_t place_in(std::uint32_t map, std::size_t slot) noexcept {
+    static std::size_t place_in(std::uint64_t map, std::size_t slot) noexcept {
         std::size_t place = 0;
         while (slot_in(map, place) != slot)
             ++place;
@@ -440,7 +452,7 @@ struct HostProcessor::Impl {
         if (!asked || number_of(last) == *asked)
             return std::nullopt;
         const auto place = place_in(map, slot_at(place_of(last)));
-        return offered_then >> place & 1 ? std::optional(place) : std::nullopt;
+        return may_ask(offered_then, place) ? std::optional(place) : std::nullopt;
     }
     // Control side: remove() empties the place of what was published before
     // this number. Which places are then filled, and which of those can play, a
@@ -1279,7 +1291,7 @@ struct HostProcessor::Impl {
         for (;;) {
             const auto word = slot_map.load(std::memory_order_acquire);
             const auto place = place_in(word, slot);
-            if ((host && !(word >> (offered_at + place) & 1)) ||
+            if ((host && !may_ask(static_cast<unsigned>(word >> offered_at), place)) ||
                 !(playable.load(std::memory_order_acquire) >> place & 1))
                 return false;
             if (choice.compare_exchange_weak(last,
@@ -1416,7 +1428,7 @@ struct HostProcessor::Impl {
         const auto with = next < places ? next : to_compare();
         // First, so that select() on another thread refuses them.
         playable.fetch_and(~gone);
-        slot_map.fetch_and(~slot_word(0, gone));
+        slot_map.fetch_and(~slot_word(0, gone | gone << places));
         filled.fetch_and(~gone);
         // Asked for from now on, not when the audio thread finds the place
         // empty: another filter may have it by then, to be heard when asked.
@@ -2519,7 +2531,7 @@ HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
     std::size_t longest = 0;
     for (std::size_t i = all.size(); i-- > 0;) {
         const auto place = *at[i];
-        data->offered |= (all[i]->offered ? 1U : 0U) << place;
+        data->offered |= Impl::offer(*all[i], place);
         if (std::ranges::none_of(data->held, [&](const auto& h) { return h.place == place; }))
             data->prepared.push_back(prepared_for(*impl_, side(*all[i], p.match_levels), place));
         else
@@ -2672,7 +2684,7 @@ void HostProcessor::set_never_unfiltered(bool on, std::uint64_t after) noexcept 
     auto& allowed = impl_->unfiltered_after;
     // Off already, it may wait for an earlier filter, whose turn comes first.
     allowed.store(on ? Impl::never : std::min(after, allowed.load(std::memory_order_relaxed)),
-                  std::memory_order_relaxed);
+                  std::memory_order_release);
 }
 void HostProcessor::update_gains(const FilterGains& gains, std::size_t slot) noexcept {
     if (auto* const p = slot < max_bank_slots ? impl_->latest[impl_->place_for(slot)] : nullptr)
@@ -2698,14 +2710,14 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
     std::size_t count = 0;
     unsigned filled = 0, offered = 0;
     const auto word_before = impl_->slot_map.load(std::memory_order_relaxed);
-    auto map = word_before & (Impl::slot_word(0, 1) - 1);
+    auto map = static_cast<std::uint32_t>(word_before & (Impl::slot_word(0, 1) - 1));
     const bool all = Impl::each_of(p, [&](const HostPlayback& one) {
         const auto place = impl_->held(one);
         if (!place || one.slot >= max_bank_slots || (filled >> *place & 1))
             return false;
         found[count++] = {&one, *place}; // Places differ, so there is room.
         filled |= 1U << *place;
-        offered |= (one.offered ? 1U : 0U) << *place;
+        offered |= Impl::offer(one, *place);
         // Whatever place stood for its slot now stands for the one it had.
         std::size_t other = 0;
         while (Impl::slot_in(map, other) != one.slot)
