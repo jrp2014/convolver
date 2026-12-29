@@ -1034,6 +1034,33 @@ class Workspace(Repositories):
         self.workspace('empty-retired', '--apply', '--delete-local-work', answer='yes\n')
         self.assertTrue(retired.exists(), 'a folder whose bundle is gone must be kept')
 
+    def test_empty_retired_checks_backups_whose_name_starts_with_a_dot(self):
+        # CI-146: the second .work is kept as .work-2 and .work-kept-2.
+        retired = self.retire_to('2000-01-01')
+        for group in ('one', 'two'):
+            old = self.root / 'home' / group / '.work'
+            old.parent.mkdir()
+            self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+            self.git(old, 'switch', '--quiet', '-c', f'secret-{group}')
+            self.git(old, 'commit', '--quiet', '--allow-empty', '-m', 'committed only here')
+            (old / f'{group}.txt').write_text('never seen by Git', encoding='utf-8')
+            self.workspace('retire-dir', str(old), '--apply', answer='yes\n')
+        report = self.workspace('verify-backup').stdout
+        for kept, group in (('.work-kept', 'one'), ('.work-kept-2', 'two')):
+            self.assertIn(f'{kept}/files/{group}.txt', report)
+            self.assertIn(f'heads/secret-{group}', report)
+        self.assertNotIn(f'DELETE {retired}', self.workspace('empty-retired').stdout)
+        self.workspace('empty-retired', '--apply', answer='yes\n')
+        self.assertTrue(retired.exists(), 'the only copy of local work must not expire unasked')
+
+        (retired / '.work-kept-2' / 'refs.bundle').unlink()
+        (retired / '.work-kept' / 'files' / 'one.txt').unlink()
+        report = self.verify_fails()
+        self.assertIn('.work-kept-2/refs.bundle is missing', report)
+        self.assertIn('.work-kept/files/one.txt is missing', report)
+        self.workspace('empty-retired', '--apply', '--delete-local-work', answer='yes\n')
+        self.assertTrue(retired.exists(), 'a folder missing what it recorded must be kept')
+
     def test_empty_retired_keeps_the_only_copy_of_local_work(self):
         old = self.old_clone()
         self.git(old, 'switch', '--quiet', '-c', 'secret')
