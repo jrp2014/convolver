@@ -1151,7 +1151,10 @@ void load_stamps(const fs::path& dir) {
             "window lost the original list, configuration or IR stamp");
 
     // A file dated before 1970 has no date to show, and a new date is still seen.
-    const fs::file_time_type start{std::chrono::file_clock::from_sys(std::chrono::sys_days{})};
+    // 1970 on the file clock, near enough: the libraries differ in how they convert.
+    const auto start =
+        fs::file_time_type::clock::now() - std::chrono::duration_cast<fs::file_time_type::duration>(
+                                               std::chrono::system_clock::now().time_since_epoch());
     fs::last_write_time(wav, start - std::chrono::hours(48));
     const auto older = detail::file_stamp(wav);
     fs::last_write_time(wav, start - std::chrono::hours(24));
