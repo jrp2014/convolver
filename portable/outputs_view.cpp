@@ -474,19 +474,10 @@ AlignedCopyItem aligned_copy_item(const HostWindowFacts& facts) {
     if (facts.filter_path.empty() || facts.filter_files.size() < 2 ||
         pair_or_folder(facts.filter_path))
         return {false, "choose a .cfg first"};
-    const bool has_alignment = [&] {
-        if (facts.sample_rate > 0)
-            return convolver::aligns(
-                alignment_of(facts.speaker_settings, max_host_outputs, facts.sample_rate));
-        if (!facts.speaker_settings.settings)
-            return false;
-        const auto& settings = *facts.speaker_settings.settings;
-        const auto count = std::min(max_host_outputs, settings.size());
-        return std::ranges::any_of(std::span(settings).first(count), [](const auto& s) {
-            return s.trim_db != 0 || s.delay_ms > 0 || s.inverted;
-        });
-    }();
-    if (!has_alignment)
+    // Before the host says its rate, a delay counts as at any usual one.
+    const auto plays = alignment_of(facts.speaker_settings, max_host_outputs,
+                                    facts.sample_rate > 0 ? facts.sample_rate : 48000);
+    if (!convolver::aligns(plays))
         return {false, "set a trim, delay or polarity in Speakers first"};
     return {true, "Writes a new .cfg with the trims, delays and polarities set in Speakers, for "
                   "this and other programs. " +

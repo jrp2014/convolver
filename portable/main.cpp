@@ -432,8 +432,7 @@ bool same_descriptor_file(const std::filesystem::path& a, const std::filesystem:
             return fstat(*descriptor, &info) == 0;
         return stat(path.c_str(), &info) == 0;
     };
-    struct stat a_info {
-    }, b_info{};
+    struct stat a_info{}, b_info{};
     // Only a regular file can be overwritten; a terminal or pipe on both is not.
     return (convolver::cli::named_descriptor(a) || convolver::cli::named_descriptor(b)) &&
            identity(a, a_info) && S_ISREG(a_info.st_mode) && identity(b, b_info) &&

@@ -1137,8 +1137,7 @@ void HostFilter::compare(HeldFilter& one, HeldFilter& other, HostBankHead& head,
         if (loudness.state != HostLoudness::State::not_measured)
             continue;
         // A filter as true stereo is as loud as it is as read.
-        const auto db = held->chosen.filter->sample_rate > 40 ? pink_level_db(*held->chosen.filter)
-                                                              : std::nullopt;
+        const auto db = pink_level_db(*held->chosen.filter);
         loudness = {db ? HostLoudness::State::measured : HostLoudness::State::silent,
                     db.value_or(0)};
     }
@@ -1799,7 +1798,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             // suit plays silence, with no dry share and no bypass, as a
             // failed first load does.
             auto unfiltered = kept_failure ? unfiltered_playback(*host, true, false)
-                              : filter     ? HostPlayback{}
+                              : filter ? HostPlayback{}
                                        : unfiltered_playback(*host, state.failed, !state.failed);
             // PLUG-42: what plays before a kept filter that does not suit
             // mutes at once, as for a failed first load, rather than for

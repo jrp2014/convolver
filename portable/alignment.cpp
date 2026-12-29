@@ -114,19 +114,18 @@ AlignmentTaken take_alignment(const HostFilter& filter, const HostState& next,
             among = among || listed(slot.list.get());
         }
     const bool chosen = request.kind == HostRequestKind::chosen_file;
-    const bool among_chosen = chosen && among;
-    taken.copy = copy(one) || among_chosen;
+    taken.copy = copy(one) || (chosen && among);
     if (!taken.copy)
         return taken;
     const auto refuse = [&](std::string cause, std::string fix) {
-        taken.refused = {.problem = std::string(among_chosen ? "it holds" : "it is") +
+        taken.refused = {.problem = std::string(among ? "it holds" : "it is") +
                                     " an aligned copy, which has the trims, delays and "
                                     "polarities set in Speakers already",
                          .cause = std::move(cause),
                          .fix = std::move(fix)};
         return taken;
     };
-    if (among_chosen)
+    if (among)
         return refuse("Its other filters may need the settings, so they cannot go back to "
                       "neutral for all.",
                       "Choose the copy itself, or reset the alignment first.");
