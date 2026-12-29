@@ -178,7 +178,7 @@ LV2 state trees into a temporary directory on demand:
   51484547727, commit dd1e057b, #796) likewise, matching 1.4.53's,
   1.4.99's (run 52004484690, commit 6ea16a73, #870) likewise, matching
   1.4.71's, 1.5.0's (run 52192062622, commit 3fffb149, #917) likewise,
-  matching 1.4.99's, and 1.6.19's (run pending, commit pending, pending) likewise,
+  matching 1.4.99's, and 1.6.19's (run 52629736992, commit aa79c605, #968) likewise,
   matching 1.5.0's.
 
 ## The checks
