@@ -2550,7 +2550,7 @@ struct HostProcessor::Replacement::Data {
     std::optional<std::size_t> own_delay{}; // HostPlayback::own_delay_frames.
     std::optional<HostSettings> settings{};
     double offset_db = 0;
-    bool alone = false, left_alone = false, match_levels = false;
+    bool alone = false, left_alone = false, match_levels = false, unknown_settings = false;
 };
 namespace {
 // What Impl::prepare() needs of `p`, one filter, for its place.
@@ -2704,6 +2704,7 @@ HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
     data->alone = !p.partner;
     data->left_alone = p.left_alone;
     data->settings = p.settings;
+    data->unknown_settings = p.unknown_settings;
     data->offset_db = p.offset_db;
     data->match_levels = p.match_levels;
     if (!same_filter_delay(p)) // After what does not suit this processor at all.
@@ -2737,6 +2738,8 @@ void HostProcessor::publish(Replacement&& r) noexcept {
         std::uint64_t chooses = 0;
         if (data.whole) {
             auto& first = *data.prepared.back();
+            // Also if the filter they came with plays on and is not in `prepared`.
+            first.unknown_settings = data.unknown_settings;
             first.for_all = first.settings || first.unknown_settings;
             const auto heard = impl_->playing_place.load(std::memory_order_relaxed);
             if (std::ranges::none_of(data.held, [&](const auto& h) { return h.place == heard; }))
