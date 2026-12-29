@@ -14,7 +14,11 @@
 // blocks of 512 frames at the pace of a sound device on a thread of its
 // own, so that the window shows what it shows in a host that plays, and
 // render the clip to a file for comparison with the command-line tool's.
-// No sound device is opened and nothing is heard. With --out-of-process the unit and its window
+// The sound goes in and out through the unit's own Audio Unit calls (an
+// input callback and AudioUnitRender), as the Audio Unit's own tests do: a
+// render block's input block did not reach this unit (run 52466986199,
+// every block refused for want of an input). No sound device is opened
+// and nothing is heard. With --out-of-process the unit and its window
 // run in AUHostingService, as GarageBand hosts them: the window can then
 // be shown and sized, but not read or worked from here.
 //
@@ -78,6 +82,7 @@
 #include <stddef.h>
 #include <time.h>
 
+static AVAudioUnit* gNode; // Keeps the unit, and gives the instance that sound goes through.
 static AUAudioUnit* gUnit;
 static NSWindow* gWindow;
 static BOOL gKeysToResponder = NO;
@@ -415,7 +420,7 @@ enum { kBlock = 512, kMostChannels = 8 };
 // Held around every render and around every change to the unit's format or
 // to the clip, so that the thread that plays never renders across one.
 static NSLock* gSoundLock;
-static AURenderBlock gRender; // The unit's, taken each time it has started.
+static BOOL gStarted = NO; // Whether the unit has its render resources.
 static NSArray<NSData*>* gClip; // A channel each, 32-bit floats.
 static long gClipFrames = 0;
 static double gClipRate = 0; // 0 for the tone this host makes.
@@ -480,6 +485,24 @@ static NSString* load_clip(NSString* path) {
     return nil;
 }
 
+// The unit asks for its input: the block that render_block has put in gInput.
+static OSStatus supply_input(void* context, AudioUnitRenderActionFlags* flags, const AudioTimeStamp* stamp, UInt32 bus,
+                             UInt32 frames, AudioBufferList* data) {
+    (void)context;
+    (void)flags;
+    (void)stamp;
+    (void)bus;
+    const UInt32 count = MIN(frames, (UInt32)kBlock);
+    for (UInt32 channel = 0; channel < data->mNumberBuffers && channel < kMostChannels; ++channel) {
+        if (data->mBuffers[channel].mData == NULL)
+            data->mBuffers[channel].mData = gInput[channel];
+        else
+            memcpy(data->mBuffers[channel].mData, gInput[channel], count * sizeof(float));
+        data->mBuffers[channel].mDataByteSize = count * sizeof(float);
+    }
+    return noErr;
+}
+
 // One block through the unit. The caller holds gSoundLock. The clip goes
 // round again at its end when `loop`, and is followed by silence when not.
 // The output is left in gOutput.
@@ -514,23 +537,7 @@ static AUAudioUnitStatus render_block(BOOL loop) {
     stamp.mSampleTime = gSampleTime;
     stamp.mFlags = kAudioTimeStampSampleTimeValid;
     AudioUnitRenderActionFlags flags = 0;
-    const AUAudioUnitStatus status = gRender(
-        &flags, &stamp, kBlock, 0, list,
-        ^AUAudioUnitStatus(AudioUnitRenderActionFlags* pullFlags, const AudioTimeStamp* pullStamp,
-                           AUAudioFrameCount frames, NSInteger bus, AudioBufferList* data) {
-          (void)pullFlags;
-          (void)pullStamp;
-          (void)bus;
-          const AUAudioFrameCount count = MIN(frames, (AUAudioFrameCount)kBlock);
-          for (UInt32 channel = 0; channel < data->mNumberBuffers && channel < kMostChannels; ++channel) {
-              if (data->mBuffers[channel].mData == NULL)
-                  data->mBuffers[channel].mData = gInput[channel];
-              else
-                  memcpy(data->mBuffers[channel].mData, gInput[channel], count * sizeof(float));
-              data->mBuffers[channel].mDataByteSize = count * sizeof(float);
-          }
-          return noErr;
-        });
+    const OSStatus status = AudioUnitRender(gNode.audioUnit, &flags, &stamp, 0, kBlock, list);
     gSampleTime += kBlock;
     ++gBlocks;
     if (status != noErr) {
@@ -555,7 +562,7 @@ static void play_on(void) {
         while (atomic_load(&gPlaying)) {
             double rate = 0;
             [gSoundLock lock];
-            if (gRender && atomic_load(&gPlaying)) {
+            if (gStarted && atomic_load(&gPlaying)) {
                 rate = unit_rate();
                 render_block(YES);
             }
@@ -597,7 +604,7 @@ static void start_playing(void) {
 static NSString* play(NSString* path) {
     if (unit_channels(gUnit.inputBusses) > kMostChannels || unit_channels(gUnit.outputBusses) > kMostChannels)
         return @"the unit has more channels than this host plays";
-    if (!gRender)
+    if (!gStarted)
         return @"the unit has not started";
     stop_playing();
     [gSoundLock lock];
@@ -705,7 +712,7 @@ static NSString* set_rate(double rate) {
     const BOOL was = atomic_load(&gPlaying);
     stop_playing();
     [gSoundLock lock];
-    gRender = nil;
+    gStarted = NO;
     [gUnit deallocateRenderResources];
     NSError* error = nil;
     BOOL done = YES;
@@ -727,7 +734,7 @@ static NSString* set_rate(double rate) {
         [gSoundLock unlock];
         return [NSString stringWithFormat:@"the unit did not start at %.0f Hz: %@", rate, error.localizedDescription];
     }
-    gRender = gUnit.renderBlock;
+    gStarted = YES;
     AVAudioFormat* now = [gUnit.outputBusses objectAtIndexedSubscript:0].format;
     // Its own tone goes on at the new rate; a clip from a file is at the old one.
     const BOOL tone = gClipRate == 0;
@@ -972,8 +979,14 @@ static void show(AUAudioUnit* unit, NSViewController* controller) {
     NSError* error = nil;
     gSoundLock = [[NSLock alloc] init];
     unit.maximumFramesToRender = kBlock;
+    // The unit takes its input from this host, a block at a time.
+    AURenderCallbackStruct callback = {supply_input, NULL};
+    const OSStatus connected = AudioUnitSetProperty(gNode.audioUnit, kAudioUnitProperty_SetRenderCallback,
+                                                    kAudioUnitScope_Input, 0, &callback, sizeof callback);
+    if (connected != noErr)
+        say([NSString stringWithFormat:@"the unit took no input callback: status %d", (int)connected]);
     if ([unit allocateRenderResourcesAndReturnError:&error]) {
-        gRender = unit.renderBlock;
+        gStarted = YES;
         AVAudioFormat* format = [unit.outputBusses objectAtIndexedSubscript:0].format;
         say([NSString stringWithFormat:@"started: %.0f Hz, %u output channels", format.sampleRate, format.channelCount]);
     } else {
@@ -1020,12 +1033,14 @@ int main(int argc, const char** argv) {
         description.componentManufacturer = four_character_code(codes[2]);
         say([NSString stringWithFormat:@"making the unit %@ %@", arguments[0],
                                        outOfProcess ? @"out of process" : @"in process"]);
-        [AUAudioUnit instantiateWithComponentDescription:description
+        [AVAudioUnit instantiateWithComponentDescription:description
                                                  options:outOfProcess ? kAudioComponentInstantiation_LoadOutOfProcess
                                                                       : kAudioComponentInstantiation_LoadInProcess
-                                       completionHandler:^(AUAudioUnit* unit, NSError* error) {
+                                       completionHandler:^(AVAudioUnit* node, NSError* error) {
+                                         AUAudioUnit* unit = node.AUAudioUnit;
                                          if (!unit)
                                              fail([NSString stringWithFormat:@"cannot instantiate the unit: %@", error]);
+                                         gNode = node;
                                          [unit requestViewControllerWithCompletionHandler:^(
                                                    NSViewController* controller) {
                                            dispatch_async(dispatch_get_main_queue(), ^{
