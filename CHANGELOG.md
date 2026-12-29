@@ -188,6 +188,22 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Fixed
 
+- VST3 on Linux (VST3-56): choosing **Manual** in Convolver's window while two
+  filters are compared keeps both as loud as they were, as on macOS and
+  Windows. Gain took the gain of the filter that played, which could make both
+  suddenly louder, by as much as 39 dB with a reverb compared with **No
+  filter** in Clip-safe. No published version did this. See
+  [compare two filters](docs/use/compare-two-filters.md).
+- Plug-ins (ROBUST-68): a preset that a host saved over the file being compared
+  as Before and Now plays, and is saved, as it is when you choose it. Read
+  again by Auto-Reload or **Reload**, it could leave no filter playing, make
+  the project impossible to save, or play without the level or the delay it was
+  saved with. The last could also happen without a comparison.
+- Plug-ins (ROBUST-68): a project can be saved while two versions of a
+  configuration list are compared with **Match timing** on, whichever of the
+  list's filters plays.
+- No published version had either fault (ROBUST-68). See
+  [compare a file before and after an edit](docs/use/compare-two-filters.md#compare-a-file-before-and-after-an-edit).
 - Plug-ins (PLUG-138): on macOS VoiceOver no longer reads the pictures
   beside the status and in the problem box by their symbols' names
   ("selected", "error"), as the words beside them say what they mean. The
@@ -281,6 +297,32 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Releasing (HOST-31): four faults that jrp's audit of 1.6.15 found in the
+  Mac release smoke test and its scripts are fixed.
+  - `scripts/mac_smoke.sh` run again in the same folder emptied the
+    earlier run's results and log, removed its `work` folder, which
+    holds the project saved with the previous release, and wrote over
+    the tester's own Convolver log as that run had kept it. It now moves
+    these, with that run's other results, into a folder named
+    `earlier-` and the date and time before it writes anything; when one
+    cannot be moved it puts the rest back and stops. See
+    [smoke test for a release](docs/develop/host-testing.md#smoke-test-for-a-release).
+  - The window by script counted a refused filter as said whenever a new
+    line of the window held the word "playing", "not playing" too. It now
+    needs a line that names the file as not loaded and a line that says
+    "Still playing" with the name of the filter before it. The render
+    that shows the echo playing on is as it was.
+  - The trial's check of a filter in a host at another sample rate
+    passed on any Status that did not begin "Loaded", so on one that
+    could not be read as well; on jrp's Mac it had passed on "Waiting
+    for host". It now passes only on "Mismatch", is skipped with its
+    reason on "Waiting for host", which a host that plays nothing shows,
+    and fails otherwise.
+  - The trial's warning about a sound output that does not offer 48 kHz
+    read a range of rates, such as 44100-96000, as one name, and lost
+    the output's row when the same device was also the default input.
+    It now reads ranges and keeps both rows; the rate is still put back
+    once for a device.
 - Tests (TEST-39): The FFT planning and PipeWire configuration tests stop
   if Python would skip their assertions. Both could report success even
   when every command failed.

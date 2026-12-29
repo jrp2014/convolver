@@ -424,6 +424,11 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **VST3-56 — Manual chosen during a comparison changes the level on Linux.** 29 December
+  2026, PR #962 ([compare two filters](docs/use/compare-two-filters.md)).
+- [x] **ROBUST-68 — A preset saved over a file being compared can lose its filter.** 29 December
+  2026, PR #962
+  ([compare a file before and after an edit](docs/use/compare-two-filters.md#compare-a-file-before-and-after-an-edit)).
 - [x] **TEST-39 — Prevent false passes in the FFT planning and PipeWire
   configuration tests under optimised Python.** 29 December 2026.
 - [x] **REL-66 — Package checks that cannot pass without checking.**
