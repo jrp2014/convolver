@@ -1537,7 +1537,9 @@ FAKE_PART_REAPER = textwrap.dedent(
                 if 'FAKE_PART_WINDOW_STAYS' not in os.environ:
                     close_windows()
             elif program != 'none':
-                windows.append(subprocess.Popen([program, '60']))
+                # A shell under the window program's name, which waits for a
+                # line that never comes and so stays until it is stopped.
+                windows.append(subprocess.Popen([program, '-c', 'read wait'], stdin=subprocess.PIPE))
             state['shown'] = arguments[1] == '1'
             answer(number, 'ok')
         elif verb == 'shown':
@@ -1767,7 +1769,13 @@ class ReaperPart(unittest.TestCase):
         folder = folder or self.base / 'installed' / 'Convolver.vst3' / 'Contents' / 'x86_64-linux'
         folder.mkdir(parents=True, exist_ok=True)
         program = folder / 'convolver-window-qt6'
-        shutil.copy2(shutil.which('sleep'), program)
+        # A copy of a shell, which runs under any name. Not of sleep: where
+        # the system's small tools are one program that looks at its own
+        # name (Ubuntu 26.04), a copy under another name ends at once.
+        shell = shutil.which('dash') or shutil.which('bash')
+        if not shell:
+            self.skipTest('neither dash nor bash stands in for the window program here')
+        shutil.copy2(shell, program)
         return program
 
     def run_window(self, **environment):
