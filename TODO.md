@@ -73,19 +73,13 @@ These need no decision, host or hardware to build. jrp still merges each,
 and what only a person can check afterwards joins the
 [checks by a person](#checks-by-a-person).
 
-**Side by side:** these touch different files, so they can run at once,
-as do the groups jrp has [decided](#decisions-that-start-the-next-groups).
+**Side by side:** nothing waits here. The groups jrp has
+[decided](#decisions-that-start-the-next-groups) are built side by side
+where they touch different files.
 
-| Group | Items | What is taken together | Starts |
-| --- | --- | --- | --- |
-| The formats example's preset | **PLUG-135** | Why `first-use-formats.vstpreset` plays one entry of its list, then the preset or what is written about it put right | Now |
-
-**One after another:** these share the macOS and Windows windows, where only
-one pull request is open at a time (jrp, 24 December 2026).
-
-| Order | Group | Items | What is taken together | Starts after |
-| --- | --- | --- | --- | --- |
-| 1 | Findings from the smoke trial | **PLUG-134** | The plot's lowest axis label, cut off in the window's smallest size | Now |
+**One after another:** nothing waits here either. Groups that share the
+macOS and Windows windows are built one after another, with only one pull
+request open at a time (jrp, 24 December 2026).
 
 ### Decisions that start the next groups
 
@@ -177,14 +171,6 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   so Space on a focused button in the AU window can still start playback.
   **Done when** REAPER on macOS is checked and either the window keeps the
   focused control's keys or the guide documents REAPER's setting.
-- [ ] **PLUG-134 — The plot's lowest axis label in the smallest window.** On
-  macOS, at 560 by 420 points, the lowest label on Response's axis is cut
-  off, seen in the Audio Unit's window in the unattended smoke trial of
-  28 December 2026 (`host-size-small.png`,
-  [what the trial showed](docs/project/plans/2026-12-28-unattended-smoke-test.md#what-the-trial-showed)).
-  The Windows window has not been looked at for it. **Done when** every axis
-  label is whole at the smallest size in both windows, and a window test
-  checks it.
 - [ ] **TEST-8 — Window tests that check usability, not only size.**
   `usable_everywhere` runs at 1x on macOS CI and 100–250% on Windows.
   **Remains:** macOS at 2x on a 2x display. **Done when** that runs too.
@@ -212,18 +198,6 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   own machine using only its documentation. **Done when** the record gives
   tester, release tag, filename, SHA-256, system, host and each step's
   findings, and every finding has been fixed and rechecked.
-- [ ] **PLUG-135 — The formats example's preset plays one entry of its
-  list.** Packages ship `examples/first-use/formats/first-use-formats.vstpreset`,
-  which the changelog calls the whole list as a preset. In REAPER on a Mac
-  CI runner it loaded as the list's first entry only, seen while the
-  unattended smoke trial was built on 28 December 2026 and not in jrp's own run
-  ([what the trial showed](docs/project/plans/2026-12-28-unattended-smoke-test.md#what-the-trial-showed)).
-  Suspected, not yet shown: the package makes it with `convolver-preset`
-  from `formats.txt`, and a preset
-  [made that way](docs/use/presets.md#make-a-preset) holds the list's first
-  entry. **Done when** the cause is shown, and either the shipped preset
-  plays the entry for each of the example's three formats or the package's
-  description and the changelog say what it holds.
 - [ ] **HOST-1 — Consolidated macOS and Windows host and device checks.**
   All remaining human host checks for REAPER, Audacity, GarageBand, Studio One,
   Windows hosts/screen readers, 16-channel layouts, exported tails, 30 s
@@ -241,15 +215,16 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   The [trial](docs/develop/host-testing.md#trial-of-an-unattended-run) passed
   on jrp's Mac on 28 December 2026
   ([what it showed](docs/project/plans/2026-12-28-unattended-smoke-test.md#what-the-trial-showed)),
-  and step 2 has a script answer in REAPER what a script can, beside the
-  questions.
-  **Remains:** steps 3 to 6 of the plan (the window in the run's own host
-  with its pictures; "Host look" lines and the look list; the production
-  gate, guide and `evidence.py` brought into line and a rehearsal on a
-  nightly candidate; the Linux and Windows packages); the first run of
-  step 2's scripted parts on jrp's Mac, beside his answers; and, once that
-  run agrees, the change that lets the script's answers stand
-  (`SCRIPT_STANDS`), which needs jrp's word.
+  step 2 has a script answer in REAPER what a script can, and step 3 works
+  Convolver's window by script and keeps its pictures, both beside the
+  questions; step 4 makes the smoke test's
+  [look list](docs/project/host-look.md) from the **Host look** entries of
+  change fragments.
+  **Remains:** steps 5 and 6 of the plan (the production gate, guide and
+  `evidence.py` brought into line and a rehearsal on a nightly candidate;
+  the Linux and Windows packages); the first run of steps 2 and 3 on jrp's
+  Mac, beside his answers; and, once that run agrees, the change that lets
+  the script's answers stand (`SCRIPT_STANDS`), which needs jrp's word.
   **Done when** `scripts/mac_smoke.sh` asks only what a
   script cannot measure, and the production gate and host-testing guide say
   the same.
@@ -447,6 +422,23 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **PLUG-139 — The triangles' names in the accessibility list.**
+  29 December 2026, PR #957
+  ([the adapter contract](docs/develop/plugin-contract.md)).
+- [x] **PLUG-138 — No picture read by its symbol's name.** 29 December
+  2026, PR #957 ([the window](docs/use/plugin-window.md)).
+- [x] **PLUG-137 — Only the file name shortened in the reload line.**
+  29 December 2026, PR #957 ([the window](docs/use/plugin-window.md)).
+- [x] **PLUG-136 — The plot under a long problem.** 29 December 2026,
+  PR #957 ([the window](docs/use/plugin-window.md)).
+- [x] **PLUG-135 — A preset that keeps the whole list.** 29 December 2026,
+  PR #957 ([presets](docs/use/presets.md)).
+- [x] **PLUG-134 — The plot whole in a low window.** 29 December 2026,
+  PR #957 ([the window](docs/use/plugin-window.md)).
+- [x] **ROBUST-66 — Codebase audit: cut dead code and duplication, harden core, plug-ins, tooling and docs.** 28 December 2026, PR #948.
+- [x] **ROBUST-67 — Audit command and stream handling and correct the build
+  map.** 28 December 2026, PR #949
+  ([review](docs/archive/reviews/2026-12-28-command-and-stream-audit.md)).
 - [x] **TEST-37 — Count the Response analyses once both are done.**
   29 December 2026 (#952).
 - [x] **EDGE-20 — An Outputs panel: mute, solo, trim, delay, polarity and
