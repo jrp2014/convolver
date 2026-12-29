@@ -317,10 +317,16 @@ class WindowPart:
         status = host.settled()
         after = host.tree('refusal')
         new = [line.strip() for line in after.splitlines() if line not in before]
-        # The window's words for it: what was refused, and that the filter before it keeps playing.
+        # The window's words for it, each in a line that was not there
+        # before: the file it could not load, by name, and "Still playing"
+        # with the name of the filter before it. Any other words about
+        # playing, "not playing" among them, are no such line.
+        names_refused = any('could not load' in line.lower() and ECHO_44.name in line for line in new)
+        says_still = any('still playing' in line.lower() and ECHO.name in line for line in new)
         results.check(
             'window.refusal.said',
-            any('playing' in line.lower() for line in new),
+            names_refused and says_still,
+            f'names the file it could not load: {names_refused}; says the echo is still playing: {says_still}; '
             f'Status: {status}; Filter: {host.value("Filter")}; the window now also says: {" | ".join(new)[:600]}',
         )
         for appearance in reversed(APPEARANCES):

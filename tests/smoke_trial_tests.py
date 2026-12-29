@@ -237,9 +237,14 @@ FAKE_WINDOW_TOOL = textwrap.dedent(
         rate = os.environ['FAKE_COUNTER'] + '.rate'
         was = open(rate).read() if os.path.exists(rate) else '44100'
         if command == 'sound':
-            print(f'output\\t73\\t{was}\\tSpeakers\\t' + os.environ.get('FAKE_RATES', '44100,48000,96000'))
+            offered = os.environ.get('FAKE_RATES', '44100,48000,96000')
+            print(f'output\\t73\\t{was}\\tSpeakers\\t' + offered)
+            if os.environ.get('FAKE_INPUT') == 'same':
+                # One device that is the default output and the default input.
+                print(f'input\\t73\\t{was}\\tSpeakers\\t' + offered)
         else:
             open(rate, 'w').write(sys.argv[3])
+            open(rate + '.set', 'a').write(sys.argv[2] + '\\n')
             print(f'device {sys.argv[2]}: was {was} Hz, now {sys.argv[3]} Hz (status 0)')
     else:
         print('window_tool: no command named', command)
@@ -288,7 +293,9 @@ FAKE_HOST = textwrap.dedent(
             return 'No filter'
         rates = re.findall(r'(?<![0-9])(44100|48000|96000|48|96)(?![0-9])', named(state['filter']))
         rates = {rate if len(rate) > 2 else rate + '000' for rate in rates}
-        return 'Loaded' if state['rate'] in rates else 'Silent, waiting for another rate'
+        # A host that plays shows Mismatch; the trial's own, which plays
+        # nothing, showed "Waiting for host" on a Mac (28 December 2026).
+        return 'Loaded' if state['rate'] in rates else os.environ.get('FAKE_STATUS_AT_WRONG_RATE', 'Mismatch')
 
     for line in sys.stdin:
         number, command, *arguments = line.rstrip('\\n').split('\\t')
@@ -299,6 +306,9 @@ FAKE_HOST = textwrap.dedent(
             time.sleep(600)
         if command == os.environ.get('FAKE_HOST_REFUSES') or (remote and command != 'quit'):
             problem = 'the window shows no control labelled ' + ' '.join(arguments)
+        elif (command == 'value' and arguments[0] == 'Status' and state['filter']
+              and state['rate'] == os.environ.get('FAKE_HOST_REFUSES_STATUS_AT')):
+            problem = 'the window shows no control labelled Status'
         elif command in ('tree', 'value', 'picture') and not state['sight']:
             problem = 'not in sight: the window is covered'
         elif command == 'sight':
@@ -853,7 +863,7 @@ class Run(unittest.TestCase):
             'reaper.profile',
         ):
             self.assertEqual(results[key][0], 'pass', (key, results[key][1]))
-        self.assertIn('Silent', results['host.list.44100'][1])
+        self.assertIn('Status: Mismatch', results['host.list.44100'][1])
         for name in ('window-opened.png', 'host-opened.png', 'host-list-48000.png', 'remote-opened.png'):
             self.assertTrue((self.base / 'out' / 'pictures' / name).exists(), name)
         self.assertIn(
@@ -900,6 +910,31 @@ class Run(unittest.TestCase):
         self.assertEqual(results['window.closed'][0], 'pass')
         self.assertEqual(results['remote.window-opened'][0], 'pass')
 
+    def test_a_wrong_rate_passes_only_when_the_window_says_mismatch(self):
+        status, results = self.run_trial('--skip-reaper', *self.mac_tools())
+        self.assertEqual(status, 0)
+        self.assertEqual(results['host.wrong-rate'][0], 'pass')
+        self.assertIn('Status: Mismatch', results['host.wrong-rate'][1])
+        # A host that plays nothing has given Convolver no rate to compare:
+        # nothing was shown either way, which is no pass.
+        shutil.rmtree(self.base / 'out')
+        with mock.patch.dict(os.environ, {'FAKE_STATUS_AT_WRONG_RATE': 'Waiting for host'}):
+            _, results = self.run_trial('--skip-reaper', *self.mac_tools())
+        self.assertEqual(results['host.wrong-rate'][0], 'skip')
+        self.assertIn('Status: Waiting for host', results['host.wrong-rate'][1])
+        # A Status that is empty, or says anything else, is a failure.
+        for said in ('', 'Active', 'No filter'):
+            shutil.rmtree(self.base / 'out')
+            with mock.patch.dict(os.environ, {'FAKE_STATUS_AT_WRONG_RATE': said}):
+                _, results = self.run_trial('--skip-reaper', *self.mac_tools())
+            self.assertEqual(results['host.wrong-rate'][0], 'fail', said)
+
+    def test_a_status_that_cannot_be_read_at_a_wrong_rate_fails(self):
+        with mock.patch.dict(os.environ, {'FAKE_HOST_REFUSES_STATUS_AT': '48000'}):
+            _, results = self.run_trial('--skip-reaper', *self.mac_tools())
+        self.assertEqual(results['host.wrong-rate'][0], 'fail')
+        self.assertIn('Status: (not read: ', results['host.wrong-rate'][1])
+
     def test_the_sound_devices_sample_rate_is_put_back(self):
         rate = pathlib.Path(os.environ['FAKE_COUNTER'] + '.rate')
         with mock.patch.dict(os.environ, {'FAKE_REAPER_SETS_RATE': '1'}):
@@ -922,6 +957,34 @@ class Run(unittest.TestCase):
             _, results = self.run_trial('--skip-reaper', *self.mac_tools()[:2])
         self.assertEqual(results['sound.no-48000'][0], 'info')
         self.assertIn('"Speakers" offers 44100, 88200 Hz, not 48000', results['sound.no-48000'][1])
+
+    def test_a_range_of_rates_offers_what_lies_in_it(self):
+        # Core Audio gives a range as well as single rates, and window_tool
+        # writes it "low-high": 48 kHz lies in one and not in the other.
+        with mock.patch.dict(os.environ, {'FAKE_RATES': '44100-96000'}):
+            _, results = self.run_trial('--skip-reaper', *self.mac_tools()[:2])
+        self.assertNotIn('sound.no-48000', results)
+        shutil.rmtree(self.base / 'out')
+        with mock.patch.dict(os.environ, {'FAKE_RATES': '8000-44100,88200-96000,nonsense'}):
+            _, results = self.run_trial('--skip-reaper', *self.mac_tools()[:2])
+        self.assertIn('"Speakers" offers 8000-44100, 88200-96000, nonsense Hz, not 48000', results['sound.no-48000'][1])
+
+    def test_one_device_for_output_and_input_keeps_its_output_row(self):
+        # The default output and input can be one device: its input row must
+        # not take the place of its output row, which the warning reads.
+        rate = pathlib.Path(os.environ['FAKE_COUNTER'] + '.rate')
+        changes = {'FAKE_RATES': '44100', 'FAKE_INPUT': 'same', 'FAKE_REAPER_SETS_RATE': '1'}
+        with mock.patch.dict(os.environ, changes):
+            status, results = self.run_trial('--reaper', str(self.reaper), *self.mac_tools()[:2])
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            results['sound.before'], ('info', 'output "Speakers" at 44100 Hz; input "Speakers" at 44100 Hz')
+        )
+        self.assertIn('"Speakers" offers 44100 Hz, not 48000', results['sound.no-48000'][1])
+        # Put back once, though two rows name the device.
+        self.assertEqual(rate.read_text(encoding='utf-8'), '44100')
+        self.assertEqual(pathlib.Path(f'{rate}.set').read_text(encoding='utf-8'), '73\n')
+        self.assertEqual(results['sound.restored'][1].count('"Speakers" to 44100 Hz'), 1)
 
     def test_the_host_part_alone(self):
         folder = self.base / 'host-only'
@@ -1876,8 +1939,13 @@ FAKE_WINDOW_HOST = textwrap.dedent(
             if state['details']:
                 lines.append('  AXStaticText value="Processing time"')
             if state['refused']:
-                lines.append('  AXStaticText value="Not loaded; the previous filter keeps playing: '
-                             + os.path.basename(os.path.dirname(state['refused'])) + '"')
+                # The window's words (tests/smoke/window-text.txt, "refusal").
+                still = 'Not playing' if wrong == 'says-not-playing' else 'Still playing'
+                if wrong != 'says-nothing-of-the-file':
+                    lines.append('  AXStaticText value="Could not load \u201c' + named(state['refused']) + '\u201d."')
+                if wrong != 'says-nothing-of-the-echo':
+                    lines.append('  AXTextArea label="Filter status details" value="' + still + ' \u201c'
+                                 + named(state['filter']) + '\u201d. / The new filter is for 44100 Hz."')
             print('\\n'.join(lines))
         elif command == 'value':
             box = state['gain'] if state['typed'] is None else state['typed']
@@ -2012,7 +2080,8 @@ class WindowPart(unittest.TestCase):
         ):
             self.assertEqual(results[key][0], 'pass', key)
         self.assertIn('Gain at -12 dB typed in the window', results['window.gain-render'][1])
-        self.assertIn('keeps playing: echo-44100-stereo', results['window.refusal.said'][1])
+        self.assertIn('Could not load \u201cecho-44100-stereo/filter.cfg\u201d.', results['window.refusal.said'][1])
+        self.assertIn('Still playing \u201cecho-48000-stereo/filter.cfg\u201d.', results['window.refusal.said'][1])
         pictures = sorted(path.name for path in (self.folder / 'pictures').iterdir())
         for name in (
             'window-no-filter.png',
@@ -2086,6 +2155,14 @@ class WindowPart(unittest.TestCase):
     def test_a_refused_file_that_takes_the_filters_place_fails(self):
         _, results = self.run_part(FAKE_WINDOW='replaces')
         self.assertEqual(self.found(results, 'fail'), ['window.refusal.plays-on', 'window.refusal.said'])
+
+    def test_a_refusal_must_name_the_file_and_say_the_echo_still_plays(self):
+        # The echo does play on in each case, as the render shows: only the
+        # window's words are wrong, and "not playing" holds "playing" too.
+        for wrong in ('says-not-playing', 'says-nothing-of-the-echo', 'says-nothing-of-the-file'):
+            _, results = self.run_part(FAKE_WINDOW=wrong)
+            self.assertEqual(self.found(results, 'fail'), ['window.refusal.said'], wrong)
+            self.assertEqual(results['window.refusal.plays-on'][0], 'pass', wrong)
 
     def test_a_unit_that_refuses_its_blocks_fails(self):
         _, results = self.run_part(FAKE_WINDOW='mute')

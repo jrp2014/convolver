@@ -938,6 +938,8 @@ HostSnapshot HostFilter::snapshot(const HostSettings& now, std::size_t inputs) c
         auto& slot = alone->slots.front();
         alone->playing = slot.letter = *comparison_.before;
         alone->delays_known = slot.delay_ms != 0;
+        if (!alone->delays_known)
+            slot.entry = 0; // Which entry of a list the delay was for.
         const auto level = levels(now, inputs ? inputs : held_.chosen.filter->input_channels,
                                   both->match_levels)[0];
         slot.offset_db = level.offset_db + level.match_db;
@@ -1123,11 +1125,11 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
     const bool chosen = request.kind == HostRequestKind::chosen_file;
     const bool joins =
         request.beside || begins || (partner_ && !ends) || (request.reloaded && in_a_bank());
-    const auto left = chosen && joins && state.bank && state.bank->slots.size() == 1
-                          ? std::move(state.bank)
-                          : nullptr;
+    // `state` holds it until its slot is in the bank this returns.
+    const auto left =
+        chosen && joins && state.bank && state.bank->slots.size() == 1 ? state.bank : nullptr;
     const auto* alone = left ? &left->slots.front() : nullptr;
-    if (!chosen || state.bank || !(alone || state.configuration || state.list) ||
+    if (!chosen || (state.bank && !left) || !(alone || state.configuration || state.list) ||
         !(in_a_bank() || request.beside || begins))
         return {};
     // A file loaded again is the same filter, corrected: it keeps what the
@@ -1135,8 +1137,13 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
     HostSlot s;
     if (request.reloaded)
         static_cast<HostSlotHead&>(s) = request.beside && partner_ ? partner_->slot : held_.slot;
-    if (request.aligned)
-        s.offset_db = 0; // In its Gain already.
+    // But a file that brings a Gain, or an aligned copy given one, is as loud
+    // and as late as when it is chosen.
+    const bool brings = state.settings && !request.beside;
+    if (brings) {
+        s.offset_db = alone ? alone->offset_db : 0;
+        s.delay_ms = alone ? alone->delay_ms : 0;
+    }
     const bool pair = (partner_ && !ends) || request.beside || begins;
     const auto free = held_.slot.letter == 0 ? 1U : 0U;
     s.letter = ends              ? *comparison_.before
@@ -1154,7 +1161,17 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
     if (ends) {
         head = {};
         head.playing = s.letter;
-        s.delay_ms = 0;
+        if (!brings)
+            s.delay_ms = 0;
+        // What the version before was called, which only a comparison marks
+        // so: this file brings its own.
+        if (std::exchange(s.preset_name, false))
+            s.name.clear();
+        if (alone) {
+            if (s.name.empty())
+                s.name = alone->name;
+            s.reference = s.reference || alone->reference;
+        }
     }
     if (pair) {
         // Worked out again for the new filter.
@@ -1175,10 +1192,14 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
             if (!request.beside)
                 s.offset_db = alone->offset_db;
         }
-    } else if (!says_something(s)) {
-        return {};
+    } else if (!alone && !says_something(s)) {
+        return {}; // The filter needs no slot. One that came in one keeps it.
     }
     s.entry = 0;
+    if (brings && !pair) {
+        head.delays_known = alone && left->delays_known;
+        s.entry = alone ? alone->entry : 0;
+    }
     s.kind = state.list ? HostSlotHead::Kind::list : HostSlotHead::Kind::filter;
     s.list = std::move(state.list);
     if (state.configuration)
@@ -1188,7 +1209,9 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
         s.kind = alone->kind;
         s.filter = alone->filter;
         s.list = alone->list;
-        // Its loudness is measured with the others' (compare()).
+        // Beside others it is measured with theirs (compare()).
+        if (!pair)
+            s.loudness = alone->loudness;
         if (!alone->source.empty())
             s.source = alone->source;
     }

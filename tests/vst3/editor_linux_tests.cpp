@@ -3368,6 +3368,45 @@ void compared_ends() {
     shut(view, host);
 }
 
+// Manual chosen while two filters are compared leaves both as loud as they
+// were, whichever plays: Gain takes the gain that does that, and not that of
+// the filter that plays (VST3-56).
+void compared_manual() {
+    const Files files;
+    const auto scaled = [&](const char* name, const char* gain) {
+        const fs::path path = files.folder / name;
+        std::ofstream(path) << "48000 2 2 0\n0 0\n0 0\n"
+                            << files.good.string() << "\n0\n"
+                            << gain << "\n0.0\n"
+                            << files.good.string() << "\n1\n1." << gain + 2 << "\n1.0\n";
+        return path.string();
+    };
+    const std::string half = scaled("half.cfg", "0.5"), quarter = scaled("quarter.cfg", "0.25");
+    // Auto plays them 12 and 18 dB up, and No filter as it is.
+    for (const bool none : {false, true}) {
+        const std::string what = none ? "with No filter" : "with a quieter filter";
+        PlugIn plug;
+        Host host;
+        const auto turn = [&] { host.turn(); };
+        require(plug.c.load_file(none ? half : quarter), what + ": the first filter");
+        Scripted script("hello\nshown\nexpect summary\nedit gain_mode choose 1\nuntil gain=" +
+                        std::string(none ? "12" : "18") + "\nnote automatic\ngate second\n" +
+                        (none ? "act item 2" : "beside " + half) +
+                        "\ncompared Play B\nact play 1\ncompared Playing B\n"
+                        "edit gain_mode choose 0\nuntil Taken from\nnote taken\n");
+        IPlugView* view = open(plug, host);
+        require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+        script.wait_for("noted automatic", 1, turn);
+        script.open("second");
+        script.wait_for("noted taken", 1, turn);
+        const double expected = none ? 12.04 : 18.06, taken = plain(plug, gain_id);
+        require(plain(plug, gain_mode_id) == 0.0 && std::abs(taken - expected) < 0.02,
+                what + ": Manual took " + std::to_string(taken) + " dB, not " +
+                    std::to_string(expected) + ": " + script.last("settings "));
+        shut(view, host);
+    }
+}
+
 // Clear Matching where Gain cannot take the offset asks in the window first,
 // and does nothing for an answer to a question that has gone. An act sent
 // before the project was restored is not applied to it.
@@ -3673,6 +3712,7 @@ const std::map<std::string, void (*)()> cases{
     {"compared", compared},
     {"compared-asks", compared_asks},
     {"compared-ends", compared_ends},
+    {"compared-manual", compared_manual},
     {"edit-ends-with-program", [] { edit_ends(0); }},
     {"edit-ends-with-view", [] { edit_ends(1); }},
     {"edit-ends-when-hidden", [] { edit_ends(2); }},

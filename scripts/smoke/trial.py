@@ -260,34 +260,54 @@ class KeptSound:
         self.before = self.read()
 
     def read(self):
-        """{device number: (output or input, rate in Hz, name)}."""
-        devices = {}
+        """[(output or input, device number, rate in Hz, name)]: a row for
+        the default output and one for the default input, which can be one
+        device, so the rows are kept apart by what the device is used for."""
+        rows = []
         if self.tool:
             status, text = run([self.tool, 'sound'], timeout=30)
             for line in text.splitlines() if status == 0 else ():
                 fields = line.split('\t')
                 if len(fields) >= 4:
-                    devices[fields[1]] = (fields[0], fields[2], fields[3])
-                    self.offered[fields[1]] = fields[4].split(',') if len(fields) > 4 and fields[4] else []
-        return devices
+                    rows.append(tuple(fields[:4]))
+                    offered = fields[4].split(',') if len(fields) > 4 else []
+                    self.offered[tuple(fields[:2])] = [entry for entry in offered if entry]
+        return rows
 
     def said(self):
-        return '; '.join(f'{role} "{name}" at {rate} Hz' for role, rate, name in self.before.values()) or 'not read'
+        return '; '.join(f'{role} "{name}" at {rate} Hz' for role, _, rate, name in self.before) or 'not read'
+
+    @staticmethod
+    def offers(offered, rate):
+        """Whether `rate` is among what a device offers: each entry is one
+        rate or, as Core Audio also gives them, a range written low-high.
+        None when no entry could be read as either."""
+        read = False
+        for entry in offered:
+            low, _, high = entry.partition('-')
+            if low.isdigit() and (high.isdigit() or not high):
+                read = True
+                if int(low) <= rate <= int(high or low):
+                    return True
+        return False if read else None
 
     def without(self, rate):
         """The output devices that say which rates they offer and do not offer `rate`."""
         return [
-            f'"{name}" offers {", ".join(self.offered[device])} Hz'
-            for device, (role, _, name) in self.before.items()
-            if role == 'output' and self.offered.get(device) and str(rate) not in self.offered[device]
+            f'"{name}" offers {", ".join(self.offered[(role, device)])} Hz'
+            for role, device, _, name in self.before
+            if role == 'output' and self.offers(self.offered.get((role, device), ()), rate) is False
         ]
 
     def restore(self):
         """Puts back each rate that changed: (what was put back, what could not be)."""
-        now, changed, failed = self.read(), [], []
-        for device, (_, rate, name) in self.before.items():
-            if now.get(device, ('', '', ''))[1] == rate:
+        now = {device: rate for _, device, rate, _ in self.read()}
+        changed, failed, done = [], [], set()
+        for _, device, rate, name in self.before:
+            # One device can be both the output and the input: set it once.
+            if device in done or now.get(device) == rate:
                 continue
+            done.add(device)
             status, text = run([self.tool, 'sound-rate', device, rate], timeout=30)
             (changed if status == 0 else failed).append(f'"{name}" to {rate} Hz ({text.strip()})')
         return changed, failed
@@ -1212,11 +1232,16 @@ class Trial:
             # The same filter with the host at another rate: what the window then shows.
             if host.act('rate.48000', 'rate', 48000):
                 status = host.settled()
-                results.check(
-                    'host.wrong-rate',
-                    not status.startswith('Loaded'),
-                    f'the 44.1 kHz filter with the host at 48 kHz: Status: {status}',
-                )
+                said = f'the 44.1 kHz filter with the host at 48 kHz: Status: {status}'
+                if status.startswith('Mismatch'):
+                    results.add('host.wrong-rate', 'pass', said)
+                elif status.startswith('Waiting for host'):
+                    # This host plays nothing, and on a Mac the window then
+                    # waited (28 December 2026): no rate was compared, so
+                    # nothing is shown either way.
+                    results.add('host.wrong-rate', 'skip', f'{said}; the host plays nothing, so no rate was compared')
+                else:
+                    results.add('host.wrong-rate', 'fail', f'{said} (expected: Mismatch)')
                 host.picture('wrong-rate')
                 host.tree('wrong-rate')
 
