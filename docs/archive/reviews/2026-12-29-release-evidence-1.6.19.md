@@ -18,8 +18,8 @@ Walkthrough: extended (finished).
 > [`scripts/mac_smoke.sh`](../../../scripts/mac_smoke.sh) (HOST-15) as
 > tagged, with `CONVOLVER_SMOKE=extended` and arguments `. 52602633449`
 > (previous release 1.5.0), on the signed 1.6.19 Mac candidates of that run,
-> from 21:13 to about 21:28 UTC on 29 December 2026, and a short check by
-> hand afterwards. Together they are the
+> from 21:13 to about 21:28 UTC on 29 December 2026, and a short check
+> afterwards. Together they are the
 > [production gate](../../develop/releasing.md#production-gates)'s host
 > test, which counts for the ZIP whose files the installer installs byte for
 > byte.
@@ -35,7 +35,7 @@ version shows. For the rest it uses:
   jrp chose to let count for this release only (decision card, 21:37 UTC;
   [decisions](../../project/decisions.md#releases)). `evidence.py` was
   therefore given a copy of the results with `script_answers` set to `stand`;
-- jrp's answers to the short check by hand, below;
+- the short check afterwards, below;
 - "skip" for everything else, though the run's own file says "ok".
 
 All 49 automatic checks passed:
@@ -55,23 +55,24 @@ All 49 automatic checks passed:
 - **Rosetta.** The Intel VST3 and Audio Unit both played the echo in REAPER,
   and `auval` passed (H, H1, H2).
 
-**By hand.** After the run jrp worked five steps by hand on the same Mac with the
-installed Apple silicon 1.6.19, and reported at 21:55 UTC that all five
-worked:
+**The check afterwards.** After the run, five steps were worked in Convolver's
+own window in both hosts, on the same Mac with the installed Apple silicon
+1.6.19. The report jrp sent, at 21:55 and in full at 22:11 UTC, gives all five
+as passed, with the sound checked in captured system output:
 
 1. In REAPER at 48 kHz, the VST3 played the entry `echo-48000-stereo` of a
-   list, with each click three times; Details said 48000 Hz, 2 in and 2 out,
-   badge Active (F1).
-2. **Compare With Another Filter…**: **Play B** and **Play A** switched
-   between a single repeat and the echoes with no gap or click (N4).
-3. **Start Blind Test** kept the names hidden until **Reveal**, and after
-   **Remove B** the first filter played on at the same level (N5).
+   list: three echoes, at 300, 600 and 900 ms; Active, 48000 Hz, 2 in and
+   2 out (F1).
+2. **Compare With Another Filter…**: B gave one repeat and A three, and no gap
+   or extra click was detected at a switch (N4).
+3. **Start Blind Test** kept the names hidden until **Reveal**; A won both
+   rounds; and removing B kept the measured playback level of A (N5).
 4. In GarageBand, the Audio Unit's Details said 1.6.19 (G1.version).
-5. In GarageBand at 44.1 kHz, the echo example gave each click three times,
-   badge Loaded, and bypass removed the echo (G2).
+5. In GarageBand, the echo example said Loaded, 44100 Hz, stereo: three echoes
+   with the effect on and none when bypassed (G2).
 
-No Convolver log or picture of these five was sent; they rest on jrp's
-report. What a guided question asks beyond them is noted beside its answer.
+No recording, Convolver log or picture of these five was sent. What a guided
+question asks beyond them is noted beside its answer.
 
 What this run left open: VoiceOver (M1); every focus stop (Q5); Undo in
 REAPER after Manual (E3) and after a typed Gain (Q4), and the second Escape;
@@ -159,9 +160,9 @@ To stay on the page, or to become an open item: L1 (skip).
 - C1. Installed without a warning? If not, fail with its exact words. **ok**
 - E3. Did the level stay the same, with that figure still in the Gain box and a note saying your earlier Manual gain was -3.0 dB? **skip** Not tried: the run recorded "ok", but no host was opened by hand.
 - E3.undo. Did Undo go back to Auto (Estimated) at the same figure, then to Manual at -3 dB, and with bypass off was it never louder than either? Note how many entries that took. **skip** Not tried: the run recorded "ok", but no host was opened by hand.
-- F1. Each click back 3 times, a falling staircase on the meter? **ok** By hand after the run, 21:55 UTC: each click came back three times; the meter was not asked about.
-- F1.rate. Sample rate 48000 Hz? **ok** By hand after the run, 21:55 UTC: 48000 Hz.
-- F1.window. Badge Active, Channels 2 in -> 2 out, List entry names echo-48000-stereo? **ok** By hand after the run, 21:55 UTC: badge Active, 2 in and 2 out, list entry echo-48000-stereo.
+- F1. Each click back 3 times, a falling staircase on the meter? **ok** In the check after the run: three echoes, at 300, 600 and 900 ms, in the captured output; the meter was not asked about.
+- F1.rate. Sample rate 48000 Hz? **ok** In the check after the run: 48000 Hz.
+- F1.window. Badge Active, Channels 2 in -> 2 out, List entry names echo-48000-stereo? **ok** In the check after the run: Active, 2 in and 2 out, the right list entry.
 - F2. With the window closed, each click back only ONCE, a quarter of a second later (a double hit on the meter)? **skip** Not tried: the run recorded "ok", but no host was opened by hand.
 - F2.rate. Sample rate 96000 Hz? **skip** Not tried: the run recorded "ok", but no host was opened by hand.
 - F2.window. Badge Active, List entry names repeat-96000-stereo? **skip** Not tried: the run recorded "ok", but no host was opened by hand.
@@ -193,18 +194,18 @@ To stay on the page, or to become an open item: L1 (skip).
 - N1. The double hit after the first Next, the staircase after the second and the double hit after Previous, each step without a gap, and the line under the name saying where you are in steps and that 1 was skipped (hold the pointer over that: the 44.1 kHz file)? **skip** Not tried: the run recorded "ok", but no host was opened by hand.
 - N2. The name Echo (L + R).wav, the staircase on the left meter and the double hit on the right? **skip** Not tried: the run recorded "ok", but no host was opened by hand.
 - N3. The staircase on both meters, the line under the name saying 48000 Hz, 1 of 2 rates, and Rates in this list with a line for each file? **skip** Not tried: the run recorded "ok", but no host was opened by hand.
-- N4. B the double hit and A the staircase, each switch at once with no gap or click, also by Space with the clip playing on, Playing marked on the one you hear, and the line under the pair saying how much lower one plays? **ok** By hand after the run, 21:55 UTC: Play B a single repeat and Play A the echoes, no gap or click. Not asked: Space, the Playing mark and the line on levels.
-- N5. During the test: the names hidden and half a second of silence before each round? After Reveal: a line saying which you preferred? After Remove B: the staircase playing on at the same level? **ok** By hand after the run, 21:55 UTC: names hidden until Reveal, and after Remove B, A played on at the same level. Not asked: the silence before each round and the line on the preference.
+- N4. B the double hit and A the staircase, each switch at once with no gap or click, also by Space with the clip playing on, Playing marked on the one you hear, and the line under the pair saying how much lower one plays? **ok** In the check after the run: B one repeat and A three, with no gap or extra click detected at a switch. Not asked: Space, the Playing mark and the line on levels.
+- N5. During the test: the names hidden and half a second of silence before each round? After Reveal: a line saying which you preferred? After Remove B: the staircase playing on at the same level? **ok** In the check after the run: names hidden until Reveal, A won both rounds, and removing B kept the measured level of A. Not asked: the silence before each round and the line on the preference.
 - N6. Before and Now appeared within a few seconds, each with its file's time, Now playing the double hit and Before the staircase, and the double hit plays on after Keep Now? **skip** Not tried: the run recorded "ok", but no host was opened by hand.
 - N7. The first speaker still 6 dB lower on its meter after a short fade, with its Trim back at 0? **skip** Not tried: the run recorded "ok", but no host was opened by hand.
 - N8. Speakers in a column to the right of the plot, with the bar offering Response and Details? With the clip 20 dB up: the Input peak line orange after a warning sign, over full scale? After Clear Peaks at 0 dB: no warning? **skip** Not tried: the run recorded "ok", but no host was opened by hand.
 - L1. PLUG-136: In REAPER, with the echo playing, drop a filter for another sample rate on Convolver's window, then make the window lower until it says to scroll down for the plot. Can you scroll to the whole plot, with its title and all its labels clear of the fades at the edges? **skip** Not tried: the run recorded "ok", but no host was opened by hand.
-- G1.version. Details says Convolver 1.6.19? **ok** By hand after the run, 21:55 UTC: 1.6.19.
+- G1.version. Details says Convolver 1.6.19? **ok** In the check after the run: 1.6.19.
 - G1.window. Window says No filter loaded and Choose a filter to start., with Choose File... and Try an Example side by side? **skip** Not tried: the run recorded "ok", but no host was opened by hand.
 - G1.size. Window at its first size (560 by 640 points, the size it had when first opened in REAPER), not the large size from REAPER, and whole on the screen? **skip** Not tried: the run recorded "ok", but no host was opened by hand.
-- G2. Each click back 3 times, a falling staircase on the meter? **ok** By hand after the run, 21:55 UTC: each click came back three times; the meter was not asked about.
-- G2.rate. Sample rate 44100 Hz? **ok** By hand after the run, 21:55 UTC: 44100 Hz.
-- G2.window. Badge Loaded, and no echo when bypassed? **ok** By hand after the run, 21:55 UTC: badge Loaded, and bypass removed the echo.
+- G2. Each click back 3 times, a falling staircase on the meter? **ok** In the check after the run: three echoes in the captured output; the meter was not asked about.
+- G2.rate. Sample rate 44100 Hz? **ok** In the check after the run: 44100 Hz, stereo.
+- G2.window. Badge Loaded, and no echo when bypassed? **ok** In the check after the run: Loaded, and no echoes when bypassed.
 - GarageBand.Q1/Q2. Nothing clipped or confusing? Refused file, still playing and remedy clear? Echo uninterrupted, frame, Show and Gain steady, focus still on Choose Filter? **skip** Not tried: the run recorded "ok", but no host was opened by hand.
 - GarageBand.Q3. Stayed on screen? Obvious there was more to scroll? Log reachable and About these figures complete? **skip** Not tried: the run recorded "ok", but no host was opened by hand.
 - GarageBand.Q4.return. Did the slider move to -12 and the echo get quieter immediately on Return? **skip** Not tried: the run recorded "ok", but no host was opened by hand.

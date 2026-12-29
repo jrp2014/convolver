@@ -10,7 +10,7 @@
   [record](../docs/archive/reviews/2026-12-29-release-evidence-1.6.19.md):
   49 of 49 automatic checks, with the published 1.5.0 upgraded and its
   project reopened, all 89 findings of the window by script, and a short check
-  by hand in REAPER and GarageBand. Most of the run's questions were recorded
+  afterwards in REAPER and GarageBand. Most of the run's questions were recorded
   "ok" without being tried; the record counts none of those.
 - Tests (HOST-31): the window's text and picture sizes kept for the next
   release's comparison are now those of 1.6.19 on jrp's Mac.

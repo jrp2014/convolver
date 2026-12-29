@@ -234,9 +234,11 @@ pre-commit runs it whenever the file changes.
   example, Gain, Auto (Estimated), Bypass, a project saved in 1.5.0 and
   reopened, and two filters to compare, saved and reopened. In a small host
   of the project's own it also dropped a filter on the window and one for
-  another sample rate, typed a Gain, and played a list at three rates. By
-  hand, on the same Mac: in REAPER, a list at 48 kHz, comparing two filters,
-  and a blind test; in GarageBand, the version and the echo example at 44.1 kHz.
+  another sample rate, typed a Gain, and played a list at three rates.
+  And in the plug-ins' own windows on the same Mac, with the sound checked in
+  a capture of it: in REAPER, a list at 48 kHz, comparing two filters, and a
+  blind test; in GarageBand, the version, and the echo example at 44.1 kHz
+  with and without bypass.
 - What was used by hand on 1.5.0, its own files on macOS and on Windows 11 on
   Arm and a build of its source on an Ubuntu desktop, is in [its
   record]({base}/blob/{tag}/docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md).
