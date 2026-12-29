@@ -205,6 +205,8 @@ jobs:
           printf '#!/bin/bash\nexec arch -x86_64 /Applications/REAPER.app/Contents/MacOS/REAPER "$@"\n' \
             >"$run/work/rosetta.sh"
           chmod +x "$run/work/rosetta.sh"
+          # As the smoke test does before its Rosetta session.
+          arch -x86_64 auval -v aufx Conv CONV | tail -n 3
           /usr/bin/python3 "$part" intel --package "$run/work/x86_64" --folder "$run/work/script-intel" \
             --version "$version" --window-tool "$tool" --reaper "$run/work/rosetta.sh" &
           sleep 40
@@ -226,7 +228,7 @@ jobs:
             echo "== script-$part: the Audio Unit in the track's saved state"
             grep -A 2 '<AU ' "work/script-$part/audio-unit-track.txt" | cut -c1-240 || true
             for list in "work/script-$part"/reaper-profile/reaper-au*.ini; do
-              echo "== $list"; grep -n -i 'convolver\|^\[' "$list" | cut -c1-160 || true
+              echo "== $list"; wc -l "$list"; grep -n -i 'convolver\|^\[' "$list" | cut -c1-160 || true
             done
           done
           echo "== the sound devices afterwards"; "$RUNNER_TEMP/window_tool" sound || true

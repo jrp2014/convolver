@@ -1343,7 +1343,11 @@ FAKE_PART_REAPER = textwrap.dedent(
             loaded()
             answer(number, 'ok', 'true')
         elif verb == 'status':
-            answer(number, 'ok', 'Filter loaded: 48000 Hz, 2 in, 2 out.' if state['preset'] else 'No filter.')
+            if state['kind'] == 'Audio Unit':
+                # The Audio Unit's Status is a parameter with a word for each state.
+                answer(number, 'ok', 'Active' if state['preset'] else 'No filter')
+            else:
+                answer(number, 'ok', 'Filter loaded: 48000 Hz, 2 in, 2 out.' if state['preset'] else 'No filter.')
         elif verb == 'parameters':
             modes = ('Manual', 'Auto (Estimated)', 'Auto (Clip-safe)')
             answer(number, 'ok', f'Gain={state["gain"]:.1f}|0.5', f'Gain mode={modes[state["mode"]]}|0.0')
@@ -1581,7 +1585,7 @@ class ReaperPart(unittest.TestCase):
         _, results = self.run_part('intel', FAKE_PART_AU_DEAF='1', **intel)
         self.assertEqual(self.found(results, 'skip'), ['H1', 'H1.rate', 'H1.version', 'H1.window'])
         self.assertEqual(self.found(results, 'fail'), [])
-        self.assertIn('loaded no filter (true; No filter.)', results['H1'][1])
+        self.assertIn('loaded no filter (true; No filter)', results['H1'][1])
 
     def saved_track(self, held, more=b'\x01\x00\x00\x00\x00', width=60):
         data = struct.pack('<9I', 1001, 0, 2, 1, 0, 2, 0, 2, 0) + struct.pack('<I', len(held)) + held + more

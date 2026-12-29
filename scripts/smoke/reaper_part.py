@@ -85,6 +85,9 @@ AU_BUNDLE = Path.home() / 'Library/Audio/Plug-Ins/Components/Convolver.component
 # in this many bytes; the base64 lines written back are this long.
 AU_LENGTH = 4
 AU_LINE = 128
+# What the Audio Unit's Status parameter reads while a filter plays; the
+# VST3's Status is a sentence that begins "Filter loaded".
+AU_ACTIVE = 'Active'
 
 
 def normalized_gain(decibels):
@@ -141,6 +144,12 @@ def audio_unit_state(saved, preset):
     indent = lines[first + 1][: len(lines[first + 1]) - len(lines[first + 1].lstrip())]
     lines[first + 1 : last] = [indent + text[at : at + AU_LINE] for at in range(0, len(text), AU_LINE)]
     return '\n'.join(lines)
+
+
+def playing(kind, status):
+    """Whether Status, as REAPER reads it from the plug-in of this format,
+    says a filter is loaded and plays."""
+    return status == AU_ACTIVE if kind == 'Audio Unit' else status.startswith('Filter loaded')
 
 
 def number_in(text):
@@ -219,7 +228,8 @@ class Part:
         at_rate = bool(started) and started[-1].startswith(f'Started at {RATE} Hz')
         return self.results.check(
             key,
-            at_rate and f'{RATE} Hz' in status,
+            # The Audio Unit's Status names no rate: Active says the filter suits the rate it runs at.
+            at_rate and (playing(kind, status) if kind == 'Audio Unit' else f'{RATE} Hz' in status),
             f'Status: {status}; the log: {started[-1][:120] if started else "no Started line"}',
         )
 
@@ -401,12 +411,12 @@ class Part:
         matches, said = self.same(wet, self.expected(f'intel-{sound_key}-expected', self.package / ECHO / 'filter.cfg'))
         results.check(
             sound_key,
-            status.startswith('Filter loaded') and matches,
+            playing(kind, status) and matches,
             f"{loaded}; Status: {status}; the render against the command-line tool's: {said}",
         )
         if bypass_key:
             bypass, bypass_said = self.bypass_check(track, f'intel-{sound_key}', wet)
-            results.check(bypass_key, status.startswith('Filter loaded') and bypass, f'Status: {status}; {bypass_said}')
+            results.check(bypass_key, playing(kind, status) and bypass, f'Status: {status}; {bypass_said}')
 
     def intel(self):
         results, session = self.results, self.session
@@ -447,7 +457,7 @@ class Part:
             saved.write_bytes(changed.encode('utf-8'))
             taken = session.call('state_from', track, saved)[0]
             status = session.settled(track)
-            if not status.startswith('Filter loaded'):
+            if not playing('Audio Unit', status):
                 # This way in is the script's own: a person loads the filter instead.
                 raise RefusedError(f"the preset put into the track's saved state loaded no filter ({taken}; {status})")
             return f"the Audio Unit preset put into the track's saved state, which REAPER took: {taken}"
