@@ -11,10 +11,11 @@
   - The arrow keys move the cursor on through the decay of a very short
     filter, where the right one stuck.
   - The decay times of a pair that is silent say so, and not that every band
-    is "above the Nyquist frequency".
+    is "above the Nyquist frequency". With two filters compared they name the
+    silent one, and still list the other's.
   - On Windows a screen reader reads a speaker's new name in the list as soon
     as you change it.
-  - In the window on Linux a text longer than 128 characters typed for a
+  - In the window on Linux a text longer than 128 bytes typed for a
     setting is refused, where part of it could be taken as another number.
 
 ## For contributors

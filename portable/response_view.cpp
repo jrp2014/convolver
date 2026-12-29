@@ -1472,8 +1472,8 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
             const auto times = [&](const PairResponse& p, const std::string& whose) {
                 const auto& curve_b = p.decay[b];
                 if (!curve_b.analysed) {
-                    c.decay_times.push_back(
-                        band + (p.silent ? ": silent." : ": above the Nyquist frequency."));
+                    c.decay_times.push_back(p.silent ? window_text(band + whose + ": silent.")
+                                                     : band + ": above the Nyquist frequency.");
                     return;
                 }
                 std::string line = band + whose + ":";
@@ -1488,7 +1488,7 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
                 c.decay_times.push_back(window_text(line + "."));
             };
             times(selected, compared ? ", " + source.playing.name : "");
-            if (compared && selected.decay[b].analysed)
+            if (compared && (selected.silent || selected.decay[b].analysed))
                 times(*compared, ", " + source.other.name);
         }
         break;

@@ -1268,9 +1268,13 @@ void level_differences() {
         a[i] = -30;
         b[i] = -39;
     }
-    require(words() == "A is as loud as B, except where both are more than 20 dB below the "
-                       "loudest frequency.",
-            words());
+    // The same where they are loud, or as near as two real filters come.
+    for (const double hair : {0., -0.001, 0.04}) {
+        a[100] = hair;
+        require(words() == "A is as loud as B, except where both are more than 20 dB below the "
+                           "loudest frequency.",
+                words());
+    }
     a[100] = 2;
     auto d = level_difference(a, b, cells);
     require(d.largest == 100u && d.weight == 2 && d.db[400] == 9, "a slope's foot counts less");
@@ -1307,13 +1311,27 @@ void cursor_and_data() {
           std::tuple(2, CursorKey::left, 1), std::tuple(1, CursorKey::left, 0)})
         require(cursor_key(fade, from / 48000., key, false) == to / 48000.,
                 "an arrow key from frame " + std::to_string(from));
-    ch.view = ResponseView::frequency;
     // A pair that is silent has no bands at all.
-    ch.view = ResponseView::decay;
     const auto none = response_content(ready(analyse_response(mono(48000, {0, 0}))), ch);
     require(std::ranges::all_of(none.decay_times,
                                 [](const auto& line) { return line.ends_with(": silent."); }),
             "a silent pair's decay times: " + none.decay_times.front());
+    // Two compared, one of them silent: each line says whose it is.
+    const auto nothing = analyse_response(mono(48000, {0, 0}));
+    for (const bool now_silent : {false, true}) {
+        auto s = ready(now_silent ? nothing : brief);
+        s.other_response = now_silent ? &brief : &nothing;
+        s.compared = true;
+        s.playing.name = "Now";
+        s.other.name = "Before";
+        const auto lines = response_content(s, ch).decay_times;
+        const std::string now = lines.at(0), before = lines.at(1);
+        const auto& [quiet, heard] = now_silent ? std::tie(now, before) : std::tie(before, now);
+        require(now.starts_with("All frequencies, Now:") &&
+                    before.starts_with("All frequencies, Before:") &&
+                    quiet.ends_with(": silent.") && heard.find("silent") == std::string::npos,
+                now + " / " + before);
+    }
     ch.view = ResponseView::frequency;
     require(cursor_step(c, 0, -5) == c.panels[0].curves.back().x.front(), "held to the ends");
     const auto data = copy_data(c);
