@@ -175,7 +175,11 @@ pre-commit runs it whenever the file changes.
 - <!-- full releases --> Not verified on this release's files, and to follow
   it: an independent walkthrough of the guides by someone outside the
   project; long listening in any host; this release's Windows and Linux
-  packages in a host, by hand;
+  packages in a host, by hand; in a host, by hand, stepping through a folder,
+  a left and a right file, a folder of sample rates, **Before** and **Now**,
+  **Save Aligned Copy…** and Speakers beside Response, which automated tests
+  of the window cover;
+  Undo in REAPER after a change of Gain or of its mode; the window's size after a host restarts;
   VoiceOver on macOS and a screen reader on Windows; Audacity; the stereo and crossover journeys in a host;
   a 7.1.4 or 9.1.6 track in a host (12 or 16 channels, checked only by
   automated tests); the window's Processing time figures in a host;
@@ -224,6 +228,15 @@ pre-commit runs it whenever the file changes.
   against an independent calculation in double precision; the null test from
   the installed package; and each Windows package upgraded from the previous
   release and run beside the other.
+- <!-- full releases --> On macOS, a script worked this release's own signed
+  packages in REAPER 7.86 on an Apple silicon Mac, the Intel one under
+  Rosetta, and compared each result with the command-line tool's: the echo
+  example, Gain, Auto (Estimated), Bypass, a project saved in 1.5.0 and
+  reopened, and two filters to compare, saved and reopened. In a small host
+  of the project's own it also dropped a filter on the window and one for
+  another sample rate, typed a Gain, and played a list at three rates. By
+  hand, on the same Mac: in REAPER, a list at 48 kHz, comparing two filters,
+  and a blind test; in GarageBand, the version and the echo example at 44.1 kHz.
 - What was used by hand on 1.5.0, its own files on macOS and on Windows 11 on
   Arm and a build of its source on an Ubuntu desktop, is in [its
   record]({base}/blob/{tag}/docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md).
