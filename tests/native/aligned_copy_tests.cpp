@@ -202,13 +202,14 @@ struct Instance {
     }
     // Why it was refused. `preset`: what a preset adds to the file's filter.
     Advice choose(const std::string& path, bool beside = false, bool knows_settings = true,
-                  const std::function<void(HostState&)>& preset = {}) {
+                  const std::function<void(HostState&)>& preset = {}, bool reloaded = false) {
         auto chosen = read_chosen_request(path, {}, detail::libsndfile_files());
         require(chosen.state.has_value(),
                 "not read: " + detail::advice_line(chosen.failure.message));
         if (preset)
             preset(*chosen.state);
         chosen.request.beside = beside;
+        chosen.request.reloaded = reloaded;
         const HostInstance::LoudFile loud{[this] { return settings; },
                                           [this] { settings.gain_mode = GainMode::estimate; },
                                           bypassed};
@@ -738,6 +739,30 @@ void other_ways(const Folder& f) {
                 "a preset of the copy leaves the settings");
         require_text(i.core.filter.outputs_note(), "back to neutral here.");
         require(!has(i.core.filter.outputs_note(), "Gain is Manual"), "a gain it did not set");
+    }
+    // One read again plays with the offset it brings beside its Gain, as when
+    // it is chosen (ROBUST-68).
+    for (const bool reloaded : {false, true}) {
+        const auto in_a_slot = [](double offset_db) {
+            return [=](HostState& state) {
+                HostBank bank;
+                bank.slots.emplace_back();
+                bank.slots.front().filter =
+                    std::make_shared<const Configuration>(std::move(*state.configuration));
+                bank.slots.front().offset_db = offset_db;
+                state.configuration.reset();
+                state.bank = std::make_shared<const HostBank>(std::move(bank));
+                state.settings = HostSettings{};
+            };
+        };
+        Instance i;
+        i.start();
+        require(i.choose(f.at("main.cfg"), false, true, in_a_slot(-6)).empty(), "refused");
+        i.align();
+        require(i.choose(f.at("main aligned.cfg"), false, true, in_a_slot(-12), reloaded).empty(),
+                "a preset of the copy was refused");
+        require(i.core.filter.accepted().aligned && i.core.filter.slot().offset_db == -12,
+                "a preset of the copy without its offset");
     }
 }
 
