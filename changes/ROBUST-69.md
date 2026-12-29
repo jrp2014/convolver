@@ -26,5 +26,5 @@
 ## Done
 
 - [x] **ROBUST-69 — The smaller product faults of the 1.6.15 audit.** 29 December
-  2026, PR #NNN
+  2026, PR #965
   ([two filters in Response](../docs/use/plugin-window.md#two-filters-in-response)).
