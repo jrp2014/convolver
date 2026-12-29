@@ -67,6 +67,7 @@ from trial import (
     CLI,
     CLIP,
     ECHO,
+    EXE,
     KeptSound,
     RefusedError,
     Results,
@@ -82,7 +83,7 @@ from trial import (
 )
 
 REPEAT_48 = Path('examples/repeat-48000-stereo')
-PRESET_TOOL = Path('bin/convolver-preset')
+PRESET_TOOL = Path(f'bin/convolver-preset{EXE}')
 # Gain's range for a host, linear in decibels (the adapter contract's Settings).
 GAIN_RANGE = (-100.0, 24.0)
 SAVED_GAIN = -3.0

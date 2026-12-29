@@ -3134,7 +3134,7 @@ import json, os, pathlib, sys
 part = sys.argv[1]
 given = dict(zip(sys.argv[2::2], sys.argv[3::2]))
 home = pathlib.Path(os.environ['HOME'])
-bundle = home / '.vst3' / 'Convolver.vst3'
+bundle = pathlib.Path(os.environ.get('FAKE_UPGRADE_BUNDLE') or home / '.vst3' / 'Convolver.vst3')
 note = {
     'part': part, 'arguments': sys.argv[2:], 'home': str(home), 'log': os.environ.get('CONVOLVER_LOG'),
     'state': os.environ.get('XDG_STATE_HOME'), 'token': os.environ.get('GH_TOKEN'),
@@ -3269,6 +3269,7 @@ class PackageUpgrade(unittest.TestCase):
         versions = [note['arguments'][note['arguments'].index('--version') + 1] for note in (previous, upgrade)]
         self.assertEqual(versions, ['1.5.0', '1.6.0'])
         self.assertIn('linux_audio_mode=2', previous['arguments'])
+        self.assertNotIn('--project', window['arguments'])
         project = previous['arguments'][previous['arguments'].index('--project') + 1]
         self.assertEqual(project, str(self.folder.resolve() / 'saved-with-1.5.0.rpp'))
         results = (self.folder / 'results.tsv').read_text(encoding='utf-8').splitlines()
@@ -3309,7 +3310,7 @@ class PackageUpgrade(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertEqual([note['part'] for note in self.parts()], ['previous'])
         self.assertIn('::error::Linux package in REAPER: previous: B1 failed', said)
-        self.assertIn('upgrade and window: not played', said)
+        self.assertIn('the package: not played', said)
 
     def test_what_stops_the_run_before_it_starts(self):
         self.folder.mkdir()
@@ -3334,7 +3335,7 @@ class PackageUpgrade(unittest.TestCase):
         self.folder = self.tmp / 'no-package'
         status, said = self.play_upgrade()
         self.assertEqual(status, 2)
-        self.assertIn('holds 0 files named Convolver-VERSION-linux-x86_64.zip', said)
+        self.assertIn('holds 0 files named Convolver-*-linux-x86_64.zip', said)
         self.assertEqual(self.parts(), [])
 
     def test_the_package_is_found_in_a_ci_runs_folder_and_the_release_before_it_is_fetched(self):
@@ -3371,6 +3372,174 @@ class PackageUpgrade(unittest.TestCase):
         self.assertEqual(status, 2)
         self.assertIn('curl could not fetch', said)
         self.assertEqual(self.parts(), [])
+
+
+# A stand-in for a Convolver installer for Windows: run with /S it puts a
+# bundle named for its version where the installers do, in place of the one
+# there, as an upgrade does. FAKE_SETUP names "VERSION:fails" or
+# "VERSION:nothing" for an installer that ends badly or installs nothing.
+FAKE_SETUP = r"""#!/usr/bin/env python3
+import os, pathlib, re, shutil, sys
+version = re.search(r'Convolver-([0-9.]+)-windows', sys.argv[0]).group(1)
+wish = dict(entry.split(':') for entry in os.environ.get('FAKE_SETUP', '').split()).get(version)
+open(os.environ['FAKE_UPGRADE_NOTES'], 'a', encoding='utf-8').write(f'setup {version} {" ".join(sys.argv[1:])}\n')
+if wish == 'fails':
+    sys.exit('a plug-in host has Convolver open')
+bundle = pathlib.Path(os.environ['COMMONPROGRAMW6432']) / 'VST3' / 'Convolver.vst3'
+shutil.rmtree(bundle, ignore_errors=True)
+if wish != 'nothing':
+    bundle.mkdir(parents=True)
+    (bundle / f'of-{version}').write_text(version, encoding='utf-8')
+    (bundle / 'run').write_text('#!/bin/sh\n', encoding='utf-8')
+    (bundle / 'run').chmod(0o755)
+"""
+
+
+class PackageUpgradeOnWindows(unittest.TestCase):
+    """scripts/smoke/package_upgrade.py for the Windows package: the
+    installers run silently, with stand-ins for them and for the part
+    REAPER plays."""
+
+    def setUp(self):
+        self.tmp = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory(prefix=RATES_IN_A_NAME)))
+        self.folder = self.tmp / 'run'
+        self.notes = self.tmp / 'notes.txt'
+        self.reaper = executable(self.tmp / 'reaper.exe', '#!/bin/sh\n')
+        self.common = self.tmp / 'Common Files'
+        self.candidate = self.tmp / 'candidate-windows-x86_64'
+        self.package('1.6.0', self.candidate)
+        self.previous = self.setup('1.5.0', self.tmp)
+        environment = {
+            'FAKE_UPGRADE_NOTES': str(self.notes),
+            'FAKE_UPGRADE_BUNDLE': str(self.common / 'VST3' / 'Convolver.vst3'),
+            'COMMONPROGRAMW6432': str(self.common),
+            'GITHUB_ACTIONS': 'true',
+        }
+        environment['GH_TOKEN'] = 'stand-in'  # noqa: S105
+        patches = [
+            mock.patch.object(package_upgrade, 'REAPER_PART', executable(self.tmp / 'part.py', FAKE_UPGRADE_PART)),
+            mock.patch.object(package_upgrade.sys, 'platform', 'win32'),
+            mock.patch.dict(os.environ, environment),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        os.environ.pop('FAKE_UPGRADE', None)
+        os.environ.pop('FAKE_SETUP', None)
+
+    def setup(self, version, folder, name='-unsigned-setup.exe'):
+        return executable(folder / f'Convolver-{version}-windows-x86_64{name}', FAKE_SETUP)
+
+    def package(self, version, folder, setup_version=None):
+        folder.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(folder / f'Convolver-{version}-windows-x86_64.zip', 'w') as file:
+            file.writestr('VERSION.txt', f'Convolver {version}\nRelease.\n')
+            file.writestr(f'VST3/Convolver.vst3/of-{version}', version)
+        self.setup(setup_version or version, folder)
+
+    def play_upgrade(self, *arguments, previous=True, **environment):
+        words = [str(self.candidate), str(self.folder), '--reaper', str(self.reaper), *arguments]
+        if previous:
+            words += ['--previous-package', str(self.previous)]
+        output = io.StringIO()
+        redirected = (contextlib.redirect_stdout(output), contextlib.redirect_stderr(output))
+        with redirected[0], redirected[1], mock.patch.dict(os.environ, environment):
+            try:
+                status = package_upgrade.main(words)
+            except SystemExit as stopped:
+                status = stopped.code
+        return status, output.getvalue()
+
+    def noted(self):
+        lines = self.notes.read_text(encoding='utf-8').splitlines() if self.notes.exists() else []
+        return [json.loads(line) if line.startswith('{') else line for line in lines]
+
+    def test_each_installer_runs_silently_before_its_part_and_no_window_part_follows(self):
+        status, said = self.play_upgrade()
+        self.assertEqual(status, 0, said)
+        self.assertIn('The upgrade from Convolver 1.5.0 to 1.6.0 (Release.) in REAPER', said)
+        setup_old, previous, setup_new, upgrade = self.noted()
+        self.assertEqual((setup_old, setup_new), ('setup 1.5.0 /S', 'setup 1.6.0 /S'))
+        self.assertEqual((previous['part'], upgrade['part']), ('previous', 'upgrade'))
+        self.assertEqual((previous['installed'], upgrade['installed']), (['of-1.5.0', 'run'], ['of-1.6.0', 'run']))
+        log = str(self.folder.resolve() / 'convolver-log.txt')
+        for note in (previous, upgrade):
+            self.assertEqual(note['log'], log)
+            self.assertIsNone(note['token'])
+            self.assertEqual(note['package'], '1.6.0')
+            # REAPER's dummy sound device, in a section of its own after the other settings.
+            settings = [
+                note['arguments'][at + 1] for at, word in enumerate(note['arguments']) if word == '--reaper-setting'
+            ]
+            self.assertEqual(settings, ['[audioconfig]', 'mode=4', 'dummy_srate=48000', 'dummy_blocksize=512'])
+        self.assertEqual(
+            (self.folder / 'convolver-log.txt').read_text(encoding='utf-8').splitlines(),
+            ['the plug-in in the part previous', 'the plug-in in the part upgrade'],
+        )
+        results = (self.folder / 'results.tsv').read_text(encoding='utf-8')
+        self.assertIn('upgrade\tN.pair\tpass', results)
+        self.assertNotIn('script.window', results)
+
+    def test_it_installs_for_everyone_so_it_runs_on_a_ci_machine_only(self):
+        status, said = self.play_upgrade(GITHUB_ACTIONS='')
+        self.assertEqual(status, 2)
+        self.assertIn('on a GitHub Actions machine only', said)
+        self.assertFalse(self.folder.exists())
+        self.assertEqual(self.noted(), [])
+
+    def test_an_installer_that_fails_or_installs_nothing_is_a_problem(self):
+        status, said = self.play_upgrade(FAKE_SETUP='1.6.0:fails')
+        self.assertEqual(status, 1, said)
+        self.assertIn('upgrade: Convolver 1.6.0 could not be installed: Convolver-1.6.0-windows-x86_64', said)
+        self.assertIn('a plug-in host has Convolver open', said)
+        # The published release was played, and the package was not.
+        self.assertEqual([note['part'] for note in self.noted() if isinstance(note, dict)], ['previous'])
+        self.folder = self.tmp / 'nothing'
+        status, said = self.play_upgrade(FAKE_SETUP='1.5.0:nothing')
+        self.assertEqual(status, 1, said)
+        self.assertIn('previous: Convolver 1.5.0 could not be installed', said)
+        self.assertIn('ended well and left no', said)
+
+    def test_the_package_needs_its_own_installer_and_a_folder(self):
+        other = self.tmp / 'other'
+        self.package('1.6.0', other, setup_version='1.6.1')
+        self.candidate = other
+        status, said = self.play_upgrade()
+        self.assertEqual(status, 2)
+        self.assertIn('is not the installer of Convolver 1.6.0', said)
+        self.candidate = self.tmp / 'candidate-windows-x86_64' / 'Convolver-1.6.0-windows-x86_64.zip'
+        self.folder = self.tmp / 'zip-alone'
+        status, said = self.play_upgrade()
+        self.assertEqual(status, 2)
+        self.assertIn('holds 0 files named Convolver-*-windows-x86_64.zip', said)
+        self.assertEqual(self.noted(), [])
+
+    def test_the_release_before_is_fetched_as_its_installer(self):
+        tools = self.tmp / 'tools'
+        executable(tools / 'gh', FAKE_UPGRADE_GH)
+        executable(tools / 'curl', FAKE_UPGRADE_CURL)
+        releases = [
+            {'tag_name': 'v1.6.0', 'draft': False, 'prerelease': False},
+            {'tag_name': 'v1.5.0', 'draft': False, 'prerelease': False},
+        ]
+        environment = {
+            'PATH': f'{tools}{os.pathsep}{os.environ["PATH"]}',
+            'FAKE_RELEASES': json.dumps(releases),
+            'FAKE_DOWNLOADS': str(self.tmp),
+        }
+        status, said = self.play_upgrade(previous=False, **environment)
+        self.assertEqual(status, 0, said)
+        self.assertEqual(
+            self.noted()[:3],
+            [
+                'gh api repos/jrp2014/convolver/releases?per_page=30',
+                (
+                    'curl https://github.com/jrp2014/convolver/releases/download/v1.5.0/'
+                    'Convolver-1.5.0-windows-x86_64-unsigned-setup.exe'
+                ),
+                'setup 1.5.0 /S',
+            ],
+        )
 
 
 if __name__ == '__main__':

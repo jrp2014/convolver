@@ -75,7 +75,9 @@ ECHO = Path('examples/echo-48000-stereo')
 ECHO_44 = Path('examples/echo-44100-stereo')
 REPEAT = Path('examples/repeat-96000-stereo')
 CROSSOVER = Path('examples/first-use/crossover')
-CLI = Path('bin/convolver')
+# A program's file ends ".exe" on Windows.
+EXE = '.exe' if os.name == 'nt' else ''
+CLI = Path(f'bin/convolver{EXE}')
 FX_NAMES = ('VST3:Convolver', 'VST3: Convolver')
 AU_CODES = 'aufx,Conv,CONV'
 INSTALLED_EXAMPLES = Path.home() / 'Library/Application Support/Convolver/examples'
@@ -90,11 +92,19 @@ BUNDLES = (
     Path.home() / '.vst3/Convolver.vst3',
     Path('/usr/local/lib/vst3/Convolver.vst3'),
     Path('/usr/lib/vst3/Convolver.vst3'),
+    # Windows: the account's own folder, then the one Convolver's installer
+    # uses. The names are those a 64-bit and a 32-bit program both see.
+    *(
+        Path(os.environ[name]) / folder / 'Convolver.vst3'
+        for name, folder in (('LOCALAPPDATA', 'Programs/Common/VST3'), ('COMMONPROGRAMW6432', 'VST3'))
+        if os.environ.get(name)
+    ),
 )
 # REAPER's vstfullstate: what a new installation holds (837, seen with
-# 7.86) and the two values REAPER adds once it has put its usual plug-in
-# folders in the path: 8192 (seen on Linux) and 32768 (on macOS).
-VST_SETTINGS = 837 | 8192 | 32768
+# 7.86) and the values REAPER adds once it has put its usual plug-in
+# folders in the path: 8192 (seen on Linux), 32768 (on macOS) and, on
+# Windows, 16384 as well (58181 after its first start there).
+VST_SETTINGS = 837 | 8192 | 32768 | (16384 if os.name == 'nt' else 0)
 # The files Convolver's window keeps for every host: the Recent Filters list
 # and the Response view's choices and size.
 WINDOW_SETTINGS = ('recent-filters.txt', 'response-view.txt')
@@ -313,22 +323,45 @@ class KeptSound:
         return changed, failed
 
 
+def link_folder(link, target):
+    """Makes `link` a folder that is `target`: a symbolic link, or a
+    junction where Windows does not let this account make one. Raises
+    OSError when the folder is not there afterwards."""
+    said = ''
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError as error:
+        said = str(error)
+    if not link.is_dir() and os.name == 'nt':
+        said = f'{said}; mklink /J: {run(["cmd", "/c", "mklink", "/J", link, target])[1]}'
+    if not link.is_dir():
+        raise OSError(f'no link to {target} could be made at {link}: {said or "nothing is there"}')
+
+
 def private_profile(folder, settings=()):
     """Settings of REAPER's own for this run, in a new folder: (its
     reaper.ini, the bundle REAPER is shown or None). The one folder REAPER
     scans for VST plug-ins holds a link to the installed Convolver.vst3, so
     that it loads the installed plug-in and looks at no other, and its
-    default folder for recordings is in there too. On a Mac the settings
+    default folder for recordings is in there too. Where Windows lets no
+    link be made, REAPER is shown the folder the bundle is installed in,
+    with whatever else that holds. On a Mac the settings
     name the sound devices (MAC_SOUND). `settings` are further
     KEY=VALUE lines (a sound device for a machine without one)."""
     profile = folder / 'reaper-profile'
     plug_ins = profile / 'vst3'
     plug_ins.mkdir(parents=True)
     bundle = next((path for path in BUNDLES if path.exists()), None)
+    scanned = plug_ins
     if bundle:
-        (plug_ins / bundle.name).symlink_to(bundle, target_is_directory=True)
+        try:
+            link_folder(plug_ins / bundle.name, bundle)
+        except OSError:
+            if os.name != 'nt':
+                raise
+            scanned = bundle.parent
     # REAPER names the setting by processor; the others are ignored.
-    lines = [f'{key}={plug_ins}' for key in ('vstpath', 'vstpath64', 'vstpath_arm64')]
+    lines = [f'{key}={scanned}' for key in ('vstpath', 'vstpath64', 'vstpath_arm64')]
     # REAPER adds its usual plug-in folders to a path it has not yet added
     # them to, and would then scan every plug-in in them: this says it has.
     lines.append(f'vstfullstate={VST_SETTINGS}')
@@ -412,7 +445,8 @@ class Session:
         while time.monotonic() < end:
             try:
                 fields = self.answer.read_text(encoding='utf-8').rstrip('\n').split('\t')
-            except FileNotFoundError:
+            except OSError:
+                # Not there yet, or, on Windows, being replaced at this moment.
                 fields = []
             if fields and fields[0] == str(number):
                 values = [reaper_check.unescape(field) for field in fields[2:]]

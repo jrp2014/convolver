@@ -19,6 +19,8 @@ globals:
     any: true
   escape:
     any: true
+  replace:
+    any: true
   record:
     any: true
   exists:

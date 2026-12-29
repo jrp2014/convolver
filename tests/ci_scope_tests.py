@@ -83,7 +83,7 @@ OVERNIGHT = {
     ('fuzz.yml', 'overnight'),
     ('release.yml', 'clean-machines'),
     ('release.yml', 'smoke-rehearsal'),
-    ('release.yml', 'linux-in-reaper'),
+    ('release.yml', 'package-in-reaper'),
 }
 OVERNIGHT_GATE = re.compile(
     r"^    if: needs\.scope\.outputs\.build == 'true' && "
@@ -804,8 +804,8 @@ class Workflows(unittest.TestCase):
         declares as a boolean that is off unless set. The clean machines also
         run on a release tag's manual candidate run (REL-47), and on nothing
         else; the smoke test's rehearsal also runs when asked for by itself,
-        and the Linux package's upgrade in REAPER when the rehearsal has
-        REAPER (HOST-31)."""
+        and the Linux and Windows packages' upgrade in REAPER when the
+        rehearsal has REAPER (HOST-31)."""
         for workflow_name, job in sorted(OVERNIGHT):
             with self.subTest(workflow=workflow_name, job=job):
                 text = (WORKFLOWS / workflow_name).read_text(encoding='utf-8')
@@ -830,7 +830,7 @@ class Workflows(unittest.TestCase):
                         condition,
                     )
                     self.assertIn("        options: ['no', window, reaper]\n        default: 'no'\n", text)
-                elif (workflow_name, job) == ('release.yml', 'linux-in-reaper'):
+                elif (workflow_name, job) == ('release.yml', 'package-in-reaper'):
                     # HOST-31, step 6: whenever the rehearsal runs with REAPER,
                     # and never on a release tag.
                     self.assertIn(

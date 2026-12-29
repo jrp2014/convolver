@@ -480,8 +480,8 @@ On macOS 26 runners, 29 December 2026:
 
 ## What step 6 adds
 
-The Mac packages have a tester; the Linux package has none, so there the
-scripts stand alone and nothing is asked of anyone.
+The Mac packages have a tester; the Linux and Windows packages have
+none, so there the scripts stand alone and nothing is asked of anyone.
 
 - **The Linux package's upgrade in REAPER.**
   `scripts/smoke/package_upgrade.py` does what the install guide tells a
@@ -491,19 +491,30 @@ scripts stand alone and nothing is asked of anyone.
   opens it, and the version, the sound against the command-line tool's
   render, Gain, the estimated gain, bypass and a preset of two filters
   are checked as on a Mac.
+- **The Windows x64 package's upgrade in REAPER.** The same script and
+  scenarios, with the installers a Windows user runs: the published
+  release's installer, run without questions, then the package's own
+  over it. It installs for the whole machine, so it runs only in GitHub
+  Actions. Three things had to change for REAPER on Windows: its
+  settings name the "Dummy Audio" device (without a device it asks for
+  one and runs no script), its own two VST3 folders are switched off so
+  that only the bundle under test is found, and the scripts' answer
+  files are replaced in two moves, since Windows does not rename onto a
+  file that exists.
 - **The window from the installed bundle.** On Linux a program inside
   the bundle draws the window. A new part of `reaper_part.py` has REAPER
   show the window and checks that one such program runs from the
   installed bundle under that REAPER, stays, and ends when the window is
   closed; a picture of the screen is kept for a person.
 - **Where it runs.** The candidates workflow plays it on a run's own
-  Linux package whenever the Mac rehearsal has REAPER: every night that
-  tests `main` and by hand
-  ([the Linux package in REAPER](../../develop/host-testing.md#the-linux-package-in-reaper)).
+  Linux and Windows packages, one job for each, whenever the Mac
+  rehearsal has REAPER: every night that tests `main` and by hand
+  ([the Linux and Windows packages in REAPER](../../develop/host-testing.md#the-linux-and-windows-packages-in-reaper)).
   It is a check by script, not a test in a named host by a person, so
-  what the release notes say of Linux is unchanged.
-- **Still to come.** The Windows packages, whose installers and REAPER
-  for Windows need a run of their own on Windows runners.
+  what the release notes say of Linux and Windows is unchanged.
+- **Left out.** The Win32 package and Windows on Arm, REAPER's window on
+  Windows (the build's window test covers what it shows), and LV2 in
+  REAPER.
 
 ### What the runs of step 6 showed
 
@@ -519,6 +530,15 @@ scripts stand alone and nothing is asked of anyone.
   The picture showed Convolver's window with the echo's name, Active and
   its settings, beside REAPER's own notice of its evaluation licence,
   which stops no script.
+- **The Windows script under Wine 9.0 in the same session**, with Python
+  3.12 for Windows, REAPER 7.86 for Windows unpacked from its installer,
+  and the published 1.4.99 and 1.5.0 Windows x64 plug-ins and tools:
+  the same findings passed, each plug-in giving its version from
+  `C:\Program Files\Common Files\VST3\Convolver.vst3`, and the preset of
+  two filters was skipped for the same reason. Convolver's installers
+  were not run there (Wine in that session could not run them), so
+  stand-ins copied each published bundle into place; the installers'
+  own step first runs on a Windows runner.
 
 ## Steps
 
@@ -544,11 +564,12 @@ when the script that replaces them has passed on jrp's Mac.
 5. The production gate, host-testing guide and `evidence.py` brought into
    line; the rehearsal on a nightly candidate (built and rehearsed on Mac
    runners, 29 December 2026). No question leaves the smoke test for it.
-6. The same scenarios for the Linux and Windows packages. The Linux
-   package's upgrade in REAPER, with Convolver's window from the
-   installed bundle, is built (29 December 2026) and runs in CI beside
-   the rehearsal; no tester is involved, so nothing leaves a smoke test
-   for it. The Windows packages follow.
+6. The same scenarios for the Linux and Windows packages. The upgrade
+   of the Linux x86-64 and the Windows x64 package in REAPER, on Linux
+   with Convolver's window from the installed bundle, is built
+   (29 December 2026) and is a job of the candidates workflow beside the
+   rehearsal; no tester is involved, so nothing leaves a smoke test for
+   it.
 
 ## Decisions
 
