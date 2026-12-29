@@ -181,8 +181,9 @@ class Standalone(unittest.TestCase):
         # scripts/helpers.py, and needs no file it does not fetch (CI-93).
         smoke = (ROOT / 'scripts' / 'mac_smoke.sh').read_text(encoding='utf-8')
         fetched = re.search(r'^for name in (reaper_check\.py .+); do$', smoke, re.MULTILINE).group(1).split()
+        # All but serve.lua, which smoke_trial.sh fetches for its own run (HOST-31).
         self.assertEqual(
-            sorted(name for name in fetched if name.startswith('reaper/')),
+            sorted([*(name for name in fetched if name.startswith('reaper/')), 'reaper/serve.lua']),
             sorted(f'reaper/{path.name}' for path in (ROOT / 'scripts' / 'reaper').glob('*.lua')),
         )
         with tempfile.TemporaryDirectory() as folder:

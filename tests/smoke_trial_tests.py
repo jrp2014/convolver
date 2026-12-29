@@ -1,0 +1,1226 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Tests for scripts/smoke/trial.py (HOST-31) without REAPER or a Mac.
+
+The trial runs once on jrp's Mac, so these check anywhere what can be: the
+WAV reading, the command exchange with scripts/reaper/serve.lua, and a whole
+run against stand-ins for REAPER, the command-line tool, the window tool,
+the trial's own host and macOS's screencapture.
+"""
+
+import importlib.util
+import os
+import pathlib
+import re
+import shutil
+import signal
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import textwrap
+import time
+import unittest
+import zipfile
+from unittest import mock
+
+sys.dont_write_bytecode = True
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'scripts'))
+SPEC = importlib.util.spec_from_file_location('smoke_trial', ROOT / 'scripts' / 'smoke' / 'trial.py')
+trial = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(trial)
+
+# A stand-in REAPER for serve.lua's commands: reads CONFIG from the script it
+# is given, answers "ready" and then each command as REAPER would. A render
+# is silent when the preset's name carries another rate than the render's,
+# unless the effect is switched off. "show" notes in FAKE_COUNTER.closed
+# whether Convolver's window is closed, where the stand-in window tool reads
+# it, and with FAKE_REAPER_DIALOG a dialog comes up with the window. Given -cfgfile, it lists the plug-ins in the
+# folder that reaper.ini names in a cache beside it, as REAPER does (and one
+# more with FAKE_REAPER_SCANS=more). FAKE_REAPER=exit quits before
+# answering and FAKE_REAPER=slow takes a minute to; FAKE_REAPER_HANGS and
+# FAKE_REAPER_DIES name a command at which it stops answering or exits.
+# With FAKE_REAPER_SETS_RATE a render leaves the sound device at its rate,
+# where the stand-in window tool reads it.
+FAKE_REAPER = textwrap.dedent(
+    r"""
+    #!/usr/bin/env python3
+    import os, re, struct, sys, time
+    if os.environ.get('FAKE_REAPER') == 'exit':
+        sys.exit(3)
+    if os.environ.get('FAKE_REAPER') == 'slow':
+        time.sleep(60)
+    text = open(sys.argv[-1], encoding='utf-8').read()
+    config = dict(re.findall(r'^  (\w+) = "(.*)",$', text, re.MULTILINE))
+    if '-cfgfile' in sys.argv:
+        ini = sys.argv[sys.argv.index('-cfgfile') + 1]
+        scanned = re.search(r'^vstpath64=(.*)$', open(ini, encoding='utf-8').read(), re.MULTILINE).group(1)
+        names = sorted(os.listdir(scanned)) + (['Other.vst3'] if os.environ.get('FAKE_REAPER_SCANS') == 'more' else [])
+        with open(os.path.join(os.path.dirname(ini), 'reaper-vstplugins64.ini'), 'w', encoding='utf-8') as cache:
+            cache.write('[vstcache]\n' + ''.join(name + '=00,1{ID,' + name[:-5] + ' (Convolver)\n' for name in names))
+    assert 'function commands.render' in text, 'serve.lua is not in the script'
+
+    def answer(number, state, *values):
+        with open(config['answer'] + '.partial', 'w', encoding='utf-8') as file:
+            file.write('\t'.join([str(number), state, *values]) + '\n')
+        os.replace(config['answer'] + '.partial', config['answer'])
+
+    def wav(path, rate, channels, level):
+        frames = rate // 100
+        data = struct.pack('<' + 'h' * frames * channels, *([level] * frames * channels))
+        header = struct.pack('<4sI4s4sIHHIIHH4sI', b'RIFF', 36 + len(data), b'WAVE', b'fmt ', 16, 1, channels, rate,
+                             rate * channels * 2, channels * 2, 16, b'data', len(data))
+        open(path, 'wb').write(header + data)
+
+    preset, enabled = '', True
+
+    def gain():
+        try:
+            return open(os.environ['FAKE_COUNTER'] + '.gain').read()
+        except (KeyError, FileNotFoundError):
+            return '0.0'
+
+    answer(0, 'ok', 'ready')
+    while True:
+        try:
+            line = open(config['command'], encoding='utf-8').read().rstrip('\n')
+        except FileNotFoundError:
+            time.sleep(0.01)
+            continue
+        os.remove(config['command'])
+        number, verb, *arguments = line.split('\t')
+        if verb == os.environ.get('FAKE_REAPER_DIES'):
+            sys.exit(9)
+        if verb == os.environ.get('FAKE_REAPER_HANGS'):
+            time.sleep(600)
+        if verb == 'info':
+            answer(number, 'ok', 'reaper=7.0/fake', 'os=Fake', 'device_rate=48000', 'device_block=512',
+                   'device_output=None')
+        elif verb == 'track':
+            answer(number, 'ok', '0', '20.000000')
+        elif verb == 'fx':
+            answer(number, 'ok', 'VST3: Convolver (Convolver)', 'VST3', '9')
+        elif verb == 'preset':
+            preset = os.path.basename(arguments[1])
+            answer(number, 'ok', 'true')
+        elif verb == 'status':
+            answer(number, 'ok', 'Filter loaded: 48000 Hz, 2 in, 6 out.' if 'crossover' in preset else
+                   'Filter loaded: 48000 Hz, 2 in, 2 out.')
+        elif verb == 'parameters':
+            answer(number, 'ok', 'Gain=' + gain() + '|0.806451619', 'Gain mode=Manual|0.000000000',
+                   'Mix=100|1.000000000', 'Bypass=normal|0.000000000')
+        elif verb == 'set':
+            if arguments[1] == 'Gain' and 'FAKE_COUNTER' in os.environ:
+                open(os.environ['FAKE_COUNTER'] + '.gain', 'w').write('-69.0' if arguments[2] == '0.25' else '0.0')
+            answer(number, 'ok', '-69.0' if arguments[2] == '0.25' else '0.0')
+        elif verb == 'enable':
+            enabled = arguments[1] == '1'
+            answer(number, 'ok', str(enabled).lower())
+        elif verb == 'render':
+            folder, name, rate, channels = arguments
+            rated = re.search(r'-(\d+)-', preset)
+            silent = enabled and rated and rated.group(1) != rate
+            wav(os.path.join(folder, name + '.wav'), int(rate), int(channels), 0 if silent else 8000)
+            if 'FAKE_REAPER_SETS_RATE' in os.environ:
+                open(os.environ['FAKE_COUNTER'] + '.rate', 'w').write(rate)
+            answer(number, 'ok', 'yes')
+        elif verb == 'save':
+            open(arguments[0], 'w').write('project')
+            answer(number, 'ok', 'yes', '0')
+        elif verb == 'open':
+            preset = 'echo-48000-stereo.vstpreset'
+            answer(number, 'ok', arguments[0], '1')
+        elif verb == 'undo_name':
+            answer(number, 'ok', 'Add FX: Track 1: Convolver', '')
+        elif verb == 'shown':
+            answer(number, 'ok', 'true', 'true')
+        elif verb == 'stop':
+            answer(number, 'ok', 'play_state=1', 'device_rate=48000', 'master=0.500000,0.500000')
+        elif verb == 'quit':
+            answer(number, 'ok')
+            sys.exit(0)
+        elif verb == 'show':
+            if 'FAKE_COUNTER' in os.environ:
+                closed = os.environ['FAKE_COUNTER'] + '.closed'
+                if arguments[1] == '0':
+                    open(closed, 'w').write('closed')
+                elif os.path.exists(closed):
+                    os.remove(closed)
+                if arguments[1] == '1' and 'FAKE_REAPER_DIALOG' in os.environ:
+                    open(os.environ['FAKE_COUNTER'] + '.dialog', 'w').write('open')
+            answer(number, 'ok')
+        elif verb in ('new', 'mute', 'play', 'undo', 'redo'):
+            answer(number, 'ok', '1')
+        else:
+            answer(number, 'error', 'no command named ' + verb)
+    """
+).lstrip()
+
+# A stand-in convolver: --compare says the files match when both are silent
+# or neither is, and --filter writes the input as the output.
+FAKE_CLI = textwrap.dedent(
+    """
+    #!/usr/bin/env python3
+    import shutil, sys
+    if sys.argv[1] == '--compare':
+        same = any(open(sys.argv[2], 'rb').read()[44:]) == any(open(sys.argv[3], 'rb').read()[44:])
+        print('Match: no sample differs.' if same else 'Different: samples differ.')
+        sys.exit(0 if same else 1)
+    arguments = dict(zip(sys.argv[1::2], sys.argv[2::2]))
+    shutil.copyfile(arguments['--input'], arguments['--output'])
+    """
+).lstrip()
+
+# A stand-in window tool: each "windows" call lists one window more than the
+# last, up to FAKE_WINDOWS (2: REAPER's own and the one it then shows, which
+# is hidden once REAPER has closed it), at the level REAPER floats a
+# plug-in's window on a Mac (1, or FAKE_LEVEL), and one more while
+# FAKE_COUNTER.dialog exists; once the stand-in host of the trial has
+# started, the one window of that. "permissions" says pictures are allowed
+# (FAKE_SCREEN=no: not). "sound" names one output device at the rate in
+# FAKE_COUNTER.rate (44100 without it), which "sound-rate" sets. It has no
+# command that reads or works another program's window.
+FAKE_WINDOW_TOOL = textwrap.dedent(
+    """
+    #!/usr/bin/env python3
+    import os, sys
+    command = sys.argv[1]
+    if command == 'permissions':
+        print('screen=' + os.environ.get('FAKE_SCREEN', 'yes'))
+    elif command == 'windows':
+        counter = os.environ['FAKE_COUNTER']
+        if os.path.exists(counter + '.host'):
+            print('5\\t0\\ton-screen\\t0,0,560,583\\tConvolver trial host')
+            sys.exit(0)
+        count = int(open(counter).read()) + 1 if os.path.exists(counter) else 1
+        count = min(count, int(os.environ.get('FAKE_WINDOWS', '2')))
+        open(counter, 'w').write(str(count))
+        for number in range(1, count + 1):
+            hidden = number == count and os.path.exists(counter + '.closed')
+            print(f'{number}\\t{os.environ.get("FAKE_LEVEL", "1")}\\t{"hidden" if hidden else "on-screen"}'
+                  f'\\t0,0,{600 + number},400\\tConvolver')
+        if os.path.exists(counter + '.dialog'):
+            print('900\\t0\\ton-screen\\t0,0,500,300\\tOpen')
+    elif command in ('sound', 'sound-rate'):
+        rate = os.environ['FAKE_COUNTER'] + '.rate'
+        was = open(rate).read() if os.path.exists(rate) else '44100'
+        if command == 'sound':
+            print(f'output\\t73\\t{was}\\tSpeakers\\t' + os.environ.get('FAKE_RATES', '44100,48000,96000'))
+        else:
+            open(rate, 'w').write(sys.argv[3])
+            print(f'device {sys.argv[2]}: was {was} Hz, now {sys.argv[3]} Hz (status 0)')
+    else:
+        print('window_tool: no command named', command)
+        sys.exit(2)
+    """
+).lstrip()
+
+# A stand-in for trial_host: says READY and then answers each command on its
+# standard input as the host does, keeping what a window would: the filter
+# dropped on it (loaded when its path or the list names the rate the unit
+# runs at, 44100 at first), the Gain box (Return sets what was typed, Escape
+# drops it) and Gain mode. Each command joins FAKE_COUNTER.commands, and a
+# dropped file joins the list in FAKE_RECENT, as a filter chosen in
+# Convolver's window joins Recent Filters. FAKE_HOST=exit ends before READY;
+# FAKE_HOST_HANGS and FAKE_HOST_REFUSES name a command it gives no answer to
+# or refuses; a dropped path that holds FAKE_PAUSE_AT is noted in
+# FAKE_COUNTER.paused and then takes a minute. After the command
+# FAKE_OUT_OF_SIGHT_AFTER names, its window is out of sight and it refuses
+# to read it. With FAKE_KEYS_NEED=responder a key sent by way of the window
+# changes nothing. It ends when its input does.
+FAKE_HOST = textwrap.dedent(
+    """
+    #!/usr/bin/env python3
+    import os, re, sys, time
+    counter = os.environ['FAKE_COUNTER']
+    if os.environ.get('FAKE_HOST') == 'exit':
+        print('trial_host: cannot instantiate the unit', flush=True)
+        sys.exit(2)
+    remote = '--out-of-process' in sys.argv
+    open(counter + '.host', 'w').write('started')
+    print('making the unit', sys.argv[1], 'out of process' if remote else 'in process')
+    print('READY pid=' + str(os.getpid()), flush=True)  # fake-trial-host
+    state = {'filter': '', 'rate': '44100', 'gain': '0', 'typed': None, 'mode': 'Manual', 'route': 'window',
+             'sight': True}
+    deaf = lambda: state['route'] != os.environ.get('FAKE_KEYS_NEED', state['route'])
+
+    def status():
+        if not state['filter']:
+            return 'No filter'
+        rates = re.findall(r'(?<![0-9])(44100|48000|96000|48|96)(?![0-9])', state['filter'])
+        rates = {rate if len(rate) > 2 else rate + '000' for rate in rates}
+        return 'Loaded' if state['rate'] in rates else 'Silent, waiting for another rate'
+
+    for line in sys.stdin:
+        number, command, *arguments = line.rstrip('\\n').split('\\t')
+        with open(counter + '.commands', 'a') as file:
+            file.write(command + '\\n')
+        problem = None
+        if command == os.environ.get('FAKE_HOST_HANGS'):
+            time.sleep(600)
+        if command == os.environ.get('FAKE_HOST_REFUSES') or (remote and command != 'quit'):
+            problem = 'the window shows no control labelled ' + ' '.join(arguments)
+        elif command in ('tree', 'value', 'picture') and not state['sight']:
+            problem = 'not in sight: the window is covered'
+        elif command == 'sight':
+            print('in sight: ' + ('yes' if state['sight'] else 'no') + '; key window: no')
+        elif command == 'keys':
+            state['route'] = arguments[0]
+        elif command == 'tree':
+            print('\\n'.join(['AXWindow title="Convolver trial host"']
+                             + ['  AXStaticText value="' + os.path.basename(state['filter']) + '"'] * 6))
+        elif command == 'value':
+            box = state['gain'] if state['typed'] is None else state['typed']
+            print({'Status': status(), 'Filter': os.path.basename(state['filter']), 'Gain (dB)': box,
+                   'Gain mode': state['mode']}.get(arguments[0], ''))
+        elif command == 'choose' and arguments[0] == 'Gain mode':
+            state['mode'] = arguments[1]
+        elif command in ('type', 'key') and deaf():
+            pass
+        elif command == 'type':
+            state['typed'] = arguments[0]
+        elif command == 'key':
+            if arguments[0] == 'return' and state['typed'] is not None:
+                state['gain'] = state['typed']
+            state['typed'] = None
+        elif command == 'drop':
+            if 'FAKE_RECENT' in os.environ:
+                open(os.environ['FAKE_RECENT'], 'a').write(arguments[0] + '\\n')
+            if os.environ.get('FAKE_PAUSE_AT', 'no pause') in arguments[0]:
+                open(counter + '.paused', 'w').write(arguments[0])
+                time.sleep(60)
+            state['filter'] = arguments[0]
+        elif command == 'parameters':
+            print('Gain=' + state['gain'])
+            print('Gain mode=' + ('0' if state['mode'] == 'Manual' else '1'))
+        elif command == 'rate':
+            state['rate'] = arguments[0]
+        elif command == 'picture':
+            open(arguments[0], 'wb').write(b'picture')
+            print(os.path.basename(arguments[0]) + ': 7 bytes')
+        print(f'== {number} failed: {problem}' if problem else f'== {number} ok', flush=True)
+        if command == os.environ.get('FAKE_OUT_OF_SIGHT_AFTER'):
+            state['sight'] = False
+        if command == 'quit':
+            sys.exit(0)
+    """
+).lstrip()
+
+# Stand-ins for what smoke_trial.sh runs: curl copies a fetched script from
+# this checkout (and refuses another commit) or the package ZIP of the test,
+# and xcrun "compiles" a tool into the stand-in of that name.
+FAKE_CURL = textwrap.dedent(
+    """
+    #!/usr/bin/env python3
+    import os, shutil, sys
+    url = next(argument for argument in sys.argv[1:] if argument.startswith('https://'))
+    output = sys.argv[sys.argv.index('-o') + 1]
+    if url.startswith('https://raw.githubusercontent.com/jrp2014/convolver/abc123/scripts/'):
+        shutil.copyfile(os.path.join(os.environ['FAKE_SCRIPTS'], url.split('/scripts/', 1)[1]), output)
+    elif url.endswith('/releases/download/v0.0.0/Convolver-0.0.0-macos-' + os.uname().machine + '.zip'):
+        shutil.copyfile(os.environ['FAKE_PACKAGE'], output)
+    else:
+        print('curl: (22) The requested URL returned error: 404', url)
+        sys.exit(22)
+    """
+).lstrip()
+FAKE_XCRUN = textwrap.dedent(
+    """
+    #!/usr/bin/env python3
+    import os, shutil, sys
+    assert sys.argv[1:4] in (['swiftc', '-O', '-o'], ['clang', '-fobjc-arc', '-O']), sys.argv
+    output = sys.argv[sys.argv.index('-o') + 1]
+    source = next(argument for argument in sys.argv if argument.endswith(('.swift', '.m')))
+    shutil.copyfile(os.path.join(os.environ['FAKE_TOOLS'], os.path.splitext(os.path.basename(source))[0]), output)
+    os.chmod(output, 0o755)
+    """
+).lstrip()
+
+# caffeinate runs the trial; with FAKE_STRAY, files that are not the trial's
+# are in its folder once it has run.
+FAKE_CAFFEINATE = textwrap.dedent(
+    """
+    #!/bin/sh
+    shift
+    "$@"
+    status=$?
+    if [ -n "$FAKE_STRAY" ]; then
+      echo stray >"$FAKE_STRAY/stray.txt"
+      mkdir -p "$FAKE_STRAY/results/pictures"
+      echo stray >"$FAKE_STRAY/results/pictures/stray.txt"
+      ln -s "$FAKE_STRAY/stray.txt" "$FAKE_STRAY/results/pictures/link.png"
+      ln -s "$FAKE_STRAY/stray.txt" "$FAKE_STRAY/results/link.rpp"
+    fi
+    exit $status
+    """
+).lstrip()
+
+FAKE_SCREENCAPTURE = "#!/usr/bin/env python3\nimport sys\nopen(sys.argv[-1], 'wb').write(b'picture')\n"
+FAKE_SIPS = "#!/usr/bin/env python3\nprint('pixelWidth: 10 pixelHeight: 10')\n"
+
+
+def executable(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding='utf-8')
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return path
+
+
+def make_package(package):
+    """What the trial reads of an unzipped package, with a stand-in convolver."""
+    for example in (trial.ECHO, trial.ECHO_44, trial.REPEAT):
+        for path in (trial.preset_of(example), example / 'filter.cfg'):
+            (package / path).parent.mkdir(parents=True, exist_ok=True)
+            (package / path).write_bytes(b'x')
+    for path in (trial.CROSSOVER / 'filter.cfg', trial.CROSSOVER / 'first-use-crossover.vstpreset'):
+        (package / path).parent.mkdir(parents=True, exist_ok=True)
+        (package / path).write_bytes(b'x')
+    (package / trial.CLIP).parent.mkdir(parents=True, exist_ok=True)
+    wav(package / trial.CLIP, 1, 16, (8000, 8000))
+    executable(package / trial.CLI, FAKE_CLI)
+    return package
+
+
+def wav(path, form, bits, samples, *, channels=2, extensible=False):
+    """A WAV file of interleaved `samples`, PCM (form 1) or float (form 3)."""
+    code = {(1, 16): 'h', (1, 32): 'i', (3, 32): 'f'}.get((form, bits))
+    if code:
+        data = struct.pack(f'<{len(samples)}{code}', *samples)
+    else:
+        data = b''.join(int(sample).to_bytes(3, 'little', signed=True) for sample in samples)
+    width = bits // 8
+    fmt = struct.pack(
+        '<HHIIHH', 0xFFFE if extensible else form, channels, 48000, 48000 * channels * width, channels * width, bits
+    )
+    if extensible:
+        fmt += struct.pack('<HHIH14s', 22, bits, 3, form, b'\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71')
+    chunks = b'fmt ' + struct.pack('<I', len(fmt)) + fmt + b'odd ' + struct.pack('<I', 1) + b'x\0'
+    chunks += b'data' + struct.pack('<I', len(data)) + data
+    path.write_bytes(b'RIFF' + struct.pack('<I', 4 + len(chunks)) + b'WAVE' + chunks)
+    return path
+
+
+class Entry(unittest.TestCase):
+    def test_it_fetches_files_that_exist_and_all_the_trial_reads(self):
+        text = (ROOT / 'scripts' / 'smoke_trial.sh').read_text(encoding='utf-8')
+        names = re.search(r'^for name in (.+); do$', text, re.MULTILINE).group(1).split()
+        for name in names:
+            self.assertTrue((ROOT / 'scripts' / name).is_file(), name)
+        # trial.py imports reaper_check from the folder above its own and
+        # reads the two ReaScripts from reaper/ beside that.
+        self.assertEqual(
+            set(names),
+            {
+                'reaper_check.py',
+                'reaper/common.lua',
+                'reaper/serve.lua',
+                'smoke/trial.py',
+                'smoke/window_tool.swift',
+                'smoke/trial_host.m',
+            },
+        )
+
+    def test_it_needs_a_commit(self):
+        result = subprocess.run(
+            ['bash', str(ROOT / 'scripts' / 'smoke_trial.sh')], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('usage: bash smoke_trial.sh COMMIT [FOLDER]', result.stderr)
+
+
+class EntryRun(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        base = pathlib.Path(self.directory.name)
+        self.base = base
+        # The release's ZIP holds bin/ and examples/ at its top.
+        package = make_package(base / 'package')
+        with zipfile.ZipFile(base / 'package.zip', 'w') as archive:
+            for path in sorted(package.rglob('*')):
+                if path.is_file():
+                    archive.write(path, path.relative_to(package))
+        for name, text in (
+            ('curl', FAKE_CURL),
+            ('xcrun', FAKE_XCRUN),
+            ('sw_vers', '#!/bin/sh\necho ProductVersion: 26.0\n'),
+            ('pgrep', '#!/bin/sh\nexit 1\n'),
+            ('open', '#!/bin/sh\nexit 0\n'),
+            ('caffeinate', FAKE_CAFFEINATE),
+        ):
+            executable(base / 'stubs' / name, text)
+        (base / 'home' / '.vst3' / 'Convolver.vst3').mkdir(parents=True)
+        (base / 'Convolver.log').write_text('before the run\n', encoding='utf-8')
+        executable(base / 'tools' / 'window_tool', FAKE_WINDOW_TOOL)
+        executable(base / 'tools' / 'trial_host', FAKE_HOST)
+        self.environment = {
+            'PATH': f'{base / "stubs"}{os.pathsep}{os.environ["PATH"]}',
+            'HOME': str(base / 'home'),
+            'FAKE_SCRIPTS': str(ROOT / 'scripts'),
+            'FAKE_PACKAGE': str(base / 'package.zip'),
+            'FAKE_TOOLS': str(base / 'tools'),
+            'FAKE_COUNTER': str(base / 'counter'),
+            'CONVOLVER_LOG': str(base / 'Convolver.log'),
+            'CONVOLVER_TRIAL_REAPER': str(executable(base / 'REAPER', FAKE_REAPER)),
+            'CONVOLVER_TRIAL_VERSION': '0.0.0',
+        }
+
+    def run_script(self, commit='abc123', folder='out', **extra):
+        return subprocess.run(
+            ['bash', str(ROOT / 'scripts' / 'smoke_trial.sh'), commit, folder],
+            cwd=self.base,
+            env={**self.environment, **extra},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_a_run_leaves_a_zip_of_its_own_results_and_nothing_else(self):
+        result = self.run_script(CONVOLVER_TRIAL='script-only', FAKE_STRAY=str(self.base / 'out'))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('The trial ended with status 0.', result.stdout)
+        with zipfile.ZipFile(self.base / 'out' / 'trial-results.zip') as archive:
+            names = sorted(archive.namelist())
+            results = archive.read('results/trial-results.tsv').decode('utf-8')
+            log = archive.read('trial-log.txt').decode('utf-8')
+        # Neither the sound, the package, the tools, REAPER's settings nor
+        # what something else left in the folder.
+        self.assertEqual(
+            names,
+            [
+                'results/convolver-log.txt',
+                'results/rates.rpp',
+                'results/reaper-serve.log',
+                'results/serve-at-quit.rpp',
+                'results/trial-results.tsv',
+                'trial-log.txt',
+            ],
+        )
+        self.assertIn(f'holding {len(names)} file(s)', log)
+        self.assertIn('rates.48000\tpass', results)
+        self.assertIn('reaper.profile\tpass', results)
+        self.assertIn('window\tskip', results)
+        self.assertIn('host\tskip', results)
+        self.assertTrue(any(self.base.glob('out/results/*.wav')))
+        self.assertTrue((self.base / 'out' / 'stray.txt').exists())
+        self.assertTrue((self.base / 'out' / 'results' / 'reaper-profile' / 'reaper.ini').exists())
+        # REAPER was given settings of its own, and the home folder has none.
+        self.assertFalse((self.base / 'home' / 'Library' / 'Application Support' / 'REAPER').exists())
+        self.assertFalse((self.base / 'home' / '.config').exists())
+
+    def test_a_folder_that_exists_is_left_alone(self):
+        out = self.base / 'out'
+        out.mkdir()
+        (out / 'mine.txt').write_text('mine', encoding='utf-8')
+        (out / 'trial-results.zip').write_bytes(b'mine')
+        for folder in ('out', 'out/'):
+            result = self.run_script(CONVOLVER_TRIAL='script-only', folder=folder)
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn('exists already', result.stderr)
+            self.assertEqual(sorted(path.name for path in out.iterdir()), ['mine.txt', 'trial-results.zip'])
+            self.assertEqual((out / 'trial-results.zip').read_bytes(), b'mine')
+        # A link to a folder is not a new folder either.
+        (self.base / 'link').symlink_to(out)
+        result = self.run_script(CONVOLVER_TRIAL='script-only', folder='link')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual(sorted(path.name for path in out.iterdir()), ['mine.txt', 'trial-results.zip'])
+
+    def test_a_folder_named_from_where_it_is_run_with_a_space(self):
+        result = self.run_script(CONVOLVER_TRIAL='script-only', folder='a folder')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        with zipfile.ZipFile(self.base / 'a folder' / 'trial-results.zip') as archive:
+            self.assertIn('results/trial-results.tsv', archive.namelist())
+
+    def test_the_whole_script_asks_macos_for_no_permission(self):
+        text = (ROOT / 'scripts' / 'smoke_trial.sh').read_text(encoding='utf-8')
+        self.assertNotIn('permissions ask', text)
+        self.assertNotIn('exit 3', text)
+        # Without the permission for pictures of other programs it still runs, and leaves those out.
+        result = self.run_script(FAKE_SCREEN='no')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('screen=no', result.stdout)
+        with zipfile.ZipFile(self.base / 'out' / 'trial-results.zip') as archive:
+            names = archive.namelist()
+            results = archive.read('results/trial-results.tsv').decode('utf-8')
+        for name in (
+            'results/host-output.txt',
+            'results/remote-output.txt',
+            'results/pictures/host-opened.png',
+            'results/trees/host-filter.txt',
+        ):
+            self.assertIn(name, names)
+        self.assertEqual([name for name in names if 'pictures/window-' in name or 'pictures/remote-' in name], [])
+        self.assertIn('window.picture.opened\tskip', results)
+        self.assertIn('host.keys.return-sets\tpass', results)
+        self.assertNotIn('\tfail\t', results)
+
+    def test_control_c_in_the_terminal_still_puts_the_sound_rate_and_the_lists_back(self):
+        # A terminal's Control-C goes to every program of the command at once: the shell, the
+        # one that copies the output to the log, and the trial, which must still put back what
+        # it keeps though it can no longer print.
+        recent = self.base / 'recent-filters.txt'
+        recent.write_text('/music/mine.cfg\n', encoding='utf-8')
+        rate = self.base / 'counter.rate'
+        process = subprocess.Popen(
+            ['bash', str(ROOT / 'scripts' / 'smoke_trial.sh'), 'abc123', 'out'],
+            cwd=self.base,
+            env={
+                **self.environment,
+                'FAKE_REAPER_SETS_RATE': '1',
+                'FAKE_PAUSE_AT': 'echo-44100',
+                'FAKE_RECENT': str(recent),
+            },
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            start_new_session=True,
+        )
+        paused = self.base / 'counter.paused'
+        end = time.monotonic() + 120
+        while not paused.exists() and process.poll() is None and time.monotonic() < end:
+            time.sleep(0.05)
+        try:
+            self.assertTrue(paused.exists(), 'the trial did not reach the filter dropped on the window')
+            self.assertNotEqual(rate.read_text(encoding='utf-8'), '44100')
+            self.assertEqual(len(recent.read_text(encoding='utf-8').splitlines()), 2)
+        finally:
+            os.killpg(process.pid, signal.SIGINT)
+        process.communicate(timeout=90)
+        # The trial outlives the shell's pipeline by a moment: wait for what it records last.
+        results = self.base / 'out' / 'results' / 'trial-results.tsv'
+        end = time.monotonic() + 60
+        while 'sound.restored' not in results.read_text(encoding='utf-8') and time.monotonic() < end:
+            time.sleep(0.1)
+        text = results.read_text(encoding='utf-8')
+        self.assertIn('sound.restored\tinfo\tput back to the sample rate it had before the trial', text)
+        self.assertEqual(rate.read_text(encoding='utf-8'), '44100')
+        self.assertEqual(recent.read_text(encoding='utf-8'), '/music/mine.cfg\n')
+        listing = subprocess.run(['ps', '-eo', 'args'], capture_output=True, text=True, check=False).stdout
+        self.assertEqual([line for line in listing.splitlines() if str(self.base) in line], [])
+
+    def test_a_commit_or_a_release_that_is_not_there_runs_nothing(self):
+        result = self.run_script(commit='other')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('Could not fetch scripts/reaper_check.py from other. Nothing was run.', result.stdout)
+        shutil.rmtree(self.base / 'out')
+        result = self.run_script(CONVOLVER_TRIAL='script-only', CONVOLVER_TRIAL_VERSION='9.9.9')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('from the releases page. Nothing was run.', result.stdout)
+
+
+class Wav(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.base = pathlib.Path(self.directory.name)
+
+    def test_each_format_a_host_or_the_tool_writes(self):
+        cases = (
+            (1, 16, (16384, 0, -8192, 0), False),
+            (1, 24, (4194304, 0, -2097152, 0), False),
+            (1, 32, (1073741824, 0, -536870912, 0), False),
+            (3, 32, (0.5, 0.0, -0.25, 0.0), False),
+            (1, 24, (4194304, 0, -2097152, 0), True),
+        )
+        for form, bits, samples, extensible in cases:
+            path = wav(self.base / f'{form}-{bits}-{extensible}.wav', form, bits, samples, extensible=extensible)
+            rate, channels, frames, peaks = trial.wav_peaks(path)
+            self.assertEqual((rate, channels, frames), (48000, 2, 2))
+            self.assertAlmostEqual(peaks[0], 0.5)
+            self.assertEqual(peaks[1], 0)
+
+    def test_what_is_not_a_wav_is_refused(self):
+        path = self.base / 'not.wav'
+        path.write_bytes(b'RIFF\0\0\0\0WAVE')
+        with self.assertRaises(ValueError):
+            trial.wav_peaks(path)
+        path.write_bytes(b'something else')
+        with self.assertRaises(ValueError):
+            trial.wav_peaks(path)
+
+    def test_levels_in_words(self):
+        self.assertEqual(trial.decibels(0), 'silent')
+        self.assertEqual(trial.decibels(0.5), '-6.0 dB')
+
+
+class Exchange(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.base = pathlib.Path(self.directory.name)
+        self.reaper = executable(self.base / 'REAPER', FAKE_REAPER)
+
+    def test_commands_answers_and_quit(self):
+        session = trial.Session(str(self.reaper), self.base)
+        self.assertEqual(session.call('track', '/a path/with\ttab.wav', 2), ['0', '20.000000'])
+        self.assertEqual(session.values('info')['device_rate'], '48000')
+        with self.assertRaisesRegex(trial.RefusedError, 'no command named nonsense'):
+            session.call('nonsense')
+        self.assertTrue(session.close())
+        script = (self.base / 'serve.lua').read_text(encoding='utf-8')
+        self.assertTrue(script.startswith('-- SPDX-License-Identifier: GPL-2.0-or-later\nlocal CONFIG = {'))
+        self.assertTrue(script.rstrip().endswith('reaper.defer(serve)'))
+
+    def test_a_reaper_that_exits_is_reported(self):
+        exits = mock.patch.dict(os.environ, {'FAKE_REAPER': 'exit'})
+        with exits, self.assertRaisesRegex(trial.StoppedError, 'REAPER exited \\(status 3\\)'):
+            trial.Session(str(self.reaper), self.base)
+
+    def test_a_start_that_is_interrupted_leaves_no_reaper(self):
+        interrupted = mock.patch.object(trial.Session, 'wait', side_effect=KeyboardInterrupt)
+        with interrupted, mock.patch.dict(os.environ, {'FAKE_REAPER': 'slow'}), self.assertRaises(KeyboardInterrupt):
+            trial.Session(str(self.reaper), self.base)
+        listing = subprocess.run(['ps', '-eo', 'args'], capture_output=True, text=True, check=False).stdout
+        self.assertFalse([line for line in listing.splitlines() if str(self.reaper) in line], listing)
+
+    def test_no_answer_is_not_a_refusal(self):
+        session = trial.Session(str(self.reaper), self.base)
+        self.addCleanup(session.close, ask=False)
+        with self.assertRaisesRegex(trial.StoppedError, 'no answer within 0.2 s'):
+            session.wait(99, 0.2)
+
+    def test_reaper_gets_settings_of_its_own_that_name_only_the_installed_plug_in(self):
+        bundle = self.base / 'installed' / 'Convolver.vst3'
+        bundle.mkdir(parents=True)
+        (self.base / 'installed' / 'Other.vst3').mkdir()
+        with mock.patch.object(trial, 'BUNDLES', (self.base / 'none' / 'Convolver.vst3', bundle)):
+            ini, found = trial.private_profile(self.base / 'out')
+        self.assertEqual(found, bundle)
+        scanned = self.base / 'out' / 'reaper-profile' / 'vst3'
+        self.assertEqual([path.name for path in scanned.iterdir()], ['Convolver.vst3'])
+        self.assertEqual((scanned / 'Convolver.vst3').resolve(), bundle.resolve())
+        text = ini.read_text(encoding='utf-8')
+        for key in ('vstpath', 'vstpath64', 'vstpath_arm64'):
+            self.assertIn(f'\n{key}={scanned}\n', text)
+        self.assertIn('\nverchk=0\n', text)
+        self.assertIn('\nvstfullstate=41797\n', text)
+        _, _ = trial.private_profile(self.base / 'more', ('linux_audio_mode=2',))
+        more = (self.base / 'more' / 'reaper-profile' / 'reaper.ini').read_text(encoding='utf-8')
+        self.assertTrue(more.startswith('[REAPER]\n'))
+        # REAPER's folder for recordings is in the profile, so that it makes none in Documents.
+        media = self.base / 'more' / 'reaper-profile' / 'media'
+        self.assertTrue(media.is_dir())
+        self.assertTrue(more.endswith(f'\nverchk=0\ndefault_media_path={media}\nlinux_audio_mode=2\n'))
+        self.assertNotIn('coreaudio', more)
+        # On a Mac the settings name the sound devices, so that REAPER does not ask which to use.
+        with mock.patch.object(trial.sys, 'platform', 'darwin'):
+            mac, _ = trial.private_profile(self.base / 'mac')
+        lines = mac.read_text(encoding='utf-8').splitlines()
+        for line in (
+            'coreaudiobs=512',
+            'coreaudioindevnew=<none>',
+            'coreaudiooutdevnew=<default system output>',
+            'coreaudiosrate=48000',
+            'coreaudiosrateuse=1',
+        ):
+            self.assertIn(line, lines)
+        session = trial.Session(str(self.reaper), self.base / 'out', profile=ini)
+        self.assertTrue(session.close())
+        cache = (ini.parent / 'reaper-vstplugins64.ini').read_text(encoding='utf-8')
+        self.assertIn('Convolver.vst3=', cache)
+        self.assertNotIn('Other', cache)
+
+
+class Run(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        base = pathlib.Path(self.directory.name)
+        self.base = base
+        self.package = make_package(base / 'Convolver-0.0.0-macos-arm64')
+        self.reaper = executable(base / 'REAPER', FAKE_REAPER)
+        self.log = base / 'Convolver.log'
+        self.log.write_text('before the run\n', encoding='utf-8')
+        (base / 'installed' / 'Convolver.vst3').mkdir(parents=True)
+        patches = [
+            mock.patch.object(trial.reaper_check, 'reaper_running', lambda: False),
+            mock.patch.object(trial, 'SCREENCAPTURE', str(executable(base / 'screencapture', FAKE_SCREENCAPTURE))),
+            mock.patch.object(trial, 'SIPS', str(executable(base / 'sips', FAKE_SIPS))),
+            mock.patch.object(trial, 'INSTALLED_EXAMPLES', base / 'none'),
+            mock.patch.object(trial, 'BUNDLES', (base / 'installed' / 'Convolver.vst3',)),
+            mock.patch.object(trial.time, 'sleep', lambda seconds: None),
+            mock.patch.object(trial.OwnHost, 'still', 0.05),
+            mock.patch.object(trial.Window, 'gave_up', ''),
+            mock.patch.object(trial.Path, 'home', lambda: base),
+            mock.patch.dict(os.environ, {'CONVOLVER_LOG': str(self.log), 'FAKE_COUNTER': str(base / 'counter')}),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def run_trial(self, *extra):
+        folder = self.base / 'out'
+        with mock.patch('sys.stdout'):
+            status = trial.main(['--package', str(self.package), '--folder', str(folder), *extra])
+        results = {}
+        if (folder / 'trial-results.tsv').exists():
+            for line in (folder / 'trial-results.tsv').read_text(encoding='utf-8').splitlines():
+                key, result, detail = line.split('\t')
+                results[key] = (result, detail)
+        return status, results
+
+    def test_the_reaper_part_alone(self):
+        status, results = self.run_trial('--reaper', str(self.reaper))
+        self.assertEqual(status, 0)
+        self.assertEqual([key for key in results if key.endswith('.stopped')], [])
+        failed = {key: detail for key, (result, detail) in results.items() if result == 'fail'}
+        self.assertEqual(failed, {})
+        for key in ('rates.48000', 'rates.96000-silent', 'rates.repeat-96000', 'rates.reopened-48000', 'six.render'):
+            self.assertEqual(results[key][0], 'pass', key)
+        self.assertEqual(results['window'][0], 'skip')
+        self.assertEqual(results['host'][0], 'skip')
+        self.assertIn('REAPER added no Undo step', results['undo.script-gain'][1])
+        self.assertEqual((self.base / 'out' / 'convolver-log.txt').read_text(encoding='utf-8'), '')
+
+    def mac_tools(self):
+        return (
+            '--window-tool',
+            str(executable(self.base / 'window_tool', FAKE_WINDOW_TOOL)),
+            '--host-tool',
+            str(executable(self.base / 'trial_host', FAKE_HOST)),
+        )
+
+    def commands(self):
+        """What the stand-in host was sent, in order."""
+        return pathlib.Path(os.environ['FAKE_COUNTER'] + '.commands').read_text(encoding='utf-8').split()
+
+    def test_the_whole_run_with_the_mac_tools(self):
+        before = sorted(path.name for path in self.base.iterdir())
+        status, results = self.run_trial('--reaper', str(self.reaper), *self.mac_tools())
+        self.assertEqual(status, 0)
+        failed = {key: detail for key, (result, detail) in results.items() if result == 'fail'}
+        self.assertEqual(failed, {})
+        for key in (
+            'window.found',
+            'window.picture.opened',
+            'window.picture.wrong-rate',
+            'window.closed',
+            'host.window-opened',
+            'host.picture.opened',
+            'host.tree.opened',
+            'host.show.Details',
+            'host.drop.loaded',
+            'host.keys.return-sets',
+            'host.keys.escape-restores',
+            'host.wrong-rate',
+            'host.list.48000',
+            'host.list.named',
+            'host.list.96000',
+            'host.list.48000-again',
+            'host.size.large',
+            'remote.window-opened',
+            'remote.picture.opened',
+            'reaper.quit',
+            'reaper.profile',
+        ):
+            self.assertEqual(results[key][0], 'pass', (key, results[key][1]))
+        self.assertIn('Silent', results['host.list.44100'][1])
+        for name in ('window-opened.png', 'host-opened.png', 'host-list-48000.png', 'remote-opened.png'):
+            self.assertTrue((self.base / 'out' / 'pictures' / name).exists(), name)
+        self.assertIn(
+            'echo-48k-repeat-96k.txt', (self.base / 'out' / 'trees' / 'host-list-48000.txt').read_text(encoding='utf-8')
+        )
+        # Nothing was written beside the trial's folder but what the stand-ins keep.
+        new = sorted(path.name for path in self.base.iterdir() if path.name not in before)
+        self.assertEqual(
+            [name for name in new if not name.startswith(('counter', 'window_tool', 'trial_host'))], ['out']
+        )
+        # Each host was asked to quit, and none is left.
+        self.assertEqual(self.commands().count('quit'), 2)
+        self.assertFalse(self.runs('trial_host'))
+
+    def test_no_picture_is_taken_while_reaper_shows_an_alert(self):
+        with mock.patch.dict(os.environ, {'FAKE_LEVEL': '8'}):
+            status, results = self.run_trial('--reaper', str(self.reaper), *self.mac_tools()[:2])
+        self.assertEqual(status, 0)
+        self.assertEqual(results['window.picture.opened'][0], 'fail')
+        self.assertIn('not taken: the host has another window open', results['window.picture.opened'][1])
+        self.assertFalse((self.base / 'out' / 'pictures').exists())
+
+    def test_no_picture_is_taken_while_reaper_has_a_dialog_open(self):
+        with mock.patch.dict(os.environ, {'FAKE_REAPER_DIALOG': '1'}):
+            status, results = self.run_trial('--reaper', str(self.reaper), *self.mac_tools()[:2])
+        self.assertEqual(status, 0)
+        for key in ('window.picture.opened', 'window.picture.wrong-rate'):
+            self.assertEqual(results[key][0], 'fail')
+            self.assertIn("'Open'", results[key][1])
+        self.assertFalse((self.base / 'out' / 'pictures').exists())
+
+    def test_without_the_permission_for_pictures_they_are_left_out(self):
+        with mock.patch.dict(os.environ, {'FAKE_SCREEN': 'no'}):
+            status, results = self.run_trial('--reaper', str(self.reaper), *self.mac_tools())
+        self.assertEqual(status, 0)
+        self.assertEqual(results['window.permissions'], ('info', 'screen=no'))
+        for key in ('window.picture.opened', 'window.picture.wrong-rate', 'remote.picture.opened'):
+            self.assertEqual(results[key][0], 'skip')
+            self.assertIn('Screen & System Audio Recording', results[key][1])
+        # The host draws its own window, which needs no permission.
+        self.assertEqual(results['host.picture.opened'][0], 'pass')
+        taken = sorted(path.name for path in (self.base / 'out' / 'pictures').iterdir())
+        self.assertEqual([name for name in taken if not name.startswith('host-')], [])
+        self.assertEqual(results['window.closed'][0], 'pass')
+        self.assertEqual(results['remote.window-opened'][0], 'pass')
+
+    def test_the_sound_devices_sample_rate_is_put_back(self):
+        rate = pathlib.Path(os.environ['FAKE_COUNTER'] + '.rate')
+        with mock.patch.dict(os.environ, {'FAKE_REAPER_SETS_RATE': '1'}):
+            status, results = self.run_trial('--reaper', str(self.reaper), *self.mac_tools()[:2])
+        self.assertEqual(status, 0)
+        self.assertEqual(results['sound.before'], ('info', 'output "Speakers" at 44100 Hz'))
+        self.assertEqual(results['sound.restored'][0], 'info')
+        self.assertIn('"Speakers" to 44100 Hz (device 73: was 48000 Hz, now 44100 Hz', results['sound.restored'][1])
+        self.assertEqual(rate.read_text(encoding='utf-8'), '44100')
+
+    def test_a_sound_device_left_alone_is_not_set(self):
+        status, results = self.run_trial('--reaper', str(self.reaper), *self.mac_tools()[:2])
+        self.assertEqual(status, 0)
+        self.assertEqual(results['sound.restored'], ('info', 'no rate had changed'))
+        self.assertFalse(pathlib.Path(os.environ['FAKE_COUNTER'] + '.rate').exists())
+        self.assertNotIn('sound.no-48000', results)
+
+    def test_an_output_that_does_not_offer_48_khz_is_said(self):
+        with mock.patch.dict(os.environ, {'FAKE_RATES': '44100,88200'}):
+            _, results = self.run_trial('--skip-reaper', *self.mac_tools()[:2])
+        self.assertEqual(results['sound.no-48000'][0], 'info')
+        self.assertIn('"Speakers" offers 44100, 88200 Hz, not 48000', results['sound.no-48000'][1])
+
+    def test_the_host_part_alone(self):
+        folder = self.base / 'host-only'
+        with mock.patch('sys.stdout'):
+            status = trial.main(
+                [
+                    '--skip-reaper',
+                    '--folder',
+                    str(folder),
+                    '--host-filter',
+                    str(self.package / trial.ECHO_44 / 'filter.cfg'),
+                    *self.mac_tools(),
+                ]
+            )
+        self.assertEqual(status, 0)
+        text = (folder / 'trial-results.tsv').read_text(encoding='utf-8')
+        self.assertIn('reaper\tskip', text)
+        self.assertIn('host.drop.loaded\tpass', text)
+        self.assertIn('host.keys.return-sets\tpass', text)
+        # Without a package there are no examples to make a list of.
+        self.assertNotIn('host.list', text)
+        self.assertNotIn('\tfail\t', text)
+
+    def stopped_run(self, **environment):
+        wait = trial.Session.wait
+        quick = mock.patch.object(
+            trial.Session, 'wait', lambda session, number, timeout: wait(session, number, min(timeout, 1.5))
+        )
+        with quick, mock.patch.dict(os.environ, environment):
+            return self.run_trial('--reaper', str(self.reaper), *self.mac_tools())
+
+    def forget(self):
+        """Clears what one run left, for another in the same test."""
+        shutil.rmtree(self.base / 'out')
+        for path in self.base.glob('counter*'):
+            path.unlink()
+
+    def test_a_reaper_that_stops_answering_is_stopped_and_asked_nothing_more(self):
+        for environment, said in (
+            ({'FAKE_REAPER_HANGS': 'enable'}, 'no answer within 1.5 s'),
+            ({'FAKE_REAPER_DIES': 'enable'}, 'REAPER exited (status 9)'),
+        ):
+            with self.subTest(environment):
+                status, results = self.stopped_run(**environment)
+                self.assertEqual(status, 0)
+                self.assertEqual(results['reaper.stopped'][0], 'fail')
+                self.assertIn(
+                    'was stopped in the part "rates" without being asked to save', results['reaper.stopped'][1]
+                )
+                # No command was written after the one that got no answer, not even to save or quit.
+                self.assertFalse((self.base / 'out' / 'serve-command.txt').exists())
+                self.assertFalse((self.base / 'out' / 'serve-at-quit.rpp').exists())
+                self.assertIn(said, results['reaper.stopped'][1])
+                # What it had found is kept; nothing after the part that stopped was tried in REAPER.
+                self.assertEqual(results['rates.48000'][0], 'pass')
+                later = [key for key in results if key.split('.')[0] in ('six', 'undo', 'window', 'play')]
+                self.assertEqual(later, [])
+                self.assertNotIn('reaper.quit', results)
+                # The stand-in was stopped, and the part that needs no REAPER still ran.
+                self.assertFalse(self.runs('REAPER'))
+                self.assertEqual(results['host.keys.return-sets'][0], 'pass')
+                self.forget()
+
+    def runs(self, name):
+        """Whether a stand-in this test started (REAPER, trial_host) is still running."""
+        listing = subprocess.run(['ps', '-eo', 'args'], capture_output=True, text=True, check=False).stdout
+        return any(str(self.base / name) in line for line in listing.splitlines())
+
+    def test_a_host_that_stops_answering_is_stopped_and_sent_nothing_more(self):
+        with mock.patch.object(trial.OwnHost, 'patience', 1.5), mock.patch.dict(
+            os.environ, {'FAKE_HOST_HANGS': 'focus'}
+        ):
+            status, results = self.run_trial('--skip-reaper', *self.mac_tools())
+        self.assertEqual(status, 0)
+        self.assertEqual(results['host.stopped'][0], 'fail')
+        self.assertIn('the host gave no answer to "focus" within 1.5 s', results['host.stopped'][1])
+        self.assertIn('the rest of this part was not run', results['host.stopped'][1])
+        # What it had found is kept, and it was sent nothing after the command that got no
+        # answer, not even to quit: the one command after it went to the next part's host.
+        self.assertEqual(results['host.drop.loaded'][0], 'pass')
+        self.assertNotIn('host.keys.type-12', results)
+        sent = self.commands()
+        self.assertEqual(sent[sent.index('focus') + 1 :], ['quit'])
+        self.assertEqual(sent.count('quit'), 1)
+        self.assertEqual(results['remote.window-opened'][0], 'pass')
+        self.assertFalse(self.runs('trial_host'))
+
+    def test_a_host_that_does_not_come_up_fails_its_parts_only(self):
+        with mock.patch.dict(os.environ, {'FAKE_HOST': 'exit'}):
+            status, results = self.run_trial('--reaper', str(self.reaper), *self.mac_tools())
+        self.assertEqual(status, 0)
+        for key in ('host.window-opened', 'remote.window-opened'):
+            self.assertEqual(results[key][0], 'fail')
+            self.assertIn('cannot instantiate the unit', results[key][1])
+        self.assertNotIn('host.picture.opened', results)
+        self.assertEqual(results['reaper.quit'][0], 'pass')
+
+    def test_a_step_the_host_refuses_does_not_end_the_part(self):
+        with mock.patch.dict(os.environ, {'FAKE_HOST_REFUSES': 'drop'}):
+            status, results = self.run_trial('--skip-reaper', *self.mac_tools())
+        self.assertEqual(status, 0)
+        self.assertEqual(results['host.drop.filter'][0], 'fail')
+        self.assertIn('drop: the window shows no control labelled', results['host.drop.filter'][1])
+        self.assertNotIn('host.drop.loaded', results)
+        self.assertNotIn('host.stopped', results)
+        self.assertEqual(results['host.keys.return-sets'][0], 'pass')
+        self.assertEqual(results['host.size.large'][0], 'pass')
+
+    def test_a_window_out_of_sight_is_not_read_and_the_rest_is_skipped(self):
+        # Convolver does not refresh a window nobody can see: what it shows is old.
+        with mock.patch.object(trial.OwnHost, 'out_of_sight', 0.2), mock.patch.dict(
+            os.environ, {'FAKE_OUT_OF_SIGHT_AFTER': 'drop'}
+        ):
+            status, results = self.run_trial('--skip-reaper', *self.mac_tools())
+        self.assertEqual(status, 0)
+        self.assertEqual(results['host.out-of-sight'][0], 'skip')
+        self.assertIn('not in sight', results['host.out-of-sight'][1])
+        self.assertEqual(results['host.drop.filter'][0], 'pass')
+        self.assertNotIn('host.drop.loaded', results)
+        self.assertNotIn('host.keys.return-sets', results)
+        self.assertEqual([key for key, (result, _) in results.items() if result == 'fail'], [])
+        # The host still answers, so it is asked to quit, and the next part runs.
+        self.assertEqual(self.commands().count('quit'), 2)
+        self.assertEqual(results['remote.window-opened'][0], 'pass')
+        self.assertFalse(self.runs('trial_host'))
+
+    def test_keys_that_the_window_does_not_act_on_go_straight_to_the_box(self):
+        with mock.patch.dict(os.environ, {'FAKE_KEYS_NEED': 'responder'}):
+            status, results = self.run_trial('--skip-reaper', *self.mac_tools())
+        self.assertEqual(status, 0)
+        self.assertEqual(results['host.keys.by-window.return-sets'][0], 'info')
+        self.assertIn('NOT as expected', results['host.keys.by-window.return-sets'][1])
+        for key in ('host.keys.return-sets', 'host.keys.escape-restores'):
+            self.assertEqual(results[key][0], 'pass')
+            self.assertIn('keys straight to the box', results[key][1])
+        self.assertIn("after -9 and Return the box holds '-9'", results['host.keys.return-sets'][1])
+        self.assertEqual([key for key, (result, _) in results.items() if result == 'fail'], [])
+        sent = self.commands()
+        self.assertEqual(sent.count('keys'), 2)
+        # Keys that neither way delivers are a failure of the second way only.
+        self.forget()
+        with mock.patch.dict(os.environ, {'FAKE_KEYS_NEED': 'neither'}):
+            status, results = self.run_trial('--skip-reaper', *self.mac_tools())
+        self.assertEqual(results['host.keys.return-sets'][0], 'fail')
+        self.assertEqual(results['host.keys.by-window.return-sets'][0], 'info')
+
+    def test_keys_the_window_acts_on_are_sent_one_way_only(self):
+        status, results = self.run_trial('--skip-reaper', *self.mac_tools())
+        self.assertEqual(status, 0)
+        self.assertEqual(results['host.keys.return-sets'][0], 'pass')
+        self.assertIn("after -12 and Return the box holds '-12'", results['host.keys.return-sets'][1])
+        self.assertNotIn('host.keys.by-window.return-sets', results)
+        self.assertEqual(self.commands().count('keys'), 1)
+        self.assertEqual(results['host.keys.sight'][0], 'info')
+
+    def test_a_picture_that_is_not_taken_is_the_last_one_tried(self):
+        # Where macOS asks whether pictures may go on, the first waits for the answer; no more do.
+        executable(self.base / 'screencapture', '#!/bin/sh\necho asked >>"$FAKE_COUNTER.asked"\nexit 1\n')
+        status, results = self.run_trial('--reaper', str(self.reaper), *self.mac_tools())
+        self.assertEqual(status, 0)
+        self.assertEqual(results['window.picture.opened'][0], 'fail')
+        for key in ('window.picture.wrong-rate', 'remote.picture.opened'):
+            self.assertEqual(results[key][0], 'skip')
+            self.assertIn('window-opened.png was tried and not taken', results[key][1])
+        asked = pathlib.Path(os.environ['FAKE_COUNTER'] + '.asked').read_text(encoding='utf-8')
+        self.assertEqual(asked.count('asked'), 1)
+        # The host's own pictures of its own window need nothing and are still drawn.
+        self.assertEqual(results['host.picture.opened'][0], 'pass')
+
+    def test_an_interrupted_run_stops_its_host_and_puts_the_lists_back(self):
+        recent = self.base / 'recent-filters.txt'
+        recent.write_text('/music/mine.cfg\n', encoding='utf-8')
+        environment = {
+            **os.environ,
+            'HOME': str(self.base),
+            'FAKE_PAUSE_AT': 'echo-44100',
+            'FAKE_RECENT': str(recent),
+        }
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                str(ROOT / 'scripts' / 'smoke' / 'trial.py'),
+                '--skip-reaper',
+                '--package',
+                str(self.package),
+                '--folder',
+                str(self.base / 'out'),
+                *self.mac_tools(),
+            ],
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        paused = pathlib.Path(os.environ['FAKE_COUNTER'] + '.paused')
+        end = time.monotonic() + 90
+        while not paused.exists() and process.poll() is None and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertTrue(paused.exists(), 'the trial did not reach the filter dropped on the window')
+        self.assertEqual(len(recent.read_text(encoding='utf-8').splitlines()), 2)
+        process.send_signal(signal.SIGTERM)
+        output, _ = process.communicate(timeout=60)
+        self.assertEqual(process.returncode, 130, output)
+        self.assertIn('trial: interrupted (signal 15)', output)
+        self.assertEqual(recent.read_text(encoding='utf-8'), '/music/mine.cfg\n')
+        self.assertFalse(self.runs('trial_host'))
+
+    def test_a_reaper_that_does_not_start_the_script_leaves_the_host_part(self):
+        status, results = self.stopped_run(FAKE_REAPER='exit')
+        self.assertEqual(status, 0)
+        self.assertEqual(results['reaper.started'][0], 'fail')
+        self.assertIn('REAPER wrote no start-up messages', results['reaper.started'][1])
+        self.assertNotIn('rates.48000', results)
+        self.assertEqual(results['host.keys.return-sets'][0], 'pass')
+
+    def test_an_interrupt_while_a_failed_start_is_recorded_leaves_no_reaper(self):
+        wait = trial.Session.wait
+        quick = mock.patch.object(
+            trial.Session, 'wait', lambda session, number, timeout: wait(session, number, min(timeout, 1.5))
+        )
+        interrupted = mock.patch.object(trial.Trial, 'not_started', side_effect=KeyboardInterrupt('Control-C'))
+        with quick, interrupted, mock.patch.dict(os.environ, {'FAKE_REAPER': 'slow'}):
+            status, _ = self.run_trial('--reaper', str(self.reaper))
+        self.assertEqual(status, 130)
+        self.assertFalse(self.runs('REAPER'))
+
+    def test_no_key_or_press_goes_to_another_program(self):
+        # The window tool has no command that reads or works another program's window, and the
+        # trial sends it none: a stand-in that refuses all but its four shows every call made.
+        status, results = self.run_trial('--reaper', str(self.reaper), *self.mac_tools())
+        self.assertEqual(status, 0)
+        self.assertFalse([detail for _, detail in results.values() if 'no command named' in detail])
+        tool = (ROOT / 'scripts' / 'smoke' / 'window_tool.swift').read_text(encoding='utf-8')
+        cases = re.findall(r'^case "([a-z-]+)":', tool, re.MULTILINE)
+        self.assertEqual(cases, ['permissions', 'windows', 'sound', 'sound-rate'])
+        # Nothing the trial runs reads or works another program's window, asks macOS for a
+        # permission, takes the keys from the program in front or opens a file dialog.
+        words = (
+            'AXUIElement',
+            'AXIsProcessTrusted',
+            'AXObserver',
+            'CGEvent',
+            'CGRequestScreenCaptureAccess',
+            'CGWindowListCreateImage',
+            'SCShareableContent',
+            'NSAppleScript',
+            'osascript',
+            'NSOpenPanel',
+            'NSSavePanel',
+            'AVCapture',
+            'tccutil',
+            'activateIgnoringOtherApps',
+            ' activate]',
+            'makeKeyAndOrderFront',
+        )
+        for name in (
+            'smoke/window_tool.swift',
+            'smoke/trial_host.m',
+            'smoke/trial.py',
+            'smoke_trial.sh',
+            'reaper/serve.lua',
+        ):
+            text = (ROOT / 'scripts' / name).read_text(encoding='utf-8')
+            for word in words:
+                self.assertNotIn(word, text, name)
+
+    def test_convolvers_own_lists_are_put_back(self):
+        recent = self.base / 'recent-filters.txt'  # Beside the log that CONVOLVER_LOG names.
+        recent.write_text('/music/mine.cfg\n', encoding='utf-8')
+        view = self.base / 'response-view.txt'
+        original = trial.OwnHost.views
+
+        def views(host):
+            view.write_text('view=decay\n', encoding='utf-8')  # As the window does when a view is chosen.
+            return original(host)
+
+        with mock.patch.object(trial.OwnHost, 'views', views), mock.patch.dict(
+            os.environ, {'FAKE_RECENT': str(recent)}
+        ):
+            status, results = self.run_trial('--reaper', str(self.reaper), *self.mac_tools())
+        self.assertEqual(status, 0)
+        self.assertEqual(results['host.list.48000'][0], 'pass')
+        self.assertEqual(recent.read_text(encoding='utf-8'), '/music/mine.cfg\n')
+        self.assertFalse(view.exists())
+        self.assertEqual(results['settings.restored'][0], 'info')
+        for name in ('recent-filters.txt', 'response-view.txt'):
+            self.assertIn(name, results['settings.restored'][1])
+        self.assertEqual([path.name for path in self.base.glob('*trial-restore*')], [])
+
+    def test_a_fault_in_one_part_does_not_lose_the_parts_after_it(self):
+        def faulty(_trial):
+            raise IndexError('an answer without a value')
+
+        with mock.patch.object(trial.Trial, 'six_outputs', faulty):
+            status, results = self.run_trial('--reaper', str(self.reaper))
+        self.assertEqual(status, 0)
+        self.assertEqual(results['six.stopped'], ('fail', 'IndexError: an answer without a value'))
+        self.assertEqual(results['play.echo'][0], 'pass')
+        self.assertEqual(results['reaper.quit'][0], 'pass')
+        self.assertIn('log.no-audio-fault', results)
+
+    def test_a_reaper_that_lists_another_plug_in_fails_the_profile_check(self):
+        with mock.patch.dict(os.environ, {'FAKE_REAPER_SCANS': 'more'}):
+            status, results = self.run_trial('--reaper', str(self.reaper))
+        self.assertEqual(status, 0)
+        self.assertEqual(results['reaper.profile'][0], 'fail')
+        self.assertIn('1 other VST plug-in(s) that are not its own', results['reaper.profile'][1])
+
+    def test_without_an_installed_plug_in_reaper_is_not_started(self):
+        with mock.patch.object(trial, 'BUNDLES', (self.base / 'none' / 'Convolver.vst3',)):
+            status, results = self.run_trial('--reaper', str(self.reaper))
+        self.assertEqual(status, 0)
+        self.assertEqual(results['reaper'][0], 'fail')
+        self.assertNotIn('rates.48000', results)
+
+    def test_nothing_starts_without_a_package_reaper_or_a_new_folder(self):
+        with mock.patch('sys.stdout'):
+            self.assertEqual(trial.main(['--package', str(self.base), '--folder', str(self.base / 'out')]), 2)
+            self.assertEqual(
+                trial.main(
+                    ['--package', str(self.package), '--folder', str(self.base / 'out'), '--reaper', '/no/reaper']
+                ),
+                2,
+            )
+            arguments = ['--package', str(self.package), '--folder', str(self.package), '--reaper', str(self.reaper)]
+            self.assertEqual(trial.main(arguments), 2)
+            # An empty folder that exists is not the trial's either.
+            (self.base / 'empty').mkdir()
+            arguments[3] = str(self.base / 'empty')
+            self.assertEqual(trial.main(arguments), 2)
+            self.assertEqual(list((self.base / 'empty').iterdir()), [])
+            with mock.patch.object(trial.reaper_check, 'reaper_running', lambda: True):
+                arguments[3] = str(self.base / 'out')
+                self.assertEqual(trial.main(arguments), 2)
+        self.assertFalse((self.base / 'out').exists())
+
+
+if __name__ == '__main__':
+    unittest.main()
