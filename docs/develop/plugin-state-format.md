@@ -199,8 +199,11 @@ The **version 7 filter record** is the earlier one with two changes:
   limited to its own range, so no filter that plays is impossible to save.
   A saved figure serves beside other saved ones, so a project sounds as it was
   saved. Beside a filter measured now it is measured again
-  (`HostFilter::compare()`): up to 1.6 the figure was summed another way, up to
-  2 dB apart for a tone at the edge of the band.
+  (`HostFilter::compare()`), and so is one that comes with a preset chosen
+  beside others: up to 1.6 the figure was summed another way. The two agree to
+  about 0.001 dB for reverbs and correction filters, and differ by decibels for
+  a filter whose sound is mostly within about 1 Hz of 20 Hz or 20 kHz, the edges
+  of the band (`pink_level_db()`).
 - **Each impulse** is its tap count, one word for its encoding, and its
   samples: 0 for 32-bit floats as today, 1 for 16-bit and 2 for 24-bit
   integers, which stand for their value over 2^15 and 2^23. The integers are

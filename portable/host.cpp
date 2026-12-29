@@ -1408,8 +1408,9 @@ void HostFilter::compare(std::span<HeldFilter* const> all, HostBankHead& head,
                          const HostLayout& host, bool one_suits) {
     // Figures a state gave serve among themselves, so that a project sounds as
     // it was saved. Beside a filter measured now, each is measured again:
-    // Convolver up to 1.6 summed another way, up to 2 dB apart for a tone at the
-    // edge of the band. So are a list's other entries, once they play.
+    // Convolver up to 1.6 summed another way, which differs by decibels for a
+    // filter that is mostly a tone at the edge of the band. So are a list's
+    // other entries, once they play.
     const auto known = [](const HeldFilter& held) -> const HostLoudness& {
         return held.loudness[held.entry];
     };
