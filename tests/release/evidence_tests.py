@@ -553,11 +553,12 @@ class EvidenceTests(Fixture):
             '- B1: the script pass, the person ok',
             '- H2: the script fail, the person ok',
             '- E2.undo: the script pass, the person fail',
-            'They differ on 2 of the 3 that both answered: H2, E2.undo.',
-            '  - E2.undo. Did Undo take the gain back?',
-            '    - the script: pass (E2.undo read)',
-            '    - the person: fail (no step)',
-            'One of the two skipped 2, which compares nothing: E1, H1.',
+            'They differ on 2 of the 3 that both answered:\n',
+            '- H2. H2',
+            '- E2.undo. Did Undo take the gain back?',
+            '  - the script: pass (E2.undo read)',
+            '  - the person: fail (no step)\n',
+            'One of the two skipped 2, which compares nothing: E1, H1.\n',
         ):
             self.assertIn(line + '\n', text)
         self.assertNotIn('- script.upgrade.log: the script', text)
@@ -597,8 +598,11 @@ class EvidenceTests(Fixture):
         _, notes = self.draft()
         text = self.report(notes)
         self.assertEqual(notes['missing'], ['smoke test: "Window by script: window.gain.typed" failed'])
-        self.assertIn('The script did not count the window as looked at (`window.look`), for what failed below.', text)
-        self.assertIn('- window.gain.typed: **fail** (still 0)', text)
+        self.assertIn(
+            'The script did not count the window as looked at (`window.look`), for what failed below.\n\n'
+            '- window.gain.typed: **fail** (still 0)\n\n**To write:**',
+            text,
+        )
         del checks['window.gain.typed']
         _, notes = self.draft()
         self.assertTrue(notes['missing'][0].startswith('the window by script: part W recorded nothing'))
@@ -626,8 +630,11 @@ class EvidenceTests(Fixture):
         )
         self.assertIn('- L2. EDGE-4: press B. Does the echo change? **fail** no change\n', text)
         self.assertIn('- L4. **no answer**\n', text)
-        self.assertIn('Answered ok, to take out of the page once the release is published: L1.\n', text)
-        self.assertIn('To stay on the page, or to become an open item: L2 (fail), L3 (skip), L4 (no answer).\n', text)
+        self.assertIn(
+            '- L4. **no answer**\n\nAnswered ok, to take out of the page once the release is published: L1.\n\n'
+            'To stay on the page, or to become an open item: L2 (fail), L3 (skip), L4 (no answer).\n\n',
+            text,
+        )
         self.assertIn('the look list: L4 has no answer', notes['missing'])
         self.assertTrue([line for line in notes['missing'] if line.startswith('smoke test: L2 "EDGE-4')])
         self.assertEqual(len([e for e in self.draft()[0]['evidence'] if e['kind'] == 'host']), 4)

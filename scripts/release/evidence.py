@@ -299,17 +299,18 @@ def beside_results(smoke):
     compared = len(pairs) - len(alone)
     lines.append('')
     if differ:
-        lines.append(f'They differ on {len(differ)} of the {compared} that both answered: {", ".join(differ)}.')
+        lines += [f'They differ on {len(differ)} of the {compared} that both answered:', '']
         for key, finding, answer in pairs:
             if key in differ:
-                lines.append(f'  - {key}. {answer["label"]}')
-                lines.append(f'    - the script: {finding["result"]} ({finding["note"] or "no details"})')
-                lines.append(f'    - the person: {answer["result"]} ({answer["note"] or "no details"})')
+                lines.append(f'- {key}. {answer["label"]}')
+                lines.append(f'  - the script: {finding["result"]} ({finding["note"] or "no details"})')
+                lines.append(f'  - the person: {answer["result"]} ({answer["note"] or "no details"})')
+        lines.append('')
     elif compared:
-        lines.append(f'They agree on all {compared} that both answered.')
+        lines += [f'They agree on all {compared} that both answered.', '']
     if alone:
-        lines.append(f'One of the two skipped {len(alone)}, which compares nothing: {", ".join(alone)}.')
-    return [*lines, '']
+        lines += [f'One of the two skipped {len(alone)}, which compares nothing: {", ".join(alone)}.', '']
+    return lines
 
 
 def window_gap(smoke):
@@ -345,7 +346,8 @@ def window_results(smoke):
         lines.append('The script did not count the window as looked at (`window.look`), for what failed below.')
     else:
         lines.append(f'`window.look`: **{look["result"]}** ({look["note"]}).')
-    lines += [f'- {key}: **{check["result"]}** ({check["note"]})' for key, check in found.items()]
+    if found:
+        lines += ['', *(f'- {key}: **{check["result"]}** ({check["note"]})' for key, check in found.items())]
     lines += [
         '',
         '**To write:** what `scripts/smoke/window_compare.py` printed against the text kept from the',
@@ -401,11 +403,10 @@ def look_results(smoke):
                 lines.append(f'- {key}. {answer["label"]} **{answer["result"]}** {answer["note"]}'.rstrip())
         taken = [key for key, answer in asked if answer and answer['result'] == 'ok']
         stay = [f'{key} ({answer["result"] if answer else "no answer"})' for key, answer in asked if key not in taken]
-        lines.append('')
         if taken:
-            lines.append(f'Answered ok, to take out of the page once the release is published: {", ".join(taken)}.')
+            lines += ['', f'Answered ok, to take out of the page once the release is published: {", ".join(taken)}.']
         if stay:
-            lines.append(f'To stay on the page, or to become an open item: {", ".join(stay)}.')
+            lines += ['', f'To stay on the page, or to become an open item: {", ".join(stay)}.']
     return [*lines, '']
 
 
