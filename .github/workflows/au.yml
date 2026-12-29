@@ -110,8 +110,8 @@ jobs:
       actions: read
     env:
       GH_TOKEN: ${{ github.token }}
-      # Pull request 957's candidates at fc591952 (unsigned).
-      CANDIDATE_RUN: '52511728389'
+      # Pull request 957's candidates at ce5e2769 (unsigned).
+      CANDIDATE_RUN: '52504854733'
     steps:
       - uses: actions/checkout@v7
         if: github.event_name == 'workflow_dispatch'
