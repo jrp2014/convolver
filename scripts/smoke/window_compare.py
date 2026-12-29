@@ -15,7 +15,10 @@ a difference is a new label as much as a lost one.
 What changes at every run is left out before comparing, and is written
 "N", "…" or "LEVEL" in the kept text: levels and peaks, the time
 measured, Processing time's figures, the Software line, addresses,
-Convolver's own version, and the folders in front of a file's name.
+Convolver's own version, and the folders in front of a file's name. Two
+things a busy Mac or a taller text brings are left out whole: scroll
+bars, and the notice that Convolver has run late, which is named under
+the states that showed it.
 
 Usage: window_compare.py BEFORE AFTER [--keep]
 
@@ -65,6 +68,10 @@ STEADY = (
 )
 
 
+# portable/window_model.cpp's headline when a block took longer than its audio.
+RAN_LATE = 'Convolver has run late'
+
+
 class CannotCompareError(Exception):
     pass
 
@@ -73,6 +80,30 @@ def steady(line):
     for pattern, stands in STEADY:
         line = pattern.sub(stands, line)
     return line.rstrip()
+
+
+def depth(line):
+    return len(line) - len(line.lstrip(' '))
+
+
+def pruned(lines):
+    """The lines without scroll bars and without the notice that Convolver
+    ran late, each with all it holds; and whether that notice was there."""
+    kept, late, index = [], False, 0
+    while index < len(lines):
+        line = lines[index]
+        end = index + 1
+        while end < len(lines) and depth(lines[end]) > depth(line):
+            end += 1
+        element = line.strip()
+        notice = element.startswith('AXGroup') and any(RAN_LATE in inner for inner in lines[index + 1 : end])
+        if notice or element.startswith('AXScrollBar'):
+            late = late or notice
+            index = end
+        else:
+            kept.append(line)
+            index += 1
+    return kept, late
 
 
 def name_of(path):
@@ -87,16 +118,19 @@ def png_size(data):
 
 
 def gathered(files):
-    """The texts and picture sizes among (path in the source, bytes)."""
-    texts, pictures = {}, {}
+    """The texts and picture sizes among (path in the source, bytes), and
+    the states that showed the late notice."""
+    texts, pictures, late = {}, {}, []
     for path, data in files:
         if path.endswith('.png'):
             size = png_size(data)
             pictures[name_of(path)] = f'{size[0]} by {size[1]}' if size else 'not a PNG'
         elif path.endswith('.txt') and Path(path).parts[-2:-1] == ('trees',):
-            lines = data.decode('utf-8', 'replace').splitlines()
+            lines, was_late = pruned(data.decode('utf-8', 'replace').splitlines())
             texts[name_of(path)] = [steady(line) for line in lines]
-    return texts, pictures
+            if was_late:
+                late.append(name_of(path))
+    return texts, pictures, sorted(late)
 
 
 def kept_text(text):
@@ -105,9 +139,8 @@ def kept_text(text):
     texts, pictures, lines, section = {}, {}, None, None
     for line in text.splitlines():
         if line.startswith(HEADING):
-            name = line[len(HEADING) :]
-            lines = None if name == PICTURES else texts.setdefault(name, [])
-            section = name
+            section = line[len(HEADING) :]
+            lines = None if section == PICTURES else texts.setdefault(section, [])
         elif lines is not None:
             lines.append(steady(line))
         elif section == PICTURES and '\t' in line:
@@ -115,34 +148,36 @@ def kept_text(text):
             pictures[name] = size
         else:
             raise CannotCompareError('it is not text this script kept')
-    return texts, pictures
+    return {name: pruned(lines)[0] for name, lines in texts.items()}, pictures, []
 
 
 def read(source):
+    """The texts by state, the pictures' sizes by state, and the states
+    that showed the late notice."""
     source = Path(source)
     if source.is_dir():
         found = [*source.glob('trees/*.txt'), *source.glob('pictures/*.png')]
         files = [(str(path.relative_to(source)), path.read_bytes()) for path in sorted(found)]
-        texts, pictures = gathered(files)
+        texts, pictures, late = gathered(files)
     elif source.is_file() and zipfile.is_zipfile(source):
         with zipfile.ZipFile(source) as archive:
             files = [(name, archive.read(name)) for name in archive.namelist() if not name.endswith('/')]
-        texts, pictures = gathered(files)
+        texts, pictures, late = gathered(files)
     elif source.is_file():
         try:
-            texts, pictures = kept_text(source.read_text(encoding='utf-8'))
+            texts, pictures, late = kept_text(source.read_text(encoding='utf-8'))
         except (CannotCompareError, UnicodeDecodeError) as error:
             raise CannotCompareError(f'{source}: it is not text this script kept, nor a ZIP') from error
     else:
         raise CannotCompareError(f'{source} is not there')
     if not texts:
         raise CannotCompareError(f'{source} holds no accessibility text')
-    return texts, pictures
+    return texts, pictures, late
 
 
 def compared(before, after):
     """The report's lines, and how many things differ."""
-    (old_texts, old_pictures), (new_texts, new_pictures) = before, after
+    (old_texts, old_pictures, _), (new_texts, new_pictures, late) = before, after
     lines, differ = [], 0
     for name in sorted(old_texts.keys() | new_texts.keys()):
         if name not in new_texts:
@@ -179,11 +214,16 @@ def compared(before, after):
         f'== pictures: {len(new_pictures)} in this run' + (', names and sizes as before' if not picture_lines else '')
     )
     lines.extend(picture_lines)
+    if late:
+        lines.append(
+            f'== the notice that Convolver has run late showed in: {", ".join(late)}. It is left out of the '
+            "comparison: a busy Mac brings it, and Technical details' figures say how late."
+        )
     return lines, differ
 
 
 def keep(target, after):
-    texts, pictures = after
+    texts, pictures = after[:2]
     parts = [HEADING + PICTURES, *(f'{name}\t{size}' for name, size in sorted(pictures.items()))]
     for name, lines in sorted(texts.items()):
         parts += [HEADING + name, *lines]
@@ -204,7 +244,7 @@ def main(argv=None):
         if args.keep and (args.before.is_dir() or (args.before.is_file() and zipfile.is_zipfile(args.before))):
             raise CannotCompareError(f'--keep writes the text file it keeps, and {args.before} is a folder or a ZIP')
         if args.keep and not args.before.exists():
-            before, first = ({}, {}), True
+            before, first = ({}, {}, []), True
         else:
             before, first = read(args.before), False
     except (CannotCompareError, OSError, zipfile.BadZipFile) as error:

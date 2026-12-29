@@ -302,6 +302,91 @@ smoke test is its first run there, and every question is asked beside it.
   output, and a pipe it holds open kept two runs from ending
   (52426853921, 52444650182) after the smoke test itself had finished.
 
+## What step 3 adds
+
+`scripts/smoke/window_part.py` runs the trial's host,
+`scripts/smoke/trial_host.m`, as part W of `scripts/mac_smoke.sh`, once
+the new release is installed. The host now plays: it feeds the listening
+clip to the unit in blocks of 512 frames on a thread of its own and opens
+no sound device, so Status, the meters and a refusal read as they do while
+music plays, and it renders the clip through the unit to a file for
+comparison with the command-line tool. It also switches between Light and
+Dark and opens Technical details.
+
+| What a person did | What the script does in the host of its own |
+| --- | --- |
+| Read the version in Details | The version from the Convolver log's line for that host, and that the unit was loaded from the installed component |
+| Heard the echo and watched the meter | The echo dropped on the window, Status and the levels while it plays, and the render against the command-line tool's |
+| Typed in the Gain box (Q4) | −12 and Return, then −3 and Escape, by keys through the host's own event queue; the render at −12 dB against `--gain-db -12`, and at 0 dB again |
+| Saw a file refused (the capture in part F) | The 44.1 kHz echo dropped at 48 kHz: the window says it could not load it and what still plays, and the render is still the echo's |
+| Sent captures of Response, Speakers, Technical details and the refusal in Dark (M2) | A picture of each, in Light and in Dark, with no filter, small and large, and of the list at 48, 96 and 44.1 kHz: 16 in all |
+| Nothing | What accessibility says of eight states, compared with the last release's by `scripts/smoke/window_compare.py` |
+
+No question leaves the smoke test in this step: the questions of the
+window are about REAPER and GarageBand, where a click, the host's keys
+and Undo are the host's own. A failed finding is a failed check. The
+pictures and the text go into `window-look.zip`, and the review of them
+is in the
+[releasing guide](../../develop/releasing.md#the-window-by-script):
+the text is compared with what `tests/smoke/window-text.txt` keeps from
+the last release, and the pictures are read.
+
+### What the rehearsals of step 3 showed
+
+On macOS 26 runners (29 December 2026) with main's 1.6.6 candidates and
+no permission to control other programs. None of it has run on jrp's Mac
+yet.
+
+- **A render block's input block did not reach the unit.** Observed (run
+  52466986199): with the unit made by `AUAudioUnit` and rendered through
+  its render block with an input block, Convolver's log said "The last
+  render it refused had no input connected" and the window showed Audio
+  fault. The unit is a version 2 component, which Apple's bridge wraps;
+  where in the bridge or in the host's use of it the input was lost was
+  not shown. The host now does what the Audio Unit's own tests do: it
+  makes the unit with `AVAudioUnit`, sets a render callback on its
+  input and calls `AudioUnitRender`, and no block was refused (run
+  52468359072).
+- **Every finding passed** in that run, in 34 seconds: the four renders
+  differed from the command-line tool's by 4.1e-08 at most, −124 dB of
+  the peak,
+  Return and Escape worked by the first way with the host not in front,
+  and the refusal read "Could not load “echo-44100-stereo/filter.cfg”.
+  Still playing “echo-48000-stereo/filter.cfg”."
+- **The whole smoke test with part W** (run 52469331901, every question
+  skipped): 78 findings of the window passed and were counted in one
+  check, all 67 questions were asked, the 17 findings of step 2 passed
+  as before, and the only failed checks were Gatekeeper's two on
+  candidates that are not signed. It took under three minutes
+  unanswered.
+- **A window opens at the size its last user left.** Observed: 560 by
+  578 points on a runner where no host had shown the window, 560 by 584
+  after the smoke test's REAPER parts, and 1489 by 988 on jrp's Mac in
+  the trial. Pictures are compared from release to release, so the
+  script now sets 560 by 580 before the first one and puts the size
+  back at the end.
+- **The large size is as large as the screen allows:** 1400 by 900 was
+  asked for and the runner's screen gave 1400 by 642 and 648; jrp's gave
+  1400 by 900 in the trial.
+- **Two runs of the window on one Mac say the same,** once what changes
+  at every run is left out (runs 52472100657 and 52473718359: the smoke
+  test's run against a second one straight after it; 80 findings passed
+  in each). Two things had to be left out that the first comparison
+  showed. The host cut a long text at 400 characters, which fell inside
+  Technical details' figures and would fall elsewhere on a Mac with
+  longer folder names; it now keeps 4,000. And in one second run the
+  window carried Convolver's notice that it had run late, on a runner
+  that was busy: the comparison leaves that notice and every scroll bar
+  out, and names the states that showed the notice. The text of the
+  first of those runs is what `tests/smoke/window-text.txt` starts with.
+- **Seen in the pictures and the text, not judged here:** with the list
+  at 44.1 kHz, where the window says no entry fits, the plot at 560 by
+  580 points is a strip some 40 points high with "Largest cut" written
+  over an axis label, and "Reloads when … changes." is shortened in its
+  middle (`window-list-44100.png`, run 52472100657). The picture beside
+  Status is named "selected" to accessibility, and the one in a refusal
+  "error".
+
 ## Steps
 
 Each is its own pull request, and the questions leave `mac_smoke.sh` only
@@ -317,7 +402,9 @@ when the script that replaces them has passed on jrp's Mac.
    agrees: a question whose finding passed is no longer asked, and one
    that failed or could not run falls back to the person.
 3. The window in the run's own host and the pictures, with the review of
-   them described in the releasing guide.
+   them described in the releasing guide (built and rehearsed on Mac
+   runners, 29 December 2026; its first run on jrp's Mac is the next
+   release's smoke test). No question leaves the smoke test for it.
 4. "Host look" lines in change fragments and the look list.
 5. The production gate, host-testing guide and `evidence.py` brought into
    line; the rehearsal on a nightly candidate.

@@ -982,6 +982,53 @@ its row to the [reviews index](../archive/reviews/README.md). The script
 needs an authenticated `gh`. A candidate run made before REL-47 printed no
 record and ran no clean machine, so its evidence is still written by hand.
 
+### The window by script
+
+The smoke test's part W leaves `window-look.zip`: the pictures its own
+host drew of Convolver's window in each state, what accessibility says of
+each, and its findings
+([what it does](host-testing.md#smoke-test-for-a-release)). Whoever
+drafts the evidence reviews it before any entry is marked `passed`:
+
+1. **Compare what the window says with the last release.** From the
+   repository's top folder, with the ZIP beside it:
+
+   ```sh
+   python3 scripts/smoke/window_compare.py tests/smoke/window-text.txt window-look.zip --keep
+   ```
+
+   It prints, for each state, the lines of accessibility text that are
+   new, gone or changed since the text kept in
+   [`tests/smoke/window-text.txt`](../../tests/smoke/window-text.txt), and each
+   picture that is new, gone or of another size. What changes at every
+   run is left out first: levels, times, Processing time's figures, the
+   machine, Convolver's version, the folders in front of a file's name,
+   scroll bars, and the notice that Convolver has run late, which a busy
+   Mac brings and which the script names where it showed. `--keep` then
+   replaces the kept text with this release's, so the
+   evidence pull request shows the differences as its own diff. Each
+   difference is either what an entry in the changelog since the last
+   release says would change, or a finding: a control or a label that
+   went, moved or lost its name is one. The script judges nothing and
+   ends with status 1 when anything differs.
+2. **Read every picture.** Light and Dark of each view, the refusal, the
+   small and the large window, and the list at each rate. Look for text
+   that is cut off or overlaps, a control that is missing or out of
+   place, anything unreadable in Dark, a plot without its axes or
+   legend, and a state that does not say what plays. Where the last
+   release's ZIP is at hand, look at the two side by side.
+3. **Report.** Say in the evidence pull request what differed and why,
+   and what the pictures showed. A finding is a new open item in
+   `TODO.md`, and jrp decides whether it holds the release.
+
+The text was first kept from a rehearsal on a macOS 26 runner (29
+December 2026), so the first comparison with a smoke test on jrp's Mac
+also shows what differs between the two Macs: the pictures' sizes in
+pixels, which a Retina display makes larger, and the large window,
+which is as tall as the screen allows. The review reads the window in
+the smoke test's own host only. The window in REAPER and GarageBand, a
+click, Choose File… and VoiceOver stay with the tester's answers.
+
 ## Licences and corresponding source
 
 Convolver's source, and FFTW when a build selects it, are GPL-2.0-or-later.

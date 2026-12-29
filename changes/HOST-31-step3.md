@@ -14,8 +14,11 @@
   script drops the echo on the window, types a Gain, drops a filter for
   another sample rate and a list of filters, and draws each view in light
   and in dark, Technical details, the refusal and two sizes into
-  `window-look/` beside the results, with what accessibility says of
+  `window-look.zip` beside the results, with what accessibility says of
   each. A finding that failed is a failed check; no question leaves the
-  smoke test. See
+  smoke test. `scripts/smoke/window_compare.py` compares that text with
+  what `tests/smoke/window-text.txt` keeps from the last release, and the
+  releasing guide says how the pictures and the differences are
+  [reviewed](../docs/develop/releasing.md#the-window-by-script). See
   [smoke test for a release](../docs/develop/host-testing.md#smoke-test-for-a-release)
   and the [plan](../docs/project/plans/2026-12-28-unattended-smoke-test.md).

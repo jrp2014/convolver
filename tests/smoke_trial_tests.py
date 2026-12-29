@@ -2239,6 +2239,69 @@ class WindowCompare(unittest.TestCase):
         status, output = self.compare(kept, later)
         self.assertEqual(status, 0, output)
 
+    def test_scroll_bars_and_the_late_notice_are_left_out_and_the_notice_is_named(self):
+        calm = """\
+AXWindow label="Convolver trial host"
+  AXScrollArea disabled
+    AXGroup disabled
+      AXImage label="error"
+      AXStaticText value="Could not load the file."
+    AXStaticText value="Show:"
+    AXScrollArea label="Speakers" disabled
+      AXRadioButton label="Out 1"
+  AXButton
+"""
+        busy = """\
+AXWindow label="Convolver trial host"
+  AXScrollArea disabled
+    AXGroup disabled
+      AXImage label="info"
+      AXStaticText value="Convolver has run late, so the sound may have clicked."
+      AXScrollArea disabled
+        AXTextArea label="Filter status details" value=" Fix: Choose a larger Latency, below."
+        AXScrollBar value="0"
+          AXValueIndicator value="0" disabled
+          AXButton disabled
+    AXGroup disabled
+      AXImage label="error"
+      AXStaticText value="Could not load the file."
+    AXStaticText value="Show:"
+    AXScrollArea label="Speakers" disabled
+      AXRadioButton label="Out 1"
+      AXScrollBar value="0"
+        AXValueIndicator value="0" disabled
+        AXButton disabled
+  AXButton
+"""
+        before = self.look('before', {'refusal': calm, 'light-response': calm})
+        after = self.look('after', {'refusal': busy, 'light-response': calm})
+        status, output = self.compare(before, after)
+        self.assertEqual(status, 0, output)
+        self.assertIn('== refusal: the same', output)
+        self.assertIn('== the notice that Convolver has run late showed in: refusal.', output)
+        # The other notice, and the button that is no part of a scroll bar, stay.
+        texts, _pictures, late = window_compare.read(after)
+        self.assertEqual(late, ['refusal'])
+        self.assertEqual(texts['refusal'], calm.splitlines())
+        # Kept, it is the calm text, and reads back the same.
+        kept = self.base / 'window-text.txt'
+        self.compare(kept, after, '--keep')
+        self.assertNotIn('run late', kept.read_text(encoding='utf-8'))
+        self.assertNotIn('AXScrollBar', kept.read_text(encoding='utf-8'))
+        self.assertEqual(self.compare(kept, before)[0], 0)
+
+    def test_the_text_kept_in_the_repository_is_as_this_script_keeps_it(self):
+        kept = ROOT / 'tests' / 'smoke' / 'window-text.txt'
+        texts, pictures, _late = window_compare.read(kept)
+        again = self.base / 'again.txt'
+        window_compare.keep(again, (texts, pictures, []))
+        self.assertEqual(again.read_text(encoding='utf-8'), kept.read_text(encoding='utf-8'))
+        # The states the script draws and reads today.
+        for state in ('no-filter', 'light-response', 'light-speakers', 'light-details', 'light-technical-details'):
+            self.assertIn(state, texts)
+            self.assertIn(state, pictures)
+        self.assertIn('refusal', texts)
+
     def test_a_zip_is_read_as_its_folder_is(self):
         folder = self.look('look', {'light-details': TREE}, {'light-details': (1120, 1156)})
         archive = self.base / 'window-look.zip'

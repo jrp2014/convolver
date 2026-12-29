@@ -1,0 +1,486 @@
+== pictures
+dark-details	560 by 580
+dark-refusal	560 by 580
+dark-response	560 by 580
+dark-speakers	560 by 580
+dark-technical-details	560 by 580
+light-details	560 by 580
+light-refusal	560 by 580
+light-response	560 by 580
+light-speakers	560 by 580
+light-technical-details	560 by 580
+list-44100	560 by 580
+list-48000	560 by 580
+list-96000	560 by 580
+no-filter	560 by 580
+size-large	1400 by 648
+size-small	560 by 420
+== before-refusal
+AXWindow label="Convolver trial host" title="Convolver trial host" disabled
+  AXMenuButton title="Choose Filter"
+  AXGroup
+    AXButton label="Previous Filter File"
+    AXButton label="Next Filter File"
+  AXStaticText value="filter.cfg"
+  AXImage label="selected"
+  AXStaticText value="Loaded"
+  AXScrollArea disabled
+    AXUnknown label="Filter description" value="2 in → 2 out · 48000 Hz · 900.0 ms long"
+    AXUnknown value="Reloads when filter.cfg changes."
+    AXStaticText value="Show:"
+    AXRadioGroup value="<NSAccessibilitySegment: 0x…>"
+      AXRadioButton label="Response" value="1"
+      AXRadioButton label="Outputs" value="0"
+      AXRadioButton label="Details" value="0"
+    AXScrollArea disabled
+      AXStaticText value="View:"
+      AXPopUpButton value="Decay"
+      AXStaticText value="Input:"
+      AXPopUpButton value="In 1"
+      AXCheckBox label="Show Bands" title="Show Bands" value="0"
+      AXMenuButton label="Plot options" title="Plot options"
+      AXImage label="Decay response, In 1 to Out 1" value="Out 1: whether the energy reaches a noise floor is indeterminate, so no decay range is given; the curve runs to the end at 900.02 ms. No T20 or T30: the curve ends before it falls to −25 dB; no EDT: the curve falls 6.1 dB from one sample to the next, and EDT allows 1.0 dB." disabled
+      AXStaticText value=""
+      AXStaticText value=""
+      AXStaticText value="No reliable decay time: the filter ends before it has faded far enough."
+      AXStaticText value="Try: Listen to a short sound followed by silence, such as the end of a phrase."
+      AXDisclosureTriangle value="0"
+      AXStaticText value="More about this filter"
+      AXDisclosureTriangle value="0"
+      AXStaticText value="Decay times by band"
+    AXStaticText value="Gain:"
+    AXSlider value="0.7000000000000001"
+      AXValueIndicator value="0.7000000000000001" disabled
+    AXTextField value="0"
+    AXStaticText value="dB"
+    AXPopUpButton value="Manual"
+    AXStaticText value=""
+    AXStaticText value=""
+    AXStaticText value="Mix:"
+    AXSlider value="100"
+      AXValueIndicator value="100" disabled
+    AXStaticText value="Dry"
+    AXStaticText value="Wet"
+    AXTextField value="100"
+    AXStaticText value="% wet"
+    AXStaticText value=""
+    AXStaticText value=""
+    AXStaticText value="Latency:"
+    AXPopUpButton value="0 frames"
+    AXStaticText value="No added delay"
+  AXButton
+  AXButton
+    AXGroup disabled
+  AXButton
+== light-details
+AXWindow label="Convolver trial host" title="Convolver trial host" disabled
+  AXMenuButton title="Choose Filter"
+  AXGroup
+    AXButton label="Previous Filter File"
+    AXButton label="Next Filter File"
+  AXStaticText value="filter.cfg"
+  AXImage label="selected"
+  AXStaticText value="Loaded"
+  AXScrollArea disabled
+    AXUnknown label="Filter description" value="2 in → 2 out · 48000 Hz · 900.0 ms long"
+    AXUnknown value="Reloads when filter.cfg changes."
+    AXStaticText value="Show:"
+    AXRadioGroup value="<NSAccessibilitySegment: 0x…>"
+      AXRadioButton label="Response" value="0"
+      AXRadioButton label="Outputs" value="0"
+      AXRadioButton label="Details" value="1"
+    AXScrollArea disabled
+      AXStaticText value="Convolver X.Y.Z, Audio Unit #N in trial_host"
+      AXStaticText value="Host and signal"
+      AXStaticText value="Host audio settings"
+      AXStaticText value="48000 Hz, 2 in → 2 out ✓ matches the filter"
+      AXStaticText value="Routing"
+      AXStaticText value="In 1 → Out 1, In 2 → Out 2"
+      AXStaticText value="Theoretical peak"
+      AXStaticText value="up to −0.5 dB (won't clip input up to full scale at this Gain and Mix)"
+      AXDisclosureTriangle value="0"
+      AXStaticText value="Technical details"
+      AXStaticText value=""
+      AXButton label="Copy Diagnostics" title="Copy Diagnostics"
+      AXButton label="Show Log in Finder" title="Show Log in Finder"
+    AXStaticText value="Gain:"
+    AXSlider value="0.7000000000000001"
+      AXValueIndicator value="0.7000000000000001" disabled
+    AXTextField value="0"
+    AXStaticText value="dB"
+    AXPopUpButton value="Manual"
+    AXStaticText value=""
+    AXStaticText value=""
+    AXStaticText value="Mix:"
+    AXSlider value="100"
+      AXValueIndicator value="100" disabled
+    AXStaticText value="Dry"
+    AXStaticText value="Wet"
+    AXTextField value="100"
+    AXStaticText value="% wet"
+    AXStaticText value=""
+    AXStaticText value=""
+    AXStaticText value="Latency:"
+    AXPopUpButton value="0 frames"
+    AXStaticText value="No added delay"
+  AXButton
+  AXButton
+    AXGroup disabled
+  AXButton
+== light-response
+AXWindow label="Convolver trial host" title="Convolver trial host" disabled
+  AXMenuButton title="Choose Filter"
+  AXGroup
+    AXButton label="Previous Filter File"
+    AXButton label="Next Filter File"
+  AXStaticText value="filter.cfg"
+  AXImage label="selected"
+  AXStaticText value="Loaded"
+  AXScrollArea disabled
+    AXUnknown label="Filter description" value="2 in → 2 out · 48000 Hz · 900.0 ms long"
+    AXUnknown value="Reloads when filter.cfg changes."
+    AXStaticText value="Show:"
+    AXRadioGroup value="<NSAccessibilitySegment: 0x…>"
+      AXRadioButton label="Response" value="1"
+      AXRadioButton label="Outputs" value="0"
+      AXRadioButton label="Details" value="0"
+    AXScrollArea disabled
+      AXStaticText value="View:"
+      AXPopUpButton value="Decay"
+      AXStaticText value="Input:"
+      AXPopUpButton value="In 1"
+      AXCheckBox label="Show Bands" title="Show Bands" value="0"
+      AXMenuButton label="Plot options" title="Plot options"
+      AXImage label="Decay response, In 1 to Out 1" value="Out 1: whether the energy reaches a noise floor is indeterminate, so no decay range is given; the curve runs to the end at 900.02 ms. No T20 or T30: the curve ends before it falls to −25 dB; no EDT: the curve falls 6.1 dB from one sample to the next, and EDT allows 1.0 dB." disabled
+      AXStaticText value=""
+      AXStaticText value=""
+      AXStaticText value="No reliable decay time: the filter ends before it has faded far enough."
+      AXStaticText value="Try: Listen to a short sound followed by silence, such as the end of a phrase."
+      AXDisclosureTriangle value="0"
+      AXStaticText value="More about this filter"
+      AXDisclosureTriangle value="0"
+      AXStaticText value="Decay times by band"
+    AXStaticText value="Gain:"
+    AXSlider value="0.7000000000000001"
+      AXValueIndicator value="0.7000000000000001" disabled
+    AXTextField value="0"
+    AXStaticText value="dB"
+    AXPopUpButton value="Manual"
+    AXStaticText value=""
+    AXStaticText value=""
+    AXStaticText value="Mix:"
+    AXSlider value="100"
+      AXValueIndicator value="100" disabled
+    AXStaticText value="Dry"
+    AXStaticText value="Wet"
+    AXTextField value="100"
+    AXStaticText value="% wet"
+    AXStaticText value=""
+    AXStaticText value=""
+    AXStaticText value="Latency:"
+    AXPopUpButton value="0 frames"
+    AXStaticText value="No added delay"
+  AXButton
+  AXButton
+    AXGroup disabled
+  AXButton
+== light-speakers
+AXWindow label="Convolver trial host" title="Convolver trial host" disabled
+  AXMenuButton title="Choose Filter"
+  AXGroup
+    AXButton label="Previous Filter File"
+    AXButton label="Next Filter File"
+  AXStaticText value="filter.cfg"
+  AXImage label="selected"
+  AXStaticText value="Loaded"
+  AXScrollArea disabled
+    AXUnknown label="Filter description" value="2 in → 2 out · 48000 Hz · 900.0 ms long"
+    AXUnknown value="Reloads when filter.cfg changes."
+    AXStaticText value="Show:"
+    AXRadioGroup value="<NSAccessibilitySegment: 0x…>"
+      AXRadioButton label="Response" value="0"
+      AXRadioButton label="Outputs" value="1"
+      AXRadioButton label="Details" value="0"
+    AXScrollArea disabled
+      AXStaticText value="Peak N dBFS on Out 1 in N s; no samples over full scale"
+      AXButton label="Clear Peaks" title="Clear Peaks"
+      AXStaticText value="Input peak N dBFS on In 1"
+      AXCheckBox label="Never play unfiltered sound" title="Never play unfiltered sound" value="0"
+      AXButton label="Clear Solo" title="Clear Solo" disabled
+      AXButton label="Reset All Alignment…" title="Reset All Alignment…" disabled
+      AXScrollArea label="Speakers" disabled
+        AXRadioButton label="Out 1" title="Out 1" value="1"
+        AXCheckBox title="Mute" value="0"
+        AXCheckBox title="Solo" value="0"
+        AXStaticText value="LEVEL now, peak N dBFS"
+        AXStaticText value="In 1"
+        AXRadioButton label="Out 2" title="Out 2" value="0"
+        AXCheckBox title="Mute" value="0"
+        AXCheckBox title="Solo" value="0"
+        AXStaticText value="LEVEL now, peak N dBFS"
+        AXStaticText value="In 2"
+      AXGroup disabled
+        AXStaticText value="Adjust Out 1"
+        AXButton title="Reset Alignment…" disabled
+        AXStaticText value="Name:"
+        AXTextField value=""
+        AXStaticText value="Polarity:"
+        AXPopUpButton value="Normal"
+        AXStaticText value="Trim:"
+        AXTextField value="0.0"
+        AXStaticText value="dB"
+        AXStaticText value="Delay:"
+        AXTextField value="0"
+        AXPopUpButton value="ms"
+        AXStaticText value="0 samples"
+      AXStaticText value="Measured since the host started the plug-in, a filter loaded or you pressed Clear Peaks."
+    AXStaticText value="Gain:"
+    AXSlider value="0.7000000000000001"
+      AXValueIndicator value="0.7000000000000001" disabled
+    AXTextField value="0"
+    AXStaticText value="dB"
+    AXPopUpButton value="Manual"
+    AXStaticText value=""
+    AXStaticText value=""
+    AXStaticText value="Mix:"
+    AXSlider value="100"
+      AXValueIndicator value="100" disabled
+    AXStaticText value="Dry"
+    AXStaticText value="Wet"
+    AXTextField value="100"
+    AXStaticText value="% wet"
+    AXStaticText value=""
+    AXStaticText value=""
+    AXStaticText value="Latency:"
+    AXPopUpButton value="0 frames"
+    AXStaticText value="No added delay"
+  AXButton
+  AXButton
+    AXGroup disabled
+  AXButton
+== light-technical-details
+AXWindow label="Convolver trial host" title="Convolver trial host" disabled
+  AXMenuButton title="Choose Filter"
+  AXGroup
+    AXButton label="Previous Filter File"
+    AXButton label="Next Filter File"
+  AXStaticText value="filter.cfg"
+  AXImage label="selected"
+  AXStaticText value="Loaded"
+  AXScrollArea disabled
+    AXUnknown label="Filter description" value="2 in → 2 out · 48000 Hz · 900.0 ms long"
+    AXUnknown value="Reloads when filter.cfg changes."
+    AXStaticText value="Show:"
+    AXRadioGroup value="<NSAccessibilitySegment: 0x…>"
+      AXRadioButton label="Response" value="0"
+      AXRadioButton label="Outputs" value="0"
+      AXRadioButton label="Details" value="1"
+    AXScrollArea disabled
+      AXStaticText value="Convolver X.Y.Z, Audio Unit #N in trial_host"
+      AXStaticText value="Host and signal"
+      AXStaticText value="Host audio settings"
+      AXStaticText value="48000 Hz, 2 in → 2 out ✓ matches the filter"
+      AXStaticText value="Routing"
+      AXStaticText value="In 1 → Out 1, In 2 → Out 2"
+      AXStaticText value="Theoretical peak"
+      AXStaticText value="up to −0.5 dB (won't clip input up to full scale at this Gain and Mix)"
+      AXDisclosureTriangle value="1"
+      AXStaticText value="Technical details"
+      AXStaticText value=""
+      AXButton label="Copy Diagnostics" title="Copy Diagnostics"
+      AXButton label="Show Log in Finder" title="Show Log in Finder"
+      AXStaticText value="Filter source …/examples/echo-48000-stereo/filter.cfg (request N in the log) / Out 1 In 1 / Out 2 In 2 / Host block size up to 512 frames (10.7 ms); the host's own, not delay Convolver adds / Processing time N blocks, N s of audio, since the host last started the plug-in, a filter was loaded or Clear Peaks was pressed / Average block N ms / Longest block N ms (N% of 10.67 ms, the host's largest block) / Blocks over 10.67 ms N / About these figures Convolver's own processing time, measured by the clock, so it includes any time the system took the processor away; the host, other plug-ins and the audio device can still cause dropouts. The average percentage uses the duration of the audio processed. The longest block and the overrun count use the host's largest block (512 frames, 10.67 ms). Many hosts send smaller blocks, which allow less time each. / Software … / Log ~/Library/Logs/Convolver/Convolver.log"
+    AXStaticText value="Gain:"
+    AXSlider value="0.7000000000000001"
+      AXValueIndicator value="0.7000000000000001" disabled
+    AXTextField value="0"
+    AXStaticText value="dB"
+    AXPopUpButton value="Manual"
+    AXStaticText value=""
+    AXStaticText value=""
+    AXStaticText value="Mix:"
+    AXSlider value="100"
+      AXValueIndicator value="100" disabled
+    AXStaticText value="Dry"
+    AXStaticText value="Wet"
+    AXTextField value="100"
+    AXStaticText value="% wet"
+    AXStaticText value=""
+    AXStaticText value=""
+    AXStaticText value="Latency:"
+    AXPopUpButton value="0 frames"
+    AXStaticText value="No added delay"
+  AXButton
+  AXButton
+    AXGroup disabled
+  AXButton
+== list-48000
+AXWindow label="Convolver trial host" title="Convolver trial host" disabled
+  AXMenuButton title="Choose Filter"
+  AXGroup
+    AXButton label="Previous Filter File"
+    AXButton label="Next Filter File"
+  AXStaticText value="echo-48k-repeat-96k.txt"
+  AXImage label="selected"
+  AXStaticText value="Loaded"
+  AXScrollArea disabled
+    AXUnknown label="Filter description" value="2 in → 2 out · 48000 Hz, 1 of 2 rates · 900.0 ms long"
+    AXUnknown value="Reloads when echo-48k-repeat-96k.txt changes."
+    AXStaticText value="Show:"
+    AXRadioGroup value="<NSAccessibilitySegment: 0x…>"
+      AXRadioButton label="Response" value="1"
+      AXRadioButton label="Outputs" value="0"
+      AXRadioButton label="Details" value="0"
+    AXScrollArea disabled
+      AXStaticText value="View:"
+      AXPopUpButton value="Decay"
+      AXStaticText value="Input:"
+      AXPopUpButton value="In 1"
+      AXCheckBox label="Show Bands" title="Show Bands" value="0"
+      AXMenuButton label="Plot options" title="Plot options"
+      AXImage label="Decay response, In 1 to Out 1" value="Out 1: whether the energy reaches a noise floor is indeterminate, so no decay range is given; the curve runs to the end at 900.02 ms. No T20 or T30: the curve ends before it falls to −25 dB; no EDT: the curve falls 6.1 dB from one sample to the next, and EDT allows 1.0 dB." disabled
+      AXStaticText value=""
+      AXStaticText value=""
+      AXStaticText value="No reliable decay time: the filter ends before it has faded far enough."
+      AXStaticText value="Try: Listen to a short sound followed by silence, such as the end of a phrase."
+      AXDisclosureTriangle value="0"
+      AXStaticText value="More about this filter"
+      AXDisclosureTriangle value="0"
+      AXStaticText value="Decay times by band"
+    AXStaticText value="Gain:"
+    AXSlider value="0.7000000000000001"
+      AXValueIndicator value="0.7000000000000001" disabled
+    AXTextField value="0"
+    AXStaticText value="dB"
+    AXPopUpButton value="Manual"
+    AXStaticText value=""
+    AXStaticText value=""
+    AXStaticText value="Mix:"
+    AXSlider value="100"
+      AXValueIndicator value="100" disabled
+    AXStaticText value="Dry"
+    AXStaticText value="Wet"
+    AXTextField value="100"
+    AXStaticText value="% wet"
+    AXStaticText value=""
+    AXStaticText value=""
+    AXStaticText value="Latency:"
+    AXPopUpButton value="0 frames"
+    AXStaticText value="No added delay"
+  AXButton
+  AXButton
+    AXGroup disabled
+  AXButton
+== no-filter
+AXWindow label="Convolver trial host" title="Convolver trial host" disabled
+  AXMenuButton title="Choose Filter"
+  AXGroup
+    AXButton label="Previous Filter File" disabled
+    AXButton label="Next Filter File" disabled
+  AXStaticText value="No filter loaded"
+  AXImage label="circular selection"
+  AXStaticText value="No filter"
+  AXScrollArea disabled
+    AXGroup disabled
+      AXImage label="info"
+      AXStaticText value="Choose a filter to start."
+      AXScrollArea disabled
+        AXTextArea label="Filter status details" value="Until then audio passes unchanged. Try an Example plays one at once, such as a concert hall reverb. You can also drop a filter's file on this window." disabled
+      AXMenuButton title="Try an Example"
+      AXButton label="Choose File…" title="Choose File…"
+    AXStaticText value=""
+    AXStaticText value=""
+    AXStaticText value="Show:"
+    AXRadioGroup value="<NSAccessibilitySegment: 0x…>"
+      AXRadioButton label="Response" value="1"
+      AXRadioButton label="Outputs" value="0"
+      AXRadioButton label="Details" value="0"
+    AXScrollArea disabled
+      AXImage label="The filter's response appears here once one is loaded." value="" disabled
+    AXStaticText value="Gain:"
+    AXSlider value="0.7000000000000001"
+      AXValueIndicator value="0.7000000000000001" disabled
+    AXTextField value="0"
+    AXStaticText value="dB"
+    AXPopUpButton value="Manual"
+    AXStaticText value=""
+    AXStaticText value=""
+    AXStaticText value="Mix:"
+    AXSlider value="100"
+      AXValueIndicator value="100" disabled
+    AXStaticText value="Dry"
+    AXStaticText value="Wet"
+    AXTextField value="100"
+    AXStaticText value="% wet"
+    AXStaticText value=""
+    AXStaticText value=""
+    AXStaticText value="Latency:"
+    AXPopUpButton value="0 frames"
+    AXStaticText value="No added delay"
+  AXButton
+  AXButton
+    AXGroup disabled
+  AXButton
+== refusal
+AXWindow label="Convolver trial host" title="Convolver trial host" disabled
+  AXMenuButton title="Choose Filter"
+  AXGroup
+    AXButton label="Previous Filter File"
+    AXButton label="Next Filter File"
+  AXStaticText value="filter.cfg"
+  AXImage label="selected"
+  AXStaticText value="Loaded"
+  AXScrollArea disabled
+    AXGroup disabled
+      AXImage label="error"
+      AXStaticText value="Could not load “echo-44100-stereo/filter.cfg”."
+      AXScrollArea disabled
+        AXTextArea label="Filter status details" value="Still playing “echo-48000-stereo/filter.cfg”. / The new filter is for 44100 Hz. trial_host is running at 48000 Hz. /  Fix: Choose a filter made for 48000 Hz." disabled
+      AXButton label="Choose File…" title="Choose File…"
+    AXUnknown label="Filter description" value="2 in → 2 out · 48000 Hz · 900.0 ms long"
+    AXUnknown value="Reloads when filter.cfg changes."
+    AXStaticText value="Show:"
+    AXRadioGroup value="<NSAccessibilitySegment: 0x…>"
+      AXRadioButton label="Response" value="1"
+      AXRadioButton label="Outputs" value="0"
+      AXRadioButton label="Details" value="0"
+    AXScrollArea disabled
+      AXStaticText value="View:"
+      AXPopUpButton value="Decay"
+      AXStaticText value="Input:"
+      AXPopUpButton value="In 1"
+      AXCheckBox label="Show Bands" title="Show Bands" value="0"
+      AXMenuButton label="Plot options" title="Plot options"
+      AXImage label="Decay response, In 1 to Out 1" value="Out 1: whether the energy reaches a noise floor is indeterminate, so no decay range is given; the curve runs to the end at 900.02 ms. No T20 or T30: the curve ends before it falls to −25 dB; no EDT: the curve falls 6.1 dB from one sample to the next, and EDT allows 1.0 dB." disabled
+      AXStaticText value=""
+      AXStaticText value=""
+      AXStaticText value="No reliable decay time: the filter ends before it has faded far enough."
+      AXStaticText value="Try: Listen to a short sound followed by silence, such as the end of a phrase."
+      AXDisclosureTriangle value="0"
+      AXStaticText value="More about this filter"
+      AXDisclosureTriangle value="0"
+      AXStaticText value="Decay times by band"
+    AXStaticText value="Gain:"
+    AXSlider value="0.7000000000000001"
+      AXValueIndicator value="0.7000000000000001" disabled
+    AXTextField value="0"
+    AXStaticText value="dB"
+    AXPopUpButton value="Manual"
+    AXStaticText value=""
+    AXStaticText value=""
+    AXStaticText value="Mix:"
+    AXSlider value="100"
+      AXValueIndicator value="100" disabled
+    AXStaticText value="Dry"
+    AXStaticText value="Wet"
+    AXTextField value="100"
+    AXStaticText value="% wet"
+    AXStaticText value=""
+    AXStaticText value=""
+    AXStaticText value="Latency:"
+    AXPopUpButton value="0 frames"
+    AXStaticText value="No added delay"
+  AXButton
+  AXButton
+    AXGroup disabled
+  AXButton
