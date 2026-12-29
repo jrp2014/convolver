@@ -205,8 +205,11 @@ Each is its own pull request, and the questions leave `mac_smoke.sh` only
 when the script that replaces them has passed on jrp's Mac.
 
 1. The trial, and its results (done, 28 December 2026).
-2. The REAPER scenarios in `mac_smoke.sh` in place of parts D to F and H's
-   questions that a script can answer.
+2. The REAPER scenarios in `mac_smoke.sh` in place of parts B, E and H's
+   questions that a script can answer (in progress). A question is asked
+   only when the script could not answer it in that run, so that a
+   scripted check that fails or cannot run falls back to the person, and
+   nothing is taken on trust before it has passed on jrp's Mac.
 3. The window in the run's own host and the pictures, with the review of
    them described in the releasing guide.
 4. "Host look" lines in change fragments and the look list.
