@@ -234,7 +234,8 @@ automation.
   30-second reverb, and longer for a filter with more than eight impulse
   responses. An export waits for exactly as long.
 - **A letter with no filter, or whose filter does not suit the track,**
-  changes nothing. The window's message says which was chosen and which plays,
+  changes nothing, and nor does **No filter** while **Never play unfiltered
+  sound** is ticked. The window's message says which was chosen and which plays,
   such as `Filter Slot chose E, which is empty; A plays`.
 - **Large filters:** the host can switch as long as all of them together need
   at most 256 MiB of memory once they are ready to play, which is about five
