@@ -4395,7 +4395,7 @@ void Editor::make_legend() {
             continue;
         SendMessageW(b, WM_SETFONT, reinterpret_cast<WPARAM>(small_), FALSE);
         // After Plot options in Tab order, before the plot.
-        SetWindowPos(b, k == 0 ? r_.options : r_.legend.back(), 0, 0, 0, 0,
+        SetWindowPos(b, r_.legend.empty() ? r_.options : r_.legend.back(), 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         add_tip(b,
                 L"Selects this speaker: its curve is drawn heavier and the finding is about it.");

@@ -105,7 +105,9 @@ def capture_examples(package, out):
     # Example filters (`try/`, about 60 MiB from 1.3.22, its Reservoir 48 MiB).
     if folder == 'presets':
         shutil.copytree(package / folder, out / 'package' / folder)
-    shutil.copytree(package / 'examples', out / 'package/examples', ignore=shutil.ignore_patterns('host-audio', 'try'))
+    # The null test's files (3.4 MB) are no presets, and reference.py makes them again.
+    left_out = shutil.ignore_patterns('host-audio', 'try', 'null-test')
+    shutil.copytree(package / 'examples', out / 'package/examples', ignore=left_out)
     return found
 
 

@@ -1021,6 +1021,10 @@ void session_settings() {
     update = tell();
     require(update.content && session.shown().latency.chosen == 0,
             "the plug-in's answer did not replace the user's choice");
+    // Part of a text could be another number, so one too long to send is none.
+    session.entered(Setting::mix, std::string(127, ' ') + "50");
+    require(sent({Setting::mix, Action::typed, 0, 0, {}}), "part of a long text was sent");
+    tell();
     session.entered(Setting::mix, "25");
     session.slider_reset(Setting::gain);
     require(sent({Setting::mix, Action::typed, 0, 0, "25"}) &&
