@@ -2123,10 +2123,10 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         };
         // Those compared with what plays: No filter last, as it depends on the
         // others.
-        const auto held_now = all_of(*this);
+        const auto held_before = all_of(*this);
         const bool adds_none =
             edited && !again &&
-            std::ranges::none_of(held_now, [](const auto* h) { return h->none(); });
+            std::ranges::none_of(held_before, [](const auto* h) { return h->none(); });
         const auto hold_others = [&] {
             partner = hold_other(*compared);
             for (const auto* slot : rest)

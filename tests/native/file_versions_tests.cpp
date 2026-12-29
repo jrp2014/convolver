@@ -486,8 +486,7 @@ void the_mark_is_cleared() {
     const auto c = w->compared();
     const auto& plays = c.sides[w->filter().plays_second() ? 1 : 0];
     require(!c.versions && c.holds_versions && plays.plays && plays.reference &&
-                plays.letter == static_cast<int>(w->filter().comparison().now) &&
-                c.reference_refused.empty(),
+                plays.letter == w->filter().comparison().now && c.reference_refused.empty(),
             "the mark cannot be cleared: " + c.reference_refused);
     w->does(Do::reference, w->filter().slot().letter, false);
     const auto cleared = w->compared();
