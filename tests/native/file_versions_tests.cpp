@@ -22,6 +22,7 @@
 using namespace convolver;
 using namespace convolver::test::pairs;
 namespace {
+namespace pairs = convolver::test::pairs;
 using ::convolver::test::require;
 using Do = ComparisonEdit::Kind;
 
@@ -175,17 +176,17 @@ void what_does_not_compare() {
 
 // B of three filters is saved again while it plays: A and C wait as they were.
 const std::string revised = "/music/b.cfg";
-std::unique_ptr<Window> among(float now = .0625f) {
+std::unique_ptr<Window> among(float now = .0625f, const std::string& name = {}) {
     auto w = std::make_unique<Window>();
     choose(*w, state(level(.5f)), noon, "/music/a.cfg");
     auto r = reads(noon, revised);
     r.beside = true;
-    w->load(state(level(.25f)), r);
+    w->load(state(level(.25f), name), r);
     w->beside(state(level(.125f)), "/music/c.cfg");
     w->does(Do::compare, B);
     w->does(Do::play, B);
     is(w->settled(), .125, "matched to C");
-    follow(*w, state(level(now)), noon + 60, revised);
+    follow(*w, state(level(now), name), noon + 60, revised);
     is(w->settled(), now, "the save plays");
     return w;
 }
@@ -673,6 +674,84 @@ void another_file_ends_it() {
     preset.settings = with_gain(0);
     follow(*w, std::move(preset), noon + 120);
     alone(*w, .75, "a preset with settings");
+    // ROBUST-68: a preset saved over it that brings settings, as a host saves
+    // them, whose filter is alone or in the slot a comparison left it. It
+    // plays, and is saved, as it is when it is chosen afresh, whichever
+    // version played and whether the file had named itself.
+    for (const std::string name : {"", "Room"})
+        for (const bool before : {false, true})
+            for (const int kind : {0, 1, 2, 3}) {
+                const std::string what = "preset " + std::to_string(kind) + " over " +
+                                         (before ? "before" : "now") + " named \"" + name + "\"";
+                const auto saved = [&] {
+                    auto s = kind == 0 ? state(level(.75f)) : state(pairs::alone([&] {
+                        auto kept = kind == 3 ? list_slot(B, .75f) : pairs::slot(B, level(.75f));
+                        kept.offset_db = kind == 1 ? 0 : -6;
+                        kept.name = kind == 1 ? "" : "Night";
+                        return kept;
+                    }()));
+                    s.settings = with_gain(0);
+                    return s;
+                };
+                Window afresh, v;
+                choose(afresh, saved(), noon);
+                const double heard = afresh.settled();
+                is(heard, kind > 1 ? .75 * std::pow(10, -.3) : .75, what + ", chosen");
+                choose(v, state(level(.5f)), noon);
+                follow(v, state(level(.25f), name), noon + 60);
+                play(v, before);
+                v.settled();
+                follow(v, saved(), noon + 120);
+                alone(v, heard, what);
+                require(v.report().filter_name == (kind > 1 ? "Night" : "room.cfg"),
+                        what + ": " + v.report().filter_name);
+                saved_as(v, heard, what);
+            }
+    // One with an offset and a Gain, read again as one with others.
+    Window v;
+    for (const double offset : {-6., -3.}) {
+        auto kept = pairs::slot(B, level(.75f));
+        kept.offset_db = offset;
+        auto s = state(pairs::alone(std::move(kept)));
+        s.settings = with_gain(0);
+        follow(v, std::move(s), noon);
+        is(v.settled(), .75 * std::pow(10, offset / 20), "an offset read again");
+    }
+}
+
+// ROBUST-68 with others held: a preset that brings settings, read again, takes the
+// slot of the two versions with its own offset and name, and the rest stay.
+void a_preset_over_versions_in_a_bank() {
+    for (const std::string name : {"", "Room"})
+        for (const bool before : {false, true})
+            for (const bool alone_in_a_slot : {false, true}) {
+                const std::string what = std::string(alone_in_a_slot ? "a slot" : "a filter") +
+                                         " over " + (before ? "before" : "now") + " named \"" +
+                                         name + "\"";
+                const auto w = among(.0625f, name);
+                play(*w, before);
+                w->settled();
+                auto s = state(level(.75f));
+                if (alone_in_a_slot) {
+                    auto kept = pairs::slot(A, level(.75f));
+                    kept.offset_db = -6;
+                    kept.name = "Night";
+                    s = state(pairs::alone(std::move(kept)));
+                }
+                s.settings = with_gain(0);
+                follow(*w, std::move(s), noon + 120, revised);
+                const auto bank = w->bank();
+                const auto held = in(bank, B);
+                require(letters(bank) == std::vector<std::uint32_t>{A, B, C} && !bank.before &&
+                            bank.playing == B && same_configuration(*held.filter, level(.75f)),
+                        what + ": what is held");
+                require(held.offset_db == (alone_in_a_slot ? -6 : 0) && !held.preset_name &&
+                            held.name == (alone_in_a_slot ? "Night" : ""),
+                        what + ": its offset and name, \"" + held.name + "\"");
+                saved_bank(*w, w->settled(), what);
+                w->does(Do::match_levels, 0, false);
+                is(w->settled(), alone_in_a_slot ? .75 * std::pow(10, -.3) : .75, what);
+            }
 }
 
 void refused_edits() {
@@ -888,6 +967,7 @@ int main(int argc, char** argv) {
             {"one_is_kept", one_is_kept},
             {"reload_compares_again", reload_compares_again},
             {"another_file_ends_it", another_file_ends_it},
+            {"a_preset_over_versions_in_a_bank", a_preset_over_versions_in_a_bank},
             {"refused_edits", refused_edits},
             {"restored", restored},
             {"restored_outputs", restored_outputs},

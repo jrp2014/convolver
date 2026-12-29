@@ -1241,11 +1241,11 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
     const bool chosen = request.kind == HostRequestKind::chosen_file;
     const bool joins =
         request.beside || begins || (partner_ && !ends) || (request.reloaded && in_a_bank());
-    const auto left = chosen && joins && state.bank && state.bank->slots.size() == 1
-                          ? std::move(state.bank)
-                          : nullptr;
+    // `state` holds it until its slot is in the bank this returns.
+    const auto left =
+        chosen && joins && state.bank && state.bank->slots.size() == 1 ? state.bank : nullptr;
     const auto* alone = left ? &left->slots.front() : nullptr;
-    if (!chosen || state.bank || !(alone || state.configuration || state.list) ||
+    if (!chosen || (state.bank && !left) || !(alone || state.configuration || state.list) ||
         !(in_a_bank() || request.beside || begins))
         return {};
     // A file loaded again is the same filter, corrected: it keeps what the
@@ -1254,7 +1254,9 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
     if (request.reloaded)
         static_cast<HostSlotHead&>(s) = now().slot;
     if (request.aligned)
-        s.offset_db = 0; // In its Gain already.
+        s.offset_db = 0;                        // In its Gain already.
+    else if (state.settings && !request.beside) // The offset goes with its Gain.
+        s.offset_db = alone ? alone->offset_db : 0;
     const bool pair = (partner_ && !(ends && others_.empty())) || request.beside || begins;
     s.letter = ends ? *comparison_.before
                : begins || (request.beside && !keeps)
@@ -1276,6 +1278,15 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
             head.playing = s.letter;
         }
         s.delay_ms = 0;
+        // What the version before was called, which only a comparison marks
+        // so: this file brings its own.
+        if (std::exchange(s.preset_name, false))
+            s.name.clear();
+        if (alone) {
+            if (s.name.empty())
+                s.name = alone->name;
+            s.reference = s.reference || alone->reference;
+        }
     }
     if (pair) {
         // Worked out again for the new filter.
@@ -1296,8 +1307,8 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
             if (!request.beside)
                 s.offset_db = alone->offset_db;
         }
-    } else if (!says_something(s)) {
-        return {};
+    } else if (!alone && !says_something(s)) {
+        return {}; // The filter needs no slot. One that came in one keeps it.
     }
     s.entry = 0;
     s.kind = state.list ? HostSlotHead::Kind::list : HostSlotHead::Kind::filter;

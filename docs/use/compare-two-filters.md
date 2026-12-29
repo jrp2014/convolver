@@ -222,6 +222,9 @@ save.
   ends.
 - To compare with another file, keep one of the versions first. **Choose File…**
   with another file ends the comparison of the two versions.
+- A preset that your host saved brings its own Gain, Mix and Latency. Saved over
+  the file you are comparing, it ends the comparison of the two versions and
+  takes their place. With no other filter held, it plays alone.
 
 ## Hear what a correction does
 

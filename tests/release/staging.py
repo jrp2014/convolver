@@ -10,6 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import needs_assertions  # noqa: F401
 from lv2_bundle import package_version_at
 from package_smoke import check, check_vst3
 from verify_artifact import check_try_examples

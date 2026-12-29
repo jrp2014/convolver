@@ -854,7 +854,7 @@ void Editor::send_comparison(const ComparisonEdit& edit) {
 void Editor::read_manual(const HostReport* report, const window::SettingsNow& now) {
     opening_->manual_note.read(
         report ? report->filter_request : 0, report ? report->reported_gain_mode : GainMode::set,
-        report ? report->gain_played_db : std::nullopt, now.gain_mode.value, now.gain.value);
+        report ? report->manual_gain_db : std::nullopt, now.gain_mode.value, now.gain.value);
 }
 
 bool Editor::choose_manual() {
