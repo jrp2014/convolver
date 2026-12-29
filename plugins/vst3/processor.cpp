@@ -696,7 +696,9 @@ OutputEdited Processor::edit_outputs(const OutputEdit& edit) {
     OutputEdited done;
     {
         const Locked lock(*this);
+        const auto slot = shown_slot();
         done = core_.edit_outputs(edit);
+        slot_moves_ += shown_slot() != slot ? 1U : 0U;
     }
     core_.write_log();
     return done;

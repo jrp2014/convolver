@@ -616,9 +616,12 @@ struct HostPlayback {
     // does not suit the host. It takes part in Match levels and cannot be
     // selected.
     bool unprepared = false;
-    // EDGE-4: whether the host may select it (HostProcessor::host_select());
-    // one that is `plain`, only while unfiltered sound may play.
-    bool offered = false;
+    // EDGE-4: whether the host may select it (HostProcessor::host_select()),
+    // and whether that is so only while unfiltered sound may play (No filter).
+    bool offered = false, guarded = false;
+    // EDGE-4, of the filter to be heard: Never play unfiltered sound is on in
+    // what is loaded, so the host may select no `guarded` one once it plays.
+    bool never_unfiltered = false;
     // EDGE-4: HostProcessor::requests() when HostFilter::load() began. A slot
     // selected since then stays selected.
     std::optional<std::uint64_t> asked{};
@@ -1285,7 +1288,8 @@ class HostFilter {
     // two, cannot play; empty when it can.
     Advice no_filter_refusal() const;
     // Whether `slot` is No filter while Never play unfiltered sound is on: it
-    // cannot be chosen, in the window or by the host.
+    // cannot be chosen, in the window or by the host, except that a blind
+    // comparison goes on with it, silent.
     bool withheld(const HostSlotHead& slot) const noexcept;
     // What Put Back restores; null when there is nothing. An accepted load
     // of anything else forgets it.
@@ -1798,7 +1802,7 @@ class HostFilter {
     // and one that does not is neither measured nor delayed.
     static void compare(std::span<HeldFilter* const> all, HostBankHead&, const HostLayout&,
                         bool one_suits);
-    static bool measurable(const HeldFilter&, std::span<HeldFilter* const> all,
+    static bool measurable(const HeldFilter&, std::span<const HeldFilter* const> all,
                            bool one_suits) noexcept;
     // HeldFilter::lag of `which` of a bank's filters, where not known already.
     static void measure_lags(std::span<HeldFilter* const> which, std::span<HeldFilter* const> all,
@@ -1806,7 +1810,8 @@ class HostFilter {
     // The loudness of a held filter on `inputs` channels, or none.
     static std::optional<double> level_db(const HeldFilter&, std::size_t inputs) noexcept;
     // host_switching() for these.
-    static HostSwitching switching(std::span<const HeldFilter* const> all, const HostLayout&);
+    static HostSwitching switching(std::span<const HeldFilter* const> all, bool one_suits,
+                                   const HostLayout&);
     // Every filter held: the one that plays, its partner, then the others.
     template <class Self> static auto all_of(Self& self);
     // What a held filter plays: silence, at the filter's gain, unless it
@@ -2197,6 +2202,10 @@ class HostProcessor {
     // stays on until that publication plays alone, as for set_outputs().
     // Control thread, serialized with set_outputs().
     void set_never_unfiltered(bool, std::uint64_t after = 0) noexcept;
+    // EDGE-4, control thread: the same, once the user has set it, for what the
+    // host may select (HostPlayback::guarded). A load brings its own, which
+    // counts only once it is accepted (HostPlayback::never_unfiltered).
+    void withhold_unfiltered(bool) noexcept;
     // PLUG-38, control thread, serialized with replace() and publish(): for a
     // playback whose filters HostFilter found to be ones this processor holds
     // (HostPlayback::held), and a processor that has counted no faults since the

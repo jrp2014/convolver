@@ -374,8 +374,10 @@ Advice HostFilter::take_outputs(HostOutputs next, HostProcessor* playing) {
 void HostFilter::commit_outputs(HostOutputs next, HostProcessor* playing) noexcept {
     touch();
     // A filter still on its way in keeps what the one before it needs.
-    if (playing)
+    if (playing) {
         detail::give_outputs(*playing, next, outputs_, playing->publications());
+        playing->withhold_unfiltered(next.never_unfiltered.value_or(false));
+    }
     // outputs_note() stays: an edit does not mean that it was read.
     outputs_ = std::move(next);
 }

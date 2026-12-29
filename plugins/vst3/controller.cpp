@@ -781,6 +781,8 @@ tresult PLUGIN_API Controller::getParamValueByString(ParamID id, TChar* string,
     }
     if (id == slot_id) {
         // EDGE-4: the letter alone, or a label, which starts with it.
+        while (*string == u' ')
+            ++string;
         const auto letter = static_cast<std::uint32_t>((string[0] | 0x20) - u'a');
         if (letter >= max_bank_slots || (string[1] && string[1] != u' '))
             return kResultFalse;

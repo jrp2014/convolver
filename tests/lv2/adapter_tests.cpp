@@ -2037,8 +2037,19 @@ void filter_slot(host::World& world) {
     p->deactivate();
     p->activate();
     check(near(play_constant(*p, 1024).back(), .5f) && saved(*p) == 0, "slot: after a restart");
+    // Restored while it does not run, with the port at As saved again: what the
+    // port said before chooses nothing.
+    p->filter_slot = 2;
+    check(near(last(), .25f), "slot: B before it stops");
+    p->deactivate();
+    p->filter_slot = 0;
+    check(p->restore(encoded(2), chunk(world)) == LV2_STATE_SUCCESS && saved(*p) == 2,
+          "slot: restored while stopped, and saved");
+    p->activate();
+    check(near(play_constant(*p, 1024).back(), 1) && saved(*p) == 2,
+          "slot: what it asked for before it stopped plays");
     p->connect_slot(false);
-    check(near(last(), .5f), "slot: unconnected again");
+    check(near(last(), 1), "slot: unconnected again");
 }
 
 // EDGE-20: a session keeps the speaker settings and "Never play unfiltered

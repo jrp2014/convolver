@@ -1393,6 +1393,10 @@ void filter_slot_names() {
                     filter_slot(back) == slot,
                 "slot " + std::to_string(slot) + " is called " + utf8(program) + " and " +
                     utf8(value));
+        TChar typed[]{u' ', u' ', static_cast<TChar>(u'a' + slot), 0};
+        require(c.getParamValueByString(slot_id, typed, back) == kResultOk &&
+                    filter_slot(back) == slot,
+                "a slot typed after spaces");
     };
     names(0, "A · (empty)");
     String128 none{};
@@ -1459,6 +1463,28 @@ void filter_slot_names() {
     restore(1);
     require(shown_slot() == 1 && play({}) == .25f && shown_slot() == 1,
             "a project restored while it plays");
+    // No filter, refused while Never play unfiltered sound is on: turned off in
+    // the window, the host's control goes back to what plays.
+    auto guarded = project;
+    auto with_none = *project.bank;
+    with_none.playing = 0;
+    with_none.partner = 1;
+    with_none.slots[1] = {};
+    with_none.slots[1].letter = 1;
+    with_none.slots[1].kind = convolver::HostSlotHead::Kind::no_filter;
+    guarded.bank = std::make_shared<const convolver::HostBank>(std::move(with_none));
+    guarded.never_unfiltered = true;
+    const auto stream = state_stream(guarded, "encode a bank with No filter");
+    require(p.setState(stream.get()) == kResultOk &&
+                c.setComponentState(rewound(*stream)) == kResultOk && play({}) == .5f,
+            "restoring a bank with No filter");
+    require(play(1) == .5f && shown_slot() == 1 &&
+                contains(now().note, "but Never play unfiltered sound is on; A plays"),
+            "No filter: " + now().note);
+    require(c.edit_outputs({convolver::OutputEdit::Kind::protect, 0, false}).empty() &&
+                shown_slot() == 0 && play({}) == .5f && !contains(now().note, "Filter Slot"),
+            "the box turned off");
+    require(play(1) == 1 && shown_slot() == 1, "No filter with the box off");
     // One opened while nothing plays has its own slot, not the host's last.
     require(play(2) == 1, "the host's slot before a stop");
     deactivate(p);

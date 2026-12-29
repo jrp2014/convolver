@@ -1507,7 +1507,10 @@ filters come and go.
 - **A choice made while a load is prepared stands** if the new bank has that
   slot and the host may choose it. Otherwise the slot the load says plays, and
   the choice is refused as below. The load's settings are for whichever of its
-  filters is heard, so what plays keeps its own Gain until then.
+  filters is heard, so what plays keeps its own Gain until then. Where what
+  plays goes with the load, the slot chosen waits as long as the load's own
+  would: [3 seconds at most](#settings-during-a-wait), or not at all in a
+  project the host opens.
 - **The audio thread chooses** (`HostProcessor::host_select()`), and the
   control side follows at the next control call (`HostFilter::follow()`),
   which moves the names, the report, the log and what is saved. A project
@@ -1519,9 +1522,13 @@ filters come and go.
   what is saved. The report's note and the log say so once
   (`slot_refusal()`), and the parameter stays where the host put it.
 - **No filter while Never play unfiltered sound is ticked is refused too**, as
-  in the window (`withheld()`). The processor looks at the box as the choice
-  comes (`Impl::may_ask()`), so ticking or unticking it prepares nothing again.
-  Ticked while No filter plays, it silences that, and the host can leave it.
+  in the window (`withheld()`). The box that counts is the one accepted: a load
+  brings its own with its filters (`HostPlayback::never_unfiltered`), and
+  `withhold_unfiltered()` follows the user's, without preparing anything again.
+  Ticked while No filter plays, it silences that, and the host can switch away
+  from it. Unticked, it starts no sound by itself: a control left at the No
+  filter it was refused goes back to what plays. LV2's port stays a level. A
+  blind comparison that has begun goes on, its No filter silent.
 - **VST3** makes the parameter the program change of one program list,
   **Filter Bank**, in the root unit, whose programs are named after the
   filters. The Audio Unit gives the names as the parameter's value strings.
@@ -1539,8 +1546,8 @@ filters come and go.
     and the names say `Blind 1` and `Blind 2` (`Blind comparison` for two versions
     of a file), so the host's control tells no more than the window. No other slot may be chosen until Reveal
     (`host_may_choose()`), which gives the letters back.
-  - One word (`Impl::slot_map`) holds the place of each slot, which the host may
-    choose and which are No filter. A load that changes it then makes a request of its own, and a choice of
+  - One word (`Impl::slot_map`) holds the place of each slot and which the host may
+    choose. A load that changes it then makes a request of its own, and a choice of
     the host's counts only if nothing was asked for since it read the word, so the
     load decides or the choice is looked up again (`Impl::select()`).
 - A switch by the host keeps the meters and the count of faults.
