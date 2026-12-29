@@ -108,10 +108,19 @@ pre-commit runs it whenever the file changes.
   but silent because it does not fit the session's sample rate or channels. It
   showed 2, Load failed, before. If you automate or script on `status`, look
   for 5 as well as 2 ([LV2 ports]({docs}/plugin-lv2.md#lv2-ports)).
-- On macOS and Windows, long names beside Response's plot are no longer cut
-  off in the middle of a letter. On Windows, a file dialog closes with the
-  window it came from, and Narrator says where the focus is after a menu
-  closes.
+- **One preset for a whole list.** `convolver-preset --whole-list` keeps every
+  entry of a configuration list in a VST3 or Audio Unit preset, which then
+  plays the one that suits the track ([make a
+  preset]({docs}/presets.md#make-a-preset)). The example
+  `first-use-formats.vstpreset` is such a preset now. It held only the stereo
+  filter for 96 kHz, and was refused at other rates; load the new one to have
+  them all.
+- On macOS and Windows, Response's plot is drawn whole in a low window, or the
+  window says to scroll down for it. Long names beside the plot are no longer
+  cut off in the middle of a letter, and "Reloads when … changes." shortens
+  only the file's name. VoiceOver no longer reads out the names of the window's
+  small pictures. On Windows, a file dialog closes with the window it came
+  from, and Narrator says where the focus is after a menu closes.
 
 ## Known limitations
 
