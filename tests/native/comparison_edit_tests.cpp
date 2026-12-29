@@ -1036,6 +1036,36 @@ void saved_loudness() {
     is(w.settled(), w.other(), "the same filter beside itself");
     w.beside(state(level(.25f)), "/music/two-again.wav");
     is(w.settled(), w.other(), "another beside it");
+
+    // A preset that has a figure too, and No filter, whose level is exact.
+    two.loudness = {{HostLoudness::State::measured, truly + 3}};
+    const auto open = [&](Window& at) {
+        at.load(decode_host_state(encode_host_state(state(pair(one, two)))), Kind::session);
+    };
+    Window preset;
+    open(preset);
+    auto same = slot(A, level(.5f));
+    same.offset_db = -1; // Else it is saved as a filter without a comparison.
+    same.loudness = {{HostLoudness::State::measured, truly}};
+    preset.beside(decode_host_state(encode_host_state(state(alone(same)))), "/music/one.vstpreset");
+    is(preset.settled(), preset.other(), "a preset beside a project's filter");
+    Window none;
+    open(none);
+    none.does(Do::no_filter);
+    is(none.settled(), none.other(), "No filter beside a project's filter");
+
+    // The entry of a list for another rate, once a figure beside it is new.
+    auto list = list_slot(A, .5f);
+    list.loudness = {{HostLoudness::State::measured, truly + 1.77}, {}};
+    auto file = slot(B, level(.5f), "file.wav");
+    file.loudness = {{HostLoudness::State::measured, truly + 1.77}};
+    auto both = pair(list, file);
+    Window other_rate(HostSettings{}, {96000, 2, 2});
+    other_rate.load(decode_host_state(encode_host_state(state(both))), Kind::session);
+    other_rate.settled();
+    Window again;
+    again.load(decode_host_state(other_rate.saved()), Kind::session);
+    is(again.settled(), again.other(), "a list's entry beside a file, at the first rate again");
 }
 
 void bytes() {

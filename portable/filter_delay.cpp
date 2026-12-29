@@ -15,14 +15,16 @@ namespace {
 // be, against the whole, in energy: -40 dB. A 16-bit file with dither is at
 // about -43 dB, a minimum-phase filter at -18 dB or more.
 constexpr double largest_uneven_share = 1e-4;
-// Pairs of taps middle_of() compares for one route: under 0.1 s.
-constexpr std::ptrdiff_t most_work = std::ptrdiff_t{1} << 26;
+// Pairs of taps middle_of() compares for all the routes of a filter: under a
+// second, however hard the filter is. Few filters come near it.
+constexpr std::ptrdiff_t most_work = std::ptrdiff_t{1} << 27;
 // The middle of taps in half samples, if they mirror about it: tap i is near
 // tap middle - i, one past either end counting as zero. Of several such, as a
-// low-pass has, the one about which they mirror best. before[i] is the energy
-// of the taps before i, and before[n] that of all n.
+// low-pass has, the one about which they mirror best. `work` counts what it cost. before[i] is the
+// energy of the taps before i, and before[n] that of all n.
 template <class Tap>
-std::optional<std::ptrdiff_t> middle_of(const Tap& tap, const std::vector<double>& before) {
+std::optional<std::ptrdiff_t> middle_of(const Tap& tap, const std::vector<double>& before,
+                                        std::ptrdiff_t& work) {
     const auto size = static_cast<std::ptrdiff_t>(before.size()) - 1;
     const double energy = before.back();
     // Where the middle can be. A response is an even part and an odd part with
@@ -64,7 +66,6 @@ std::optional<std::ptrdiff_t> middle_of(const Tap& tap, const std::vector<double
     // of a long response that hardly changes from one tap to the next.
     std::ranges::sort(about);
     const auto from = std::clamp(about[about.size() / 2], first, std::max(first, last));
-    std::ptrdiff_t work = 0;
     for (std::ptrdiff_t n = 0; n <= 2 * (last - first) + 1 && work < most_work; ++n) {
         const auto middle = n % 2 != 0 ? from + (n + 1) / 2 : from - n / 2;
         if (middle < first || middle > last)
@@ -102,6 +103,7 @@ FilterDelay filter_delay(const Configuration& c) {
     std::vector<double> heard(c.output_channels); // Each output's energy.
     FilterDelay found;
     double loudest = 0;
+    std::ptrdiff_t work = 0;
     std::vector<double> before;
     detail::visit_kernels(c, [&](std::size_t o, std::size_t i, std::size_t n, const auto& tap) {
         double energy = 0, largest = 0;
@@ -127,7 +129,7 @@ FilterDelay filter_delay(const Configuration& c) {
         }
         heard[o] += energy;
         Feed route{o, energy, std::nullopt};
-        if (const auto middle = middle_of(tap, before))
+        if (const auto middle = middle_of(tap, before, work))
             route.middle = 2 * late + static_cast<std::size_t>(*middle);
         routes.push_back(route);
     });

@@ -165,6 +165,9 @@ ComparisonEdited beside_no_filter(const HostFilter& filter) {
             bank.partner = slot.letter;
             return holding(std::move(bank), filter.accepted().preset);
         }
+    // Its level is exact, so the others' are measured now (HostFilter::compare()).
+    for (auto& slot : bank.slots)
+        slot.loudness.clear();
     HostSlot none;
     none.kind = HostSlotHead::Kind::no_filter;
     auto preset = filter.accepted().preset;

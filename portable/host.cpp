@@ -1188,7 +1188,7 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
         s.kind = alone->kind;
         s.filter = alone->filter;
         s.list = alone->list;
-        s.loudness = alone->loudness;
+        // Its loudness is measured with the others' (compare()).
         if (!alone->source.empty())
             s.source = alone->source;
     }
@@ -1409,7 +1409,7 @@ void HostFilter::compare(std::span<HeldFilter* const> all, HostBankHead& head,
     // Figures a state gave serve among themselves, so that a project sounds as
     // it was saved. Beside a filter measured now, each is measured again:
     // Convolver up to 1.6 summed another way, up to 2 dB apart for a tone at the
-    // edge of the band.
+    // edge of the band. So are a list's other entries, once they play.
     const auto known = [](const HeldFilter& held) -> const HostLoudness& {
         return held.loudness[held.entry];
     };
@@ -1431,6 +1431,7 @@ void HostFilter::compare(std::span<HeldFilter* const> all, HostBankHead& head,
                 : pink_level_db(c, true);
         loudness = {db ? HostLoudness::State::measured : HostLoudness::State::silent,
                     db.value_or(0)};
+        held->forget_saved_loudness();
     }
     // The window shows the lag of the two compared; Match timing needs them all.
     // It takes most of the time a bank does, so the others wait
@@ -2483,6 +2484,12 @@ void HostFilter::HeldFilter::take(std::size_t entry_, bool true_stereo_) noexcep
     true_stereo = true_stereo_;
 }
 
+void HostFilter::HeldFilter::forget_saved_loudness() noexcept {
+    for (auto& l : loudness)
+        if (l.saved)
+            l = {};
+}
+
 void HostFilter::activate(HostActivation&& a) noexcept {
     touch();
     // EDGE-1: the entry chosen for this start becomes filter(); a failure
@@ -2496,8 +2503,11 @@ void HostFilter::activate(HostActivation&& a) noexcept {
             auto& found = a.compared[i];
             if (found.entry)
                 held->take(*found.entry, found.true_stereo);
-            if (!held->none())
+            if (!held->none()) {
                 held->loudness[held->entry] = found.loudness;
+                if (!found.loudness.saved)
+                    held->forget_saved_loudness();
+            }
             held->slot.entry = found.timed_entry;
             held->slot.delay_ms = found.delay_ms;
             held->unsuited = std::move(found.unsuited);

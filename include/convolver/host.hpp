@@ -1781,6 +1781,7 @@ class HostFilter {
         HostRequest from; // partner_accepted(), likewise.
         HostLag lag{};    // Behind the bank's first filter.
         void take(std::size_t entry_, bool true_stereo_) noexcept;
+        void forget_saved_loudness() noexcept; // Those of a list's other entries.
         // No filter: `chosen` is the input unchanged, for the host's channels.
         bool none() const noexcept {
             return slot.kind == HostSlotHead::Kind::no_filter;
