@@ -791,20 +791,23 @@ class OwnHost:
         and sends them to the window; where that changes nothing (macOS may
         act on such a key only in the program in front, which this never
         is), they go straight to the box, as a plug-in's host hands them on,
-        and only that second way counts."""
+        and only that second way counts. Returns the Gain that then stands,
+        as it was typed, or None where the keys did not set it."""
         results, prefix = self.results, self.prefix
         results.add(f'{prefix}.keys.sight', 'info', ' '.join(self.call('sight')))
         found = self.keys_once('window', '-12', '-3')
         if all(passed for _, passed, _ in found):
             for key, _, detail in found:
                 results.add(f'{prefix}.keys.{key}', 'pass', detail)
-            return
+            return '-12'
         for key, passed, detail in found:
             results.add(
                 f'{prefix}.keys.by-window.{key}', 'info', f'{"as expected" if passed else "NOT as expected"}: {detail}'
             )
-        for key, passed, detail in self.keys_once('responder', '-9', '-4'):
+        found = self.keys_once('responder', '-9', '-4')
+        for key, passed, detail in found:
             results.check(f'{prefix}.keys.{key}', passed, f'keys straight to the box: {detail}')
+        return '-9' if all(passed for _, passed, _ in found) else None
 
     def keys_once(self, route, first, second):
         """[(what, whether it was as expected, detail)] of FIRST and Return,
@@ -812,6 +815,14 @@ class OwnHost:
 
         def unit():
             return self.parameters().get('Gain', '(not read)')
+
+        def reads(value):
+            """Whether the unit's own Gain is the number typed: the box alone
+            could show it without the parameter having taken it."""
+            try:
+                return float(unit()) == float(value)
+            except ValueError:
+                return False
 
         def did(command, *arguments):
             try:
@@ -834,7 +845,7 @@ class OwnHost:
         found.append(
             (
                 'return-sets',
-                box.startswith(first),
+                box.startswith(first) and reads(first),
                 f'after {first} and Return the box holds {box!r} and the unit reads {unit()!r}',
             )
         )
@@ -848,7 +859,7 @@ class OwnHost:
         found.append(
             (
                 'escape-restores',
-                pending.startswith(second) and after == box and not after.startswith(second),
+                pending.startswith(second) and after == box and not after.startswith(second) and reads(first),
                 f'the box held {pending!r}; after Escape it holds {after!r}, the unit reads {unit()!r}',
             )
         )

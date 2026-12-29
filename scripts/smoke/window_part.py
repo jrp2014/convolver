@@ -277,19 +277,17 @@ class WindowPart:
     def gain(self, echo):
         """Gain typed in its box, by the keys and by the sound."""
         host, results = self.host, self.results
-        host.gain_keys()
-        gain = host.parameters().get('Gain', '')
-        try:
-            number = float(gain)
-        except ValueError:
-            return results.add('window.gain-render', 'skip', f'the unit gave no Gain to render with: {gain!r}')
-        if number == 0:
-            return results.add('window.gain-render', 'skip', 'the keys left Gain at 0 dB, which the first render has')
+        typed = host.gain_keys()
+        if typed is None:
+            # The keys' own findings failed above; there is no Gain to judge by its sound.
+            return results.add('window.gain-render', 'skip', 'the keys did not set Gain, so no render at it was made')
+        # The command-line tool is given the Gain that was typed, not what the
+        # unit then reads: a unit that took another value must not agree with itself.
         self.rendered(
             'window.gain-render',
             'gain',
-            self.expected('gain-expected', '--gain-db', f'{number:g}'),
-            f'the render with Gain at {number:g} dB typed in the window against the command-line tool at the same',
+            self.expected('gain-expected', '--gain-db', typed),
+            f'the render with Gain at {typed} dB typed in the window against the command-line tool at the same',
         )
         # Back to 0 dB by the same keys, and the first render again.
         done = True

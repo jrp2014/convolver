@@ -1752,7 +1752,8 @@ class ReaperPart(unittest.TestCase):
 # follows the filter and the Gain, shows a refusal's words in its tree and
 # keeps the filter before it. FAKE_WINDOW names what goes wrong: "elsewhere"
 # (loaded from another place), "deaf-gain" (the Gain typed does not reach
-# the sound), "replaces" (a refused file takes the echo's place), "mute"
+# the sound), "box-only" (the Gain typed shows in its box and the unit's
+# parameter stays at 0), "replaces" (a refused file takes the echo's place), "mute"
 # (the unit refuses every block), "hangs" (no answer to render), "hidden"
 # (out of sight from the first picture).
 FAKE_WINDOW_HOST = textwrap.dedent(
@@ -1795,7 +1796,7 @@ FAKE_WINDOW_HOST = textwrap.dedent(
     def level():
         if not state['filter'] or status() == 'Mismatch':
             return 1
-        gain = 0 if wrong == 'deaf-gain' else float(state['gain'])
+        gain = 0 if wrong in ('deaf-gain', 'box-only') else float(state['gain'])
         return 8001 + int(gain * 10) + (500 if 'echo-44100' in state['filter'] else 0)
 
     for line in sys.stdin:
@@ -1872,7 +1873,7 @@ FAKE_WINDOW_HOST = textwrap.dedent(
                 state['gain'] = state['typed']
             state['typed'] = None
         elif command == 'parameters':
-            print('Gain=' + state['gain'])
+            print('Gain=' + ('0' if wrong == 'box-only' else state['gain']))
         elif command == 'picture':
             if wrong == 'hidden':
                 state['sight'] = False
@@ -2050,6 +2051,12 @@ class WindowPart(unittest.TestCase):
         _, results = self.run_part(FAKE_WINDOW='deaf-gain')
         self.assertEqual(results['window.keys.return-sets'][0], 'pass')
         self.assertEqual(self.found(results, 'fail'), ['window.gain-render'])
+
+    def test_a_gain_that_shows_in_its_box_and_does_not_reach_the_unit_fails(self):
+        _, results = self.run_part(FAKE_WINDOW='box-only')
+        self.assertEqual(self.found(results, 'fail'), ['window.keys.escape-restores', 'window.keys.return-sets'])
+        self.assertIn("the box holds '-9' and the unit reads '0'", results['window.keys.return-sets'][1])
+        self.assertEqual(results['window.gain-render'][0], 'skip')
 
     def test_a_refused_file_that_takes_the_filters_place_fails(self):
         _, results = self.run_part(FAKE_WINDOW='replaces')
