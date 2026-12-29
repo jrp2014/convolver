@@ -8,6 +8,7 @@ import re
 import sys
 import tempfile
 import unittest
+import urllib.error
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
@@ -813,6 +814,27 @@ class Run(unittest.TestCase):
         self.assertEqual(len(count), len(ci_scope.WORKFLOWS) + 2)
         self.assertIn(f'::notice title={nightly.FULL_RUN_NOTICE}::{newer}', self.output())
         self.assertEqual(self.github.issues[0]['state'], 'closed')
+
+    def test_realign_ignores_cancel_conflict_when_run_already_finished(self):
+        newer = 'd' * 40
+        count = []
+
+        def move(name):
+            count.append(name)
+            if len(count) == 2:
+                self.github.main = newer
+
+        orig_write = self.github.write
+
+        def write_with_409(path, body, method):
+            if path.endswith('/cancel'):
+                raise urllib.error.HTTPError(path, 409, 'Conflict', {}, None)
+            return orig_write(path, body, method)
+
+        self.github.on_dispatch = move
+        with mock.patch.object(self.github, 'write', side_effect=write_with_409):
+            self.assertEqual(self.run_nightly(), 0)
+        self.assertIn(f'::notice title={nightly.FULL_RUN_NOTICE}::{newer}', self.output())
 
     def test_a_failed_restart_is_an_incident(self):
         count = []

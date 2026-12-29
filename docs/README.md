@@ -82,7 +82,7 @@ These pages are in `docs/use/` and are shipped in the release packages.
 | [Loading a filter in the plug-ins](use/plugin-filters.md) | Reference | What each way of loading reads, configuration lists, filters that do not fit, replacing a filter |
 | [Plug-in settings, latency and bypass](use/plugin-settings.md) | Reference | Gain, Gain mode, Mix and Latency, the tail, what bypass plays |
 | [Plug-in status and the Convolver log](use/plugin-status.md) | Reference | Each Status and what it means, the log's lines and where the file is |
-| [Convolver's window](use/plugin-window.md) | Reference | The Audio Unit's and the macOS and Windows VST3 plug-in's window, part by part, and how Windows differs |
+| [Convolver's window](use/plugin-window.md) | Reference | The Audio Unit's and the macOS and Windows VST3 plug-in's window, part by part, and the smaller VST3 window on Linux |
 | [Notes for particular hosts](use/plugin-hosts.md) | Reference | Host controls, channels, files and workarounds |
 | [The LV2 plug-in](use/plugin-lv2.md) | Reference | Channel layouts, ports, the Filter parameter, saved sessions |
 | [Limits](use/limits.md) | Reference | What Convolver does not do, and what to do instead |
@@ -121,6 +121,7 @@ These pages are in `docs/project/`.
 | [Status](project/status.md) | Reference | What users can run now at each evidence level, the next milestone, the checks left, what is measured, compatibility guarantees, what the tests do not establish, direction |
 | [Host compatibility](project/host-compatibility.md) | Reference | DAWs, hosts, test harnesses and validators by version, format and platform, with failures, retests and evidence |
 | [Decisions](project/decisions.md) | Reference | jrp's decisions, dated, with the page that explains each |
+| [What to look at in a host](project/host-look.md) | Reference | What merged since the last release that a person should see once in a real host; the release smoke test asks each entry |
 | [Deferred items](project/deferred.md) | Reference | Parked, dormant, specialist and conditional items moved out of TODO |
 | [History](project/history.md) | Background | Provenance, historical builds, downstream use |
 | [convolverPipe](project/convolverPipe.md) | Reference | The recovered historical streaming tool (Windows only) |
@@ -142,8 +143,9 @@ These pages describe the active CMake implementation. The package version is in
 
 ## Current source versus historical records
 
-- `include/convolver/`, `portable/` and `plugins/` (`vst3/`, `au/`, `lv2/` and `editor/`, the
-  macOS window the VST3 and the Audio Unit share) are the active implementation. The
+- `include/convolver/`, `portable/` and `plugins/` (`vst3/`, `au/`, `lv2/`, `editor/` for the
+  macOS window the VST3 and the Audio Unit share, and `window/` for the out-of-process
+  Linux VST3 window) are the active implementation. The
   [repository layout](../CONTRIBUTING.md#repository-layout) says what each top-level folder holds.
 - `historical/` contains the old Windows applications. You do not need it to learn
   the current API or build the CLI.
@@ -194,9 +196,9 @@ guides and TODO.
 - [Simpler first use](project/plans/2026-12-26-simpler-first-use.md): the
   empty window, Response's first view, choosing Manual without a jump in
   level, a filter too loud for the defaults and a quieter Latency.
-- [The Outputs panel](project/plans/2026-12-26-outputs-panel.md): mute, solo,
-  trim, delay and polarity for each output, how they keep a tweeter safe,
-  what every surface shows, the steps and the choices for jrp.
+- [An unattended release smoke test](project/plans/2026-12-28-unattended-smoke-test.md):
+  what the Mac smoke test costs and has found, scripts in place of its
+  questions, the trial on jrp's Mac and the steps.
 - [Match loudness, Width and Report filter delay](project/plans/2026-12-28-loudness-width-and-delay.md):
   three settings for reverbs and linear-phase filters: what each does, how
   they are saved, every surface they reach, their tests and steps.

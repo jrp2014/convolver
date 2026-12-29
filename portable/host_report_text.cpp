@@ -169,6 +169,24 @@ std::string overs_words(std::uint64_t overs) {
     return std::to_string(overs) + (overs == 1 ? " sample" : " samples") + " over full scale";
 }
 
+std::string input_words(const HostMeters& m) {
+    const auto loudest = std::ranges::max_element(m.inputs, {}, &HostInputMeter::peak);
+    if (loudest == m.inputs.end())
+        return {};
+    if (loudest->peak == 0)
+        return "Input: no audio";
+    auto text = "Input peak " + dbfs_text(loudest->peak) + " on In " +
+                std::to_string(loudest - m.inputs.begin() + 1);
+    std::uint64_t full = 0;
+    for (const auto& i : m.inputs)
+        full += i.full;
+    if (!full)
+        return text;
+    text += "; " + std::to_string(full) + (full == 1 ? " sample" : " samples");
+    return text + (loudest->peak > 1 ? " at or over full scale"
+                                     : " at full scale, so it may already be clipped");
+}
+
 std::string loudest_words(const HostMeters& m) {
     const auto loudest = m.loudest();
     if (m.outputs.empty() || m.outputs[loudest].peak == 0)
@@ -191,8 +209,11 @@ std::string meters_text(const std::optional<HostMeters>& meters, bool busy) {
     if (const auto when = plays_in_words(m.waiting, m.sample_rate); !when.empty())
         text += "The filter loaded last " + when + "; what played before goes on until then\n";
     const auto loudest = loudest_words(m);
-    text += "Peak: " + (loudest.empty() ? std::string("silent on every output") : loudest) + "; " +
-            overs_words(m.total_overs()) + "\n";
+    if (m.hidden)
+        text += "Hidden during a blind comparison; click Reveal, then copy again\n";
+    else
+        text += "Peak: " + (loudest.empty() ? std::string("silent on every output") : loudest) +
+                "; " + overs_words(m.total_overs()) + "\n";
     for (std::size_t c = 0; c < m.outputs.size(); ++c) {
         const auto& o = m.outputs[c];
         text += "Out " + std::to_string(c + 1) + ": ";
@@ -206,6 +227,8 @@ std::string meters_text(const std::optional<HostMeters>& meters, bool busy) {
         text += ", level " + (o.level > 0 ? dbfs_text(o.level) : std::string("silent")) +
                 " when copied\n";
     }
+    if (const auto input = input_words(m); !input.empty()) // EDGE-20.
+        text += input + "\n";
     for (const auto& [label, value] : processing_time_lines(m)) // EDGE-23.
         text += label + ": " + value + "\n";
     return text;

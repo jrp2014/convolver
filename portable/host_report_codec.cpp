@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "host_report_codec.hpp"
+#include "bytes.hpp"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -14,13 +15,12 @@ namespace {
 // same order by the two classes below, so the encoding cannot drift from
 // the decoding. Numbers are 8 bytes, least significant first; a text is its
 // length then its bytes; a list is its count then its items.
-constexpr std::uint64_t report_encoding = 13; // The first number; bump on any change.
+constexpr std::uint64_t report_encoding = 16; // The first number; bump on any change.
 
 class ReportWriter {
   public:
     bool number(std::uint64_t n) {
-        for (int i = 0; i < 8; ++i)
-            bytes += static_cast<char>((n >> (8 * i)) & 0xff);
+        detail::append_le64(bytes, n);
         return true;
     }
     bool text(const std::string& t) {
@@ -99,6 +99,28 @@ class ReportWriter {
         flag(o.never_unfiltered.has_value());
         return flag(o.never_unfiltered.value_or(false));
     }
+    bool step(const HostStep& s) {
+        number(s.position);
+        number(s.count);
+        text(s.folder);
+        number(s.skipped.size());
+        for (const auto& k : s.skipped) {
+            text(k.name);
+            text(k.reason);
+        }
+        return flag(s.chosen);
+    }
+    bool rows(const std::vector<HostListRow>& list) {
+        number(list.size());
+        for (const auto& r : list) {
+            text(r.file);
+            text(r.rate);
+            text(r.channels);
+            text(r.length);
+            flag(r.plays);
+        }
+        return true;
+    }
     bool pairs(const std::vector<std::pair<std::string, std::string>>& list) {
         number(list.size());
         for (const auto& [label, value] : list) {
@@ -116,9 +138,7 @@ class ReportReader {
     bool number(std::uint64_t& n) {
         if (rest_.size() < 8)
             return false;
-        n = 0;
-        for (std::size_t i = 0; i < 8; ++i)
-            n |= static_cast<std::uint64_t>(static_cast<unsigned char>(rest_[i])) << (8 * i);
+        n = detail::read_le64(rest_);
         rest_.remove_prefix(8);
         return true;
     }
@@ -239,6 +259,28 @@ class ReportReader {
             o.never_unfiltered = on;
         return true;
     }
+    bool step(HostStep& s) {
+        std::uint64_t position = 0, total = 0, n = 0;
+        if (!number(position) || !number(total) || position > total ||
+            !std::in_range<std::size_t>(total) || !text(s.folder) || !count(n, 2 * 8))
+            return false;
+        s.position = static_cast<std::size_t>(position);
+        s.count = static_cast<std::size_t>(total);
+        s.skipped.assign(static_cast<std::size_t>(n), {});
+        return std::ranges::all_of(s.skipped,
+                                   [&](auto& k) { return text(k.name) && text(k.reason); }) &&
+               flag(s.chosen);
+    }
+    bool rows(std::vector<HostListRow>& list) {
+        std::uint64_t n = 0;
+        if (!count(n, 5 * 8)) // Four lengths and a flag.
+            return false;
+        list.assign(static_cast<std::size_t>(n), {});
+        return std::ranges::all_of(list, [&](HostListRow& r) {
+            return text(r.file) && text(r.rate) && text(r.channels) && text(r.length) &&
+                   flag(r.plays);
+        });
+    }
     bool pairs(std::vector<std::pair<std::string, std::string>>& list) {
         std::uint64_t n = 0;
         if (!count(n, 2 * 8)) // Two lengths.
@@ -268,12 +310,17 @@ template <class Io, class Comparison> bool comparison_io(Io& io, Comparison& c) 
                                           io.text(s.title) && io.flag(s.none) && io.flag(s.plays) &&
                                           io.flag(s.reference) && io.flag(s.silent) &&
                                           io.decibels(s.reduction_db) && io.decibels(s.total_db) &&
+                                          io.decibels(s.loudness_match_db) &&
                                           io.decibels(s.later_ms) && io.decibels(s.delay_ms) &&
-                                          io.text(s.unavailable);
+                                          io.text(s.unavailable) && io.number(s.was) && s.was <= 2;
                                }) &&
-           io.flag(c.match_levels) && io.flag(c.match_timing) && io.flag(c.can_compare) &&
-           io.text(c.no_filter_refused) && io.text(c.reference_refused) && io.text(c.put_back) &&
-           io.decibels(c.own_offset_db) && io.flag(c.clearing_is_louder);
+           io.flag(c.match_levels) && io.flag(c.match_timing) && io.flag(c.versions) &&
+           io.text(c.changed_at) && io.flag(c.newer) && io.text(c.kept_title) &&
+           io.text(c.newer_at) && io.flag(c.can_compare) && io.text(c.no_filter_refused) &&
+           io.text(c.reference_refused) && io.text(c.put_back) && io.decibels(c.own_offset_db) &&
+           io.flag(c.clearing_is_louder) && io.text(c.blind_refused) && io.text(c.revealed) &&
+           io.text(c.revealed_whole) && io.flag(c.blind) && io.flag(c.answered) &&
+           io.number(c.rounds);
 }
 template <class Io, class Reverb> bool reverb_io(Io& io, Reverb& r) {
     return io.decibels(r.match_db) && io.decibels(r.adds_db) && io.decibels(r.width) &&
@@ -290,14 +337,17 @@ template <class Io, class Report> bool report_io(Io& io, Report& r) {
            io.text(r.filter_rate) && io.text(r.filter_channels) && io.text(r.filter_length) &&
            io.text(r.filter_speakers) && io.text(r.filter_taps) && io.text(r.filter_identity) &&
            io.text(r.filter_saved_name) && io.text(r.filter_path) && io.texts(r.filter_files) &&
-           io.number(r.filter_request) && io.stamps(r.filter_stamps) &&
+           io.number(r.filter_request) && io.number(r.filter_watched) &&
+           io.stamps(r.filter_stamps) &&
            (r.filter_stamps.empty() || r.filter_stamps.size() == r.filter_files.size()) &&
-           io.facts(r.audio) && io.text(r.settings) && io.rate(r.sample_rate) &&
-           io.flag(r.latency_waits) && io.flag(r.latency_next_start) && io.text(r.mix_note) &&
-           io.text(r.bypass_silence) && io.mode(r.reported_gain_mode) && io.text(r.gain_note) &&
-           io.text(r.gain_played) && io.decibels(r.gain_played_db) && io.pairs(r.reference) &&
-           io.outputs(r.outputs) && io.speakers(r.speaker_settings) && io.text(r.outputs_note) &&
-           comparison_io(io, r.comparison) &&
+           io.step(r.step) && io.text(r.step_refused) && io.rows(r.list) &&
+           io.number(r.list_rates) && io.text(r.several_filters) && io.number(r.host_inputs) &&
+           io.number(r.host_outputs) && io.facts(r.audio) && io.text(r.settings) &&
+           io.rate(r.sample_rate) && io.flag(r.latency_waits) && io.flag(r.latency_next_start) &&
+           io.text(r.mix_note) && io.text(r.bypass_silence) && io.mode(r.reported_gain_mode) &&
+           io.text(r.gain_note) && io.text(r.gain_played) && io.decibels(r.gain_played_db) &&
+           io.pairs(r.reference) && io.outputs(r.outputs) && io.speakers(r.speaker_settings) &&
+           io.text(r.outputs_note) && comparison_io(io, r.comparison) &&
            std::ranges::all_of(r.slot_labels, [&](auto& label) { return io.text(label); }) &&
            reverb_io(io, r.reverb) && io.decibels(r.manual_gain_db) && io.text(r.log_path) &&
            io.flag(r.log_written) && io.status(r.playback_status) && io.text(r.refusal_advice);
@@ -322,7 +372,7 @@ std::optional<HostReport> decode_report(std::string_view bytes) {
 }
 
 namespace {
-constexpr std::uint64_t meters_encoding = 3; // The first number; bump on any change.
+constexpr std::uint64_t meters_encoding = 5; // The first number; bump on any change.
 } // namespace
 
 std::string encode_meters(const HostMeters& m) {
@@ -342,6 +392,12 @@ std::string encode_meters(const HostMeters& m) {
         w.number(n);
     w.number(p.offline ? 1 : 0);
     w.number(m.waiting ? *m.waiting + 1 : 0); // EDGE-4, encoding 3.
+    w.number(m.hidden ? 1 : 0);               // EDGE-4, encoding 4.
+    w.number(m.inputs.size());                // EDGE-20, encoding 5.
+    for (const auto& i : m.inputs) {
+        w.number(std::bit_cast<std::uint32_t>(i.peak));
+        w.number(i.full);
+    }
     return std::move(w.bytes);
 }
 
@@ -364,14 +420,20 @@ std::optional<HostMeters> decode_meters(std::string_view bytes) {
         if (!magnitude(o.peak) || !magnitude(o.level) || !reader.number(o.overs))
             return std::nullopt;
     auto& p = m.processing;
-    std::uint64_t block = 0, offline = 0, waiting = 0;
+    std::uint64_t block = 0, offline = 0, waiting = 0, hidden = 0;
     if (!reader.number(p.calls) || !reader.number(p.nanoseconds) || !reader.number(p.longest) ||
         !reader.number(p.overruns) || !reader.number(p.frames) || !reader.number(block) ||
         block > max_block_frames || !reader.number(offline) || offline > 1 ||
-        !reader.number(waiting) || !std::in_range<std::size_t>(waiting))
+        !reader.number(waiting) || !std::in_range<std::size_t>(waiting) || !reader.number(hidden) ||
+        hidden > 1 || !reader.number(count) || count > max_channel_count)
         return std::nullopt;
+    m.inputs.resize(static_cast<std::size_t>(count));
+    for (auto& i : m.inputs)
+        if (!magnitude(i.peak) || !reader.number(i.full))
+            return std::nullopt;
     p.block = static_cast<std::size_t>(block);
     p.offline = offline != 0;
+    m.hidden = hidden != 0;
     if (waiting)
         m.waiting = static_cast<std::size_t>(waiting - 1);
     if (!reader.done())

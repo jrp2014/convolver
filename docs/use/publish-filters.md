@@ -131,22 +131,29 @@ Most users choose the list itself, and need no preset. A user whose
 plug-in shows no window loads a preset instead
 ([plug-in presets](presets.md)): the LV2 plug-in has none, some LV2 hosts
 have no file chooser either, and on Linux the window needs Qt 6 or GTK 4
-on the computer. A preset holds one entry, so make one for each rate:
+on the computer. For every format but LV2, one preset can hold the whole
+list:
+
+```sh
+convolver-preset --whole-list --name "Example Hall" hall.txt hall.vstpreset hall.aupreset
+```
+
+An LV2 preset holds one entry, so make one for each rate:
 
 ```sh
 mkdir presets
-for rate in 44100 48000 96000; do convolver-preset --sample-rate "$rate" --input-channels 2 --name "Example Hall $rate" hall.txt "presets/hall-$rate.vstpreset" "presets/hall-$rate.aupreset" "presets/hall-$rate.preset.lv2"; done
+for rate in 44100 48000 96000; do convolver-preset --sample-rate "$rate" --input-channels 2 --name "Example Hall $rate" hall.txt "presets/hall-$rate.preset.lv2"; done
 ```
 
 In PowerShell:
 
 ```powershell
 mkdir presets
-foreach ($rate in 44100, 48000, 96000) { convolver-preset.exe --sample-rate $rate --input-channels 2 --name "Example Hall $rate" hall.txt "presets/hall-$rate.vstpreset" "presets/hall-$rate.aupreset" "presets/hall-$rate.preset.lv2" }
+foreach ($rate in 44100, 48000, 96000) { convolver-preset.exe --sample-rate $rate --input-channels 2 --name "Example Hall $rate" hall.txt "presets/hall-$rate.preset.lv2" }
 ```
 
 Each line of output names a preset it wrote. Every output must be a new
-path: delete `presets/` first to make them again.
+path: delete the presets first to make them again.
 
 ## Add a check for your users
 
@@ -184,9 +191,10 @@ In your README, give these steps:
 1. Add Convolver to a track with as many channels as the filter has outputs
    ([add Convolver to a track](add-to-a-track.md)).
 2. In Convolver's window, choose **Choose Filter** > **Choose File…** and
-   pick `hall.txt`. On Linux, choose `hall.txt` with the LV2 plug-in's file
-   chooser, or install the preset for your rate from `presets/` and load it
-   from the host's preset menu
+   pick `hall.txt`. With LV2, or on Linux when Convolver's window has neither
+   Qt 6 nor GTK 4, choose `hall.txt` with the LV2 plug-in's file chooser, or
+   install the preset for your rate from `presets/` and load it from the
+   host's preset menu
    ([load a preset in a host](presets.md#load-it-in-a-host)).
 3. Save the project. With `hall.txt` chosen it keeps the whole
    collection, so it plays at every rate you made, on another computer too,

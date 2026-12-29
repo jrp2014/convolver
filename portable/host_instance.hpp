@@ -183,14 +183,21 @@ class HostInstance {
     // switch in the window, moves it to what plays then, and the adapter tells
     // the host. None before the host has said, for a format that must hear it.
     std::optional<std::uint32_t> asked_slot() const noexcept {
-        const auto slot = slot_of(asked_.load(std::memory_order_acquire));
-        return slot < max_bank_slots ? std::optional(slot) : std::nullopt;
+        return held_slot(slot_of(asked_.load(std::memory_order_acquire)));
+    }
+    // The same as the host is to show it: of two versions of a file that Auto-Reload
+    // keeps, one slot stands for both.
+    std::optional<std::uint32_t> shown_slot() const noexcept {
+        return held_slot(shown_of(asked_.load(std::memory_order_acquire)));
     }
     // Any thread, for a slot the host chose outside its audio calls:
     // take_slot() plays it, or the next control call takes it while nothing does.
     void ask_slot(std::uint32_t slot) noexcept {
         auto last = asked_.load(std::memory_order_relaxed);
-        while (!asked_.compare_exchange_weak(last, next_request(last, slot),
+        // The host repeating what it shows chooses no version over the other.
+        if (shown_of(last) == slot && slot_of(last) != slot)
+            return;
+        while (!asked_.compare_exchange_weak(last, next_request(last, slot, slot),
                                              std::memory_order_acq_rel, std::memory_order_relaxed))
             ;
     }
@@ -222,10 +229,19 @@ class HostInstance {
 
     // PLUG-10, under the control lock: the newest processor's output meters,
     // for the window and Copy Diagnostics; nullopt while none plays.
+    // During a blind comparison they say only that they are hidden (EDGE-4).
     std::optional<HostMeters> meters() const {
-        if (const auto* p = host())
-            return p->meters();
-        return std::nullopt;
+        const auto* p = host();
+        if (!p)
+            return std::nullopt;
+        auto m = p->meters();
+        if (filter.blind()) {
+            m.hidden = true;
+            m.outputs.clear();
+            m.inputs.clear();
+            m.waiting.reset();
+        }
+        return m;
     }
     // PLUG-10, under the control lock: the window's Clear Peaks.
     void reset_meters() noexcept {
@@ -238,9 +254,11 @@ class HostInstance {
     // host), for the window while it shows Response. The first call for a
     // filter starts its analysis on the instance's own low-priority thread
     // and says it is analysing; later calls return it once it is ready.
-    // Nothing a load, a switch or the audio thread waits for.
+    // Nothing a load, a switch or the audio thread waits for. With it, that
+    // of the filter it is compared with (EDGE-4).
     ResponseAnalysis::Answer response() {
-        return analysis_.request(filter.filter(), filter.filter_identity());
+        return analysis_.request(filter.filter(), filter.filter_identity(), filter.partner_filter(),
+                                 filter.partner_identity());
     }
     // The window closed or stopped showing Response: the analysis in
     // progress stops. Any thread; needs no lock.
@@ -450,18 +468,27 @@ class HostInstance {
     // the filters before it, stands and is asked for again.
     void ask_for_what_plays(const HostProcessor* processor) noexcept;
 
-    // The slot asked for, max_bank_slots for none, below a count of the requests,
-    // so that one for the same slot as before a load is another.
-    std::atomic<std::uint64_t> asked_{max_bank_slots};
+    static std::optional<std::uint32_t> held_slot(std::uint32_t slot) noexcept {
+        return slot < max_bank_slots ? std::optional(slot) : std::nullopt;
+    }
+    // The slot asked for and the one to show, max_bank_slots for none, below a
+    // count of the requests, so that one for the same slot as before a load is
+    // another.
+    static constexpr std::uint64_t no_request = max_bank_slots << 4 | max_bank_slots;
+    std::atomic<std::uint64_t> asked_{no_request};
     static std::uint32_t slot_of(std::uint64_t request) noexcept {
         return static_cast<std::uint32_t>(request & 15);
     }
-    static std::uint64_t next_request(std::uint64_t last, std::uint32_t slot) noexcept {
-        return ((last >> 4) + 1) << 4 | slot;
+    static std::uint32_t shown_of(std::uint64_t request) noexcept {
+        return static_cast<std::uint32_t>(request >> 4 & 15);
     }
-    std::uint64_t followed_ = max_bank_slots; // Under control_: at follow_host().
+    static std::uint64_t next_request(std::uint64_t last, std::uint32_t slot,
+                                      std::uint32_t shown) noexcept {
+        return ((last >> 8) + 1) << 8 | shown << 4 | slot;
+    }
+    std::uint64_t followed_ = no_request; // Under control_: at follow_host().
     // Audio thread: HostProcessor::serial() and the request at its last call.
-    std::uint64_t served_ = 0, served_request_ = max_bank_slots;
+    std::uint64_t served_ = 0, served_request_ = no_request;
     const std::string tag_;
     std::chrono::steady_clock::time_point faults_at_{}; // Under control_.
     std::optional<double> turned_down_db_;              // Under control_.

@@ -18,37 +18,17 @@ import sys
 from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from helpers import image_files
+from helpers import image_files, markdown_lines, strip_inline_code, sub_outside_code
 
 LINK = re.compile(r'\]\((?:<([^<>\n]+)>|([^)\s]+))\)')
-FENCE_OPEN = re.compile(r'^\s*(?:(`{3,})[^`]*|(~{3,}).*)$')
 DEFAULT_REPOSITORY = 'https://github.com/jrp2014/convolver'
-
-
-def _markdown_lines(text):
-    """Yield (line, in_fence) for each line in text, tracking ``` and ~~~ fences."""
-    fence = None
-    for line in text.split('\n'):
-        if fence is None:
-            opened = FENCE_OPEN.match(line)
-            if opened:
-                marker = opened.group(1) or opened.group(2)
-                fence = (marker[0], len(marker))
-                yield line, True
-            else:
-                yield line, False
-        else:
-            stripped = line.strip()
-            if stripped and set(stripped) == {fence[0]} and len(stripped) >= fence[1]:
-                fence = None
-            yield line, True
 
 
 def images(text, page):
     """Repository-relative paths of the images a page shows."""
     found = []
     # Matched over the whole text: a tag or its alt text may span lines.
-    shown = '\n'.join('' if in_fence else line for line, in_fence in _markdown_lines(text))
+    shown = '\n'.join('' if in_fence else strip_inline_code(line) for line, in_fence in markdown_lines(text))
     targets, unread = image_files(shown)
     if unread:
         raise ValueError(
@@ -71,6 +51,8 @@ def rewrite(text, page, shipped, base, shipped_dirs=()):
         if '://' in target or target.startswith(('#', 'mailto:')):
             return match.group(0)
         path, hash_, anchor = target.partition('#')
+        if path.startswith('/'):
+            raise ValueError(f'{page}: root-relative link is not supported: {target}')
         resolved = posixpath.normpath(posixpath.join(posixpath.dirname(page), path))
         if resolved.startswith('..'):
             raise ValueError(f'{page}: link leaves the repository: {target}')
@@ -85,7 +67,9 @@ def rewrite(text, page, shipped, base, shipped_dirs=()):
                 f'{page}: image {resolved} is not in a folder the package ships '
                 f'(--packaged-dir: {", ".join(shipped_dirs) or "none"})'
             )
-    return '\n'.join(line if in_fence else LINK.sub(replace, line) for line, in_fence in _markdown_lines(text))
+    return '\n'.join(
+        line if in_fence else sub_outside_code(line, LINK, replace) for line, in_fence in markdown_lines(text)
+    )
 
 
 def package(source, pages, packaged_dirs, output, version, revision=None, repository=DEFAULT_REPOSITORY):
@@ -99,7 +83,12 @@ def package(source, pages, packaged_dirs, output, version, revision=None, reposi
             if not (source / image).is_file():
                 raise ValueError(f'{page}: image {image} does not exist')
         lines = text.split('\n')
-        heading = next(i for i, line in enumerate(lines) if line.startswith('# '))
+        heading = next(
+            (i for i, (line, in_fence) in enumerate(markdown_lines(text)) if not in_fence and line.startswith('# ')),
+            None,
+        )
+        if heading is None:
+            raise ValueError(f'{page}: missing top-level "# " heading')
         note = (
             f'> The copy of `{page}` from Convolver {version}. Links to pages not in '
             f'this package open the [source repository]({repository}/tree/{revision}).'

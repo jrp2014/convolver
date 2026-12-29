@@ -68,6 +68,10 @@ typedef convolver::Advice (^ConvolverOutputEdit)(const convolver::OutputEdit& ed
 // every row in view, 0 without rows; and the height it has, as the window
 // shares out its own (frame_layout()).
 - (void)setWidth:(CGFloat)wide;
+// EDGE-2: the least width all of it shows whole in, the column's it has beside
+// Response; and whether it stands there, with a shorter Name.
+@property(readonly, nonatomic) CGFloat leastWidth;
+@property(nonatomic) BOOL beside;
 @property(readonly, nonatomic) CGFloat naturalListHeight;
 @property(nonatomic) CGFloat listHeight;
 // Scrolls the selected row into view, as the workspace opens.
@@ -85,6 +89,7 @@ typedef convolver::Advice (^ConvolverOutputEdit)(const convolver::OutputEdit& ed
 // What a user reads and presses, for the tests.
 @property(readonly, nonatomic) NSTextField* summaryField;
 @property(readonly, nonatomic) NSButton* clearPeaksButton;
+@property(readonly, nonatomic) NSTextField* inputField; // The input's peak.
 @property(readonly, nonatomic) NSButton* neverButton;
 @property(readonly, nonatomic) NSButton* clearSoloButton;
 @property(readonly, nonatomic) NSButton* resetAllButton;

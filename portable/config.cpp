@@ -710,10 +710,7 @@ Configuration configuration_graph(const ParsedConfiguration& parsed) {
 }
 
 static std::string lower_extension(const std::filesystem::path& path) {
-    auto extension = utf8_string(path.extension());
-    std::ranges::transform(extension, extension.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return extension;
+    return ascii_lower(utf8_string(path.extension()));
 }
 
 bool raw_filter_name(const std::filesystem::path& path) {
@@ -987,10 +984,14 @@ Resolver::Sources Resolver::from(const SoundFiles& reader) {
     Sources files;
     files.before_read = reader.before_read;
     files.probe_text_first = reader.probe_text_first;
+    files.entries = reader.entries;
+    files.joined = reader.joined;
     files.open_audio = [&reader](const std::filesystem::path& p) -> std::unique_ptr<SoundFile> {
         try {
             return reader.open(p);
         } catch (const std::exception& e) {
+            if (reader.joined && reader.joined(p))
+                throw; // Two files, neither to be tried as text.
             // DIAG-6: a file with a container marker is very likely a sound
             // file, so keep the reader's reason; visit() still tries it as
             // text, since a list's first entry could start with "FORM".
@@ -1045,6 +1046,8 @@ std::filesystem::path Resolver::canonical(const std::filesystem::path& path,
                                           const SourceLocation& where) {
     if (const auto found = canonical_paths_.find(path); found != canonical_paths_.end())
         return found->second;
+    if (files_.joined && files_.joined(path))
+        return path; // Two files' names, which lead to no one file.
     try {
         auto resolved = files_.canonical(path);
         canonical_paths_.emplace(path, resolved);
@@ -1138,6 +1141,15 @@ bool Resolver::visit(const std::filesystem::path& path) {
             active.erase(path);
         }
     } pop{active_, resolved};
+    if (const auto children = files_.entries ? files_.entries(path) : std::nullopt) {
+        ParsedDocument folder;
+        folder.kind = ParsedDocument::Kind::list;
+        folder.source = path;
+        if (on_list_)
+            on_list_(folder, chain_);
+        return std::ranges::any_of(
+            *children, [&](const auto& child) { return visit_entry(child, {path, 0, 0}); });
+    }
     std::optional<std::string> document;
     if (files_.probe_text_first && text_candidate(path))
         document = files_.read_text(path);
@@ -1227,16 +1239,6 @@ bool Resolver::visit(const std::filesystem::path& path) {
     }
     if (on_list_)
         on_list_(doc, chain_);
-    // A handler sees the whole chain of enclosing lists; a rethrown error gains
-    // the outer entries as it propagates.
-    const auto handled = [&](const ConfigurationError& e, std::size_t outer) {
-        if (!on_error_)
-            return false;
-        auto full = e;
-        for (std::size_t i = outer; i-- > 0;)
-            full.included_from(chain_[i]);
-        return on_error_(full);
-    };
     for (const auto& entry : doc.entries) {
         std::filesystem::path child;
         try {
@@ -1255,25 +1257,41 @@ bool Resolver::visit(const std::filesystem::path& path) {
                 continue;
             throw;
         }
-        chain_.push_back(entry.location);
-        struct PopChain {
-            IncludeChain& chain;
-            ~PopChain() {
-                chain.pop_back();
-            }
-        } pop_chain{chain_};
-        try {
-            if (visit(child))
-                return true;
-        } catch (ConfigurationError& e) {
-            e.included_from(entry.location);
-            if (handled(e, chain_.size() - 1))
-                continue;
-            throw;
-        }
+        if (visit_entry(child, entry.location))
+            return true;
     }
     return false;
 }
+
+// A handler sees the whole chain of enclosing lists; a rethrown error gains
+// the outer entries as it propagates.
+bool Resolver::handled(const ConfigurationError& e, std::size_t depth) {
+    if (!on_error_)
+        return false;
+    auto full = e;
+    for (std::size_t i = depth; i-- > 0;)
+        full.included_from(chain_[i]);
+    return on_error_(full);
+}
+
+bool Resolver::visit_entry(const std::filesystem::path& child, const SourceLocation& where) {
+    chain_.push_back(where);
+    struct PopChain {
+        IncludeChain& chain;
+        ~PopChain() {
+            chain.pop_back();
+        }
+    } pop_chain{chain_};
+    try {
+        return visit(child);
+    } catch (ConfigurationError& e) {
+        e.included_from(where);
+        if (handled(e, chain_.size() - 1))
+            return false;
+        throw;
+    }
+}
+
 namespace {
 // IO-25: a list is walked only as far as the entry it chooses, so the files
 // its later entries name are added here, for the command line, which refuses
@@ -1313,6 +1331,14 @@ void add_every_source(const std::filesystem::path& path, const SoundFiles& files
     for (const auto& source : resolver.sources())
         if (std::ranges::find(sources, source) == sources.end())
             sources.push_back(source);
+}
+
+// Adds each file of `decoded` that was read as headerless raw samples, once.
+void add_raw(const std::vector<detail::DecodedIr>& decoded,
+             std::vector<std::filesystem::path>& raw_filters) {
+    for (const auto& ir : decoded)
+        if (ir.raw && std::ranges::find(raw_filters, ir.resolved) == raw_filters.end())
+            raw_filters.push_back(ir.resolved);
 }
 } // namespace
 
@@ -1370,12 +1396,8 @@ Configuration load_configuration(const std::filesystem::path& path,
         auto cfg = detail::configuration_graph(parsed);
         const auto decoded = detail::decode_impulses(*leaf.document, cfg, budget, files,
                                                      selection.raw_filter_encoding, who);
-        if (load.raw_filters) {
-            for (const auto& ir : decoded)
-                if (ir.raw &&
-                    std::ranges::find(*load.raw_filters, ir.resolved) == load.raw_filters->end())
-                    load.raw_filters->push_back(ir.resolved);
-        }
+        if (load.raw_filters)
+            add_raw(decoded, *load.raw_filters);
         selected = lay_out(std::move(cfg), *layout);
         return true;
     };
@@ -1506,7 +1528,8 @@ std::vector<ImportedEntry> import_configuration_list(const std::filesystem::path
             } else {
                 (*leaf.choose)();
                 e.filter = configuration_graph(leaf.document->configuration);
-                decode_impulses(*leaf.document, e.filter, budget, files, {}, Chooser::host);
+                add_raw(decode_impulses(*leaf.document, e.filter, budget, files, {}, Chooser::host),
+                        e.raw_filters);
             }
             imported.push_back(std::move(e));
             return false;

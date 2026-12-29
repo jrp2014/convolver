@@ -737,8 +737,6 @@ void Editor::change(std::uint64_t number, const window::Edit& edit) {
     }
     // The window was told that the setting takes no changes: one made
     // before it showed that is dropped, and an open edit of it ends.
-    if (!opening_)
-        return;
     if (opening_->fixed[i]) {
         edits_.hold(i);
         return;
@@ -1081,8 +1079,8 @@ void Editor::handle(const window::Message& message) {
         // refusal and what still plays.
         // Loading tells the host of each setting a chosen preset changes,
         // and the host may remove the view while it is told.
-        const auto loaded =
-            controller_.load_file(asked->what, false, message.kind == Kind::load_beside);
+        const auto loaded = controller_.load_file(
+            asked->what, message.kind == Kind::load_beside ? FileLoad::beside : FileLoad::chosen);
         if (!opening_)
             return;
         o.loaded = loaded;

@@ -291,6 +291,17 @@ MANUAL = (
     'tests/reaper_check_tests.py',
     'scripts/mac_smoke.sh',
     'tests/mac_smoke_tests.py',
+    # The trial of an unattended smoke test (HOST-31), run once on jrp's Mac.
+    'scripts/reaper/serve.lua',
+    'scripts/smoke_trial.sh',
+    'scripts/smoke/trial.py',
+    'scripts/smoke/reaper_part.py',
+    'scripts/smoke/window_part.py',
+    'scripts/smoke/window_compare.py',
+    'tests/smoke/window-text.txt',  # What the window said in the last release.
+    'scripts/smoke/window_tool.swift',
+    'scripts/smoke/trial_host.m',
+    'tests/smoke_trial_tests.py',
     'scripts/maintenance/delete_merged_branches.py',
     'scripts/maintenance/workspace.sh',
     'tests/maintenance_tests.py',
@@ -533,10 +544,13 @@ FUZZED = (
     'portable/host_report_text.cpp',  # The identity's text (PLUG-31).
     'portable/host_report_text.hpp',
     'portable/comparison_edit.cpp',  # The comparison's edits and names (EDGE-4).
+    'portable/blind_comparison.cpp',  # Its blind rounds (EDGE-4).
     'portable/comparison_edit.hpp',
     'portable/output_settings.cpp',
     'portable/output_settings.hpp',
     'portable/output_stage.hpp',
+    'portable/file_pair.cpp',  # The name of a left and a right file (EDGE-19).
+    'portable/file_pair.hpp',
     'portable/alignment.cpp',  # A copy of the filter with those settings in it (EDGE-20).
     'portable/alignment.hpp',
     'portable/comparison.cpp',  # A pair's loudness and time difference (EDGE-4).
@@ -719,7 +733,7 @@ def other_guides_images(path):
             continue
     base = set()
     try:
-        names = git('ls-tree', '--name-only', 'HEAD^1', GUIDES).split()
+        names = git('-c', 'core.quotePath=false', 'ls-tree', '--name-only', 'HEAD^1', GUIDES).splitlines()
         for name in names:
             if name == path or not name.endswith('.md'):
                 continue
@@ -1192,16 +1206,16 @@ def main(argv=None):
     else:
         paths = changed_files()
         reason = 'cannot list the changed files' if paths is None else f'{len(paths)} changed file(s)'
+    workflows = needed(paths) if paths is not None else None
     answer = decide(paths, args.workflow) if paths is not None else {'build': True, 'package': True}
     # CI-84: a ready pull request that changes only portable code runs the
     # Linux jobs and the entries marked "ready"; the rest waits for main.
-    ready = full and args.event == 'pull_request' and paths is not None and bool(needed(paths)) and light(paths)
+    ready = full and args.event == 'pull_request' and paths is not None and bool(workflows) and light(paths)
     if ready:
         full = False
 
     lines = [f'CI scope: {reason}.', *(f'  {page_kind(path):13} {path}' for path in paths or [])]
     if paths is not None:
-        workflows = needed(paths)
         if not workflows:
             lines.append('Only documentation changed: lint runs; builds and tests are skipped.')
         else:

@@ -65,10 +65,10 @@ with `run_cases()` from [`tests/native/cases.hpp`](../../tests/native/cases.hpp)
 case's name and reason and goes on, and the program fails at the end, so one
 failure does not hide the next. Give `run_cases()` a function to undo what a
 failed case can leave set, such as an allocation guard. `native.engine`,
-`native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.reverb_settings`, `native.replacement`, `native.pair`, `native.saved_pair`, `native.comparison_edit`, `native.aligned_copy`, `native.combine`, `native.host_settling`,
+`native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.reverb_settings`, `native.replacement`, `native.pair`, `native.saved_pair`, `native.comparison_edit`, `native.file_versions`, `native.blind_comparison`, `native.aligned_copy`, `native.combine`, `native.host_settling`,
 `native.host_instance`, `native.playing_processor`,
 `native.host_report`, `native.outputs_view`, `native.comparison_view`,
-`native.denormals`, `native.io`, `native.utilities`, `native.filter_file`,
+`native.denormals`, `native.io`, `native.utilities`, `native.filter_file`, `native.filter_set`,
 `native.journeys`, `native.try_examples`,
 `vst3.adapter`, `au.adapter` and `lv2.adapter` use it. To run a long case as a CTest test
 of its own, beside the others, pass the program's arguments through
@@ -437,6 +437,14 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   rate before its IR is read. A list with a default-routing entry and a
   PLUG-33 entry still plays the PLUG-33 entry, named, from its input to
   both outputs, opening its files no more times than before.
+- `native.filter_set` (EDGE-19): a left and a right file as one filter, a
+  folder of sample rates as one list, and stepping through a folder, as a
+  window loads them. A pair must give the same saved bytes as its channels
+  in one file, for two mono files and for two stereo ones of different
+  lengths, and a folder the same bytes as a list that names its files. It
+  also covers which names say a side, the files Auto-Reload watches, each
+  refusal, the order, the files passed over and their reasons, what is
+  asked before loading, and pairs and folders in Recent Filters.
 - `native.journeys` (HOST-17): what reverb users report going wrong, through
   the layer every plug-in format shares: a filter file read as a window reads
   it, accepted by `HostFilter`, played by `HostProcessor` and saved and
@@ -622,6 +630,21 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   naming, marking and removing, in each Gain mode; the level kept when one goes,
   and Put Back; No filter; every refusal, which changes nothing; and the edits
   as bytes.
+- `native.file_versions`: a filter whose file is saved again while a window
+  follows it ([rules](plugin-contract.md#comparing-from-the-window), EDGE-4),
+  through `HostInstance` and by the sound it leaves: the version before kept
+  beside the new one, later saves while either plays, keeping one, Reload after
+  Keep Before, what a project saves and an undo restores, lists, and when a
+  file is only reloaded.
+- `native.blind_comparison`: rounds that hide which of two filters plays
+  ([rules](plugin-contract.md#comparing-from-the-window), EDGE-4). For pairs that
+  differ in level, length, routing, name and kind, in each Gain mode and at three
+  Mix settings, the encoded report must be the same whichever filter is called 1.
+  4000 draws must be even and independent of the one before, to six standard
+  deviations; the silence between rounds must be as long whether or not the side
+  changes; the meters, the faults and what the host is told must begin alike in
+  every round; and the settings, what a project saves meanwhile, the tally, a
+  refused file, trouble during a test and what ends one.
 - `native.replacement`: a filter replaced during playback (EDGE-4), against
   processors that were never interrupted, one for each filter, joined by the
   crossfade where the design puts it; it prints the worst error. The wait's

@@ -14,6 +14,13 @@
   type over stays selected when the host changes a setting at that moment.
   What was typed could be added to the old number.
 
+## Host look
+
+- EDGE-26: In REAPER, with the echo playing a stereo sound, click Reverb in the
+  Show bar and drag Width from 0% to 200% and back to As recorded. Does the echo
+  go from the middle to wider than before without a click, and does the sound
+  that is not filtered stay where it is?
+
 ## Done
 
 - [x] **EDGE-26 — Optional stereo width for reverb.** 28 December 2026, PR #936

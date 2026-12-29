@@ -9,6 +9,13 @@
   then as late as the filtered sound. For any other filter Convolver says why
   there is no delay to report.
 
+## Host look
+
+- EDGE-13: In REAPER, choose a linear-phase filter for Convolver, tick Report
+  filter delay beside Latency, and play a second track without Convolver beside
+  this one. Does REAPER's Performance Meter show the filter's delay as the
+  plug-in's, and do the two tracks play together?
+
 ## Done
 
 - [x] **EDGE-13 — Report a filter's own delay, as an option.** 28 December 2026,

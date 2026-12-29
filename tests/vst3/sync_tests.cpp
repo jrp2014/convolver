@@ -1404,7 +1404,8 @@ void loud_file_from_window(const std::filesystem::path& folder) {
             // Manual and 0 dB, then Reload: the user's choice stands.
             pair.c.setParamNormalized(gain_mode_id, normalized_gain_mode(GainMode::set));
             pair.host.values[gain_mode_id] = normalized_gain_mode(GainMode::set);
-            require(pair.c.load_file(file.string(), true), "loud file: reload refused");
+            require(pair.c.load_file(file.string(), convolver::FileLoad::reload),
+                    "loud file: reload refused");
             m.settings.gain_mode = GainMode::set;
             require(pair.c.report()->gain_note.empty(), "loud file: a note in Manual");
             check(pair, m, "read again");

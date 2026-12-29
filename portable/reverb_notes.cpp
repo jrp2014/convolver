@@ -107,10 +107,38 @@ std::string delay_note(const FilterDelay& delay) {
         return "The filter's delay is not reported: " + why + ".";
     return delay.frames ? std::string() : "This filter has no delay of its own to report.";
 }
+
+// The delay of the filter that plays or, compared, of both, in the host's
+// time: a filter that does not suit the host may not have its rate.
+std::optional<double> delay_told_ms(const FilterDelay& delay, const HostFilter& filter,
+                                    const std::optional<HostLayout>& host) {
+    const int rate = host ? host->sample_rate : filter.filter()->sample_rate;
+    if (!delay.frames || rate <= 0)
+        return std::nullopt;
+    return 1000.0 * static_cast<double>(delay.frames) / rate;
+}
+
+// EDGE-4: during a blind comparison only what is the same whichever of the
+// two plays. The reason for no delay can follow the order of the two.
+const char* const blind_match = "Not shown during a blind comparison.";
+const char* const blind_delay = "The filters' delay is not reported. Reveal says why.";
+HostReverb blind_notes(const HostSettings& s, const HostFilter& filter,
+                       const std::optional<HostLayout>& host) {
+    HostReverb r;
+    r.match = blind_match;
+    if (s.report_filter_delay) {
+        r.delay_ms = delay_told_ms(filter.delay(), filter, host);
+        if (!r.delay_ms)
+            r.delay_note = blind_delay;
+    }
+    return r;
+}
 } // namespace
 
 HostReverb reverb_notes(const HostSettings& s, const HostFilter& filter,
                         const std::optional<HostLayout>& host, const std::string& name) {
+    if (filter.blind())
+        return blind_notes(s, filter, host);
     HostReverb r;
     const auto& c = filter.filter();
     if (c && filter.slot().kind == HostSlotHead::Kind::no_filter) {
@@ -144,10 +172,8 @@ HostReverb reverb_notes(const HostSettings& s, const HostFilter& filter,
     if (s.report_filter_delay) {
         const auto delay = filter.delay();
         r.delay_note = delay_note(delay);
-        // At the host's rate, which a filter that does not suit it may not have.
-        if (const int rate = host ? host->sample_rate : c->sample_rate;
-            r.delay_note.empty() && delay.frames && rate > 0)
-            r.delay_ms = 1000.0 * static_cast<double>(delay.frames) / rate;
+        if (r.delay_note.empty())
+            r.delay_ms = delay_told_ms(delay, filter, host);
     }
     return r;
 }
@@ -175,11 +201,13 @@ ReverbNoteTexts reverb_note_texts() {
         texts.match.push_back(std::move(note.text));
         texts.brief.push_back(std::move(note.brief));
     }
+    texts.match.emplace_back(blind_match);
     texts.width = {width_off(16, 16), width_off(2, 2), width_protected};
     for (const auto kind : {FilterDelay::Kind::shared, FilterDelay::Kind::silent,
                             FilterDelay::Kind::uneven, FilterDelay::Kind::routes_differ,
                             FilterDelay::Kind::filters_differ, FilterDelay::Kind::too_long})
         texts.delay.push_back(delay_note({.kind = kind}));
+    texts.delay.emplace_back(blind_delay);
     return texts;
 }
 } // namespace convolver

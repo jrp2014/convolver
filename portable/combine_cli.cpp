@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "combine_cli.hpp"
 #include "advice.hpp"
 #include "cli_files.hpp"
+#include "cli_modes.hpp"
 #include "combine.hpp"
 #include "config_parse.hpp"
 #include "convolver/engine.hpp"
@@ -102,9 +102,7 @@ Request parse(int argc, char** argv) {
     if (request.output.empty())
         bad_option("--output is missing", "Combining writes a new .cfg.",
                    "Name it, such as " + std::string(example) + ".");
-    auto extension = utf8_string(request.output.extension());
-    std::ranges::transform(extension, extension.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const auto extension = detail::ascii_lower(utf8_string(request.output.extension()));
     if (extension != ".cfg")
         bad_option("--output " + utf8_string(request.output) + " is not a .cfg name",
                    "--combine writes a .cfg, and beside it a .wav of the same name with the "
@@ -267,11 +265,12 @@ std::string cfg_text(const Configuration& c, const std::vector<std::size_t>& of_
         text << (i ? " " : "") << '0';
     text << '\n';
     for (std::size_t o = 0; o < c.output_channels; ++o) {
-        const auto delay = detail::delay_token(c.output_delays[o], c.sample_rate);
+        const std::size_t frames = o < c.output_delays.size() ? c.output_delays[o] : 0;
+        const auto delay = detail::delay_token(frames, c.sample_rate);
         if (delay.empty())
             throw AdvisedError<std::runtime_error>(
                 {.problem = "a .cfg cannot hold the delay of output " + std::to_string(o) + ", " +
-                            std::to_string(c.output_delays[o]) + " frames",
+                            std::to_string(frames) + " frames",
                  .cause = "A .cfg writes a delay in milliseconds, in single precision.",
                  .fix = "Use a shorter delay in the last filter."});
         text << (o ? " " : "") << delay;
@@ -345,17 +344,11 @@ void report(const Series& series, const Configuration& result, const std::filesy
 }
 } // namespace
 
-bool is_combination(int argc, char** argv) {
-    return argc > 1 && std::string_view(argv[1]) == "--combine";
-}
-
 int run_combination(int argc, char** argv) {
-    for (int i = 2; i < argc; ++i)
-        if (std::string_view(argv[i]) == "--help" || std::string_view(argv[i]) == "-h") {
-            std::cout << usage;
-            return 0;
-        }
-    try {
+    if (help_requested(argc, argv)) {
+        std::cout << usage;
+        return 0;
+    } else {
         const auto request = parse(argc, argv);
         const auto& output = request.output;
         auto ir = output;
@@ -384,12 +377,6 @@ int run_combination(int argc, char** argv) {
         }
         report(series, result, output, ir);
         return 0;
-    } catch (const detail::UsageError& error) {
-        std::cerr << detail::cli_error("convolver", error.what());
-        return 2;
-    } catch (const std::exception& error) {
-        std::cerr << detail::cli_error("convolver", error.what());
-        return 1;
     }
 }
 } // namespace convolver::cli

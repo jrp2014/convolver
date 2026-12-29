@@ -324,7 +324,8 @@ instead ([while working](workflow.md#while-working)).
 and its macOS files are signed, run
 [`scripts/mac_smoke.sh`](../../scripts/mac_smoke.sh) on an Apple silicon Mac
 that has REAPER, GarageBand and Rosetta. It does the automatic checks
-itself, pauses at each step in a host and asks what you saw, and leaves
+itself, has a script work REAPER where a script can answer, pauses at
+each step left for you in a host and asks what you saw, and leaves
 `smoke-results.tsv`, `smoke-log.txt` and the session's Convolver log to send
 back. The script writes each message directly to the terminal and log.
 If either write fails, it withholds the completion record and still
@@ -391,6 +392,105 @@ What it takes care of, and what you do:
   **Copy Diagnostics**. A host can bypass the Audio Unit without sending
   `kAudioUnitProperty_BypassEffect`. In that case expect Loaded and check
   bypass by ear and at the host's power button.
+- **What a script answers.** In parts B, E and H REAPER starts by itself,
+  works for about a minute and quits: leave it alone, and have REAPER
+  closed before each of them. It runs with settings of its own, so yours
+  are not touched, and the script sends it no key and presses nothing in
+  it, so macOS is asked for no permission
+  ([`scripts/smoke/reaper_part.py`](../../scripts/smoke/reaper_part.py),
+  HOST-31). It saves a project with the previous release (B1), opens it
+  in the new one and reads the version, the echo and the gain (E1), plays
+  Auto (Estimated) and bypasses it (E2), and under Rosetta loads the
+  Intel VST3 and Audio Unit (H1, H2). Sound is compared with the
+  command-line tool's render of the same clip, and bypassed sound with the
+  clip itself; the version, the sample rate and the processor are read
+  from what the plug-in wrote in the Convolver log for that REAPER. Each
+  finding is a check in `smoke-results.tsv` under the question's key.
+  - **Until its answers stand,** every question is asked as well, and
+    the script keeps a project of its own beside the one you save. The
+    results then hold both, and the release evidence lists them side by
+    side. That is how it runs today: its first run beside a person on
+    jrp's Mac comes first, and letting its answers stand is a change to
+    `SCRIPT_STANDS` in `mac_smoke.sh` that jrp agrees. A rehearsal tries
+    the other way with `CONVOLVER_SMOKE_SCRIPT_STANDS=yes`.
+  - **Once they stand,** a question whose finding passed is not asked. One
+    whose finding failed, or that the script could not try (REAPER was
+    open, a script could not be fetched, REAPER would not do a step by
+    script), is asked as before, and a failed finding then leaves its
+    host test out of the evidence whatever you answer.
+  - **A failed finding is a failed check** either way, so the smoke test
+    ends with a failure and the difference is looked at. Two findings are
+    about the run and not the candidate, and fail all the same:
+    `script.PART.stopped`, when REAPER gave no answer part-way and was
+    stopped, and `script.PART.sound-restored`, when a sound device's
+    sample rate could not be put back (set it in Audio MIDI Setup).
+- **The window by script (part W).** After the new release is installed,
+  a small window named Convolver trial host opens by itself, changes for
+  about a minute and closes: leave it in sight and do not click in it.
+  Convolver stops refreshing a window nobody can see, so the script reads
+  nothing from one that is covered by a full-screen Terminal, on another
+  desktop or behind a locked screen: it then says so and tries once more
+  when you press Return. It
+  is a host of the smoke test's own
+  ([`scripts/smoke/trial_host.m`](../../scripts/smoke/trial_host.m), run
+  by [`scripts/smoke/window_part.py`](../../scripts/smoke/window_part.py);
+  HOST-31), which loads the installed Audio Unit into its own process and
+  works Convolver's window from inside, so macOS is asked for no
+  permission. It plays the listening clip through the plug-in without
+  opening a sound device, so nothing is heard and the window shows what it
+  shows while music plays. The plug-in there is given a Convolver log of
+  its own in the smoke test's work folder (`CONVOLVER_LOG`), and Convolver
+  keeps its Recent Filters list and the Response view's choices and size
+  beside its log: so the window opens as a new installation's does, none
+  of your lists or settings is read or written, and the Convolver log that
+  part J collects holds no line of this host. What it checks:
+  - the version the plug-in gives, and that it was loaded from the
+    installed component;
+  - the echo dropped on the window loads, plays, and renders as the
+    command-line tool does;
+  - Gain typed in its box: Return sets it, Escape puts the old value back,
+    and the render at the gain typed is the command-line tool's at the
+    same;
+  - a filter for another sample rate dropped on the window is refused in
+    words, and the echo plays on, by its render;
+  - a list of filters with the host at 48 and 96 kHz, which it has an
+    entry for; what the window says at 44.1 kHz, for which it has none,
+    is recorded and pictured, not judged;
+  - no Audio fault in the log the plug-in wrote there.
+
+  Each finding judges what the window then was: the view the Show bar
+  has chosen, Light or Dark as the window reports it, Technical details
+  open with its text there, the size it was set to.
+
+  It draws a picture of each state itself: no filter, each view of the
+  Show bar and Technical details in Light and in Dark, the refusal, the
+  window small and large, and the list at each rate. Every picture but the
+  two of the sizes is drawn at 560 by 580 points, whatever size the
+  window opened at, so that pictures compare from release to release.
+  The pictures, what accessibility says of each state, the findings and
+  that log go into `window-look.zip`, which is
+  [reviewed](releasing.md#the-window-by-script) with the release
+  evidence. A finding that failed is a failed check under its own key
+  (`window.…`); the rest are counted in one check, `window.look`, which
+  passes only when the script reached its end: one that stopped part-way
+  is a failed check, and one that could not read the window is a skip. It
+  takes no question's place: what a person sees and does in the window in
+  REAPER and GarageBand is asked as before.
+- **What is new (part N).** In the window run, part N has one step for
+  each feature merged since the previous release that nobody has tried in
+  a real host, the common journeys first. A step leaves the list once a
+  script checks its feature or a release has passed with it.
+- **The look list (part L).** Straight after part N, with REAPER as it
+  stands, the window run asks each entry of
+  [what to look at in a host](../project/host-look.md) as the commit under
+  test has it: what merged since the last release and alters what a host
+  shows, each entry one journey that ends with its question. The entries
+  come from the **Host look** sections of
+  [change fragments](workflow.md#change-fragments), and the answers are
+  recorded as L1, L2 and so on with the entry's own words. An empty list
+  says so and asks nothing; a page that cannot be fetched or read is a
+  skipped check (`L.list`) that says to read it and look by hand. Part N
+  holds the steps for what merged before the list existed.
 - **Audio fault.** If the window or Status ever shows Audio fault (orange),
   note when; the script asks at the end, and checks the hosts' lines in
   the Convolver log for it, leaving out `auval`'s, which come from calls
@@ -402,9 +502,10 @@ The command above uses **window**. It includes the core run and the
 [window questions](#the-window-in-a-host) in the two native host sessions.
 Choose the run using [the release guide](releasing.md#production-gates).
 
-- With no window changes or outstanding window checks,
+- With no window changes or outstanding window checks, and nothing on
+  [the look list](../project/host-look.md),
   `CONVOLVER_SMOKE=core bash mac_smoke.sh . RUN_ID` leaves out E3,
-  Q1–Q9, M1–M2 and three of the pictures. It still checks the previous project,
+  Q1–Q9, M1–M2, parts N and L and three of the pictures. It still checks the previous project,
   both installers, both formats, the audible list switch and Downloads.
 - For changes to lists, routing, project storage or window preferences,
   or a suspect reopened render, use
@@ -462,7 +563,8 @@ Part J fails if it cannot collect the log or finds no host lines for the candida
 with only auval probes gives no evidence about the host. The script exits
 with a nonzero status if an automatic check or restoration fails.
 
-Send back `smoke-results.tsv`, `smoke-log.txt`, `convolver-log.txt` and the project
+Send back `smoke-results.tsv`, `smoke-log.txt`, `convolver-log.txt`,
+`window-look.zip` and the project
 saved in part B (`work/saved-with-PREVIOUS.rpp`, kept by the
 [upgrade tests](../../tests/upgrade/README.md)). The results file has one
 line for the system, each host, installer hash, automatic check and answer,
@@ -477,6 +579,162 @@ file into
 December 2026) or adds (Response); a capture that is skipped or refused never fails the test.
 An automatic pass alone does not sign off a host. Send the Dark captures
 from M2 as well when checking the window.
+
+### Trial of an unattended run
+
+HOST-31 is replacing the smoke test's questions with scripts
+([plan](../project/plans/2026-12-28-unattended-smoke-test.md)). Its first
+steps are in the smoke test above: what a script answers in REAPER, and
+the window by script. Before them,
+[`scripts/smoke_trial.sh`](../../scripts/smoke_trial.sh) tried the method
+once on a Mac that has REAPER and a release of Convolver installed
+([what it showed](../project/plans/2026-12-28-unattended-smoke-test.md#what-the-trial-showed)
+on 28 December 2026). It asks
+you nothing, asks macOS for no permission, installs nothing, and takes
+a few minutes. REAPER opens and closes by itself, then a window of the
+trial's own, which floats above the others for about a minute and takes
+no keys: leave it where it is, and carry on with other work if you like.
+Run it from an ordinary Terminal window, not a full-screen one, over
+which that window may not show.
+It plays three seconds of quiet clicks through the Mac's sound output.
+Quit REAPER first, and any other program that has Convolver open, then,
+with COMMIT the commit the tools come from:
+
+```sh
+D=$(mktemp -d) && curl -fsSL https://raw.githubusercontent.com/jrp2014/convolver/COMMIT/scripts/smoke_trial.sh -o "$D/smoke_trial.sh" && bash "$D/smoke_trial.sh" COMMIT
+```
+
+It needs no permission to control other programs. macOS asks for one
+before a program may press keys or buttons in another program's window
+(Accessibility; from macOS 27.3 System & App Protection Override, which
+overrides the system's protections for the program that holds it, here
+Terminal and everything run in it). The trial sends no key to another
+program and presses nothing in one. What a person does in Convolver's
+window it does in a host of its own
+([`scripts/smoke/trial_host.m`](../../scripts/smoke/trial_host.m)), which
+loads the installed Audio Unit into its own process and works the window
+from inside: a program may read and work its own windows. What that leaves
+out is a click on the window while REAPER or GarageBand hosts it, which
+stays with the person's [smoke test](#smoke-test-for-a-release).
+
+What it leaves alone:
+
+- **Your files.** Everything the trial writes goes into a folder the
+  script makes itself, dated, in the home folder; it stops if that folder
+  exists. The home folder is the default because macOS asks before a
+  program in Terminal may use Desktop, Documents or Downloads. The
+  programs it runs write what they always write, named below: Convolver
+  its log and lists, and macOS its preference file for REAPER.
+- **Convolver's own lists.** A filter given to the window joins Recent
+  Filters, and a view or a size chosen there is remembered, for every
+  host. The trial reads those two files before it starts and puts them
+  back as they were once its hosts have stopped, also when it is
+  interrupted. What another host with Convolver open changes in them
+  meanwhile is lost with the trial's changes, which is why those are quit
+  first. The Convolver log gains the trial's lines, as it does from any
+  host.
+- **REAPER's settings.** REAPER runs with settings of its own inside that
+  folder (`-cfgfile`), where the installed `Convolver.vst3` is the one VST
+  plug-in it is shown, through a link. Your REAPER settings and recent
+  projects are neither read nor changed, and REAPER scans no other VST
+  plug-in: the trial fails its `reaper.profile` check if REAPER lists one,
+  or makes its list of another format, which it does only when its effects
+  browser is opened. With new settings REAPER runs as an evaluation copy
+  (your licence is among your own settings). On a Mac those settings name
+  the default sound output and no input, so that REAPER does not ask, as
+  on a first start, which sound device to use: it would run no script
+  until someone answered. They also put REAPER's folder for recordings
+  inside the trial's folder: REAPER otherwise makes an empty
+  `REAPER Media` in Documents, for which macOS can ask. What macOS keeps
+  outside those settings is shared with your REAPER: its preference file
+  for REAPER, which holds such things as the folder a file dialog last
+  showed.
+- **The Mac's sound.** REAPER sets its sound device to the sample rate of
+  what it renders or plays (48 and 96 kHz in turn), and macOS keeps that
+  rate for every program, so other sound may click meanwhile. The trial
+  reads the rates of the default output and input before it starts and
+  puts back any that changed once its hosts have stopped, also when it is
+  interrupted; `sound.before` and `sound.restored` in the results say what
+  it found and did.
+- **Other programs.** Nothing is sent to one. REAPER takes its commands
+  from files its own script reads, and the trial's host takes them on its
+  standard input. When either gives no answer in time, the trial sends it
+  nothing more, stops it (REAPER without asking it to save), keeps what it
+  had found, and runs no further part in it; the parts in the other still
+  run. Interrupted (Control-C once, or the Terminal window closed), it
+  stops the hosts it started and puts back what it keeps, the lists and
+  the sample rates, before it reports anything, and no second interrupt
+  cuts that short.
+- **The ZIP.** `trial-results.zip` in that folder holds only files the
+  script names: the transcript, `trial-results.tsv`, REAPER's projects and
+  output, the hosts' output, the Convolver log's new lines, and the
+  pictures and accessibility text of the window that shows Convolver. No
+  sound and none of REAPER's settings. The folder itself (the package, the
+  renders and the tools) is left for you to delete.
+
+It needs Xcode's command-line tools, to compile its two small tools. It
+downloads the release whose plug-in is installed, for its examples and
+`bin/convolver`, and leaves a ZIP of the results in its folder to send
+back: `results/trial-results.tsv` (one line a finding), `pictures/` and
+`trees/` (the window as drawn and as accessibility describes it), the
+Convolver log's new lines and the transcript. The parts:
+
+- **REAPER by script** ([`scripts/smoke/trial.py`](../../scripts/smoke/trial.py)
+  with [`scripts/reaper/serve.lua`](../../scripts/reaper/serve.lua)): the
+  48 kHz echo rendered and compared with `bin/convolver`'s render, silent
+  in a 96 kHz render and the same again at 48 kHz; the 96 kHz repeat
+  against REAPER's own resampling of the clip; the project saved and
+  reopened; the crossover on a six-channel track; and what REAPER's Undo
+  offers after a parameter set by a script. This part also runs on Linux
+  (`python3 scripts/smoke/trial.py --package FOLDER --folder NEW --reaper PROGRAM`;
+  on a machine without a sound device add
+  `--reaper-setting linux_audio_mode=2 --reaper-setting linux_audio_srate=48000`
+  for REAPER's dummy device).
+- **Convolver's window in REAPER**
+  ([`scripts/smoke/window_tool.swift`](../../scripts/smoke/window_tool.swift)):
+  opened and closed by REAPER's script, and pictured by its window number
+  with a filter loaded and with one for another sample rate. A picture of
+  another program's window needs Screen & System Audio Recording for
+  Terminal: where Terminal already has it the pictures are taken, and
+  where it has not they are left out, recorded as skipped, and the trial
+  asks for nothing. macOS itself asks from time to time whether a program
+  that has that permission may keep it; either answer will do, and a
+  picture that is not taken within 20 seconds is the last one tried. None
+  is taken while REAPER has another window open besides Convolver's, since
+  a dialog can show other folders.
+- **Convolver's window in the trial's own host**
+  ([`scripts/smoke/trial_host.m`](../../scripts/smoke/trial_host.m)): the
+  installed Audio Unit made through Apple's hosting in the host's own
+  process, and its window worked from inside it: each view of the Show
+  bar, a filter dropped on the window as from Finder, the Gain box with
+  key presses through the application's own event queue (Return, then
+  Escape), Gain mode chosen, the filter with the host at another sample
+  rate, a configuration list dropped on the window with the host at 48,
+  96 and 44.1 kHz, and the window resized, each with a picture the host
+  draws itself and the window's accessibility text. Then the same unit
+  out of process, as GarageBand hosts it: its window comes up and is
+  pictured where pictures are allowed. Two things about this host are its
+  own. Its window floats above the others, because Convolver stops
+  refreshing a window that nobody can see: one that is wholly covered, on
+  another desktop or behind a locked screen would show old text, so the
+  host refuses to read such a window and the trial records the rest of the
+  part as skipped. And a key goes to the Gain box a second way, straight
+  to the box as a plug-in's host hands keys on, when the first way changes
+  nothing: macOS 27 acts on some keys only in the program in front, which
+  this host never is. The results say which way was used.
+
+`CONVOLVER_TRIAL_REAPER` before the command names REAPER's program when
+it is not in `/Applications`, and `CONVOLVER_TRIAL_VERSION` the release to
+download when it is not the installed plug-in's. `CONVOLVER_TRIAL_ALL_PICTURES=1`
+is for a test machine: it adds pictures of REAPER's window while it has
+another open, and of the whole screen when REAPER does not answer.
+`tests/smoke_trial_tests.py` runs the script and the whole trial against
+stand-ins for REAPER and the Mac tools, with a case for each of the rules
+above that a stand-in can show; what only a Mac shows (that macOS asks
+nothing, the floating window, the keys) was rehearsed on a Mac runner
+whose permission to control other programs had been taken away, and then
+run on jrp's Mac, where the host was the front program while the keys
+were typed.
 
 ### The same smoke test by hand
 
@@ -647,13 +905,14 @@ Diagnostics** and paste it into the report with the log.
 2. Set *File › Project settings* to 48000 Hz and the audio device to 48 kHz.
    Import the 48 kHz test file onto a track.
 3. Open the track's FX window and add Convolver. With no preset loaded it
-   passes stereo audio unchanged. On macOS REAPER shows
-   [Convolver's window](../use/plugin-window.md) (VST3-11), with
-   the status **No filter**; elsewhere, or with the FX window's **UI** button
-   off, it shows its generic controls: Gain, Mix, Latency, Bypass and a
-   read-only **Status**, which should read `No filter: audio passes
-   unchanged. Choose a filter or load a Convolver preset.` (on Linux, with
-   no window, `… Load a Convolver preset.`). Record what REAPER shows.
+   passes stereo audio unchanged. On macOS, Windows and Linux (with Qt 6 or
+   GTK 4) REAPER shows [Convolver's window](../use/plugin-window.md)
+   (VST3-11, VST3-12, VST3-13), with the status **No filter**; without a
+   window, or with the FX window's **UI** button off, it shows its generic
+   controls: Gain, Mix, Latency, Bypass and a read-only **Status**, which
+   should read `No filter: audio passes unchanged. Choose a filter or load a
+   Convolver preset.` (or `… Load a Convolver preset.` where no window is
+   built). Record what REAPER shows.
 4. From the **+** button beside the FX window's preset menu, import
    `examples/identity-48000-stereo/identity-48000-stereo.vstpreset` (the import item for VST
    preset files). Play: the sound is unchanged. Import
@@ -763,7 +1022,7 @@ Diagnostics** and paste it into the report with the log.
     the host to 44100 Hz. Importing the same preset with REAPER's **+**
     menu instead is a preset the host restores, which is always kept
     (PLUG-84): the echo stops and Status reads Mismatch, as in step 12,
-    until the echo preset is imported again (on Linux, without the window,
+    until the echo preset is imported again (on Linux without Qt 6 or GTK 4,
     that is the only route). Copy the log into the report.
 
 ### REAPER from one command
@@ -1125,7 +1384,7 @@ Steps 1 to 9 are the journeys; step 10 holds the corner cases.
 
     While the 44.1 kHz echo plays, choose `examples/echo-48000-stereo/filter.cfg`
     with **Choose Filter** > **Choose File…** in Convolver's window: the
-    echo keeps playing, the badge stays Active, and a red box gives the
+    echo keeps playing, the badge stays Loaded, and a red box gives the
     reason (`The filter is for 48000 Hz, and the host runs at 44100 Hz.`);
     Status, where it is shown (Apple's generic view, or the `Status:` line
     of **Copy Diagnostics**), reads `Load failed, previous filter kept: the
@@ -1203,6 +1462,10 @@ cases; no measured DAW deadline envelope is advertised.
    and record the rates and channel counts covered, failures and any
    untested case in the report. REAPER can also be started under Rosetta
    from Terminal (`arch -x86_64 /Applications/REAPER.app/Contents/MacOS/REAPER`).
+   The first time REAPER's Intel build starts on a Mac it asks for an
+   administrator's password, to link its ReWire device into `/Library`,
+   and runs no script until that is answered (REAPER 7.86 on a CI Mac,
+   29 December 2026).
 4. Attach the [host evidence](releasing.md#production-gates) for each tested
    file and format, giving `host_execution` as `rosetta`. A run on an Intel Mac
    instead records `native-intel`. Native Intel CI continues to check AVX2
@@ -1221,7 +1484,8 @@ needs another person and is separate.
 
 It leaves out what is settled:
 
-- The editor tests (`vst3.editor` on macOS and Windows, `au.editor`) check
+- The editor tests (`vst3.editor` on macOS, Windows and Linux, `window.*` on
+  Linux, and `au.editor`) check
   each control's action and name, that the frame, the **Show** bar and
   playback stay put, every note at the smallest width, and the bypass
   messages: none for stereo, and silent outputs for a crossover.
@@ -1231,7 +1495,8 @@ It leaves out what is settled:
 - The [1.4.53 checks](../archive/reviews/2026-12-21-window-check-1.4.53.md)
   covered the first-use message, one undo entry for a Gain drag, clicks on
   the Windows sliders and most tooltips. Their numbers (W1 to W9, N1 to N8)
-  belong to the steps of that date.
+  belong to the steps of that date; the smoke test's part N uses N1 to N8
+  for its own steps.
 
 Use the same candidate on both systems. **On Mac follow the script
 once.** The steps below give the detail behind its questions and can also
@@ -1431,8 +1696,9 @@ as above. Only P4 needs a second host, and P5 opens Convolver Doctor.
    of its travel: VST3-33), for Response's controls and the plot (EDGE-2),
    and for Copy Diagnostics? Was each refusal announced once, without the
    focus moving (VST3-48)? Was Plot options a menu button, collapsed until
-   opened, each item read with its tick or as unavailable, and did Copy
-   Data say "Data copied" (PLUG-111)? Did REAPER keep running as the
+   opened, each item read with its tick or as unavailable, and was
+   it read again after Copy Data (PLUG-111; Narrator drops "Data copied"
+   there: VST3-53)? Did REAPER keep running as the
    window closed and reopened and Convolver was removed (VST3-51)?
 4. In a second host, such as Audacity (**Realtime Effects › Add effect ›
    VST3 › Convolver**), open the window, choose **Try an Example › Echo**

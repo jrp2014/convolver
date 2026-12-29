@@ -90,6 +90,15 @@ struct HostOutput {
     bool operator==(const HostOutput&) const = default;
 };
 
+// EDGE-19: one entry of the configuration list, or of the folder of rates,
+// that plays, for the window's table: its file, "48000 Hz", "2 in, 2 out" and
+// "682.7 ms".
+struct HostListRow {
+    std::string file, rate, channels, length;
+    bool plays = false; // The host's settings chose it.
+    bool operator==(const HostListRow&) const = default;
+};
+
 // EDGE-4: one of the two filters compared.
 struct HostCompared {
     std::uint64_t letter = 0; // HostSlotHead::letter.
@@ -100,28 +109,51 @@ struct HostCompared {
     // What its own offset and Match levels take off, and with its gain what it
     // plays at; none for a gain it does not have.
     std::optional<double> reduction_db, total_db;
+    // What Match loudness adds to Gain for it in Manual (EDGE-14).
+    std::optional<double> loudness_match_db;
     // How much later its sound arrives than the other's, on that side alone,
     // and what Match timing delays it by.
     std::optional<double> later_ms, delay_ms;
     std::string unavailable; // Why it cannot be played, or empty.
+    // What the last blind comparison called it at its end, 1 or 2, while
+    // HostComparison::revealed is there; else 0.
+    std::uint64_t was = 0;
     bool operator==(const HostCompared&) const = default;
 };
 // EDGE-4: the comparison, as the window shows it (comparison_view.hpp).
 struct HostComparison {
-    std::uint64_t filters = 0; // HostFilter::filters_number(), for ComparisonEdit.
-    bool active = false;       // Two filters are held, in letter order:
-    std::array<HostCompared, 2> sides{};
-    bool match_levels = false, match_timing = false;
-    // Whether a filter is held that another can be compared with, and why not
-    // with No filter.
-    bool can_compare = false;
-    std::string no_filter_refused;
+    std::uint64_t filters = 0;           // HostFilter::filters_number(), for ComparisonEdit.
+    std::array<HostCompared, 2> sides{}; // While active, in letter order.
+    std::string changed_at;              // The version now ("19:47", or empty).
+    // While newer: the kept version's title and the newer one's time ("19:47",
+    // or empty).
+    std::string kept_title, newer_at;
+    std::string no_filter_refused; // Why No filter cannot be compared with.
     std::string reference_refused; // Of the one that plays.
     std::string put_back;          // What Put Back restores; empty for nothing.
-    // Of one filter alone with an offset of its own, and whether it cannot go
-    // into Gain, so that clearing it makes the filter that much louder.
+    // Of one filter alone with an offset of its own.
     std::optional<double> own_offset_db;
+    bool active = false; // Two filters are held.
+    bool match_levels = false, match_timing = false;
+    // The sides are the version before of a file and the one now, in that order.
+    bool versions = false;
+    // One filter alone, kept from such a comparison while its file holds a
+    // newer version.
+    bool newer = false;
+    bool can_compare = false; // A filter is held that another can be compared with.
+    // The offset cannot go into Gain, so that clearing it makes the filter that
+    // much louder.
     bool clearing_is_louder = false;
+    // Why no blind comparison of the two can start, or empty; and what the
+    // last one hid, until the user does something else.
+    std::string blind_refused;
+    std::string revealed, revealed_whole; // HostRevealed
+    // During a blind comparison `sides` are the ones called 1 and 2, with the
+    // letters 0 and 1, and nothing else here or in the report says which
+    // filter either is.
+    bool blind = false;
+    bool answered = false;    // This round has ended.
+    std::uint64_t rounds = 0; // How many have.
     bool operator==(const HostComparison&) const = default;
 };
 
@@ -178,7 +210,22 @@ struct HostWindowFacts {
     // The accepted request's number, whatever it came from: a reload can have
     // exactly the same paths, and two projects' filters none at all.
     std::uint64_t filter_request = 0;
+    // EDGE-4: the request filter_files were read for, which the window
+    // watches: of two versions of a file the one read last, whichever plays.
+    std::uint64_t filter_watched = 0;
     std::vector<HostFileStamp> filter_stamps;
+    // EDGE-19: how stepping through its folder reached the filter that plays
+    // (its position is 0 otherwise), and why the window cannot step from it
+    // now (step_refusal()), or empty.
+    HostStep step;
+    std::string step_refused;
+    // EDGE-19: a list's entries, of which `list_rates` is the number of
+    // different sample rates; none for a single filter.
+    std::vector<HostListRow> list;
+    std::uint64_t list_rates = 0;
+    // EDGE-19: the folder that was refused as it holds several filters, which
+    // can be stepped through; otherwise empty.
+    std::string several_filters;
     // The Audio section, in the order the window lists it: host sample
     // rate, host channels, routing, ring-out, loudest peak, host block size
     // (each only when known).
@@ -189,6 +236,9 @@ struct HostWindowFacts {
     // with no processor (the host has the plug-in stopped), selected for the
     // next start (AU-19, jrp's review of 22 November 2026).
     int sample_rate = 0;
+    // EDGE-19: and its channels, 0 before it starts, for the questions about
+    // a file chosen in the window (choose_filter_files()).
+    std::uint64_t host_inputs = 0, host_outputs = 0;
     bool latency_waits = false;
     bool latency_next_start = false;
     // PLUG-23: for the window's Mix row, empty when Mix applies: why there
@@ -234,7 +284,7 @@ struct HostReport : HostWindowFacts {
     // own: the problem as a sentence (empty when nothing is wrong), what
     // plays (unless already in filter_playing), then the cause, the fix and a note (each may be
     // empty), and the window's action for the fix: "choose filter" (Choose Filter), "copy
-    // diagnostics" (Copy Diagnostics) or empty.
+    // diagnostics" (Copy Diagnostics), "step through" (Step Through Them) or empty.
     std::string problem, plays, cause, fix, note, action;
     // All of it as text: the problem and what plays, then "Cause: ", "Fix: "
     // and "Note: " lines (advice.hpp), for the text report. DIAG-39: for a
@@ -274,6 +324,10 @@ struct HostReport : HostWindowFacts {
     bool operator==(const HostReport&) const = default;
 };
 
+// EDGE-19: why no other filter of the folder can be stepped to from the one
+// that plays, or empty. The one rule: the window dims its buttons by it, and
+// the adapters refuse a step by it.
+std::string step_refusal(const HostFilter&);
 // PLUG-23: the Mix row's note for `dry` (HostReport::mix_note).
 std::string mix_note(HostDrySignal dry);
 // EDGE-4: that note while No filter is the one of the two that plays.

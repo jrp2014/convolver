@@ -10,9 +10,6 @@ namespace {
 std::size_t delay_at(const std::vector<std::size_t>& delays, std::size_t c) noexcept {
     return c < delays.size() ? delays[c] : 0;
 }
-HostOutputPlay play_at(std::span<const HostOutputPlay> plays, std::size_t c) noexcept {
-    return c < plays.size() ? plays[c] : HostOutputPlay{};
-}
 // How far the gain of a route to channel `c` may be from the one wanted: a
 // route's number holds the channel too, as a float.
 double route_rounding(std::size_t c) noexcept {

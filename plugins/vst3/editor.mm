@@ -192,10 +192,10 @@ Editor::Editor(Controller& controller) : EditorView(&controller), link_(std::mak
     CONVOLVER_SETTING* bypass = setting(link_, bypass_id, ConvolverSettingKind::bypass);
     // A chosen or dropped file goes to the processor by path, through the
     // controller: the processor reads it, as for a state the host restores.
-    ConvolverFileLoader loader = ^BOOL(NSString* path, BOOL reloaded) {
+    ConvolverFileLoader loader = ^BOOL(NSString* path, convolver::FileLoad how) {
       Controller* c = held->controller;
       const char* utf8 = path.UTF8String;
-      return c && utf8 && c->load_file(utf8, reloaded) ? YES : NO;
+      return c && utf8 && c->load_file(utf8, how) ? YES : NO;
     };
     view_ = [[CONVOLVER_DIAGNOSTIC_VIEW alloc] initWithFrame:NSZeroRect
                                                       report:report
@@ -225,13 +225,7 @@ Editor::Editor(Controller& controller) : EditorView(&controller), link_(std::mak
         const char* utf8 = path.UTF8String;
         return c && utf8 ? c->save_aligned_copy(utf8) : convolver::Advice{};
     };
-    // EDGE-4: a file to compare with the filter, and what the user does to the
-    // two, as above.
-    view_.compareLoader = ^BOOL(NSString* path) {
-      Controller* c = held->controller;
-      const char* utf8 = path.UTF8String;
-      return c && utf8 && c->load_file(utf8, false, true) ? YES : NO;
-    };
+    // EDGE-4: what the user does to the filters compared, as above.
     view_.comparisonEdit = ^convolver::Advice(const convolver::ComparisonEdit& edit) {
         Controller* c = held->controller;
         return c ? c->edit_comparison(edit) : convolver::Advice{};

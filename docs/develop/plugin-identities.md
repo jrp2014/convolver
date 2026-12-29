@@ -15,8 +15,10 @@ read them from there. **If you distribute a modified build, please change its
 AU manufacturer code, bundle and installer names, LV2 URIs, install folders) so
 hosts do not confuse your plug-in with this one; format constants and layout
 definitions stay.
-Presets saved today (state version 1, or 5 with the preset's own name) record no channel layout and keep
-loading on any host arrangement with the same channel counts.
+Presets saved today (state version 1, 5 with the preset's own name, 6 with a
+configuration list, or 7 with output settings or a filter bank) record no
+channel layout and keep loading on any host arrangement with the same channel
+counts.
 
 Contents: [the identities](#the-identities) · [forks](#if-you-distribute-a-modified-build) ·
 [channel layouts](#channel-layouts) · [old presets](#presets-without-a-layout) ·
@@ -46,7 +48,7 @@ Contents: [the identities](#the-identities) · [forks](#if-you-distribute-a-modi
 | macOS installer | Package identifiers | `io.github.jrp2014.convolver.pkg.vst3`, `….pkg.au`, `….pkg.tools`, `….pkg.examples` | Installer receipts (`pkgutil --pkgs`). `….pkg.examples` holds the shared Try an Example filters, installed with either plug-in or the tools (REL-46) |
 | macOS installer | Script package identifier | `….pkg.tidy` (`macos_installer_scripts`) | The choice that moves older copies in the account's own Library (REL-30). It installs no files, so hosts and projects never see it; not frozen |
 | Windows installer | Registry keys | `HKLM\Software\Convolver`, uninstall key `Convolver` | Used to find and remove a previous installation |
-| All | Host state | magic `CNVS`, versions 1 to 7 | The encoded filter inside presets and saved projects. Version 2 only marks a failed first load, version 3 (VST3 only) adds the settings, which the VST3 plug-in's own state always records (PLUG-35), version 4 (VST3 only) adds a Gain mode other than Manual, version 5 (every format, PLUG-53) adds a preset's own name, with the settings behind it when there are any, version 6 (every format, EDGE-1) holds a configuration list of two or more entries ([state format](plugin-state-format.md)), and version 7 (every format, EDGE-20) adds the output settings and **Never play unfiltered sound**; everything else is still written as its older version. It also holds a bank of up to eight filters (EDGE-4) ([version 7](plugin-state-format.md#version-7)) |
+| All | Host state | magic `CNVS`, versions 1 to 7 | The encoded filter inside presets and saved projects. Version 2 only marks a failed first load, version 3 (VST3 only) adds the settings, which the VST3 plug-in's own state always records (PLUG-35), version 4 (VST3 only) adds a Gain mode other than Manual, version 5 (every format, PLUG-53) adds a preset's own name, with the settings behind it when there are any, version 6 (every format, EDGE-1) holds a configuration list of two or more entries ([state format](plugin-state-format.md)), and version 7 (every format, EDGE-20, EDGE-4) adds output settings, **Never play unfiltered sound**, packed 16/24-bit samples and banks of up to eight filters to compare ([version 7](plugin-state-format.md#version-7)); everything else is still written as its older version |
 | AU | Preset state key | `convolver-state` | Holds the host state in `.aupreset` files and `ClassInfo`, beside Apple's standard keys; defined in `portable/presets.hpp` ([presets](plugin-state-format.md#preset-files)). |
 | LV2 | State property | URI base + `state` | The host state as an `atom:Chunk` in saved state and preset bundles; defined in `portable/presets.hpp`. |
 | LV2 | Filter parameter and path state | URI base + `filter` | One URI for the **Filter** `lv2:Parameter` (`atom:Path`, set with `patch:Set`), the saved file path beside the state chunk (an `atom:Path` mapped with `state:mapPath`; a plain string or PipeWire's bare value is accepted on restore) and PipeWire `filter-chain` `config` keys; defined as `filter_suffix` in `plugins/lv2/plugin.hpp` (LV2-2). |
@@ -112,9 +114,9 @@ uninstaller removes every path it owns:
   `scripts/release/installers.py`; both packages use the same registry key
   names, each in its own registry view), and
   `/Library/Application Support/Convolver`, and the package names
-  `Convolver-vst3.pkg`, `Convolver-au.pkg`, `Convolver-tools.pkg` and
-  `Convolver-tidy.pkg` (`scripts/release/candidate.py`,
-  `scripts/release/installers.py`).
+  `Convolver-vst3.pkg`, `Convolver-au.pkg`, `Convolver-tools.pkg`,
+  `Convolver-examples.pkg` and `Convolver-tidy.pkg`
+  (`scripts/release/candidate.py`, `scripts/release/installers.py`).
 
 Otherwise a host that has both builds installed sees one plug-in, loads the
 wrong one for a project, or lets one installer remove the other.
@@ -199,9 +201,11 @@ such as "5.1", because six crossover outputs are not 5.1 speakers.
 
 ## Presets without a layout
 
-The current host state (version 1, version 2 for a saved failed load, which
-records no filter, versions 3 and 4 for VST3 settings, or version 5 for a
-preset's own name) stores the input and output channel counts and an *output*
+The current host state (versions 1 to 7: version 1 for a single filter,
+version 2 for a saved failed load, which records no filter, versions 3 and 4
+for VST3 settings, version 5 for a preset's own name, version 6 for a
+configuration list, and version 7 for output settings, packed samples and
+filter banks) stores the input and output channel counts and an *output*
 channel mask, and no input layout. Hence:
 
 - A version-1 preset, or any filter with no recorded layout, is **unspecified**
@@ -222,9 +226,10 @@ channel mask, and no input layout. Hence:
   arrangement directly (bits 0 to 17); an arrangement using any other VST3
   speaker, `kMono` included, names no speakers for the check.
 - Recording an input layout, or making a layout binding, needs a new host-state
-  version (6: version 2 is taken by the failed-load marker of VST3-7, 3 by
-  the VST3 settings of VST3-4, 4 by the Gain mode of PLUG-10 and 5 by the
-  preset's own name of PLUG-53). jrp
+  version (8: version 2 is taken by the failed-load marker of VST3-7, 3 by
+  the VST3 settings of VST3-4, 4 by the Gain mode of PLUG-10, 5 by the
+  preset's own name of PLUG-53, 6 by configuration lists of EDGE-1, and 7 by
+  output settings, packed samples and filter banks of EDGE-20 and EDGE-4). jrp
   decided against both for now: layouts
   are checked with a notice only. EDGE-8 raises the channel limit without
   changing the speaker check or saving a layout. Encoders still write version

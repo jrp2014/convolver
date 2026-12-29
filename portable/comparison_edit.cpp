@@ -1,29 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "comparison_edit.hpp"
+#include "bytes.hpp"
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 #include <memory>
 #include <utility>
 #include <vector>
 
 namespace convolver {
-namespace {
-using Kind = ComparisonEdit::Kind;
-constexpr char edit_encoding = 2; // The first byte; bump on any change.
-constexpr std::size_t edit_number = 4, edit_head = edit_number + 8;
-
-ComparisonEdited refused(std::string problem, std::string fix) {
-    return {.refused = {.problem = std::move(problem), .fix = std::move(fix)}};
-}
-ComparisonEdited gone() {
-    return refused("the filters Convolver compares have changed", "Look at the window again.");
-}
-// The channels of a slot's outputs, of the first entry of a list.
-const Configuration* configuration(const HostSlot& slot) {
-    return slot.list ? slot.list->front().filter.get() : slot.filter.get();
-}
-// `bank` as it is held after an edit, without what only two filters have once
-// one is alone.
 ComparisonEdited holding(HostBank bank, std::string preset) {
     HostState state;
     state.preset_name = std::move(preset);
@@ -48,6 +33,22 @@ ComparisonEdited holding(HostBank bank, std::string preset) {
     ComparisonEdited r;
     r.state = std::move(state);
     return r;
+}
+
+namespace {
+using Kind = ComparisonEdit::Kind;
+constexpr char edit_encoding = 3; // The first byte; bump on any change.
+constexpr std::size_t edit_number = 4, edit_head = edit_number + 8;
+
+ComparisonEdited refused(std::string problem, std::string fix) {
+    return {.refused = {.problem = std::move(problem), .fix = std::move(fix)}};
+}
+ComparisonEdited gone() {
+    return refused("the filters Convolver compares have changed", "Look at the window again.");
+}
+// The channels of a slot's outputs, of the first entry of a list.
+const Configuration* configuration(const HostSlot& slot) {
+    return slot.list ? slot.list->front().filter.get() : slot.filter.get();
 }
 
 // Why the filter in `slot` cannot be the one that plays, or empty.
@@ -251,8 +252,7 @@ std::optional<HostSettings> into_gain(double& own_offset_db, const HostSideLevel
 std::string encode_comparison_edit(const ComparisonEdit& edit) {
     std::string bytes{edit_encoding, static_cast<char>(edit.kind),
                       static_cast<char>(std::min(edit.letter, 0xffU)), edit.on ? '\1' : '\0'};
-    for (std::size_t i = edit_number; i < edit_head; ++i)
-        bytes += static_cast<char>(edit.filters >> 8 * (i - edit_number) & 0xff);
+    detail::append_le64(bytes, edit.filters);
     bytes += edit.name;
     return bytes;
 }
@@ -263,11 +263,9 @@ std::optional<ComparisonEdit> decode_comparison_edit(std::string_view bytes) {
         return std::nullopt;
     const auto kind = static_cast<unsigned char>(bytes[1]),
                letter = static_cast<unsigned char>(bytes[2]);
-    if (kind > static_cast<unsigned char>(Kind::put_back) || letter >= max_bank_slots)
+    if (kind > static_cast<unsigned char>(Kind::blind_reveal) || letter >= max_bank_slots)
         return std::nullopt;
-    std::uint64_t filters = 0;
-    for (std::size_t i = edit_number; i < edit_head; ++i)
-        filters |= std::uint64_t{static_cast<unsigned char>(bytes[i])} << 8 * (i - edit_number);
+    const auto filters = detail::read_le64(bytes.substr(edit_number));
     return ComparisonEdit{static_cast<Kind>(kind), letter, bytes[3] != 0,
                           std::string(bytes.substr(edit_head)), filters};
 }
@@ -276,6 +274,10 @@ ComparisonEdited edited(const HostFilter& filter, const ComparisonEdit& edit,
                         const HostSettings& now, std::size_t inputs) {
     if (edit.filters != filter.filters_number())
         return gone();
+    if (filter.blind())
+        return blind_edited(filter, edit);
+    if (edit.kind == Kind::blind_start)
+        return blind_start(filter, edit.on);
     if (edit.kind == Kind::put_back) {
         const auto* last = filter.put_back();
         if (!last)
@@ -299,6 +301,8 @@ ComparisonEdited edited(const HostFilter& filter, const ComparisonEdit& edit,
     if (!filter.filter())
         return gone();
     if (edit.kind == Kind::no_filter) {
+        if (filter.versions())
+            return gone();
         const auto none = [](const HostSlotHead& s) {
             return s.kind == HostSlotHead::Kind::no_filter;
         };
@@ -322,6 +326,9 @@ ComparisonEdited edited(const HostFilter& filter, const ComparisonEdit& edit,
         return r;
     }
     if (!filter.partner())
+        return gone();
+    // Two versions of a file have no name, mark or other filter of their own.
+    if (filter.versions() && (edit.kind == Kind::rename || edit.kind == Kind::reference))
         return gone();
     auto bank = *filter.bank();
     if (edit.kind == Kind::match_levels || edit.kind == Kind::match_timing) {
@@ -380,6 +387,60 @@ Advice reference_refusal(const HostFilter& filter) {
                              *std::ranges::find(bank->slots, bank->playing, &HostSlot::letter));
 }
 
+VersionNames version_names(std::int64_t before, std::int64_t now) {
+    const auto local = [](std::int64_t seconds) {
+        const auto time = static_cast<std::time_t>(seconds);
+        std::tm at{};
+#ifdef _WIN32
+        const bool known = seconds > 0 && localtime_s(&at, &time) == 0;
+#else
+        const bool known = seconds > 0 && localtime_r(&time, &at) != nullptr;
+#endif
+        return known ? std::optional(at) : std::nullopt;
+    };
+    const auto a = local(before), b = local(now), today = local(std::time(nullptr));
+    const auto same_day = [](const std::tm& x, const std::tm& y) {
+        return x.tm_year == y.tm_year && x.tm_yday == y.tm_yday;
+    };
+    const bool one_minute = a && b && same_day(*a, *b) && a->tm_hour == b->tm_hour &&
+                            a->tm_min == b->tm_min && before != now;
+    const auto words = [&](const std::optional<std::tm>& at) -> std::string {
+        if (!at)
+            return {};
+        // Appended piece by piece: GCC 12 warns wrongly of "text" + a temporary.
+        std::string text;
+        const auto two = [&](int n) {
+            if (n < 10)
+                text += '0';
+            text += std::to_string(n);
+        };
+        two(at->tm_hour);
+        text += ':';
+        two(at->tm_min);
+        if (one_minute) {
+            text += ':';
+            two(at->tm_sec);
+        }
+        if (today && same_day(*at, *today))
+            return text;
+        constexpr std::array months{"January",   "February", "March",    "April",
+                                    "May",       "June",     "July",     "August",
+                                    "September", "October",  "November", "December"};
+        auto date = std::to_string(at->tm_mday);
+        date += ' ';
+        date += months.at(static_cast<std::size_t>(at->tm_mon));
+        return date + ", " + text;
+    };
+    VersionNames names;
+    names.before_time = words(a);
+    names.now_time = words(b);
+    for (auto [name, time] :
+         {std::pair(&names.before, &names.before_time), std::pair(&names.now, &names.now_time)})
+        if (!time->empty())
+            *name += " (" + *time + ")";
+    return names;
+}
+
 std::string slot_letter(std::uint32_t letter) {
     return std::string(1, static_cast<char>('A' + std::min<std::uint32_t>(letter, 25)));
 }
@@ -392,6 +453,16 @@ std::string slot_title(const HostSlotHead& slot) {
     return slot.source.empty() ? "Saved filter" : slot.source;
 }
 
+std::array<std::string, 2> compared_titles(const HostFilter& filter) {
+    const auto& plays = filter.slot();
+    if (filter.versions()) {
+        auto names = version_names(filter.version_before().changed, filter.version_now().changed);
+        const bool before = plays.letter == filter.comparison().before.value_or(0);
+        return {before ? names.before : names.now, before ? names.now : names.before};
+    }
+    return {held_title(filter, plays), held_title(filter, *filter.partner())};
+}
+
 std::string held_title(const HostFilter& filter, const HostSlotHead& slot) {
     if (&slot == &filter.slot() && slot.kind != HostSlotHead::Kind::no_filter &&
         slot.name.empty() && slot.source.empty())
@@ -400,21 +471,30 @@ std::string held_title(const HostFilter& filter, const HostSlotHead& slot) {
     return slot_title(slot);
 }
 
-std::string slot_label(const HostFilter& filter, std::uint32_t letter) {
-    const auto* slot = filter.filter() ? filter.slot(letter) : nullptr;
-    return slot_letter(letter) + " · " + (slot ? held_title(filter, *slot) : "(empty)");
+std::string slot_label(const HostFilter& filter, std::uint32_t number) {
+    const auto* slot = filter.filter() ? filter.numbered_slot(number) : nullptr;
+    const auto& blind = filter.blind();
+    if (blind && slot && filter.versions())
+        return slot_letter(number) + " · Blind comparison";
+    if (blind && slot)
+        for (std::size_t i = 0; i < blind->letters.size(); ++i)
+            if (slot->letter == blind->letters[i])
+                return slot_letter(number) + " · Blind " + std::to_string(i + 1);
+    return slot_letter(number) + " · " + (slot ? held_title(filter, *slot) : "(empty)");
 }
 
 std::string slot_refusal(const HostFilter& filter) {
     const auto& refused = filter.refused_slot();
     if (!refused)
         return {};
-    const auto* why = !filter.slot(*refused) ? "which is empty"
-                      : !filter.unsuited(*refused).empty()
-                          ? "which does not suit the host"
+    const auto* slot = filter.numbered_slot(*refused);
+    const auto* why = !slot                                    ? "which is empty"
+                      : !filter.unsuited(slot->letter).empty() ? "which does not suit the host"
+                      : !host_may_choose(filter.comparison(), slot->letter)
+                          ? "but a blind comparison is going on"
                           : "but these filters are too large for the host to switch";
     return "Filter Slot chose " + slot_letter(*refused) + ", " + why + "; " +
-           slot_letter(filter.slot().letter) + " plays";
+           slot_letter(filter.shown_number()) + " plays";
 }
 
 std::optional<double> manual_takeover_db(const HostFilter& filter, const HostSettings& now,
@@ -423,23 +503,46 @@ std::optional<double> manual_takeover_db(const HostFilter& filter, const HostSet
     const auto none = [](const HostSlotHead* slot) {
         return slot && slot->kind == HostSlotHead::Kind::no_filter;
     };
-    const bool plays_none = none(&filter.slot());
-    if (filter.comparison().match_levels)
-        if (const auto heard = matched_to(levels[0])) {
-            // All are heard at the same level.
-            std::optional<double> quietest;
-            for (std::size_t i = 0; i < filter.others() + 2; ++i)
-                if (levels[i].level_db && !none(i > 1 ? &filter.other(i - 2)
-                                                : i   ? filter.partner()
-                                                      : &filter.slot()))
-                    if (const auto own =
-                            *levels[i].level_db + levels[i].offset_db + levels[i].loudness_match_db;
-                        !quietest || own < *quietest)
-                        quietest = own;
-            if (quietest)
-                return *heard - *quietest;
+    const auto at = [&](std::size_t i) {
+        return i > 1 ? &filter.other(i - 2) : i ? filter.partner() : &filter.slot();
+    };
+    // EDGE-14: Match loudness goes on adding its part to Manual's Gain.
+    const auto manual = [](const HostSideLevel& level) {
+        return level.gain_db ? std::optional(*level.gain_db - level.loudness_match_db)
+                             : std::nullopt;
+    };
+    const std::size_t held = filter.partner() ? filter.others() + 2 : 1;
+    // The same whichever of the two plays, and louder for neither.
+    if (filter.blind() &&
+        !(filter.comparison().match_levels && matched_to(levels[0]) && matched_to(levels[1]))) {
+        std::optional<double> lower;
+        for (std::size_t i = 0; i < 2; ++i)
+            if (!none(at(i)))
+                if (const auto gain = manual(levels[i]); gain && (!lower || *gain < *lower))
+                    lower = gain;
+        return lower;
+    }
+    if (filter.comparison().match_levels) {
+        // All are heard at the same level, but for rounding: the figure of the
+        // first letter, so that it is the same whichever plays.
+        std::optional<double> heard, quietest;
+        std::uint32_t first = max_bank_slots;
+        for (std::size_t i = 0; i < held; ++i) {
+            const auto to = matched_to(levels[i]);
+            if (!to)
+                continue;
+            if (at(i)->letter < first) {
+                first = at(i)->letter;
+                heard = to;
+            }
+            if (const auto own =
+                    *levels[i].level_db + levels[i].offset_db + levels[i].loudness_match_db;
+                !none(at(i)) && (!quietest || own < *quietest))
+                quietest = own;
         }
-    const auto& plays = levels[plays_none ? 1 : 0];
-    return plays.gain_db ? std::optional(*plays.gain_db - plays.loudness_match_db) : std::nullopt;
+        if (matched_to(levels[0]) && heard && quietest)
+            return *heard - *quietest;
+    }
+    return manual(levels[none(&filter.slot()) ? 1 : 0]);
 }
 } // namespace convolver

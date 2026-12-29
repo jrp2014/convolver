@@ -714,7 +714,7 @@ def told(program, env, screen, scale):
     ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     process = None
     try:
-        ours.send(put(1) + put(9))  # hello, and the messages' version.
+        ours.send(put(1) + put(10))  # hello, and the messages' version.
         ours.send(summary(1))
         process = subprocess.Popen(
             [program, '--parent', str(parent), '--socket', str(theirs.fileno())],

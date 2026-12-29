@@ -64,7 +64,7 @@ switch_mirror() {
   else
     echo "::warning::Using archive.ubuntu.com in place of azure.archive.ubuntu.com for this job (CI-99)."
     local sources=()
-    for file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+    for file in /etc/apt/sources.list "$sources_dir"/*.list "$sources_dir"/*.sources; do
       [[ -f $file ]] && sources+=("$file")
     done
     if ((${#sources[@]})); then
@@ -97,15 +97,19 @@ drop_failing_sources() {
 }
 
 fetch() {
+  # sudo runs timeout, not the other way round: Ubuntu 22.04's sudo ignores a
+  # signal from its own process group, so a timeout around it killed only
+  # sudo, and apt-get went on in the background holding apt's lock, which
+  # failed every later try (28 December 2026, CI-145).
   local bound=()
   if (($1 > 0)); then
     bound=(timeout --kill-after=10 "$1")
   fi
   # The log is kept only when the update fails, so that a warning from an
   # update that succeeded never turns a source off after a later failure.
-  ${bound[@]+"${bound[@]}"} sudo "${apt[@]}" update 2>&1 | tee "$update_log" || return
+  sudo ${bound[@]+"${bound[@]}"} "${apt[@]}" update 2>&1 | tee "$update_log" || return
   : >"$update_log"
-  ${bound[@]+"${bound[@]}"} sudo "${apt[@]}" install -y --download-only ${options[@]+"${options[@]}"} "${packages[@]}"
+  sudo ${bound[@]+"${bound[@]}"} "${apt[@]}" install -y --download-only ${options[@]+"${options[@]}"} "${packages[@]}"
 }
 
 for attempt in 1 2 3; do

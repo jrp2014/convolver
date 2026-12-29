@@ -304,11 +304,10 @@ class Effect final : public ausdk::AUBase {
                  bool settings_unreadable);
     // AU-6: a filter file chosen in the window (load_property); PLUG-26: or
     // a Convolver .vstpreset, whose settings apply too.
-    // `reloaded`: reload_property; `beside`: compare_property.
-    OSStatus load_file(const std::string& path, bool reloaded, bool beside);
+    OSStatus load_file(const std::string& path, FileLoad how);
     // EDGE-4: Filter Slot's value.
     std::uint32_t shown_slot() const noexcept {
-        return core_.asked_slot().value_or(0);
+        return core_.shown_slot().value_or(0);
     }
     // Outside the lock, after an accepted load or an edit of the comparison:
     // Filter Slot's names, and its value if it is no longer `before`.

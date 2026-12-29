@@ -20,6 +20,10 @@ NSFont* plot_font() {
     return [NSFont monospacedDigitSystemFontOfSize:[NSFont labelFontSize]
                                             weight:NSFontWeightRegular];
 }
+CGFloat plot_line() {
+    NSFont* font = plot_font();
+    return ceil(font.ascender - font.descender + font.leading);
+}
 
 // `colour`, 35% darker in Light so it keeps 3:1 against the plot's
 // background (the plan's Visual style); as it is in Dark.
@@ -62,6 +66,8 @@ NSColor* curve_colour(CurveColour colour, std::size_t shade) {
         return [NSColor systemBrownColor];
     case CurveColour::grey:
         return [NSColor systemGrayColor];
+    case CurveColour::text:
+        return [NSColor labelColor];
     case CurveColour::band:
         break;
     }
@@ -268,7 +274,7 @@ NSString* legend_title(const LegendEntry& e) {
                                   }];
     NSMutableArray<AXDataSeriesDescriptor*>* series = [NSMutableArray array];
     for (const auto& k : panel.curves) {
-        if (!k.output && k.colour != CurveColour::band)
+        if (!k.named)
             continue; // Paths: their pair is the one heard.
         NSMutableArray<AXDataPoint*>* points = [NSMutableArray array];
         for (std::size_t i = 0; i < k.x.size(); ++i)
@@ -294,33 +300,19 @@ NSString* legend_title(const LegendEntry& e) {
     std::vector<NSRect> rects;
     if (content_.panels.empty())
         return rects;
-    const CGFloat line = ceil(plot_font().ascender - plot_font().descender + plot_font().leading);
     CGFloat left = 0, right = 0;
     for (const auto& p : content_.panels) {
         for (const auto& t : p.y.ticks)
             left = std::max(left, text_width(t.label));
         for (const auto& k : p.curves)
-            if (k.output || k.colour == CurveColour::band)
+            if (k.named)
                 right = std::max(right, text_width(k.label));
     }
     left += 12;
-    right = std::min<CGFloat>(right, 110) + 12 + end_label_sample;
-    const CGFloat gap = 10, top = 4, bottom = line + 6;
-    const NSRect inside = NSMakeRect(left, top, NSWidth(self.bounds) - left - right,
-                                     NSHeight(self.bounds) - top - bottom);
-    double shares = 0;
-    for (const auto& p : content_.panels)
-        shares += p.share;
-    const CGFloat gaps = gap * static_cast<CGFloat>(content_.panels.size() - 1);
-    CGFloat y = NSMinY(inside);
-    for (const auto& p : content_.panels) {
-        const double weight =
-            shares > 0 ? p.share / shares : 1.0 / static_cast<double>(content_.panels.size());
-        const CGFloat h = (NSHeight(inside) - gaps) * static_cast<CGFloat>(weight);
-        // Each panel's title on the line above its curves.
-        rects.push_back(NSMakeRect(NSMinX(inside), y + line, NSWidth(inside), h - line));
-        y += h + gap;
-    }
+    right = ceil(end_label_room(right, NSWidth(self.bounds))) + 12 + end_label_sample;
+    for (const auto& span : panel_spans(content_, NSHeight(self.bounds), plot_line()))
+        rects.push_back(
+            NSMakeRect(left, span.top, NSWidth(self.bounds) - left - right, span.height));
     return rects;
 }
 
@@ -348,6 +340,21 @@ NSString* legend_title(const LegendEntry& e) {
     return shown;
 }
 
+// The width of the names beside the panel at `r`, 6 points short of the edge.
+- (CGFloat)nameRoom:(NSRect)r {
+    return NSWidth(self.bounds) - NSMaxX(r) - 12 - end_label_sample;
+}
+
+- (NSArray<NSString*>*)cutNames {
+    NSMutableArray<NSString*>* names = [NSMutableArray array];
+    const auto rects = [self panelRects];
+    for (std::size_t n = 0; n < rects.size(); ++n)
+        for (const auto& k : content_.panels[n].curves)
+            if (k.named && text_width(k.label) > [self nameRoom:rects[n]])
+                [names addObject:ns(k.label)];
+    return names;
+}
+
 - (void)drawRect:(NSRect)dirty {
     static_cast<void>(dirty);
     [[NSColor textBackgroundColor] setFill];
@@ -373,9 +380,16 @@ NSString* legend_title(const LegendEntry& e) {
                 attributes:style];
         return;
     }
+    NSMutableParagraphStyle* cut = [[NSMutableParagraphStyle alloc] init];
+    cut.lineBreakMode = NSLineBreakByTruncatingTail;
+    NSDictionary* name_style = @{
+        NSFontAttributeName : plot_font(),
+        NSForegroundColorAttributeName : [NSColor labelColor],
+        NSParagraphStyleAttributeName : cut
+    };
     const auto rects = [self panelRects];
     const CGFloat hairline = 1 / std::max<CGFloat>(self.window.backingScaleFactor, 1);
-    const CGFloat line = ceil(plot_font().ascender - plot_font().descender + plot_font().leading);
+    const CGFloat line = plot_line();
     for (std::size_t n = 0; n < content_.panels.size(); ++n) {
         const auto& p = content_.panels[n];
         const NSRect r = rects[n];
@@ -384,11 +398,13 @@ NSString* legend_title(const LegendEntry& e) {
         draw_label(ns(p.y.title), NSMakePoint(NSMinX(r), NSMinY(r) - line - 1), secondary_text(),
                    NO);
         // The grid: hairlines, heavier at 0 dB.
-        for (const auto& t : p.y.ticks) {
+        const auto levels = level_labels(p.y, NSHeight(r), line);
+        for (std::size_t i = 0; i < p.y.ticks.size(); ++i) {
+            const auto& t = p.y.ticks[i];
             const CGFloat y = py(t.value);
             draw_line(NSMakePoint(NSMinX(r), y), NSMakePoint(NSMaxX(r), y), t.heavy ? 1 : hairline,
                       t.heavy ? [NSColor tertiaryLabelColor] : [NSColor separatorColor]);
-            if (!t.label.empty()) {
+            if (levels[i]) {
                 const CGFloat w = text_width(t.label);
                 draw_label(ns(t.label), NSMakePoint(NSMinX(r) - 6 - w, y - line / 2),
                            secondary_text(), NO);
@@ -437,7 +453,7 @@ NSString* legend_title(const LegendEntry& e) {
             NSColor* colour = curve_colour(k.colour, k.shade);
             [(k.faint ? with_alpha(colour, 0.4) : colour) setStroke];
             [path stroke];
-            if (end && !k.label.empty() && (k.output || k.colour == CurveColour::band)) {
+            if (end && !k.label.empty() && k.named) {
                 ends.push_back(*end - line / 2);
                 labelled.push_back(&k);
             }
@@ -451,12 +467,30 @@ NSString* legend_title(const LegendEntry& e) {
             draw_line(NSMakePoint(NSMaxX(r) + 6, at[i] + line / 2),
                       NSMakePoint(NSMaxX(r) + 18, at[i] + line / 2), 2,
                       curve_colour(k.colour, k.shade), k.dash);
-            draw_label(ns(k.label), NSMakePoint(NSMaxX(r) + 6 + end_label_sample, at[i]),
-                       [NSColor labelColor], NO);
+            // PLUG-132: whole, or ending in an ellipsis before the plot's edge.
+            [ns(k.label) drawInRect:NSMakeRect(NSMaxX(r) + 6 + end_label_sample, at[i],
+                                               [self nameRoom:r], line)
+                     withAttributes:name_style];
         }
         // The landmarks: a dashed line with its words at the top for a
         // crossover; a ring at the point with its words beside it.
         CGFloat mark_row = NSMinY(r) + 2;
+        std::vector<PlotBox> taken; // The words and rings drawn.
+        const auto put = [&](NSString* said, CGFloat left, CGFloat top, CGFloat width) {
+            draw_label(said, NSMakePoint(left, top), [NSColor labelColor], YES);
+            taken.push_back({left, top, width, line});
+        };
+        const auto put_ring = [&](CGFloat x, CGFloat y) {
+            NSBezierPath* ring =
+                [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x - 3, y - 3, 6, 6)];
+            ring.lineWidth = 1.5;
+            [[NSColor labelColor] setStroke];
+            [ring stroke];
+            taken.push_back({x - 4, y - 4, 8, 8});
+        };
+        const auto level_at = [&](double y) {
+            return std::clamp<CGFloat>(py(y), NSMinY(r), NSMaxY(r));
+        };
         for (const auto& m : p.marks) {
             const CGFloat x = px(m.x);
             NSString* said = ns(m.text);
@@ -471,19 +505,32 @@ NSString* legend_title(const LegendEntry& e) {
                 [[NSColor secondaryLabelColor] setStroke];
                 [d stroke];
                 const CGFloat left = x + 4 + w > NSMaxX(r) ? x - 4 - w : x + 4;
-                draw_label(said, NSMakePoint(left, mark_row), [NSColor labelColor], YES);
+                put(said, left, mark_row, w);
                 mark_row += line;
                 continue;
             }
-            const CGFloat y = std::clamp<CGFloat>(py(*m.y), NSMinY(r), NSMaxY(r));
-            NSBezierPath* ring =
-                [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x - 3, y - 3, 6, 6)];
-            ring.lineWidth = 1.5;
-            [[NSColor labelColor] setStroke];
-            [ring stroke];
+            const CGFloat y = level_at(*m.y);
+            put_ring(x, y);
             const CGFloat left = x + 6 + w > NSMaxX(r) ? x - 6 - w : x + 6;
             const CGFloat top = std::clamp<CGFloat>(y - line - 2, NSMinY(r), NSMaxY(r) - line);
-            draw_label(said, NSMakePoint(left, top), [NSColor labelColor], YES);
+            put(said, left, top, w);
+        }
+        // EDGE-2: and those a wide plot has room for.
+        if (NSWidth(r) < wide_marks_width)
+            continue;
+        std::vector<double> widths;
+        for (const auto& m : p.wide_marks)
+            widths.push_back(text_width(m.text));
+        const auto places = wide_mark_places(p, {NSMinX(r), NSMinY(r), NSWidth(r), NSHeight(r)},
+                                             taken, widths, line, 6);
+        for (std::size_t i = 0; i < places.size(); ++i) {
+            if (!places[i])
+                continue;
+            const auto& m = p.wide_marks[i];
+            if (m.y)
+                put_ring(px(m.x), level_at(*m.y));
+            draw_label(ns(m.text), NSMakePoint(places[i]->left, places[i]->top),
+                       [NSColor labelColor], YES);
         }
     }
     if ([self cursorShown]) {
@@ -599,6 +646,7 @@ NSString* legend_title(const LegendEntry& e) {
 @implementation CONVOLVER_RESPONSE_WORKSPACE {
     Widths widths_; // EDGE-2: what follows the workspace's width.
     NSLayoutConstraint* plotHeight_;
+    NSLayoutConstraint* beforePlot_;
     NSLayoutConstraint* routingHeight_;
     // PLUG-111, PLUG-119: Plot options' submenus.
     NSMenu* shows_;
@@ -626,6 +674,7 @@ NSString* legend_title(const LegendEntry& e) {
     NSLayoutConstraint* captionRoom_;      // The caption's least height.
     ResponsePreferences shownPreferences_; // Those the controls show.
     NSStackView* moreRow_;
+    NSTextField* moreCaption_;
     NSStackView* decayRow_;
     NSStackView* disclosures_; // Both, side by side.
     NSUInteger copies_;
@@ -706,6 +755,14 @@ NSString* legend_title(const LegendEntry& e) {
     _legendButtons = @[];
     [self add:legend_ after:6];
 
+    // PLUG-136: where to find a plot that stands under the workspace's edge.
+    _plotBelowField = label(small_font(), secondary_text());
+    widths_.view(_plotBelowField, wide);
+    beforePlot_ = [_plotBelowField.heightAnchor constraintEqualToConstant:0];
+    beforePlot_.active = YES;
+    _plotBelowField.hidden = YES;
+    [self add:_plotBelowField after:0];
+
     // The plot, or the Routing view's table in its place.
     _plot = [[CONVOLVER_RESPONSE_PLOT alloc] initWithFrame:NSMakeRect(0, 0, wide, plot_height)];
     _plot.translatesAutoresizingMaskIntoConstraints = NO;
@@ -779,8 +836,8 @@ NSString* legend_title(const LegendEntry& e) {
     widths_.prose_text(_advisoryField);
     [self add:_advisoryField after:4];
     _moreButton = disclosure(self, @selector(moreToggled:), words::more_about_filter);
-    moreRow_ = stack(@[ _moreButton, [self smallCaption:words::more_about_filter] ],
-                     NSUserInterfaceLayoutOrientationHorizontal, 2);
+    moreCaption_ = [self smallCaption:words::more_about_filter];
+    moreRow_ = stack(@[ _moreButton, moreCaption_ ], NSUserInterfaceLayoutOrientationHorizontal, 2);
     _decayButton = disclosure(self, @selector(decayToggled:), words::decay_times_by_band);
     decayRow_ = stack(@[ _decayButton, [self smallCaption:words::decay_times_by_band] ],
                       NSUserInterfaceLayoutOrientationHorizontal, 2);
@@ -854,6 +911,11 @@ NSString* legend_title(const LegendEntry& e) {
     _cursorItem = [self optionItem:words::show_cursor
                             action:@selector(cursorToggled:)
                               help:@"Shows a cursor on the plot and every curve's value under it."];
+    _differenceItem =
+        [self optionItem:words::show_difference
+                  action:@selector(differenceToggled:)
+                    help:@"Draws how much louder one filter is than the other, under the plot "
+                         @"(Frequency, with two filters compared)."];
     _pathsItem = [self optionItem:words::show_paths
                            action:@selector(pathsToggled:)
                              help:@"Draws each path that makes up a speaker's curve, thinly under "
@@ -993,6 +1055,22 @@ NSString* legend_title(const LegendEntry& e) {
     plotHeight_.constant = routingHeight_.constant = height;
 }
 
+- (CGFloat)shortestPlot {
+    return shortest_plot_height(content_, plot_line());
+}
+
+- (CGFloat)beforePlot {
+    return _plotBelowField.hidden ? 0 : beforePlot_.constant;
+}
+
+- (void)setBeforePlot:(CGFloat)height {
+    NSFont* font = _plotBelowField.font;
+    const CGFloat line = ceil(font.ascender - font.descender + font.leading) + 2;
+    _plotBelowField.stringValue = ns(plot_below(content_, height, line, _fade));
+    beforePlot_.constant = height;
+    _plotBelowField.hidden = height <= 0;
+}
+
 - (CGFloat)captionHeight {
     return _captionField.hidden ? 0 : captionRoom_.constant;
 }
@@ -1042,6 +1120,8 @@ NSString* legend_title(const LegendEntry& e) {
                mix:(double)mix {
     answer_ = answer;
     source_ = response_source(answer_, report, gain, mode, mix);
+    if (_keepsOutput)
+        input_ = input_reaching(source_, input_, _output);
     return [self apply];
 }
 
@@ -1114,11 +1194,12 @@ NSString* legend_title(const LegendEntry& e) {
     [self breakTop];
     [self placeAnswer:routing];
     for (const auto& option : plot_menu(c2, preferences_)) {
-        NSMenuItem* item = option.option == PlotOption::shows       ? _showsItem
-                           : option.option == PlotOption::smoothing ? _smoothingItem
-                           : option.option == PlotOption::cursor    ? _cursorItem
-                           : option.option == PlotOption::paths     ? _pathsItem
-                                                                    : _dataCopyItem;
+        NSMenuItem* item = option.option == PlotOption::shows        ? _showsItem
+                           : option.option == PlotOption::smoothing  ? _smoothingItem
+                           : option.option == PlotOption::cursor     ? _cursorItem
+                           : option.option == PlotOption::difference ? _differenceItem
+                           : option.option == PlotOption::paths      ? _pathsItem
+                                                                     : _dataCopyItem;
         item.title = ns(option.title);
         item.enabled = option.enabled;
         item.state = option.ticked ? NSControlStateValueOn : NSControlStateValueOff;
@@ -1160,6 +1241,10 @@ NSString* legend_title(const LegendEntry& e) {
     for (const auto& line : f.more)
         more += (more.empty() ? "" : "\n") + line;
     _moreField.stringValue = ns(more);
+    // EDGE-4: what the disclosure is about; its button carries the name.
+    moreCaption_.stringValue = ns(f.more_title);
+    name_control(_moreButton, moreCaption_.stringValue);
+    _moreField.accessibilityLabel = moreCaption_.stringValue;
     moreRow_.hidden = more.empty() || routing;
     _moreField.hidden = moreRow_.hidden || _moreButton.state != NSControlStateValueOn;
     std::string times;
@@ -1186,7 +1271,7 @@ NSString* legend_title(const LegendEntry& e) {
     [legend_ addArrangedSubview:row];
     for (const auto& e : content_.legend) {
         NSImageView* mark = [NSImageView imageViewWithImage:swatch(e.colour, 0, e.dash)];
-        mark.accessibilityElement = NO; // The button names the speaker.
+        leave_out_picture(mark); // The button names the speaker.
         NSButton* b = [NSButton radioButtonWithTitle:legend_title(e)
                                               target:self
                                               action:@selector(legendChosen:)];
@@ -1319,9 +1404,13 @@ NSString* legend_title(const LegendEntry& e) {
 }
 
 // The user's choices, remembered across sessions and hosts.
-- (void)chose {
+- (void)remember {
     if (const auto file = response_preferences_path(); !file.empty())
         write_response_preferences(file, with_remembered_size(file, preferences_));
+}
+
+- (void)chose {
+    [self remember];
     [self apply];
     if (_heightChanged)
         _heightChanged();
@@ -1332,9 +1421,29 @@ NSString* legend_title(const LegendEntry& e) {
     [self chose];
 }
 
+- (BOOL)speakersBeside {
+    return preferences_.beside;
+}
+
+- (void)setSpeakersBeside:(BOOL)beside {
+    preferences_.beside = beside;
+    [self remember];
+}
+
+- (void)speakerChosen:(std::size_t)output {
+    _output = output;
+    input_ = input_reaching(source_, input_, output);
+}
+
+- (void)takeOutputShown {
+    _output = output_reached(source_, input_, _output);
+}
+
 - (void)chooseOutput:(std::size_t)output {
     _output = output;
     [self apply];
+    if (_speakerChanged)
+        _speakerChanged();
     if (_heightChanged)
         _heightChanged();
     // Said once, as the selection changes.
@@ -1354,6 +1463,8 @@ NSString* legend_title(const LegendEntry& e) {
     if (i < content_.input_numbers.size())
         input_ = content_.input_numbers[i];
     [self apply];
+    if (_speakerChanged)
+        _speakerChanged();
     if (_heightChanged)
         _heightChanged();
 }
@@ -1388,6 +1499,12 @@ NSString* legend_title(const LegendEntry& e) {
 - (void)cursorToggled:(NSMenuItem*)item {
     static_cast<void>(item);
     preferences_.cursor = !preferences_.cursor;
+    [self chose];
+}
+
+- (void)differenceToggled:(NSMenuItem*)item {
+    static_cast<void>(item);
+    preferences_.difference = !preferences_.difference;
     [self chose];
 }
 

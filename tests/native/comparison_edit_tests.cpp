@@ -5,11 +5,11 @@
 // what is refused.
 #include "cases.hpp"
 #include "comparison_edit.hpp"
+#include "comparison_window.hpp"
 #include "gain_rules.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
 #include "host_report_codec.hpp"
-#include "pair_instance.hpp"
 #include "require.hpp"
 #include "response_view.hpp"
 #include <algorithm>
@@ -29,42 +29,6 @@ namespace {
 using ::convolver::test::require;
 using Do = ComparisonEdit::Kind;
 
-struct Window : Instance {
-    using Instance::Instance;
-    // Chosen with Compare With Another Filter….
-    HostChange beside(HostState s, const std::string& path) {
-        HostRequest r;
-        r.kind = Kind::chosen_file;
-        r.source = HostFilterSource::file;
-        r.path = path;
-        r.beside = true;
-        return load(std::move(s), r);
-    }
-    HostInstance::Compared edit(Do kind, std::uint32_t letter = 0, bool on = false,
-                                std::string name = {}) {
-        return core.edit_comparison({kind, letter, on, std::move(name), filter().filters_number()},
-                                    settings, false, host);
-    }
-    // An edit that must change something, without its settings given yet.
-    std::optional<HostSettings> does(Do kind, std::uint32_t letter = 0, bool on = false,
-                                     std::string name = {}) {
-        const auto done = edit(kind, letter, on, std::move(name));
-        require(done.refused.empty(), "refused: " + detail::advice_line(done.refused));
-        require(done.installed.has_value(), "nothing changed");
-        return done.installed->change.settings;
-    }
-    HostReport report() {
-        HostReportFacts f;
-        f.format = "Test #1";
-        f.host = host;
-        f.settings = settings;
-        f.running = true;
-        return host_report(filter(), f);
-    }
-    HostComparison compared() {
-        return report().comparison;
-    }
-};
 Configuration crossover(float gain = .5f) {
     // Out 1 gets the sum, as no input of its own number feeds it alone.
     auto c = level(gain);
@@ -80,10 +44,6 @@ std::unique_ptr<Window> two(HostSettings s = {}, float a = .5f, float b = .25f) 
     w->beside(state(level(b)), "/music/two.wav");
     w->settled();
     return w;
-}
-void is(double value, double expected, const std::string& what, double within = .01) {
-    require(near_db(value, expected, within),
-            what + ": " + std::to_string(value) + ", not " + std::to_string(expected));
 }
 double gain_from(double db) {
     return std::pow(10, db / 20);
@@ -898,6 +858,38 @@ void manual_takes_over() {
             if (matched)
                 is(w->other(), other, what + ", the other");
         }
+    // EDGE-14: Match loudness, which acts in Manual only, goes on adding its
+    // part; during a blind comparison whichever plays, and louder for neither.
+    for (const bool matched : {true, false}) {
+        auto s = with_gain(0, GainMode::estimate);
+        s.match_loudness = true;
+        const auto w = two(s, 2.f, 4.f);
+        if (!matched)
+            w->does(Do::match_levels, 0, false);
+        const double heard = w->settled();
+        const auto manual = [&] {
+            auto to = s;
+            to.gain_mode = GainMode::set;
+            to.gain_db = w->report().manual_gain_db.value();
+            return to;
+        };
+        w->give(manual());
+        is(w->settled(), heard, "with Match loudness");
+        w->give(s);
+        w->settled();
+        const std::array before{w->settled(), w->other()};
+        w->other();
+        w->does(Do::blind_start, 0, matched);
+        w->settled();
+        const auto to = manual();
+        w->does(Do::play, w->compared().sides[0].plays ? 1 : 0);
+        w->settled();
+        require(std::abs(manual().gain_db - to.gain_db) < 1e-9, "a gain that tells which plays");
+        w->give(to);
+        const double most = std::max(before[0], before[1]);
+        require(w->settled() < most * 1.001 && w->other() < most * 1.001,
+                "louder than either played");
+    }
     // With No filter, which has no gain.
     Window w(with_gain(0, GainMode::estimate));
     w.choose(state(level(4)), "/music/one.wav");
@@ -912,12 +904,12 @@ void manual_takes_over() {
 
 void bytes() {
     for (const auto& e : {ComparisonEdit{Do::rename, 7, true, "Näme", 0xf1e2d3c4b5a69788},
-                          ComparisonEdit{Do::put_back}})
+                          ComparisonEdit{Do::put_back}, ComparisonEdit{Do::blind_reveal}})
         require(decode_comparison_edit(encode_comparison_edit(e)) == e, "an edit as bytes");
     const auto good = encode_comparison_edit({Do::play, 1});
     require(!decode_comparison_edit(good.substr(1)) && !decode_comparison_edit(""), "short");
     for (const auto& [at, value] :
-         std::array<std::array<char, 2>, 4>{{{0, 9}, {1, 9}, {2, 8}, {3, 2}}}) {
+         std::array<std::array<char, 2>, 4>{{{0, 9}, {1, 14}, {2, 8}, {3, 2}}}) {
         auto bad = good;
         bad[static_cast<std::size_t>(at)] = value;
         require(!decode_comparison_edit(bad), "byte " + std::to_string(at));

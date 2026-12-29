@@ -1154,6 +1154,17 @@ void load_stamps(const fs::path& dir) {
     const auto report = decode_report(encode_report(host_report(filter, HostReportFacts{})));
     require(report && report->filter_request && report->filter_stamps == expected,
             "window lost the original list, configuration or IR stamp");
+
+    // A file dated before 1970 has no date to show, and a new date is still seen.
+    // 1970 on the file clock, near enough: the libraries differ in how they convert.
+    const auto start =
+        fs::file_time_type::clock::now() - std::chrono::duration_cast<fs::file_time_type::duration>(
+                                               std::chrono::system_clock::now().time_since_epoch());
+    fs::last_write_time(wav, start - std::chrono::hours(48));
+    const auto older = detail::file_stamp(wav);
+    fs::last_write_time(wav, start - std::chrono::hours(24));
+    const auto old = detail::file_stamp(wav);
+    require(detail::modified_seconds(old) < 0 && old != older, "a file dated before 1970");
 }
 
 // PERF-63: with the host's channels settled, a single filter file is

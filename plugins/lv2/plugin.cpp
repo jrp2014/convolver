@@ -157,14 +157,13 @@ struct Request {
     RequestKind kind = RequestKind::file;
     std::uint32_t pad = 0;
 };
-enum class Outcome : std::uint32_t { installed, superseded, failed };
 // What work() hands back to work_response(). The installed filter's path
 // follows, `length` bytes without a NUL (empty when it came from state).
 struct Response {
     std::uint64_t generation = 0; // The request answered.
     std::uint64_t installed = 0;  // The generation of the filter that plays.
     std::uint32_t length = 0;
-    Outcome outcome = Outcome::failed;
+    std::uint32_t pad = 0;
 };
 
 // ROBUST-30: if respond() fails, the host owes us no work_response().
@@ -855,10 +854,10 @@ void stage_built(Instance& p, std::unique_ptr<HostProcessor> next) noexcept {
 
 // work()'s part under the lock: the three steps of the plan's "stale requests".
 // `damaged`: the host passed a request whose length does not match.
-Outcome load_request(Instance& p, const Request& r, const std::string& path, bool damaged) {
+void load_request(Instance& p, const Request& r, const std::string& path, bool damaged) {
     const auto newest = [&] { return p.requested.load(std::memory_order_acquire); };
     if (r.generation < newest())
-        return Outcome::superseded; // Rapid loads coalesce to the newest.
+        return; // Rapid loads coalesce to the newest.
     HostRequest request{HostFilterSource::file, path, r.generation};
     request.kind = HostRequestKind::chosen_file;
     // Copied before anything is published, so recording what plays below
@@ -871,7 +870,6 @@ Outcome load_request(Instance& p, const Request& r, const std::string& path, boo
         p.filter.fail_request(p.host());
         p.update_status();
         p.log_rejection();
-        return Outcome::failed;
     };
     if (damaged) {
         p.filter.reject(HostFailureKind::filter_file,
@@ -880,7 +878,8 @@ Outcome load_request(Instance& p, const Request& r, const std::string& path, boo
                                .fix = "Choose the file again; if this repeats, report it "
                                       "to the host's developers."},
                         request);
-        return failed();
+        failed();
+        return;
     }
     if (r.too_long) {
         p.filter.reject(HostFailureKind::filter_file,
@@ -888,7 +887,8 @@ Outcome load_request(Instance& p, const Request& r, const std::string& path, boo
                                           std::to_string(max_path_bytes) + " bytes",
                                .fix = "Move the file to a folder with a shorter path."},
                         request);
-        return failed();
+        failed();
+        return;
     }
     // The step convolver-preset uses, for this instance's rate and channels
     // (a list chooses its entry as in the CLI; PLUG-9).
@@ -897,10 +897,11 @@ Outcome load_request(Instance& p, const Request& r, const std::string& path, boo
     pause_at(p, WorkerPoint::read);
     // 1. Already overtaken: stop before recording a failure or FFT planning.
     if (r.generation < newest())
-        return Outcome::superseded;
+        return;
     if (!next) {
         p.filter.reject(why.kind, std::move(why.message), request, why.filter(), why.host);
-        return failed();
+        failed();
+        return;
     }
     std::unique_ptr<HostProcessor> built; // EDGE-13
     try {
@@ -951,9 +952,10 @@ Outcome load_request(Instance& p, const Request& r, const std::string& path, boo
             },
             request, p.host()); // run() goes on during preparation: one fault snapshot.
     } catch (const SupersededRequest&) {
-        return Outcome::superseded;
+        return;
     } catch (...) {
-        return failed();
+        failed();
+        return;
     }
     if (built)
         stage_built(p, std::move(built));
@@ -963,7 +965,6 @@ Outcome load_request(Instance& p, const Request& r, const std::string& path, boo
     p.update_status();
     p.note_list_entry();
     p.note_waiting();
-    return Outcome::installed;
 }
 
 // LV2-7 and EDGE-13, under the control lock: builds a processor with the newest
@@ -1082,7 +1083,7 @@ LV2_Worker_Status work(LV2_Handle handle, LV2_Worker_Respond_Function respond,
                 damaged ? std::string()
                         : std::string(static_cast<const char*>(data) + sizeof r, r.length);
             p.record_dropped();
-            answer.outcome = load_request(p, r, path, damaged);
+            load_request(p, r, path, damaged);
             if (p.host())
                 p.host()->collect();
         } catch (...) {

@@ -505,7 +505,9 @@ struct Instance {
         } else if (command == "load" || command == "beside") {
             std::string path;
             std::getline(words >> std::ws, path);
-            require(plug.c.load_file(path, false, command == "beside"), "the filter to load");
+            require(plug.c.load_file(path, command == "beside" ? convolver::FileLoad::beside
+                                                               : convolver::FileLoad::chosen),
+                    "the filter to load");
             std::cout << prefix << "loaded" << std::endl;
         } else if (command == "save") {
             project = project_of(plug);

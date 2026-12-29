@@ -138,8 +138,8 @@ else to match.
 - **The Audio Unit and LV2** save them as their own parameters and ports.
 - **State with settings but without these** sets them to their defaults. A
   preset that holds only a filter leaves them alone.
-- **Convolver 1.5 and earlier** refuse a version 8 VST3 state as newer. The
-  Audio Unit and LV2 of 1.5 ignore the new settings, so a matched reverb plays
+- **Convolver 1.6 and earlier** refuse a version 8 VST3 state as newer. The
+  Audio Unit and LV2 of those ignore the new settings, so a matched reverb plays
   there at its full level. The release notes say both.
 
 ## Every place it reaches

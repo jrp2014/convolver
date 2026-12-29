@@ -25,7 +25,7 @@
 #include <vector>
 
 namespace convolver::window {
-inline constexpr std::uint32_t protocol_version = 9;
+inline constexpr std::uint32_t protocol_version = 10;
 // The longest payload: well under what a socket's default buffer holds, so
 // a packet this long can always be queued for a peer that is reading.
 inline constexpr std::size_t most_payload = 124 * 1024;
@@ -321,7 +321,7 @@ static_assert(3 * most_name + 8 * most_text + 11 * 4 + 11                 // The
                       + 2 * (3 + most_short + most_name + 2 * most_act + 4 * 4) // and boxes.
                       + most_items * (4 + 2 * most_name + most_act + 3 * 4) + 4 // The filter menu.
                       + 4 * most_short + 4 * most_name + 8 * 4                  //
-                      + most_name + 4 + 8                                       // What is said.
+                      + most_name + 4 + 16                                      // What is said.
                   <= most_payload,
               "a summary must fit one packet whatever its texts");
 // `text` if it is within `most` bytes, else its start, cut between

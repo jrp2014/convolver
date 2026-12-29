@@ -9,6 +9,7 @@ using Kind = convolver::ComparisonEdit::Kind;
 
 namespace {
 constexpr CGFloat between_sides = 12;
+constexpr CGFloat between_boxes = 12;
 constexpr CGFloat beside_status = 8; // The outline's room at either end.
 
 // Sets what changed alone, so a refresh keeps a selection and a focus.
@@ -17,12 +18,21 @@ void set_words(NSTextField* field, const std::string& words) {
     if (![field.stringValue isEqualToString:text])
         field.stringValue = text;
 }
+void show_button(NSButton* button, const BlindButton& b) {
+    if (![button.title isEqualToString:@(b.title)])
+        button.title = @(b.title);
+    button.toolTip = ns(b.help);
+    button.enabled = b.enabled;
+}
 } // namespace
 
 @implementation CONVOLVER_COMPARISON_ROW {
     NSLayoutConstraint* width_;
     NSArray<NSLayoutConstraint*>* sideWidths_;
     NSArray<NSBox*>* outlines_;
+    NSArray<NSView*>* keepRows_; // The keep buttons, each in its side's width.
+    NSStackView* roundsRow_;
+    CGFloat wide_;
 }
 
 - (instancetype)initWithWidth:(CGFloat)wide {
@@ -43,15 +53,21 @@ void set_words(NSTextField* field, const std::string& words) {
     _timingButton = [NSButton checkboxWithTitle:@"Match timing"
                                          target:self
                                          action:@selector(matchClicked:)];
-    NSStackView* top = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 12);
+    _blindButton = [NSButton buttonWithTitle:@"Start Blind Test"
+                                      target:self
+                                      action:@selector(blindClicked:)];
+    NSStackView* top = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, between_boxes);
     [top addView:_questionField inGravity:NSStackViewGravityLeading];
     [top addView:_levelsButton inGravity:NSStackViewGravityTrailing];
     [top addView:_timingButton inGravity:NSStackViewGravityTrailing];
+    [top addView:_blindButton inGravity:NSStackViewGravityTrailing];
 
     NSMutableArray<NSButton*>* buttons = [NSMutableArray array];
     NSMutableArray<NSTextField*>* playing = [NSMutableArray array];
     NSMutableArray<NSTextField*>* details = [NSMutableArray array];
     NSMutableArray<NSBox*>* outlines = [NSMutableArray array];
+    NSMutableArray<NSButton*>* keeps = [NSMutableArray array];
+    NSMutableArray<NSView*>* keepRows = [NSMutableArray array];
     NSMutableArray<NSView*>* sides = [NSMutableArray array];
     NSMutableArray<NSLayoutConstraint*>* widths = [NSMutableArray array];
     for (NSInteger i = 0; i < 2; ++i) {
@@ -89,7 +105,19 @@ void set_words(NSTextField* field, const std::string& words) {
         NSTextField* detail = label(small_font(), secondary_text());
         detail.selectable = NO;
         stretches(detail);
-        NSStackView* side = stack(@[ place, detail ], NSUserInterfaceLayoutOrientationVertical, 2);
+        // In the middle of its side, away from the button that only plays.
+        NSButton* keep = [NSButton buttonWithTitle:@"Keep"
+                                            target:self
+                                            action:@selector(keepClicked:)];
+        keep.tag = i;
+        keep.translatesAutoresizingMaskIntoConstraints = NO;
+        NSView* keepRow = [[NSView alloc] initWithFrame:NSZeroRect];
+        keepRow.translatesAutoresizingMaskIntoConstraints = NO;
+        keepRow.hidden = YES;
+        [keepRow addSubview:keep];
+        NSStackView* side =
+            stack(@[ place, detail, keepRow ], NSUserInterfaceLayoutOrientationVertical, 2);
+        [side setCustomSpacing:6 afterView:detail];
         NSLayoutConstraint* across =
             [side.widthAnchor constraintEqualToConstant:(wide - between_sides) / 2];
         [NSLayoutConstraint activateConstraints:@[
@@ -99,6 +127,10 @@ void set_words(NSTextField* field, const std::string& words) {
             [detail.heightAnchor
                 constraintGreaterThanOrEqualToConstant:ceil(detail.fittingSize.height)],
             [place.heightAnchor constraintEqualToConstant:high],
+            [keepRow.widthAnchor constraintEqualToAnchor:side.widthAnchor],
+            [keepRow.heightAnchor constraintEqualToConstant:ceil(keep.fittingSize.height)],
+            [keep.centerXAnchor constraintEqualToAnchor:keepRow.centerXAnchor],
+            [keep.centerYAnchor constraintEqualToAnchor:keepRow.centerYAnchor],
             [button.leadingAnchor constraintEqualToAnchor:place.leadingAnchor],
             [button.trailingAnchor constraintEqualToAnchor:place.trailingAnchor],
             [button.centerYAnchor constraintEqualToAnchor:place.centerYAnchor],
@@ -116,6 +148,8 @@ void set_words(NSTextField* field, const std::string& words) {
         [playing addObject:status];
         [details addObject:detail];
         [outlines addObject:outline];
+        [keeps addObject:keep];
+        [keepRows addObject:keepRow];
         [sides addObject:side];
         [widths addObject:across];
     }
@@ -123,25 +157,57 @@ void set_words(NSTextField* field, const std::string& words) {
     _playingFields = playing;
     _detailFields = details;
     outlines_ = outlines;
+    _keepButtons = keeps;
+    keepRows_ = keepRows;
     sideWidths_ = widths;
     NSStackView* pair = stack(sides, NSUserInterfaceLayoutOrientationHorizontal, between_sides);
-    NSStackView* all = stack(@[ top, pair ], NSUserInterfaceLayoutOrientationVertical, 6);
+    NSMutableArray<NSButton*>* rounds = [NSMutableArray array];
+    for (NSInteger i = 0; i < 4; ++i) {
+        NSButton* button = [NSButton buttonWithTitle:@"Again"
+                                              target:self
+                                              action:@selector(roundClicked:)];
+        button.tag = i;
+        [rounds addObject:button];
+    }
+    _roundButtons = rounds;
+    roundsRow_ = stack(rounds, NSUserInterfaceLayoutOrientationHorizontal, 8);
+    roundsRow_.hidden = YES;
+    NSStackView* all =
+        stack(@[ top, pair, roundsRow_ ], NSUserInterfaceLayoutOrientationVertical, 6);
+    wide_ = wide;
     [self addSubview:all];
     width_ = [self.widthAnchor constraintEqualToConstant:wide];
     [NSLayoutConstraint activateConstraints:@[
         width_, [all.topAnchor constraintEqualToAnchor:self.topAnchor],
         [all.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
         [all.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-        [top.widthAnchor constraintEqualToAnchor:self.widthAnchor]
+        [top.widthAnchor constraintEqualToAnchor:self.widthAnchor],
+        // As high during a blind comparison, whose buttons are not there.
+        [top.heightAnchor constraintEqualToConstant:ceil(_blindButton.fittingSize.height)]
     ]];
     self.hidden = YES;
     return self;
 }
 
 - (void)setWidth:(CGFloat)wide {
-    width_.constant = wide;
+    width_.constant = wide_ = wide;
+    [self showQuestion];
     for (NSLayoutConstraint* side in sideWidths_)
         side.constant = floor((wide - between_sides) / 2);
+}
+
+// In the shorter words where the longer have no room beside the boxes.
+- (void)showQuestion {
+    if (!_content || !_content->shown)
+        return;
+    CGFloat room = wide_;
+    for (NSView* box in @[ _levelsButton, _timingButton, _blindButton ])
+        if (!box.hidden)
+            room -= box.fittingSize.width + between_boxes;
+    const NSSize needs =
+        [ns(_content->question) sizeWithAttributes:@{NSFontAttributeName : _questionField.font}];
+    set_words(_questionField,
+              ceil(needs.width) + 4 <= room ? _content->question : _content->short_question);
 }
 
 - (void)showContent:(const ComparisonContent&)content {
@@ -152,18 +218,38 @@ void set_words(NSTextField* field, const std::string& words) {
     self.hidden = !content.shown;
     if (!content.shown)
         return;
-    set_words(_questionField, content.question);
+    NSWindow* window = self.window;
+    // A button that goes, or has nothing more to do in this round, gives the
+    // focus to the next step.
+    NSResponder* const focus = window.firstResponder; // Before macOS moves it from one that hides.
+    NSView* next = nil;
+    const BOOL began = content.blind && !(before && before->blind);
+    const BOOL ended = before && before->blind && !content.blind;
+    if (began && (focus == _blindButton || focus == _levelsButton || focus == _timingButton))
+        next = _playButtons[content.sides[0].plays ? 1 : 0];
+    else if (ended && [_roundButtons containsObject:static_cast<id>(focus)])
+        next = _blindButton;
+    else if (content.blind && !began)
+        for (NSUInteger i = 0; i < _roundButtons.count; ++i)
+            if (focus == _roundButtons[i] && !content.rounds[i].enabled)
+                next = _roundButtons[i < 2 ? 2 : 0]; // An answer, then Again.
+    _levelsButton.hidden = _blindButton.hidden = content.blind;
+    roundsRow_.hidden = !content.blind;
+    show_button(_blindButton, content.start);
+    if (content.blind)
+        for (NSUInteger i = 0; i < _roundButtons.count; ++i)
+            show_button(_roundButtons[i], content.rounds[i]);
     _levelsButton.state = content.match_levels ? NSControlStateValueOn : NSControlStateValueOff;
     _timingButton.hidden = !content.timing_shown;
     _timingButton.enabled = content.timing_enabled;
     _timingButton.state = content.match_timing ? NSControlStateValueOn : NSControlStateValueOff;
     _timingButton.toolTip = ns(content.timing_help);
-    NSWindow* window = self.window;
+    [self showQuestion];
     BOOL focused = NO; // On a button that now gives way to its filter's status.
     for (NSUInteger i = 0; i < 2; ++i) {
         const auto& side = content.sides[i];
         NSButton* button = _playButtons[i];
-        focused = focused || (side.plays && !button.hidden && window.firstResponder == button);
+        focused = focused || (side.plays && !button.hidden && focus == button);
     }
     for (NSUInteger i = 0; i < 2; ++i) {
         const auto& side = content.sides[i];
@@ -183,11 +269,28 @@ void set_words(NSTextField* field, const std::string& words) {
         _detailFields[i].accessibilityElement = side.plays && !side.detail.empty();
         for (NSView* view in @[ button, _playingFields[i], _detailFields[i] ])
             view.toolTip = ns(side.help);
-        if (side.plays && before && before->shown && !before->sides[i].plays)
+        keepRows_[i].hidden = !content.versions;
+        if (content.versions) {
+            const auto& keep = content.keep[i];
+            if (![_keepButtons[i].title isEqualToString:ns(keep.title)])
+                _keepButtons[i].title = ns(keep.title);
+            _keepButtons[i].accessibilityLabel = ns(keep.spoken);
+            _keepButtons[i].toolTip = ns(keep.help);
+            _keepButtons[i].enabled = keep.enabled;
+        }
+        // As one begins or ends the window says it (said_after()).
+        if (side.plays && before && before->shown && !before->sides[i].plays && !began && !ended)
             say(self, ns(side.spoken), NSAccessibilityPriorityHigh);
     }
     if (focused)
-        [window makeFirstResponder:content.sides[0].plays ? _playButtons[1] : _playButtons[0]];
+        next = content.sides[0].plays ? _playButtons[1] : _playButtons[0];
+    if (next) {
+        // A stack view takes a hidden button out of the window, and puts one
+        // that shows again back when it is laid out: only then can it have the
+        // focus.
+        [self layoutSubtreeIfNeeded];
+        [window makeFirstResponder:next];
+    }
 }
 
 - (void)playClicked:(NSButton*)button {
@@ -195,6 +298,25 @@ void set_words(NSTextField* field, const std::string& words) {
         _edited({.kind = Kind::play,
                  .letter = _content->sides[static_cast<std::size_t>(button.tag)].letter,
                  .filters = _content->filters});
+}
+
+- (void)keepClicked:(NSButton*)button {
+    if (_content && _content->versions && _edited)
+        _edited(_content->keeping(static_cast<std::size_t>(button.tag)));
+}
+
+- (void)blindClicked:(NSButton*)button {
+    static_cast<void>(button);
+    if (_content && _content->start.enabled && !_content->blind && _blindStarts)
+        _blindStarts({.kind = _content->start.kind, .on = true, .filters = _content->filters});
+}
+
+- (void)roundClicked:(NSButton*)button {
+    if (!_content || !_content->blind || !_edited)
+        return;
+    const auto& pressed = _content->rounds[static_cast<std::size_t>(button.tag)];
+    if (pressed.enabled)
+        _edited({.kind = pressed.kind, .filters = _content->filters});
 }
 
 - (void)matchClicked:(NSButton*)button {

@@ -456,7 +456,7 @@ finish before it goes on.
 
 Under the settings are what the project does with each speaker, in words, the
 box **Never play unfiltered sound** and **Reset All Alignment…**
-([why these three](2026-12-26-outputs-panel.md#linux), EDGE-20). The rows of
+([why these three](../../archive/plans/2026-12-26-outputs-panel.md#linux), EDGE-20). The rows of
 the macOS and Windows panel are step 5's.
 
 - **A question is asked in the window,** not in a dialog. The Mac and Windows

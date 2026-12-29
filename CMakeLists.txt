@@ -331,12 +331,12 @@ if(CONVOLVER_BUILD_NATIVE)
     add_library(convolver_host STATIC portable/host.cpp portable/figure_cache.cpp
         portable/host_processor.cpp portable/host_log.cpp portable/host_report.cpp
         portable/host_report_codec.cpp portable/host_report_text.cpp portable/host_instance.cpp
-        portable/comparison_edit.cpp portable/comparison_view.cpp
+        portable/comparison_edit.cpp portable/blind_comparison.cpp portable/comparison_view.cpp
         portable/output_settings.cpp portable/alignment.cpp
         portable/recent_files.cpp portable/state.cpp portable/window_model.cpp portable/file_stamp.cpp
-        portable/outputs_view.cpp portable/response_view.cpp portable/gain_rules.cpp
-        portable/reverb_notes.cpp
-        portable/filter_delay.cpp)
+        portable/outputs_view.cpp portable/response_view.cpp
+        portable/response_comparison.cpp portable/gain_rules.cpp portable/file_pair.cpp
+        portable/reverb_notes.cpp portable/filter_delay.cpp)
     add_library(Convolver::host ALIAS convolver_host)
     set_target_properties(convolver_host PROPERTIES EXPORT_NAME host POSITION_INDEPENDENT_CODE ON)
     target_link_libraries(convolver_host PUBLIC Convolver::core)
@@ -399,7 +399,8 @@ if(CONVOLVER_BUILD_NATIVE)
     list(APPEND native_targets convolver_filter_file)
     # PLUG-26: a file chosen in a plug-in window, a filter file or a Convolver
     # .vstpreset; for the adapters with windows (VST3, Audio Unit), not LV2.
-    add_library(convolver_chosen_file STATIC portable/chosen_file.cpp portable/aligned_copy.cpp)
+    add_library(convolver_chosen_file STATIC portable/chosen_file.cpp portable/aligned_copy.cpp
+        portable/filter_set.cpp)
     set_target_properties(convolver_chosen_file PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_link_libraries(convolver_chosen_file PUBLIC convolver_filter_file convolver_presets)
     list(APPEND native_targets convolver_chosen_file)
@@ -719,6 +720,10 @@ if(CONVOLVER_BUILD_NATIVE)
             SOURCES tests/native/saved_pair_tests.cpp LIBRARIES Convolver::host)
         convolver_native_test(native.comparison_edit convolver_comparison_edit_tests
             SOURCES tests/native/comparison_edit_tests.cpp LIBRARIES Convolver::host)
+        convolver_native_test(native.blind_comparison convolver_blind_comparison_tests
+            SOURCES tests/native/blind_comparison_tests.cpp LIBRARIES Convolver::host)
+        convolver_native_test(native.file_versions convolver_file_versions_tests
+            SOURCES tests/native/file_versions_tests.cpp LIBRARIES Convolver::host)
         convolver_native_test(native.comparison_view convolver_comparison_view_tests
             SOURCES tests/native/comparison_view_tests.cpp LIBRARIES Convolver::host)
         # EDGE-20: each output's trim, polarity, mute, solo and delay.
@@ -807,6 +812,10 @@ if(CONVOLVER_BUILD_NATIVE)
             convolver_native_test(native.filter_file convolver_filter_file_tests
                 SOURCES tests/native/filter_file_tests.cpp
                 LIBRARIES convolver_io convolver_chosen_file)
+            # EDGE-19: a left and right pair, a folder of rates, and stepping through a folder.
+            convolver_native_test(native.filter_set convolver_filter_set_tests
+                SOURCES tests/native/filter_set_tests.cpp
+                LIBRARIES convolver_io convolver_chosen_file)
             # EDGE-20: an aligned copy of a .cfg, and what an instance makes of one.
             convolver_native_test(native.aligned_copy convolver_aligned_copy_tests
                 SOURCES tests/native/aligned_copy_tests.cpp
@@ -888,8 +897,7 @@ if(CONVOLVER_BUILD_NATIVE)
             if(MSVC OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
                 message(FATAL_ERROR "Native ASan/UBSan option requires GCC or Clang with sanitizer runtimes.")
             endif()
-            target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=all
-                -fno-omit-frame-pointer $<$<CONFIG:Debug>:-O1>)
+            convolver_sanitize(${target})
             target_link_options(${target} PUBLIC -fsanitize=address,undefined -fno-sanitize-recover=all)
         endif()
     endforeach()

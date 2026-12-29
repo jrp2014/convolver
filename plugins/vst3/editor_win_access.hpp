@@ -54,6 +54,12 @@ class ScreenReaders {
     // arrow) is not its name.
     void menu_button(HWND control, const std::wstring& words);
     void menu_open(HWND control, bool open);
+    // VST3-53: any menu of the window's has closed. Screen readers are told
+    // that the focus is back on a control with its own element, which
+    // Windows says only for its own controls: Narrator otherwise stays at
+    // the item chosen. It still drops what is announced in the second or so
+    // after a menu, such as Copy Data's answer: its limitation (PLUG-111).
+    void menu_closed();
     // PLUG-102: `words` read at once, as VoiceOver does an announcement.
     // VST3-48: a UI Automation notification, which Narrator says whatever
     // has the focus; where Windows has none (before Windows 10 1709),

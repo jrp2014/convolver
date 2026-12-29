@@ -266,7 +266,16 @@ format.
   (read-only `CFData`: Response state), 64007 (read-only `CFData`: computed
   Response payload) and 64008 (write-only: cancel an in-flight Response
   computation); and 64009 (write-only: reload the last file loaded in this
-  session), with a property-change notification for 64000 wherever the Status
+  session); for output settings, alignment and two-filter comparison (EDGE-20,
+  EDGE-4) 64010 (write-only: edit output settings), 64011 (write-only: edit
+  comparison settings), 64012 (write-only: switch or manage the compared
+  filter), 64013 (write-only: save an aligned `.cfg` copy), 64014 (write-only:
+  follow a file for Auto-Reload) and 64015 (read-only `CFData`: Response
+  payload for the compared filter); and, for stepping (EDGE-19), 64016
+  (write-only: load the next filter in the folder of the one that plays, or
+  the first that suits in the folder whose path is given) and 64017 (the
+  previous one); and 64018 (write-only: Gain, Manual and Match loudness in
+  one step, EDGE-14), with a property-change notification for 64000 wherever the Status
   parameter's event is sent. They are internal between the unit and its own
   window, which ship together, so they are not permanent identities.
   Audio Unit listeners (AU-17): the unit's own notifications of the

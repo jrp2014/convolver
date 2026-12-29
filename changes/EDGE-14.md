@@ -7,7 +7,7 @@
   level its file was made at, with Gain on top. It acts on sound files used
   directly; a `.cfg` plays as it was designed. A project or preset saved with
   it, or with Width or Report filter delay, does not open in the VST3 plug-in
-  of 1.5.0 or earlier, and in the Audio Unit and LV2 plug-ins of those versions
+  of 1.6 or earlier, and in the Audio Unit and LV2 plug-ins of those versions
   the reverb plays at its full level.
 
 ## Done
@@ -15,6 +15,14 @@
 - [x] **EDGE-14 — Match the loudness of a reverb response, as an option.** 28
   December 2026, PR #936
   ([Match loudness](../docs/use/plugin-settings.md#match-loudness)).
+
+## Host look
+
+- EDGE-14: In REAPER, with the echo playing, choose a reverb WAV file in
+  Convolver's window, click Reverb in the Show bar and tick Match loudness, then
+  untick it. While it is ticked, does the reverb play about as loud as the sound
+  going in? Does unticking it keep the level you heard and say what Gain is now,
+  and does one Undo bring each change back?
 
 ## Decisions: Configuration and sound
 

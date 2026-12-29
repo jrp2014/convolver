@@ -157,8 +157,8 @@ add_custom_command(OUTPUT "${first_use_presets}/stamp"
     COMMAND convolver_preset_tool "${first_use_source}/stereo/filter.cfg" "${first_use_presets}/stereo/first-use-stereo.vstpreset"
     COMMAND convolver_preset_tool "${first_use_source}/crossover/filter.cfg"
         "${first_use_presets}/crossover/first-use-crossover.vstpreset"
-    # EDGE-1: the whole list, for a host without a file chooser.
-    COMMAND convolver_preset_tool "${first_use_source}/formats/formats.txt"
+    # EDGE-1, PLUG-135: the whole list, for a host without a file chooser.
+    COMMAND convolver_preset_tool --whole-list "${first_use_source}/formats/formats.txt"
         "${first_use_presets}/formats/first-use-formats.vstpreset"
     COMMAND "${CMAKE_COMMAND}" -E touch "${first_use_presets}/stamp"
     # This file too, so a renamed preset reaches an existing build folder.
@@ -244,6 +244,10 @@ if(CONVOLVER_BUILD_TESTS)
     foreach(release_test IN ITEMS manifest source artifact installer gate docs symbols)
         add_test(NAME release.${release_test} COMMAND "${Python3_EXECUTABLE}"
             "${PROJECT_SOURCE_DIR}/tests/release/${release_test}_tests.py")
+        set_tests_properties(release.${release_test} PROPERTIES
+            LABELS "packaging;backend-independent"
+            TIMEOUT 60
+            ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
     endforeach()
     set(validator_argument)
     # As plugins/vst3: the SDK's validator cannot load an instrumented bundle.

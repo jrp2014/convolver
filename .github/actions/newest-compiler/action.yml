@@ -69,6 +69,7 @@ runs:
               echo "/usr/lib/llvm-$major/bin" >> "$GITHUB_PATH"
               version=$("/usr/lib/llvm-$major/bin/clang++" -dumpversion)
             else
+              sudo rm -f /etc/apt/sources.list.d/apt.llvm.org.list "$key"
               echo "::warning title=Newest Clang unavailable::Could not install LLVM ${major:-?}" \
                 "from apt.llvm.org; this job uses the runner image's Clang instead."
               version=$(clang++ -dumpversion)

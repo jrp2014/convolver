@@ -95,7 +95,7 @@ is ticked, while checking the [routing](plugin-settings.md#bypass).
 | The project was saved after its first filter failed | Choose or load a matching filter |
 | Bypass is on, and the filter's input and output counts differ or it does not feed every output from its own input | Switch bypass off ([bypass](plugin-settings.md#bypass)) |
 | Bypass is on, or no filter is loaded, and **Never play unfiltered sound** is ticked | Switch bypass off or choose a filter ([that box](crossovers-and-bypass.md#never-play-unfiltered-sound)) |
-| Only some speakers are silent: one is muted, or another is soloed | In Convolver's window choose **Show: Speakers**, untick **Mute** or press **Clear Solo** ([line up speakers](line-up-speakers.md)). Where Convolver has no window, load the filter in a new instance |
+| Only some speakers are silent: one is muted, or another is soloed | In Convolver's window on macOS or Windows choose **Show: Speakers**, untick **Mute** or press **Clear Solo** ([line up speakers](line-up-speakers.md)). Its window on Linux says which: **Reset All Alignment…** there unmutes every speaker, and clears their trims, delays and polarities too. For a solo on Linux, or where Convolver has no window, load the filter in a new instance |
 | Bypass is on (or Mix below 100%) after a load failed and no earlier filter is kept, or with a kept filter that does not suit the host (Mismatch), such as a filter at the wrong rate | Fix the load as above, or set the host to the filter's rate and channels. Bypass passes nothing here on purpose: a crossover must never send full-range audio, and a mismatch should not hide behind Mix. The host's own effect bypass still passes the track ([bypass](plugin-settings.md#bypass)) |
 | The host runs at a rate that is not a whole number of hertz, such as a video project's pull-down rate of about 47952.048 Hz (VST3) | Set the project or audio device to a whole-number rate: filters are made for whole numbers of hertz ([rates that are not a whole number](plugin-filters.md#when-a-filter-does-not-fit)) |
 | The window says “The filter produces no sound” or Status says “The filter plays as silence” | Every tap of the filter's IRs is zero or too small to play (below about 1.2e-38). Check that the `.cfg` names the right IR files, and how they were exported or scaled |
@@ -137,7 +137,7 @@ The warning clears when you load a filter or the host restarts the plug-in.
 | GarageBand refuses a file in Downloads or on the Desktop, and the window asks for a copy in Music | GarageBand never lets a plug-in read those folders. Copy the filter's folder, with every IR file its `.cfg` names, into your Music folder and choose the copy ([GarageBand](plugin-hosts.md#garageband)) |
 | A filter is refused as too large to save with the project | A project holds at most 64 MiB of filter, about 2.9 minutes of a stereo filter at 48 kHz. Shorten the impulse responses, or render with the [command-line tool](command-line.md) ([size limit](plugin-filters.md#when-a-filter-does-not-fit)) |
 | A project grows by about 63 MiB | Each instance playing the **Reservoir** example saves all four rates of its 30-second filter in the project. Use another example, or your own reverb, where the project's size matters |
-| The window's Peak line under Speakers is orange: samples went over full scale | Choose Gain mode Clip-safe (Static), or set a lower Gain in Manual, then press **Clear Peaks**. If Bypass or a Mix below 100% plays the input over full scale, lower the level coming into the plug-in ([Convolver's window](plugin-window.md#what-the-window-shows)) |
+| The window's Peak line under Speakers is orange: samples went over full scale | Choose Gain mode Clip-safe (Static), or set a lower Gain in Manual, then press **Clear Peaks**. If the line under it, **Input peak**, is orange too, the sound is over full scale before it reaches Convolver: lower the level coming into the plug-in ([the input's peak](plugin-window.md#input-peak)) |
 | On Linux, the plug-in's window says that Convolver's window cannot be shown, or the host shows its own sliders | The window needs Qt 6 or GTK 4 on the computer ([Linux](install.md#linux)), and the [Convolver log](plugin-status.md#the-convolver-log) says why it did not open. After installing one, restart the host. The LV2 plug-in has no window |
 | **Reload** is dimmed after reopening a project | A reopened project holds the filter, not the file, so there is nothing to read again until you choose the file once more ([Convolver's window](plugin-window.md#what-the-window-shows)) |
 
@@ -157,7 +157,9 @@ The warning clears when you load a filter or the host restarts the plug-in.
 `convolver-preset` and `convolver-equalizer-apo` never replace an existing file
 or folder. Choose a new output name, or remove the old one. A failed run prints
 the cause and leaves nothing behind. [Preset messages](presets.md#messages)
-explains each `convolver-preset` message.
+explains each `convolver-preset` message. A render with `convolver` does
+replace an existing output file, without asking
+([output safety](command-line.md#output-safety)).
 
 ## Equalizer APO
 
