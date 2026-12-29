@@ -61,7 +61,7 @@ STEADY = (
     (re.compile(r' / Suggestion the longest block took more than half of [^/]*?per block\.'), ''),
     (re.compile(r'no real-time blocks measured'), 'N blocks, N s of audio,'),
     # The machine and its system.
-    (re.compile(r'(Software )[^/"]*'), r'\1… '),
+    (re.compile(r'( / Software ).*?(?= / Log )'), r'\1…'),
 )
 
 

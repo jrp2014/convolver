@@ -2118,7 +2118,7 @@ DETAILS_ROWS = (
     "Longest block 1.81 ms (17% of 10.67 ms, the host's largest block)",
     'Blocks over 10.67 ms none',
     "About these figures Convolver's own",
-    'Software macOS 26.7.3, Apple M1',
+    'Software Convolver 1.6.6 for arm64 on macOS 26.7.3; FFT: vDSP/Accelerate; sound files read with libsndfile.',
     'Log /Users/runner/Library/Logs/Convolver/Convolver.log',
 )
 TREE = f"""\
@@ -2148,7 +2148,7 @@ TREE_LATER = (
     .replace('1.81 ms (17% of', '6.02 ms (56% of')
     .replace('Blocks over 10.67 ms none', 'Blocks over 10.67 ms 2 of 90211')
     .replace(' / About these', f' / {SUGGESTION} / About these')
-    .replace('macOS 26.7.3, Apple M1', 'macOS 27.3.1, Apple M5 Max')
+    .replace('on macOS 26.7.3; FFT: vDSP/Accelerate', 'on macOS 27.3.1; FFT: pffft')
     .replace('/Users/runner/Library', '/Users/jrp/Library')
 )
 

@@ -127,7 +127,9 @@ static NSString* one_line(NSString* text) {
     NSString* flat = [text stringByReplacingOccurrencesOfString:@"\r" withString:@" "];
     flat = [flat stringByReplacingOccurrencesOfString:@"\n" withString:@" / "];
     flat = [flat stringByReplacingOccurrencesOfString:@"\t" withString:@" "];
-    return flat.length > 400 ? [[flat substringToIndex:400] stringByAppendingString:@"…"] : flat;
+    // Long enough for Technical details whole: a cut would fall at another
+    // place on each Mac, after the folders in front of the filter's name.
+    return flat.length > 4000 ? [[flat substringToIndex:4000] stringByAppendingString:@"…"] : flat;
 }
 
 // -- the window's views -------------------------------------------------

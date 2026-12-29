@@ -687,7 +687,7 @@ class WholeSession(StandIns):
         )
         return str(stand_in)
 
-    def window(self, findings, pictures=('window-light-response.png',), *, zipped=True):
+    def window(self, findings, pictures=('window-light-response.png',), *, zipped=True, first=None):
         """A stand-in for scripts/smoke/window_part.py that writes `findings`
         (lines of KEY, result, detail; None for none) and its pictures."""
         stand_in = self.tmp / 'window_part.py'
@@ -696,9 +696,12 @@ class WholeSession(StandIns):
                 import os, sys
                 named = dict(zip(sys.argv[1::2], sys.argv[2::2]))
                 os.mkdir(named['--folder'])
-                with open(os.path.join({str(self.tmp)!r}, 'window.txt'), 'w') as said:
+                with open(os.path.join({str(self.tmp)!r}, 'window.txt'), 'a') as said:
                     said.write(' '.join(sys.argv[1:]) + '\\n')
                 findings = {findings!r}
+                # `first`, when given, is what its first run finds instead.
+                if {first!r} and len(open(said.name).readlines()) == 1:
+                    findings = {first!r}
                 if findings is None:
                     sys.exit(2)
                 for kind in ('pictures', 'trees'):
@@ -978,6 +981,28 @@ class WholeSession(StandIns):
         self.assertIn(
             f'were not put in {self.folder}/window-look.zip; they are in {self.folder}/work/window-look.', result.stdout
         )
+
+    def test_a_window_that_was_out_of_sight_is_tried_once_more(self):
+        unseen = self.findings(('window.opened',)) + self.findings(('window.out-of-sight',), 'skip')
+        seen = self.findings(('window.opened', 'window.render'))
+        result, text = self.session('core', window=self.window(seen, first=unseen))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        found = evidence.smoke_facts(text)
+        self.assertEqual(found['automatic']['window.look']['note'], '2 findings passed')
+        self.assertNotIn('window.out-of-sight', found['automatic'])
+        self.assertIn('That window was out of sight, so nothing was read from it.', result.stdout)
+        said = (self.tmp / 'window.txt').read_text(encoding='utf-8').splitlines()
+        work = self.folder / 'work'
+        self.assertEqual(len(said), 2)
+        self.assertIn(f'--folder {work}/window-look ', said[0])
+        self.assertIn(f'--folder {work}/window-look-again ', said[1])
+        # Twice out of sight is not tried a third time, and is a skip.
+        shutil.rmtree(work, ignore_errors=True)
+        (self.tmp / 'window.txt').unlink()
+        result, text = self.session('core', window=self.window(unseen))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len((self.tmp / 'window.txt').read_text(encoding='utf-8').splitlines()), 2)
+        self.assertEqual(evidence.smoke_facts(text)['automatic']['window.out-of-sight']['result'], 'skip')
 
     def test_a_finding_of_the_window_that_failed_is_a_failed_check(self):
         findings = self.findings(('window.opened',)) + self.findings(('window.render',), 'fail')

@@ -346,7 +346,7 @@ scripted() {
 # finding that failed, or that could not be tried, is a check of its own;
 # the rest are counted in one, window.look. It takes no question's place.
 window_by_script() {
-  local folder="$WORK/window-look" line key result detail tab=$'\t' passes=0 fails=0
+  local folder="$WORK/window-look" line key result detail tab=$'\t' passes=0 fails=0 attempt
   say ""
   say "== W. Convolver's window in the smoke test's own host (about a minute, nothing to do)"
   if [ -z "$WINDOW_PART" ]; then
@@ -355,10 +355,16 @@ window_by_script() {
   fi
   say "A small window named Convolver trial host now opens by itself, changes for about a minute and closes."
   say "Leave it in sight and do not click in it. It opens no sound device, so nothing is heard."
-  say "\$ window_part.py --package $ARM --folder $folder --version $VERSION --host-tool $TRIAL_HOST"
-  rm -f "$DIR/window-look.zip"
-  /usr/bin/python3 "$WINDOW_PART" --package "$ARM" --folder "$folder" --version "$VERSION" \
-    --host-tool "$TRIAL_HOST" --zip "$DIR/window-look.zip" >>"$LOG" 2>&1 || say "window_part.py ended with status $?."
+  for attempt in 1 2; do
+    say "\$ window_part.py --package $ARM --folder $folder --version $VERSION --host-tool $TRIAL_HOST"
+    rm -f "$DIR/window-look.zip"
+    /usr/bin/python3 "$WINDOW_PART" --package "$ARM" --folder "$folder" --version "$VERSION" \
+      --host-tool "$TRIAL_HOST" --zip "$DIR/window-look.zip" >>"$LOG" 2>&1 || say "window_part.py ended with status $?."
+    # A window nobody can see is not read, and a release then has no pictures: once more.
+    if [ "$attempt" = 2 ] || ! grep -q "^window\.out-of-sight$tab" "$folder/results.tsv" 2>/dev/null; then break; fi
+    pause "That window was out of sight, so nothing was read from it. Take this Terminal window out of full screen, stay on its desktop and keep the screen unlocked. The window then opens once more."
+    folder="$WORK/window-look-again"
+  done
   if [ ! -f "$folder/results.tsv" ]; then
     skipped window.look "Window by script" "it wrote no findings"
     return 0
