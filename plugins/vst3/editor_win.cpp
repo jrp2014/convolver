@@ -472,6 +472,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void reveal_start(HWND control);
     // PLUG-119: the cues over the workspace's edges, as it is scrolled now.
     void show_cues();
+    int cue_height() const;
     bool draw_cue(HWND cue, int wide, int high, bool above);
     // PLUG-119: Latency's menu, drawn without its border.
     bool is_quiet_menu(HWND control) const {
@@ -2736,6 +2737,7 @@ struct Editor::Pass {
     bool batch_failed = false;
     int explanation_h = 0, plot_h = 0, list_h = 0;
     int before_plot = 0;  // PLUG-136: the room kept over the plot.
+    double fade = 0;      // The cues' height (FrameLayout::fade).
     int playback_top = 0; // In the body.
     // Where each part ends: the top line in the window; the top of the
     // body (the description, the bar, the problem), the workspace's content
@@ -2915,6 +2917,7 @@ int Editor::arrange(bool place_controls, bool defer) {
     else if (p.plot_h > 0) {
         p.plot_h = down(f.plot);
         p.before_plot = static_cast<int>(std::ceil(f.before_plot * scale_ - 1e-6));
+        p.fade = f.fade;
     }
     lay(p, m);
     const int body_h = std::max(height_given - p.top_line_end, 0);
@@ -3510,7 +3513,7 @@ int Editor::lay_response(Pass& p, const Measures& m, int y) {
         p.plot_top = y;
     // PLUG-136: where to find a plot that stands under the workspace's edge,
     // where there is room for the words.
-    const auto below = plot_below(rc, p.before_plot / scale_, small_line / scale_);
+    const auto below = plot_below(rc, p.before_plot / scale_, small_line / scale_, p.fade);
     if (p.placing && !below.empty())
         set_text(r_.plot_below, wide(below));
     p.put(r_.plot_below, left, y, full, small_line, on && !below.empty());
@@ -3916,6 +3919,11 @@ void Editor::reveal_start(HWND control) {
     reveal_area(control, r);
 }
 
+// Rounded down, as the plot between the two is.
+int Editor::cue_height() const {
+    return std::max(static_cast<int>((laid_ ? laid_->fade : more_fade) * scale_), 1);
+}
+
 // Over the workspace's edges, under its scroll bar's side: each while there
 // is more beyond that edge.
 void Editor::show_cues() {
@@ -3934,9 +3942,7 @@ void Editor::show_cues() {
             continue;
         }
         const int id = above ? win::more_above : win::more_below;
-        // Rounded down, as the plot between them is.
-        const double fade = laid_ ? laid_->fade : more_fade;
-        const int high = std::clamp<int>(static_cast<int>(fade * scale_), 1, room.bottom / 3);
+        const int high = std::min<int>(cue_height(), room.bottom / 3);
         const auto place = [&](int h) {
             SetWindowPos(cue, HWND_TOP, at.left, above ? at.top : at.bottom - h, wide, h,
                          SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -4056,12 +4062,12 @@ void Editor::reveal_area(HWND control, RECT area) {
         MapWindowPoints(nullptr, view, reinterpret_cast<POINT*>(&r), 2);
         GetClientRect(view, &room);
         const int at = view == workspace_view_ ? workspace_scroll_ : body_scroll_;
-        // The plot stands clear of the cues at the edges.
-        const int clear =
-            control == r_.plot && view == workspace_view_ && laid_ ? px(laid_->fade) : px(4);
-        if (r.top < 0)
+        // The plot stands clear of the cues at the edges, not only of the edges.
+        const bool plot = control == r_.plot && view == workspace_view_;
+        const int clear = plot ? cue_height() : px(4), edge = plot && at > 0 ? clear : 0;
+        if (r.top < edge)
             scroll_pane(view, at + r.top - clear);
-        else if (r.bottom > room.bottom)
+        else if (r.bottom > room.bottom - edge)
             scroll_pane(view, at + std::min<int>(r.bottom - room.bottom + clear, r.top - clear));
     }
 }

@@ -102,6 +102,8 @@ typedef void (^ConvolverResponseStop)(void);
 // PLUG-136: the room left over the plot while all of it stands under the
 // workspace's edge (FrameLayout::before_plot), and the words there.
 @property(nonatomic) CGFloat beforePlot;
+// The height of the cue those words stand clear of (FrameLayout::fade); set first.
+@property(nonatomic) CGFloat fade;
 @property(readonly, nonatomic) NSTextField* plotBelowField;
 // PLUG-119: the height of the words on what is heard, for which the plot
 // gives the room; 0 while they are not shown.

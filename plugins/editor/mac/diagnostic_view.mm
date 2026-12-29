@@ -1281,6 +1281,7 @@ bool buttons_under(const TopMessage& m) {
         cue.constant = f.fade;
     if (plot) {
         _responseWorkspace.plotHeight = floor(f.plot);
+        _responseWorkspace.fade = f.fade;
         _responseWorkspace.beforePlot = ceil(f.before_plot);
     } else if (list)
         _speakersWorkspace.listHeight = floor(f.plot);

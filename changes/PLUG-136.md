@@ -7,7 +7,8 @@
   plot is no longer a strip with its words over its labels. Where there is
   no room for the whole of it, the window says "Scroll down for the plot,
   or make the window taller." in its place, on macOS and Windows. Scrolled
-  to, the plot stands clear of the fades at both edges. See
+  to, the plot stands clear of the fades at both edges, except close to the
+  window's least height, where it can be taller than the room. See
   [the window](../docs/use/plugin-window.md).
 
 ## Done
@@ -17,7 +18,7 @@
 
 ## Host look
 
-- PLUG-136: In REAPER, with the echo playing, make Convolver's window as
-  low as it goes, then drop a filter for another sample rate on it. Before
-  the drop, is the whole Response plot in view with all its labels, and
-  after it, can you scroll down to see the whole plot again?
+- PLUG-136: In REAPER, with the echo playing, drop a filter for another
+  sample rate on Convolver's window, then make the window lower until it
+  says to scroll down for the plot. Can you scroll to the whole plot, with
+  its title and all its labels clear of the fades at the edges?

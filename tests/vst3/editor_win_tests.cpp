@@ -6364,12 +6364,13 @@ void small_window(const fs::path& picture) {
                     high(at) <= std::max(high(room), units(110)),
                 where + ", cannot be seen whole");
         const bool said = IsWindowVisible(words);
-        require(!said ||
-                    (!in && in_view(words, pane) &&
-                     room.bottom - own_rect(words).bottom >= units(convolver::view::more_fade) - 1),
+        // The cue's height, lower where the plot leaves no room for two.
+        const double fade = std::clamp((high(room) - high(at)) / 2 / scale, 1.0,
+                                       static_cast<double>(convolver::view::more_fade));
+        require(!said || (!in && in_view(words, pane) &&
+                          room.bottom - own_rect(words).bottom >= units(fade) - 2),
                 where + ", the words not in view");
-        require(in || said ||
-                    room.bottom - placed.top < high(placed) + units(convolver::view::more_fade),
+        require(in || said || room.bottom - placed.top < high(placed) + units(fade) + 2,
                 where + ", without the words");
         // Scrolled to, as the focus from the keyboard does, all of it stands
         // between the cues at the edges, unless the room is lower than it.

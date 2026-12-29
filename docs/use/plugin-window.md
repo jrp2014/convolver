@@ -69,6 +69,8 @@ fix in view (a reason too long for the window keeps three lines, and you
 scroll the explanation for the rest), then from the plot, which is never cut
 at the edge: where the whole of it would not fit under a long problem,
 **Scroll down for the plot, or make the window taller.** stands in its place.
+At close to the least height, a long problem can leave less room than the
+plot needs, and you scroll to see it a part at a time.
 In a VST3 host the window cannot
 be made narrower than 560 or shorter than its least height, which depends
 on the system's text size, not on what the window shows. A host that keeps

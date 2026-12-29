@@ -382,7 +382,7 @@ void hidden_in_a_blind_comparison() {
                     c.panels.empty() && c.finding.headline.empty(),
                 c.message);
         // Two lines in the plot's place, and no plot to scroll to.
-        require(shortest_plot_height(c, 15) == 38 && plot_below(c, 40, 15) == words::more_below,
+        require(shortest_plot_height(c, 15) == 38 && plot_below(c, 40, 15, 20) == words::more_below,
                 "a message in the plot's place");
     }
 }
@@ -788,7 +788,8 @@ void phase_view() {
     require(c.panels[0].y.ticks.front().label == "\u2212180\u00b0", "degrees with minus signs");
     require(!c.note.empty(), "says what phase is relative to");
     stands_whole(c, "phase");
-    require(plot_below(c, 35, 15) == words::plot_below && plot_below(c, 34, 15).empty(),
+    require(plot_below(c, 35, 15, 20) == words::plot_below && plot_below(c, 34, 15, 20).empty() &&
+                plot_below(c, 16, 15, 1) == words::plot_below,
             "where to find the plot, clear of the cue at the edge");
 }
 

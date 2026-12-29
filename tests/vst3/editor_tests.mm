@@ -3841,7 +3841,8 @@ void small_window(const std::filesystem::path& picture) {
                 where + ", cannot be seen whole");
         const bool said = !r.plotBelowField.hidden && r.plotBelowField.stringValue.length;
         // Clear of the cue too, or there is no room for them.
-        const CGFloat over_cue = NSMaxY(room) - NSMinY(words) - convolver::view::more_fade -
+        const NSView* cue = cue_in(shown, false);
+        const CGFloat over_cue = NSMaxY(room) - NSMinY(words) - (cue ? NSHeight(cue.frame) : 0) -
                                  r.plotBelowField.cell.cellSize.height;
         require(!said || (!in && NSMinY(words) >= NSMinY(room) && over_cue >= -1),
                 where + ", the words not in view");

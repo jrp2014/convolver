@@ -354,7 +354,8 @@ FrameLayout frame_layout(const FrameNeeds& n) {
         f.content = n.workspace - n.plot + f.before_plot + f.plot;
     };
     // A plot seen whole only by scrolling, with a cue at each edge then, gets
-    // the room beside it even where that is less than two whole cues.
+    // the room beside it even where that is less than two whole cues; where
+    // it is taller than the workspace, they hide no more of it.
     const auto fade = [&] {
         const double under = f.before_plot + n.above_plot + f.plot;
         if (n.plot_whole > 0 && f.workspace_scrolls() && under > f.workspace - more_fade + 1)

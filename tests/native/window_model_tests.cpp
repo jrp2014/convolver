@@ -542,6 +542,7 @@ void frame_tests() {
         require(f.fade == 10, "lower cues, with the plot between them: " + std::to_string(f.fade));
         h.height = 310;
         within(70, 20, 60); // Too low for the plot whole.
+        require(f.fade == 1, "no more of the plot hidden: " + std::to_string(f.fade));
         h.height = 379;
         h.plot_least = 60; // No taller than it wants to be.
         within(70, 89, 129);
@@ -599,8 +600,8 @@ void frame_tests() {
                     const double top = f.before_plot + 40, end = f.content - f.workspace;
                     // At rest, or with its top at the upper cue's foot.
                     const auto clear = [&](double at) {
-                        const double over = top - at, under = f.workspace - over - f.plot;
-                        return over >= (at > 0 ? f.fade : 0) && under >= (at < end ? f.fade : 0);
+                        const double over = top - at, left = f.workspace - over - f.plot;
+                        return over >= (at > 0 ? f.fade : 0) && left >= (at < end ? f.fade : 0);
                     };
                     const double to = std::clamp(top - f.fade, 0., std::max(end, 0.));
                     scrolled_to += !clear(0);

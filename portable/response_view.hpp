@@ -451,7 +451,7 @@ std::vector<PanelSpan> panel_spans(const ResponseContent&, double height, double
 double shortest_plot_height(const ResponseContent&, double line);
 // The words where the plot would stand while it starts under the workspace's
 // edge, with `room` over it; empty where they would not be clear of the cue there.
-std::string plot_below(const ResponseContent&, double room, double line);
+std::string plot_below(const ResponseContent&, double room, double line, double fade);
 // PLUG-123: before each curve's end label, a sample of its line (12 points,
 // then 4 of space), so that the label can be in the text colour: the faded
 // curve colours of 1.4.71's labels fell to 2.3:1 against the plot.

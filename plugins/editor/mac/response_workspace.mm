@@ -1066,7 +1066,7 @@ NSString* legend_title(const LegendEntry& e) {
 - (void)setBeforePlot:(CGFloat)height {
     NSFont* font = _plotBelowField.font;
     const CGFloat line = ceil(font.ascender - font.descender + font.leading) + 2;
-    _plotBelowField.stringValue = ns(plot_below(content_, height, line));
+    _plotBelowField.stringValue = ns(plot_below(content_, height, line, _fade));
     beforePlot_.constant = height;
     _plotBelowField.hidden = height <= 0;
 }

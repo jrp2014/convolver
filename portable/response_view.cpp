@@ -2038,8 +2038,8 @@ double shortest_plot_height(const ResponseContent& c, double line) {
     return std::ceil(room + round_panels(c, line));
 }
 
-std::string plot_below(const ResponseContent& c, double room, double line) {
-    if (room < line + more_fade)
+std::string plot_below(const ResponseContent& c, double room, double line, double fade) {
+    if (room < line + fade)
         return {};
     return c.message.empty() ? words::plot_below : words::more_below;
 }
