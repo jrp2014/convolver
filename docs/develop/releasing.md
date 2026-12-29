@@ -119,7 +119,8 @@ the plug-in formats its package holds (the policy's `formats`).
 ### What a package holds
 
 Every package holds the VST® 3 plug-in (`VST3/Convolver.vst3`), the tools in
-`bin/` (`convolver`, `convolver-preset`, `convolver-equalizer-apo`), the
+`bin/` (`convolver`, `convolver-preset`, `convolver-equalizer-apo`, plus
+`convolver-doctor.exe` in Windows packages), the
 example filters and their presets in `examples/`, with the first-use examples in `examples/first-use/`
 and the smoke test's listening clip at 48 and 44.1 kHz in `examples/host-audio/`,
 the [null test](../use/null-test.md)'s files, which the build makes, in
@@ -214,7 +215,8 @@ tests (HOST-1, AU-4) or the independent walkthrough (REL-3).
 
 Each candidate also uploads `symbols-<platform>`: the debugging symbols of the
 packaged binaries (the VST3 plug-in, the Audio Unit on macOS, the LV2
-plug-in on Linux, the `convolver` CLI, `convolver-preset` and `convolver-equalizer-apo`), kept outside the
+plug-in on Linux, the `convolver` CLI, `convolver-preset`,
+`convolver-equalizer-apo` and, on Windows, `convolver-doctor`), kept outside the
 package and its inventory
 (DIAG-1, jrp's review of 24 October 2026). The candidate build sets
 `CONVOLVER_DEBUG_SYMBOLS` ([build options](build.md#build-options)): Release

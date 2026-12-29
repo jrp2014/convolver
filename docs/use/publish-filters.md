@@ -85,9 +85,10 @@ hall-96000.wav
   Convolver package reads it, while the packaged tools and the Linux and
   Windows plug-ins read no FLAC or Ogg files
   ([IR file formats](configuration.md#ir-file-formats)). A project stores
-  the samples as 32-bit floats whatever the file holds, so a narrower file
-  makes the download smaller, not the projects. Use 32-bit float for a
-  filter whose quiet tail or exact gain needs more than 16 bits.
+  samples that come from 16-bit or 24-bit WAV files packed at that width
+  when they round-trip exactly, and as 32-bit floats otherwise, so a narrower
+  file makes both the download and saved projects smaller. Use 32-bit float
+  for a filter whose quiet tail or exact gain needs more than 16 bits.
 - **Size.** A plug-in saves the IR files of every entry the list keeps in
   the project, just under 16,776,192 samples counted over all of them
   ([size limit](plugin-filters.md#when-a-filter-does-not-fit)). Add up
@@ -184,9 +185,10 @@ In your README, give these steps:
 1. Add Convolver to a track with as many channels as the filter has outputs
    ([add Convolver to a track](add-to-a-track.md)).
 2. In Convolver's window, choose **Choose Filter** > **Choose File…** and
-   pick `hall.txt`. On Linux, choose `hall.txt` with the LV2 plug-in's file
-   chooser, or install the preset for your rate from `presets/` and load it
-   from the host's preset menu
+   pick `hall.txt`. With LV2, or on Linux when Convolver's window has neither
+   Qt 6 nor GTK 4, choose `hall.txt` with the LV2 plug-in's file chooser, or
+   install the preset for your rate from `presets/` and load it from the
+   host's preset menu
    ([load a preset in a host](presets.md#load-it-in-a-host)).
 3. Save the project. With `hall.txt` chosen it keeps the whole
    collection, so it plays at every rate you made, on another computer too,
