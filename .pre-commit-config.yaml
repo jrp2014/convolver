@@ -135,7 +135,8 @@ repos:
         entry: python tests/fold_changes_tests.py
         language: python
         pass_filenames: false
-        files: ^(scripts/(fold_changes|helpers)\.py|tests/fold_changes_tests\.py)$
+        # mac_smoke.sh reads the look list as the fold's check does, and a test here holds them together.
+        files: ^(scripts/(fold_changes|helpers)\.py|scripts/mac_smoke\.sh|tests/fold_changes_tests\.py)$
       - id: helpers-tests
         name: Helpers the scripts share (CI-93)
         entry: python tests/helpers_tests.py

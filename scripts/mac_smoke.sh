@@ -43,6 +43,7 @@
 # (D) REAPER under load; (E) the old project reopened; (F) list rates,
 # with mismatch and refusal pictures in the window pass;
 # (N) what is new since the previous release, in a host for the first time;
+# (L) the look list of the commit under test, one question an entry;
 # (G) GarageBand; (H) the Intel installer and REAPER under Rosetta;
 # (J) restoration and the Convolver log. The former I questions keep their
 # IDs inside F. Five optional guide captures go into FOLDER/screenshots.
@@ -258,12 +259,14 @@ new_checks() {
 # docs/project/host-look.md, and this asks each one as it stands in the
 # commit under test. REAPER is still open from part N.
 look_entries() {
-  # One entry a line, without its "- ". Status 3: the page has no such section.
+  # One entry a line, without its "- ": it goes on through lines indented by
+  # two spaces or more, as the fold's check of the page reads it (its tests
+  # hold the two to each other). Status 3: the page has no such section.
   awk '
     /^## / { inside = ($0 == "## To look at"); if (inside) found = 1; next }
     !inside { next }
     /^- / { if (entry != "") print entry; entry = substr($0, 3); next }
-    /^  [^ ]/ && entry != "" { sub(/^ +/, ""); entry = entry " " $0; next }
+    /^   *[^ ]/ && entry != "" { sub(/^ +/, ""); entry = entry " " $0; next }
     { if (entry != "") print entry; entry = "" }
     END { if (entry != "") print entry; exit found ? 0 : 3 }
   ' "$1"

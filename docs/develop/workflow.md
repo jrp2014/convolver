@@ -623,7 +623,7 @@ a host shows, which folding gathers on
 [what to look at in a host](../project/host-look.md) for the release
 smoke test to ask. The
 [form](../../changes/README.md#the-form) shows an example. New entries
-reach those three pages only through fragments
+reach those pages only through fragments
 ([decision](../project/decisions.md#documentation)). The pages are still
 edited directly for work on what they already hold: a fold, the heading for
 a published release ([releasing](releasing.md)), moving the done list to
@@ -659,6 +659,9 @@ python3 scripts/fold_changes.py
   top), and each open item that a folded fragment advanced, whose
   **Remains** is rewritten from what its pull request said. Check the
   result with `python3 scripts/check_repository.py`.
+- A fold leaves the list of what to look at in a host as folded, however
+  long it is: the release-notes pull request puts it in order and
+  shortens it ([the look list](releasing.md#the-look-list)).
 - A fold pull request's review checks that the entries moved unchanged
   apart from their links, that each item removed has its **Done** line, and
   that each rewritten **Remains** says what its pull request said.

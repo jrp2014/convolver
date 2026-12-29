@@ -69,8 +69,8 @@ already on `main`. A pull request with several IDs has one file for each
     each entry in a terminal and asks ok, fail or skip, so an entry starts
     with its TODO ID and a colon, says what to do in a host that already
     plays the smoke test's echo, ends with the question, and is plain
-    text of 600 characters at most: no link, code span or bold. One
-    entry for a journey, not one for each control. A change that a script
+    text of 600 characters at most: no link, code span, emphasis or
+    HTML. One entry for a journey, not one for each control. A change that a script
     or test already shows in a host needs none.
 - Write links relative to the fragment, as in any page
   (`../docs/use/plugins.md`), so that they work where the fragment is read.
@@ -82,6 +82,6 @@ already on `main`. A pull request with several IDs has one file for each
 `python3 scripts/fold_changes.py --check` (run by pre-commit) refuses a
 fragment it could not fold: a wrong name or section, an empty section,
 prose instead of a list, a Done line that is not a ticked TODO line, a
-TODO line outside Done, or a Host look entry the smoke test could not ask.
-The
+TODO line outside Done, or a Host look entry the smoke test could not
+ask, in a fragment or on the page it folds into. The
 repository checks treat an ID ticked in a fragment as defined and done.

@@ -5,7 +5,7 @@
 Each pull request adds its own file under changes/ (changes/README.md shows
 the form) instead of editing the top of CHANGELOG.md, TODO.md's done list or
 docs/project/decisions.md, so that two pull requests never edit the same
-lines. Folding moves every fragment's entries into those three pages and
+lines. Folding moves every fragment's entries into those pages and
 deletes the fragments (DOC-20, docs/develop/workflow.md#change-fragments).
 A pull request leaves TODO.md's open items alone as well (DOC-113): folding
 a finished item's line takes its open item out of TODO.md, and says which
@@ -149,27 +149,40 @@ def parse(path):
 
 
 def look_entries(lines):
-    """Each list entry of a section as one line of text, "- " included."""
-    entries = []
+    """Each list entry among these lines as one line of text, "- " included,
+    as scripts/mac_smoke.sh reads the page (its look_entries; a test holds
+    the two to each other): an entry starts with "- ", goes on through lines
+    indented by two spaces or more, and ends at any other line."""
+    entries, inside = [], False
     for line in lines:
         if line.startswith('- '):
             entries.append(line.rstrip())
-        elif entries:
+            inside = True
+        elif inside and re.match(r'^ {2,}\S', line):
             entries[-1] += ' ' + line.strip()
+        else:
+            inside = False
     return entries
 
 
 def look_problem(entry):
     """Why the smoke test could not ask this entry of a person, or ''."""
+    text = entry[2:]
     if not LOOK_ENTRY.match(entry):
         return 'must start with its TODO ID and a colon, such as "- PLUG-40: In REAPER, …"'
-    if not entry.endswith('?'):
+    if not text.endswith('?'):
         return 'must end with the question a person answers ok, fail or skip, such as "… Does the echo play on?"'
-    if '](' in entry or '`' in entry or '**' in entry:
-        return 'is shown in a terminal as it is written: use plain text, with no link, code span or bold'
-    if len(entry) > LOOK_LONGEST:
-        return f'is {len(entry)} characters long; say what to do and what to see in {LOOK_LONGEST} at most'
+    if any(mark in text for mark in ('](', '`', '*', '<')):
+        return 'is shown in a terminal as it is written: use plain text, with no link, code span, emphasis or HTML'
+    if len(text) > LOOK_LONGEST:
+        return f'is {len(text)} characters long; say what to do and what to see in {LOOK_LONGEST} at most'
     return ''
+
+
+def page_look_entries(lines):
+    """The entries of the page's list, or None where it has no such section."""
+    bounds = section_bounds(lines, LOOK_SECTION, 2)
+    return None if bounds is None else look_entries(lines[slice(*bounds)])
 
 
 def rewrite_links(lines, page):
@@ -369,12 +382,20 @@ def read_page(root, name):
 
 
 def check(root):
-    """Parse every fragment and make sure each section has somewhere to go."""
+    """Parse every fragment and make sure each section has somewhere to go.
+    The list of what to look at in a host is edited by hand before a release,
+    so its entries are checked where it stands too."""
     parsed = [(path, parse(path)) for path in fragment_paths(root)]
     decisions = None
+    listed = page_look_entries(read_page(root, LOOK)) if (root / LOOK).exists() else None
+    for entry in listed or ():
+        problem = look_problem(entry)
+        if problem:
+            raise FragmentError(f'{LOOK}: "{entry[:40]}…" {problem}')
     for path, sections in parsed:
         for section, _ in sections:
-            if section == HOST_LOOK and section_bounds(read_page(root, LOOK), LOOK_SECTION, 2) is None:
+            if section == HOST_LOOK and listed is None:
+                read_page(root, LOOK)  # Says so when the page itself is missing.
                 raise FragmentError(f'{LOOK}: no "## {LOOK_SECTION}" section to fold into')
             if section.startswith(DECISION_PREFIX):
                 decisions = decisions if decisions is not None else read_page(root, DECISIONS)
@@ -392,11 +413,12 @@ def shallow(root):
 
 
 def fold(root):
-    """Fold every fragment. Returns the fragments folded and the notes on
-    what is left to edit by hand."""
+    """Fold every fragment. Returns the fragments folded, the notes on what
+    is left to edit by hand, and how many entries the list of what to look
+    at in a host then has, or None when no fragment added to it."""
     parsed = check(root)
     if not parsed:
-        return [], []
+        return [], [], None
     if shallow(root):
         raise FragmentError(
             'this is a shallow clone, which cannot tell when older fragments reached main, so entries '
@@ -431,15 +453,8 @@ def fold(root):
         (root / name).write_text('\n'.join(lines) + '\n', encoding='utf-8')
     for path, _ in parsed:
         path.unlink()
-    notes = by_hand(pages[TODO], finished, advanced)
-    if LOOK in pages:
-        count = len(look_entries(pages[LOOK][slice(*section_bounds(pages[LOOK], LOOK_SECTION, 2))]))
-        if count > LOOK_MOST:
-            notes.append(
-                f'{LOOK} has {count} entries, more than the {LOOK_MOST} a release asks of a person: '
-                'put those on one journey into one entry, the common journeys first'
-            )
-    return [path for path, _ in parsed], notes
+    listed = len(page_look_entries(pages[LOOK])) if LOOK in pages else None
+    return [path for path, _ in parsed], by_hand(pages[TODO], finished, advanced), listed
 
 
 def main():
@@ -453,7 +468,7 @@ def main():
             count = len(check(root))
             print(f'{count} change fragment(s) are well formed')
             return 0
-        folded, notes = fold(root)
+        folded, notes, listed = fold(root)
     except FragmentError as error:
         print(f'Change fragments: {error}. See {FRAGMENTS}/README.md', file=sys.stderr)
         return 1
@@ -462,10 +477,14 @@ def main():
         return 0
     for path in folded:
         print(f'Folded and deleted {FRAGMENTS}/{path.name}')
-    print(
-        f'Folded {len(folded)} fragment(s) into {CHANGELOG}, {TODO}, {DECISIONS} and {LOOK}; '
-        'review and commit the result'
-    )
+    pages = f'{CHANGELOG}, {TODO} and {DECISIONS}' if listed is None else f'{CHANGELOG}, {TODO}, {DECISIONS} and {LOOK}'
+    print(f'Folded {len(folded)} fragment(s) into {pages}; review and commit the result')
+    if listed is not None and listed > LOOK_MOST:
+        # Not for this fold to change: entries move as they were written.
+        print(
+            f'{LOOK} now has {listed} entries; the release-notes pull request brings it to {LOOK_MOST} at most, '
+            'the common journeys first'
+        )
     if notes:
         print('Left to edit by hand before committing:')
         for note in notes:

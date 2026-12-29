@@ -502,7 +502,8 @@ The command above uses **window**. It includes the core run and the
 [window questions](#the-window-in-a-host) in the two native host sessions.
 Choose the run using [the release guide](releasing.md#production-gates).
 
-- With no window changes or outstanding window checks,
+- With no window changes or outstanding window checks, and nothing on
+  [the look list](../project/host-look.md),
   `CONVOLVER_SMOKE=core bash mac_smoke.sh . RUN_ID` leaves out E3,
   Q1–Q9, M1–M2, parts N and L and three of the pictures. It still checks the previous project,
   both installers, both formats, the audible list switch and Downloads.

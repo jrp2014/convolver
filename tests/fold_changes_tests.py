@@ -301,6 +301,18 @@ class FoldChanges(unittest.TestCase):
                 fragment('PLUG-18', '## Host look\n\n- PLUG-18: Choose `filter.cfg`. Does it load?\n'),
                 'use plain text',
             ),
+            'changes/PLUG-20.md': (
+                fragment('PLUG-20', '## Host look\n\n- PLUG-20: Press **Space**. Does the other filter play?\n'),
+                'use plain text',
+            ),
+            'changes/PLUG-21.md': (
+                fragment('PLUG-21', '## Host look\n\n- PLUG-21: Press *Space*. Does the other filter play?\n'),
+                'use plain text',
+            ),
+            'changes/PLUG-22.md': (
+                fragment('PLUG-22', '## Host look\n\n- PLUG-22: Press <b>Space</b>. Does the other filter play?\n'),
+                'use plain text',
+            ),
             'changes/PLUG-19.md': (
                 fragment('PLUG-19', '## Host look\n\n- PLUG-19: ' + 'Look again. ' * 60 + 'Is it so?\n'),
                 'characters long',
@@ -424,8 +436,82 @@ class FoldChanges(unittest.TestCase):
         entries = ''.join(f'- PLUG-{number}: Open view {number}. Is it drawn?\n' for number in range(20, 31))
         self.write('changes/PLUG-3.md', fragment('PLUG-3', '## Host look\n\n' + entries))
         result = self.run_fold()
-        self.assertIn('Left to edit by hand', result.stdout)
-        self.assertIn('has 11 entries, more than the 10 a release asks of a person', result.stdout)
+        self.assertIn('now has 11 entries; the release-notes pull request brings it to 10 at most', result.stdout)
+        # Ten are a release's list as it is, and the fold moves entries as they were written.
+        self.assertEqual(self.read('docs/project/host-look.md'), LOOK + '\n' + entries)
+        self.setUp()
+        self.write('changes/PLUG-3.md', fragment('PLUG-3', '## Host look\n\n' + entries[: entries.rindex('- PLUG-30')]))
+        result = self.run_fold()
+        self.assertNotIn('release-notes pull request', result.stdout)
+        self.assertIn('and docs/project/host-look.md', result.stdout)
+
+    def test_an_entry_may_be_as_long_as_the_form_says_and_no_longer(self):
+        start = 'PLUG-3: '
+        for length, ok in ((600, True), (601, False)):
+            with self.subTest(length=length):
+                text = start + 'x' * (length - len(start) - 1) + '?'
+                self.write('changes/PLUG-3.md', fragment('PLUG-3', f'## Host look\n\n- {text}\n'))
+                result = self.run_fold('--check', ok=ok)
+                self.assertEqual('601 characters long' in result.stderr, not ok)
+
+    def test_the_page_is_checked_where_it_stands_as_the_smoke_test_reads_it(self):
+        # The release-notes pull request edits the list by hand: what the
+        # tester is then asked is checked too, with no fragment about.
+        good = (
+            '- PLUG-3: Close the window and open it again.\n'
+            '    Is it the size you left it?\n'
+            'Prose after the list is no part of an entry.\n'
+        )
+        self.write('docs/project/host-look.md', LOOK + '\n' + good)
+        self.assertIn('0 change fragment(s) are well formed', self.run_fold('--check').stdout)
+        for bad, message in (
+            ('- PLUG-3: Close the window and open it again.\n\n  Is it the size you left it?\n', 'must end with'),
+            ('- Close the window and open it again. Is it the size you left it?\n', 'must start with its TODO ID'),
+        ):
+            with self.subTest(bad=bad):
+                self.write('docs/project/host-look.md', LOOK + '\n' + bad)
+                result = self.run_fold('--check', ok=False)
+                self.assertIn('docs/project/host-look.md: "', result.stderr)
+                self.assertIn(message, result.stderr)
+
+    def test_the_smoke_test_reads_the_page_as_this_check_does(self):
+        # Two programs read the page: this check, which says an entry can be
+        # asked, and scripts/mac_smoke.sh, which asks it. Lines indented more
+        # deeply, a blank line and prose after the list must mean the same to both.
+        page = (
+            '# What to look at\n\n## To look at\n\nProse before.\n\n'
+            '- PLUG-140: Close the window and open it again.\n'
+            '    Is it the size you left it?\n'
+            '- PLUG-141: Press Space.\n  Does the other filter play,\n   at once?\n'
+            'Prose straight after an entry.\n'
+            '- PLUG-142: Open the menu.\n\n  A line after a blank one is no part of it.\n'
+            ' One space is not a continuation.\n'
+            '- PLUG-143: The last one. Is it asked?\n\n## Elsewhere\n\n- PLUG-144: Not this?\n'
+        )
+        self.write('page.md', page)
+        smoke = SCRIPT.parent / 'mac_smoke.sh'
+        read = subprocess.run(
+            ['bash', '-c', 'source "$1"; look_entries "$2"', 'bash', str(smoke), str(self.root / 'page.md')],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.splitlines()
+        self.assertEqual(
+            read,
+            [
+                'PLUG-140: Close the window and open it again. Is it the size you left it?',
+                'PLUG-141: Press Space. Does the other filter play, at once?',
+                'PLUG-142: Open the menu.',
+                'PLUG-143: The last one. Is it asked?',
+            ],
+        )
+        checked = fold_changes.page_look_entries(page.splitlines())
+        self.assertEqual([entry[2:] for entry in checked], read)
+
+    def test_a_fold_without_host_look_does_not_name_the_page(self):
+        self.write('changes/PLUG-3.md', fragment('PLUG-3', '## Changed\n\n- A change (PLUG-3).\n'))
+        result = self.run_fold()
+        self.assertIn('into CHANGELOG.md, TODO.md and docs/project/decisions.md;', result.stdout)
 
     def test_missing_group_is_created_in_order(self):
         self.write('changes/PLUG-3.md', fragment('PLUG-3', '## Added\n\n- New feature (PLUG-3).\n'))

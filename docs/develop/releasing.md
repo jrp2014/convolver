@@ -643,7 +643,8 @@ full releases only. Its merge makes the tag.
    the release-notes pull request's last fold, fold them in the same pull
    request and move their entries under that heading. In the same pull
    request, take out of [the look list](#the-look-list) every entry the
-   tag held. The change touches no source, so it gets no new version.
+   tester answered ok. The change touches no source, so it gets no new
+   version.
 7. Keep the release's files for later builds (COMPAT-1), for a formal
    release such as 1.0.0, and for a preview only when it changes the saved
    state; every folder already kept stays (jrp, 4 December 2026,
@@ -790,7 +791,10 @@ Choose the [Mac walkthrough](host-testing.md#choose-the-run) for each candidate.
 
 - Always run **core**, including the upgrade from the previous published
   release. Use `CONVOLVER_SMOKE=core bash mac_smoke.sh . RUN_ID` for that alone.
-- When the plug-in windows change, run **window** (the default) and the
+- When the plug-in windows change, or
+  [the look list](#the-look-list) has an entry, run **window** (the
+  default): only window and extended ask the list. With window changes,
+  also do the
   [Windows host checks](host-testing.md#the-windows-window-in-a-host).
   Window includes core. Run it once.
 - For changes to lists, routing, saved projects or window preferences,
@@ -1059,10 +1063,13 @@ and the smoke test's part L asks each one of the tester
    among the guided answers. An entry answered fail is named under the
    record's **Missing evidence**, like any failed answer.
 3. **After publishing,** the pull request that records the published
-   version takes out of the page every entry the tag held (compare
-   `git show vX.Y.Z:docs/project/host-look.md`), so that the next release
-   asks only what merged since. An entry answered skip stays for the next
-   release, or goes to `TODO.md` as an open item when it should not wait.
+   version takes out of the page every entry the tester answered ok (the
+   tag's list is `git show vX.Y.Z:docs/project/host-look.md`, and its
+   entries are L1 onwards in that order), so that the next release asks
+   only what is left and what merged since. An entry that was not asked,
+   because the run was core or part L was skipped, stays. So does one
+   answered skip or fail, unless it goes to `TODO.md` as an open item
+   because it should not wait for the next release.
 
 ## Licences and corresponding source
 
