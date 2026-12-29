@@ -34,6 +34,8 @@ Usage: reaper_part.py PART --package FOLDER --folder NEW_FOLDER --version V
 """
 
 import argparse
+import base64
+import plistlib
 import re
 import signal
 import sys
@@ -79,6 +81,10 @@ RATE = 48000
 # How the plug-in's log names two filters loaded to compare.
 PAIR_WORDS = 'Comparison: Slot A'
 AU_BUNDLE = Path.home() / 'Library/Audio/Plug-Ins/Components/Convolver.component'
+# In a track's saved state the Audio Unit's property list follows its length
+# in this many bytes; the base64 lines written back are this long.
+AU_LENGTH = 4
+AU_LINE = 128
 
 
 def normalized_gain(decibels):
@@ -96,6 +102,45 @@ class Found(Results):
     def add(self, key, result, detail=''):
         self.keys.add(key)
         return super().add(key, result, detail)
+
+
+def audio_unit_state(saved, preset):
+    """`saved`, a track's saved state as REAPER writes it, with its Audio
+    Unit's own state replaced by the one in `preset` (an .aupreset's bytes).
+    REAPER keeps an Audio Unit's state as base64 lines: a few numbers of its
+    own, the length of a property list, that list (what the Audio Unit gave
+    as its ClassInfo, which is what an .aupreset holds), and a little more.
+    ValueError says what was found instead."""
+    lines = saved.split('\n')
+    first = next((at for at, line in enumerate(lines) if line.lstrip().startswith('<AU ')), None)
+    if first is None:
+        raise ValueError("the track's saved state holds no Audio Unit")
+    last = next((at for at in range(first + 1, len(lines)) if lines[at].strip() == '>'), None)
+    if last is None or last == first + 1:
+        raise ValueError("the Audio Unit's saved state has no end or is empty")
+    try:
+        data = b''.join(base64.b64decode(line.strip(), validate=True) for line in lines[first + 1 : last])
+    except ValueError as error:
+        raise ValueError(f"the Audio Unit's saved state is not base64: {error}") from error
+    begins = f'it begins {data[:72].hex()}'
+    found = [at for at in (data.find(b'bplist00'), data.find(b'<?xml')) if at >= AU_LENGTH]
+    if not found:
+        raise ValueError(f"the Audio Unit's saved state holds no property list; {begins}")
+    at = min(found)
+    length = int.from_bytes(data[at - AU_LENGTH : at], 'little')
+    if length <= 0 or at + length > len(data):
+        raise ValueError(f'the number before the property list, {length}, is not its length; {begins}')
+    try:
+        settings = plistlib.loads(preset)
+    except Exception as error:  # plistlib raises several kinds for a file that is no property list.
+        raise ValueError(f'the preset is no property list: {error}') from error
+    binary = data.startswith(b'bplist00', at)
+    new = plistlib.dumps(settings, fmt=plistlib.FMT_BINARY if binary else plistlib.FMT_XML)
+    data = data[: at - AU_LENGTH] + len(new).to_bytes(AU_LENGTH, 'little') + new + data[at + length :]
+    text = base64.b64encode(data).decode('ascii')
+    indent = lines[first + 1][: len(lines[first + 1]) - len(lines[first + 1].lstrip())]
+    lines[first + 1 : last] = [indent + text[at : at + AU_LINE] for at in range(0, len(text), AU_LINE)]
+    return '\n'.join(lines)
 
 
 def number_in(text):
@@ -391,7 +436,21 @@ class Part:
             return
 
         def au_preset(track):
-            return f'the Audio Unit preset applied {session.call("preset", track, preset)[0]}'
+            # REAPER takes no .aupreset by name, so the preset's state goes
+            # into the track's saved state, as a reopened project gives it.
+            saved = self.folder / 'audio-unit-track.txt'
+            session.call('state_to', track, saved)
+            try:
+                changed = audio_unit_state(saved.read_bytes().decode('utf-8'), preset.read_bytes())
+            except ValueError as error:
+                raise RefusedError(str(error)) from error
+            saved.write_bytes(changed.encode('utf-8'))
+            taken = session.call('state_from', track, saved)[0]
+            status = session.settled(track)
+            if not status.startswith('Filter loaded'):
+                # This way in is the script's own: a person loads the filter instead.
+                raise RefusedError(f"the preset put into the track's saved state loaded no filter ({taken}; {status})")
+            return f"the Audio Unit preset put into the track's saved state, which REAPER took: {taken}"
 
         try:
             # REAPER lists Audio Units when it first shows its list of effects.

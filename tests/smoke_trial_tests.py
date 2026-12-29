@@ -10,10 +10,12 @@ smoke test that a script answers (reaper_part.py) run against a stand-in
 REAPER that keeps its settings through a save and a reopening.
 """
 
+import base64
 import importlib.util
 import json
 import os
 import pathlib
+import plistlib
 import re
 import shutil
 import signal
@@ -1239,12 +1241,14 @@ class Run(unittest.TestCase):
 # would to the Convolver log, under its own process number. FAKE_PART_VERSION
 # and FAKE_PART_BUILD are what the plug-in calls itself, FAKE_PART_OS what
 # REAPER runs as; FAKE_PART_GAIN_STUCK ignores a new Gain, FAKE_PART_DEAF_BYPASS
-# a Bypass, FAKE_PART_NO_AU has no Audio Unit by name, and FAKE_REAPER_HANGS
-# names a command it gives no answer to.
+# a Bypass, FAKE_PART_NO_AU has no Audio Unit by name, FAKE_PART_AU_STATE is
+# what a track's saved state holds in place of the Audio Unit's property
+# list, FAKE_PART_AU_DEAF takes a saved state and loads nothing from it, and
+# FAKE_REAPER_HANGS names a command it gives no answer to.
 FAKE_PART_REAPER = textwrap.dedent(
     r"""
     #!/usr/bin/env python3
-    import json, os, re, struct, sys, time
+    import base64, json, os, plistlib, re, struct, sys, time
     text = open(sys.argv[-1], encoding='utf-8').read()
     config = dict(re.findall(r'^  (\w+) = "(.*)",$', text, re.MULTILINE))
     ini = sys.argv[sys.argv.index('-cfgfile') + 1]
@@ -1313,6 +1317,27 @@ FAKE_PART_REAPER = textwrap.dedent(
             answer(number, 'ok', arguments[1] + ' (Convolver)', kind, '9')
         elif verb == 'list_effects':
             answer(number, 'ok', 'false')
+        elif verb == 'state_to':
+            # An Audio Unit's state as REAPER keeps it: numbers of its own, the
+            # property list's length, the list, and a little more.
+            held = plistlib.dumps({'data': b'none'}, fmt=plistlib.FMT_BINARY)
+            if 'FAKE_PART_AU_STATE' in os.environ:
+                held = os.environ['FAKE_PART_AU_STATE'].encode()
+            data = struct.pack('<9I', 1001, 0, 2, 1, 0, 2, 0, 2, 0) + struct.pack('<I', len(held)) + held + bytes(9)
+            text = base64.b64encode(data).decode()
+            lines = ['<TRACK', '  <FXCHAIN', '    <AU "AU: Convolver (Convolver)" "Convolver: Convolver" "" 1 2 3']
+            lines += ['      ' + text[at:at + 40] for at in range(0, len(text), 40)]
+            open(arguments[1], 'w', encoding='utf-8').write('\n'.join([*lines, '    >', '  >', '>', '']))
+            answer(number, 'ok', '100')
+        elif verb == 'state_from':
+            lines = open(arguments[1], encoding='utf-8').read().split('\n')
+            data = b''.join(base64.b64decode(line.strip()) for line in lines[3:lines.index('    >')])
+            length, = struct.unpack_from('<I', data, 36)
+            taken = plistlib.loads(data[40:40 + length])
+            if len(data) == 40 + length + 9 and 'FAKE_PART_AU_DEAF' not in os.environ:
+                state['preset'] = taken['name']
+                loaded()
+            answer(number, 'ok', 'true')
         elif verb == 'preset':
             state['preset'] = os.path.basename(arguments[1])
             loaded()
@@ -1395,7 +1420,11 @@ FAKE_PART_PRESET_TOOL = textwrap.dedent(
     if '--bank' in sys.argv and 'FAKE_PART_NO_BANK' in os.environ:
         print('convolver-preset: error: invalid option: --bank')
         sys.exit(2)
-    open(sys.argv[-1], 'w').write('preset')
+    if sys.argv[-1].endswith('.aupreset'):
+        import plistlib
+        plistlib.dump({'name': os.path.basename(sys.argv[-1]), 'data': b'filter'}, open(sys.argv[-1], 'wb'))
+    else:
+        open(sys.argv[-1], 'w').write('preset')
     """
 ).lstrip()
 
@@ -1539,6 +1568,71 @@ class ReaperPart(unittest.TestCase):
         self.assertEqual(self.found(results, 'skip'), ['H1', 'H1.rate', 'H1.version', 'H1.window'])
         self.assertEqual(self.found(results, 'fail'), [])
         self.assertEqual(results['H2'][0], 'pass')
+
+    def test_an_audio_unit_state_of_another_shape_leaves_its_questions_for_the_person(self):
+        intel = {'FAKE_PART_OS': 'OSX64', 'FAKE_PART_BUILD': '64-bit x86'}
+        _, results = self.run_part('intel', FAKE_PART_AU_STATE='no list in here', **intel)
+        self.assertEqual(self.found(results, 'skip'), ['H1', 'H1.rate', 'H1.version', 'H1.window'])
+        self.assertEqual(self.found(results, 'fail'), [])
+        self.assertIn('holds no property list; it begins e9030000', results['H1'][1])
+
+    def test_a_saved_state_that_loads_no_filter_leaves_its_questions_for_the_person(self):
+        intel = {'FAKE_PART_OS': 'OSX64', 'FAKE_PART_BUILD': '64-bit x86'}
+        _, results = self.run_part('intel', FAKE_PART_AU_DEAF='1', **intel)
+        self.assertEqual(self.found(results, 'skip'), ['H1', 'H1.rate', 'H1.version', 'H1.window'])
+        self.assertEqual(self.found(results, 'fail'), [])
+        self.assertIn('loaded no filter (true; No filter.)', results['H1'][1])
+
+    def saved_track(self, held, more=b'\x01\x00\x00\x00\x00', width=60):
+        data = struct.pack('<9I', 1001, 0, 2, 1, 0, 2, 0, 2, 0) + struct.pack('<I', len(held)) + held + more
+        text = base64.b64encode(data).decode()
+        lines = ['<TRACK', '  NAME "clip"', '  <FXCHAIN', '    BYPASS 0 0 0', '    <AU "AU: Convolver (Convolver)" 1 2']
+        lines += ['      ' + text[at : at + width] for at in range(0, len(text), width)]
+        return '\n'.join([*lines, '    >', '    WAK 0 0', '  >', '>', ''])
+
+    def audio_unit_data(self, saved):
+        lines = saved.split('\n')
+        first = lines.index('    <AU "AU: Convolver (Convolver)" 1 2') + 1
+        held = lines[first : lines.index('    >')]
+        self.assertTrue(all(line.startswith('      ') and len(line) <= 6 + reaper_part.AU_LINE for line in held))
+        self.assertEqual(lines[:first], self.saved_track(b'bplist00').split('\n')[:5])
+        self.assertEqual(lines[lines.index('    >') :], ['    >', '    WAK 0 0', '  >', '>', ''])
+        return b''.join(base64.b64decode(line.strip()) for line in held)
+
+    def test_a_preset_replaces_the_audio_units_state_in_a_tracks_saved_state(self):
+        preset = plistlib.dumps({'name': 'echo', 'data': bytes(range(256)) * 3, 'version': 0})
+        for kind in (plistlib.FMT_BINARY, plistlib.FMT_XML):
+            with self.subTest(kind=kind):
+                before = plistlib.dumps({'name': 'Untitled', 'data': b'none'}, fmt=kind)
+                data = self.audio_unit_data(reaper_part.audio_unit_state(self.saved_track(before), preset))
+                (length,) = struct.unpack_from('<I', data, 36)
+                self.assertEqual(data[:36], struct.pack('<9I', 1001, 0, 2, 1, 0, 2, 0, 2, 0))
+                self.assertEqual(data[40 + length :], b'\x01\x00\x00\x00\x00')
+                self.assertEqual(data[40:48] == b'bplist00', kind == plistlib.FMT_BINARY)
+                self.assertEqual(plistlib.loads(data[40 : 40 + length]), plistlib.loads(preset))
+
+    def test_a_saved_state_of_another_shape_is_refused_with_what_it_holds(self):
+        preset = plistlib.dumps({'name': 'echo'})
+        held = plistlib.dumps({'name': 'Untitled'}, fmt=plistlib.FMT_BINARY)
+        cases = (
+            ('<TRACK\n  <FXCHAIN\n    <VST "VST3: Convolver" 1\n      AAAA\n    >\n  >\n>\n', 'holds no Audio Unit'),
+            (self.saved_track(b'something else'), 'holds no property list; it begins e9030000'),
+            (self.saved_track(held).replace('\n      ', '\n      !', 1), 'is not base64'),
+            (self.saved_track(held).replace('\n    >', '', 1).replace('\n  >\n>', ''), 'has no end'),
+            (self.short_track(held), 'is not its length'),
+        )
+        for saved, said in cases:
+            with self.subTest(said=said), self.assertRaisesRegex(ValueError, said):
+                reaper_part.audio_unit_state(saved, preset)
+        with self.assertRaisesRegex(ValueError, 'the preset is no property list'):
+            reaper_part.audio_unit_state(self.saved_track(held), b'not a preset')
+
+    def short_track(self, held):
+        """A saved state whose number before the property list is larger
+        than what follows it."""
+        data = struct.pack('<9I', 1001, 0, 2, 1, 0, 2, 0, 2, 0) + struct.pack('<I', len(held) + 50) + held
+        text = base64.b64encode(data).decode()
+        return '\n'.join(['<TRACK', '    <AU "AU: Convolver (Convolver)" 1 2', '      ' + text, '    >', '>', ''])
 
     def runs(self):
         listed = subprocess.run(['ps', '-eo', 'args'], capture_output=True, text=True, check=False).stdout

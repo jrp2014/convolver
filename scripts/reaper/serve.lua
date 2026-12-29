@@ -169,6 +169,27 @@ function commands.preset(text, path)
   return {tostring(reaper.TrackFX_SetPreset(track, fx, path))}
 end
 
+-- A track's saved state, as a project file holds it, written to a file and
+-- taken back from one. It is the way to give an Audio Unit a preset's
+-- state: REAPER 7.86 takes no .aupreset by TrackFX_SetPreset.
+function commands.state_to(text, path)
+  local track = track_at(text)
+  local ok, state = reaper.GetTrackStateChunk(track, "", false)
+  if not ok then error("REAPER gave no saved state for track " .. text, 0) end
+  local file = assert(io.open(path, "wb"))
+  file:write(state)
+  file:close()
+  return {tostring(#state)}
+end
+
+function commands.state_from(text, path)
+  local track = track_at(text)
+  local file = assert(io.open(path, "rb"))
+  local state = file:read("a")
+  file:close()
+  return {tostring(reaper.SetTrackStateChunk(track, state, false))}
+end
+
 function commands.status(text)
   local track, fx = convolver_on(text)
   return {status(track, fx)}

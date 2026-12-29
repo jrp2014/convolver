@@ -175,7 +175,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
       # The whole smoke test ran in 52426853921: parts B and E passed by script, and under
       # Rosetta REAPER did not reach a script. This run tries the Intel part's steps in the
-      # Apple silicon REAPER (the Audio Unit by script), and looks at REAPER under Rosetta.
+      # Apple silicon REAPER (the Audio Unit by script), and then under Rosetta.
       - name: The Intel part's steps in the Apple silicon REAPER, then REAPER under Rosetta
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -197,17 +197,22 @@ jobs:
             "$HOME/Library/Audio/Plug-Ins/Components/Convolver.component"
           installer -pkg "$run/candidate-macos-x86_64/Convolver-$version-macos-x86_64.pkg" \
             -target CurrentUserHomeDirectory
+          # REAPER's Intel build links its ReWire device into /Library when it starts, and asks
+          # for an administrator when it cannot (seen in 52432964584): a folder it can write
+          # is what a Mac has where REAPER under Rosetta was once given the password.
+          sudo mkdir -p "/Library/Application Support/Propellerhead Software/ReWire"
+          sudo chown -R "$(id -un)" "/Library/Application Support/Propellerhead Software"
           printf '#!/bin/bash\nexec arch -x86_64 /Applications/REAPER.app/Contents/MacOS/REAPER "$@"\n' \
             >"$run/work/rosetta.sh"
           chmod +x "$run/work/rosetta.sh"
           /usr/bin/python3 "$part" intel --package "$run/work/x86_64" --folder "$run/work/script-intel" \
             --version "$version" --window-tool "$tool" --reaper "$run/work/rosetta.sh" &
-          sleep 45
-          echo "== REAPER under Rosetta after 45 s: its windows"
-          "$tool" windows | grep -i 'reaper\|^owner' | cut -c1-200 || true
-          echo "== and where it is"
-          sample REAPER 2 -mayDie 2>&1 | sed -n 1,90p | cut -c1-220 || true
+          sleep 40
+          echo "== where REAPER under Rosetta is after 40 s"
+          sample REAPER 1 -mayDie 2>&1 | grep -m 12 'Main_\|Rewire\|Authorization\|Code Type\|RunLoop' |
+            cut -c1-200 || true
           wait || echo "status $?"
+          ls -l "/Library/Application Support/Propellerhead Software/ReWire" || true
           pkill -x REAPER || true
       - name: What it found
         if: always() && github.event_name == 'workflow_dispatch'
@@ -218,6 +223,8 @@ jobs:
             echo "== script-$part: REAPER's output"; cat "work/script-$part/reaper-serve.log" || true
             echo "== script-$part: start-up"; tail -n 8 "work/script-$part/reaper-serve-start.log" || true
             echo "== script-$part: settings folder"; ls "work/script-$part/reaper-profile" || true
+            echo "== script-$part: the Audio Unit in the track's saved state"
+            grep -A 2 '<AU ' "work/script-$part/audio-unit-track.txt" | cut -c1-240 || true
             for list in "work/script-$part"/reaper-profile/reaper-au*.ini; do
               echo "== $list"; grep -n -i 'convolver\|^\[' "$list" | cut -c1-160 || true
             done
