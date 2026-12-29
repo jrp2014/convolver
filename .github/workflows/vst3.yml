@@ -418,8 +418,9 @@ jobs:
           fi
           version=$VERSION
           if [ "${version%%.*}" -lt 2 ]; then
-            required=false  # It could not run the acceptance test either.
-            advise "pluginval $version cannot run the acceptance test (it needs pluginval 2)."
+            problem="pluginval $version cannot run the acceptance test (it needs pluginval 2)."
+            if [ "$required" = true ]; then give_up "$problem"; fi
+            advise "$problem"
             if [ "$ADVISORY" != true ]; then exit 0; fi
           fi
           arguments=''

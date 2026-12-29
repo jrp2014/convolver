@@ -1124,9 +1124,9 @@ void status_names_settings() {
     // Estimated chosen: the filter's figure plays, which Status names.
     HostSettings estimate;
     estimate.gain_mode = GainMode::estimate;
-    require(!contains(host_status(filter, layout, true, estimate).text, "estimate"),
+    require(contains(host_status(filter, layout, true, estimate).text, "Estimated gain "),
             "Estimated: " + host_status(filter, layout, true, estimate).text);
-    require(!contains(host_status(filter, layout, true, HostSettings{}).text, "estimate"),
+    require(!contains(host_status(filter, layout, true, HostSettings{}).text, "stimate"),
             "Manual mode says nothing about the estimate");
 
     // FFT-5: the noise peak is never above the bound, so a filter loud

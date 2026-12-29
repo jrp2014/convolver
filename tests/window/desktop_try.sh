@@ -223,7 +223,7 @@ Then the plug-in's own choice, as a released package starts it:
   $script run any ardour
 17. Which window opens: the Qt one, as in steps 1 to 15, or the GTK one,
     as in step 16? With it open, this names its program in a terminal:
-      pgrep -a convolver-window
+      pgrep -af convolver-window
 
 If REAPER is installed, the same in REAPER (its own program path in place
 of "reaper" if it is not on the PATH):

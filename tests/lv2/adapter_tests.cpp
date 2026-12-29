@@ -1383,16 +1383,17 @@ void worker_loads(host::World& world, const fs::path& work) {
         // the Linux candidate on 10 November 2026: 0 saves).
         while (saves.load() == 0)
             std::this_thread::yield();
-        for (int k = 0; k < 30; ++k) {
+        // And go on until it has saved during them, however it is scheduled.
+        const int before = saves.load();
+        for (int k = 0; k < 30 || saves.load() < before + 3; ++k) {
             p->set_filter(k % 3 == 0 ? a : k % 3 == 1 ? b : original);
             play_constant(*p, 256);
         }
         p->wait_for_worker();
         done = true;
         saver.join();
-        check(saves > 0 && inconsistent == 0,
-              "saving during loads: " + std::to_string(inconsistent) + " of " +
-                  std::to_string(saves.load()) + " saves mixed two loads");
+        check(inconsistent == 0, "saving during loads: " + std::to_string(inconsistent) + " of " +
+                                     std::to_string(saves.load()) + " saves mixed two loads");
     }
 
     // Cleanup and deactivation with work outstanding.
@@ -2690,6 +2691,9 @@ void estimate_offline(host::World& world, const fs::path& work) {
         p->gain_mode = mode;
         return play_constant(*p, 4096);
     };
+    // An instance that stays: lilv unloads the plug-in's library with the last
+    // one, and the figure cache would go with it before the second render.
+    const auto stays = worker_instance(world, host::Worker::synchronous);
     const auto cold = render_with(1), warm = render_with(1), clip_safe = render_with(2);
     check(cold == warm,
           "estimate offline: Estimated chosen in an offline render played other audio before "

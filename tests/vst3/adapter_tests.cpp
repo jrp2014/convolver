@@ -4359,7 +4359,7 @@ void chosen_preset(bool offers_dirty) {
     slow.settings = convolver::HostSettings{3, 1, 64};
     play_block(p, 1, 1, 64); // PLUG-27: refused only while the host plays audio.
     refused(write("slow.vstpreset", convolver::presets::vst3_preset(slow)),
-            convolver::HostFailureKind::sample_rate, "", "a 44.1 kHz preset at 48 kHz");
+            convolver::HostFailureKind::sample_rate, "44100", "a 44.1 kHz preset at 48 kHz");
     std::filesystem::remove_all(folder);
     p.setActive(false);
     disconnect_and_terminate(p, c);

@@ -599,8 +599,12 @@ void sizes() {
             f.load(std::move(s), mono, {}, r);
             return false;
         } catch (const std::invalid_argument&) {
-            return f.failure() && f.failure()->kind == HostFailureKind::too_large &&
-                   encode_host_state(f.snapshot().view()) == before;
+            // Any other refusal is a failure of this test, whichever answer it wants.
+            if (!f.failure() || f.failure()->kind != HostFailureKind::too_large)
+                throw;
+            require(encode_host_state(f.snapshot().view()) == before,
+                    "a refusal changed the state");
+            return true;
         }
     };
     require(refused(state(pair(slot(A, taps(half)), slot(B, taps(half)))), Kind::restore),

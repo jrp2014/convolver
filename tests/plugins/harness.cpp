@@ -329,14 +329,15 @@ void live_replacement(const Context& x) {
     auto s = x.start(&a);
     auto out = s.render(x.f.input, 0, at);
     require(x.adapter.load({"superseded", {}, shortened(a)}), "first replacement rejected");
-    require(x.adapter.load({"replaced while waiting", {}, shortened(b)}),
-            "second replacement rejected");
-    // Inside its wait, which is at least the latency.
-    const std::size_t again = at + latency / 2;
+    // It waits for its own tail, 2000 frames or more: the third comes inside that.
+    const auto waits = lengthened(shortened(b));
+    require(x.adapter.load({"replaced while waiting", {}, waits}), "second replacement rejected");
+    const std::size_t again = at + 64;
     auto rest = s.render(x.f.input, at, again - at);
     out.insert(out.end(), rest.begin(), rest.end());
     require(x.adapter.load({"replacement", {}, b}), "replacement rejected");
-    x.tail_is(std::max(test::tail(a), test::tail(b)), "after a replacement");
+    // The longest since the start: the reported tail never shrinks while playing.
+    x.tail_is(std::max({test::tail(a), test::tail(b), test::tail(waits)}), "after a replacement");
     const auto frames = x.span(b);
     rest = s.render(x.f.input, again, frames - again);
     out.insert(out.end(), rest.begin(), rest.end());

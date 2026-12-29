@@ -5961,7 +5961,7 @@ void window_resizing() {
     const auto width_of = [](const RECT& r) { return r.right - r.left; };
     const auto height_of = [](const RECT& r) { return r.bottom - r.top; };
     const RECT opened = own_rect(shown);
-    const double scale = width_of(opened) / 560.0;
+    const double scale = GetDpiForWindow(shown) / 96.0; // Not from the width it checks.
     const auto units = [&](double u) { return static_cast<int>(std::lround(u * scale)); };
     const RECT plot_opened = own_rect(plot);
     // PLUG-110: the plot as tall as the opening size leaves it, no shorter

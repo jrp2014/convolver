@@ -18,6 +18,7 @@
 #include "convolver/io.hpp"
 #include "denormals.hpp"
 #include "kernels.hpp"
+#include "temp_path.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -213,7 +214,6 @@ void report(const Options& o, std::size_t paths, Callbacks& c, double event_us, 
               << ',' << (prepared_bytes < 0 ? -1.0 : prepared_bytes / (1024.0 * 1024.0)) << '\n';
 }
 void write_crossover(const Options& o, const std::filesystem::path& dir) {
-    std::filesystem::create_directories(dir);
     std::vector<float> samples(o.taps * o.outputs);
     for (auto& x : samples)
         x = random_value() * .02f;
@@ -242,9 +242,7 @@ int main(int argc, char** argv) {
         const auto o = parse(argc, argv);
         convolver::detail::set_denormals_flushed(o.thread_denormals == "flush");
         if (o.scenario == "load") {
-            const auto dir = std::filesystem::temp_directory_path() /
-                             ("convolver-load-benchmark-" + std::to_string(o.taps) + "-" +
-                              std::to_string(o.inputs) + "-" + std::to_string(o.outputs));
+            const auto dir = convolver::test::create_temp_folder("convolver-load-benchmark");
             write_crossover(o, dir);
             Callbacks loads;
             std::size_t repetitions = 0, paths = 0;

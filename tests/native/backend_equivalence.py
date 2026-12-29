@@ -54,15 +54,14 @@ def compare(first, second):
                     subprocess.run([str(exe), *args], input=raw, capture_output=True, check=True).stdout
                     for exe in (first, second)
                 ]
-                assert len(outputs[0]) == len(outputs[1]) and len(outputs[0]) % 16 == 0, 'frame count mismatch'
+                if len(outputs[0]) != len(outputs[1]) or not outputs[0] or len(outputs[0]) % 16:
+                    raise RuntimeError(f'block {block}: {len(outputs[0])} and {len(outputs[1])} bytes of output')
                 values = [struct.unpack(f'<{len(data) // 4}f', data) for data in outputs]
                 for a, b in zip(*values):
                     error = abs(a - b)
-                    assert math.isfinite(a) and math.isfinite(b) and error <= 2e-5 * (1 + max(abs(a), abs(b))), (
-                        block,
-                        a,
-                        b,
-                    )
+                    # False for NaN as well.
+                    if not error <= 2e-5 * (1 + max(abs(a), abs(b))) < math.inf:
+                        raise RuntimeError(f'block {block}: {a} and {b} differ by more than the tolerance')
                     maximum = max(maximum, error)
                     squares += error * error
                     samples += 1
