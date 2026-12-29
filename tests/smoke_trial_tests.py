@@ -727,6 +727,30 @@ class Exchange(unittest.TestCase):
         listing = subprocess.run(['ps', '-eo', 'args'], capture_output=True, text=True, check=False).stdout
         self.assertFalse([line for line in listing.splitlines() if str(self.reaper) in line], listing)
 
+    def test_an_answer_written_as_reaper_leaves_is_still_read(self):
+        # REAPER answers "quit" and exits. On a busy machine both can happen
+        # between the look for the answer and the look at the program, and
+        # that was taken for a REAPER that left without answering.
+        session = trial.Session(str(self.reaper), self.base)
+        self.addCleanup(session.close, ask=False)
+
+        def gone_just_now():
+            session.answer.write_text('7\tok\tsaid before leaving\n', encoding='utf-8')
+            return 0
+
+        with mock.patch.object(session.process, 'poll', gone_just_now):
+            self.assertEqual(session.wait(7, 5), ['said before leaving'])
+            session.answer.write_text('7\terror\tno\n', encoding='utf-8')
+            with self.assertRaisesRegex(trial.RefusedError, 'no'):
+                session.wait(7, 5)
+        left = (
+            mock.patch.object(session.process, 'poll', lambda: 3),
+            mock.patch.object(session.process, 'returncode', 3),
+            self.assertRaisesRegex(trial.StoppedError, r'REAPER exited \(status 3\) before answering'),
+        )
+        with left[0], left[1], left[2]:
+            session.wait(8, 5)
+
     def test_no_answer_is_not_a_refusal(self):
         session = trial.Session(str(self.reaper), self.base)
         self.addCleanup(session.close, ask=False)

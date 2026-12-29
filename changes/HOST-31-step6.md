@@ -19,3 +19,13 @@
   is kept. No person smoke-tests these packages, and this is a check by
   script, not a test in a named host. See
   [the Linux and Windows packages in REAPER](../docs/develop/host-testing.md#the-linux-and-windows-packages-in-reaper).
+- Tests (HOST-31): the smoke scripts no longer report "REAPER had to be
+  stopped" for a REAPER that quit when asked. REAPER answers the quit
+  and is gone, and on a busy machine both could happen between the
+  script's look for the answer and its look at the program, which it
+  then took for a REAPER that left without answering; it now looks for
+  the answer once more. This failed
+  `Run.test_the_whole_run_with_the_mac_tools` in
+  `tests/smoke_trial_tests.py` now and then under load. In the release
+  smoke test it could only have changed the wording of one line that is
+  recorded as information, not a finding.

@@ -441,21 +441,32 @@ class Session:
             f'the last of its {len(lines)} start-up message(s): {lines[-1][:200]!r}' if lines else 'no start-up message'
         )
 
+    def answered(self, number):
+        """The values of the answer numbered `number`, or None while it is not there."""
+        try:
+            fields = self.answer.read_text(encoding='utf-8').rstrip('\n').split('\t')
+        except OSError:
+            # Not there yet, or, on Windows, being replaced at this moment.
+            return None
+        if not fields or fields[0] != str(number):
+            return None
+        values = [reaper_check.unescape(field) for field in fields[2:]]
+        if fields[1] != 'ok':
+            raise RefusedError('; '.join(values))
+        return values
+
     def wait(self, number, timeout):
         end = time.monotonic() + timeout
         while time.monotonic() < end:
-            try:
-                fields = self.answer.read_text(encoding='utf-8').rstrip('\n').split('\t')
-            except OSError:
-                # Not there yet, or, on Windows, being replaced at this moment.
-                fields = []
-            if fields and fields[0] == str(number):
-                values = [reaper_check.unescape(field) for field in fields[2:]]
-                if fields[1] != 'ok':
-                    raise RefusedError('; '.join(values))
+            values = self.answered(number)
+            if values is None and self.process.poll() is not None:
+                # REAPER answers "quit" and is gone: it may have done both
+                # between that look and this one, so look once more.
+                values = self.answered(number)
+                if values is None:
+                    raise StoppedError(f'REAPER exited (status {self.process.returncode}) before answering')
+            if values is not None:
                 return values
-            if self.process.poll() is not None:
-                raise StoppedError(f'REAPER exited (status {self.process.returncode}) before answering')
             time.sleep(0.05)
         raise StoppedError(f'no answer within {timeout} s: REAPER did not run the script, or stopped at a dialog')
 
