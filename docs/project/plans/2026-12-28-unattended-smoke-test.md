@@ -191,13 +191,13 @@ What the steps take from it:
   step of the preset loaded before. Undo of what a person does in the
   window stays with the person, since a script cannot do that in
   REAPER's window without the permission.
-- **For jrp to look at, not filed:** at 560 by 420 points the plot's
-  lowest axis label is cut off (`host-size-small.png`). Seen while the
-  trial was built, on the Mac runner and not in his run: the shipped
-  `first-use-formats.vstpreset` loads in REAPER as its first entry only,
-  where the changelog calls it the whole list as a preset
+- **Two faults of Convolver, filed on 29 December 2026:** at 560 by 420
+  points the plot's lowest axis label is cut off (`host-size-small.png`;
+  PLUG-134). Seen while the trial was built, on the Mac runner and not in
+  his run: the shipped `first-use-formats.vstpreset` loads in REAPER as its
+  first entry only, where the changelog calls it the whole list as a preset
   (`convolver-preset` writes one entry; only a list given to the window
-  is kept whole).
+  is kept whole; PLUG-135).
 
 ## Steps
 

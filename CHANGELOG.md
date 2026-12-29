@@ -218,6 +218,19 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Host testing (HOST-31): a trial of an unattended release smoke test.
+  `scripts/smoke_trial.sh` runs once on a Mac, asks nothing and needs no
+  macOS permission to control other programs: REAPER does a script's
+  commands one at a time (`scripts/reaper/serve.lua`), so renders at 48 and
+  96 kHz, a reopened project, six outputs and Undo are measured instead
+  of asked about, and its window with Convolver is pictured; and
+  `scripts/smoke/trial_host.m`, a host of the trial's own for the installed
+  Audio Unit, works Convolver's window from inside its own process (the
+  views, a dropped filter, the Gain box's keys, a list at three sample
+  rates). jrp's run on macOS 27.3.1 passed 66 checks and failed none
+  with no permission given; three pictures were skipped. The smoke test itself is unchanged. See
+  the [plan](docs/project/plans/2026-12-28-unattended-smoke-test.md) and
+  [trial of an unattended run](docs/develop/host-testing.md#trial-of-an-unattended-run).
 - EDGE-20: `HostMeters::inputs` holds each input's peak and its samples at full
   scale, and the encoding of the meters is 5.
 - Tests (EDGE-2): `au.editor` takes the window through sizes of the host's own,

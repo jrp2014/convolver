@@ -73,13 +73,19 @@ These need no decision, host or hardware to build. jrp still merges each,
 and what only a person can check afterwards joins the
 [checks by a person](#checks-by-a-person).
 
-**Side by side:** nothing waits here. The groups jrp has
-[decided](#decisions-that-start-the-next-groups) are built side by side
-where they touch different files.
+**Side by side:** these touch different files, so they can run at once,
+as do the groups jrp has [decided](#decisions-that-start-the-next-groups).
 
-**One after another:** nothing waits here either. Groups that share the
-macOS and Windows windows are built one after another, with only one pull
-request open at a time (jrp, 24 December 2026).
+| Group | Items | What is taken together | Starts |
+| --- | --- | --- | --- |
+| The formats example's preset | **PLUG-135** | Why `first-use-formats.vstpreset` plays one entry of its list, then the preset or what is written about it put right | Now |
+
+**One after another:** these share the macOS and Windows windows, where only
+one pull request is open at a time (jrp, 24 December 2026).
+
+| Order | Group | Items | What is taken together | Starts after |
+| --- | --- | --- | --- | --- |
+| 1 | Findings from the smoke trial | **PLUG-134** | The plot's lowest axis label, cut off in the window's smallest size | Now |
 
 ### Decisions that start the next groups
 
@@ -171,6 +177,14 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   so Space on a focused button in the AU window can still start playback.
   **Done when** REAPER on macOS is checked and either the window keeps the
   focused control's keys or the guide documents REAPER's setting.
+- [ ] **PLUG-134 — The plot's lowest axis label in the smallest window.** On
+  macOS, at 560 by 420 points, the lowest label on Response's axis is cut
+  off, seen in the Audio Unit's window in the unattended smoke trial of
+  28 December 2026 (`host-size-small.png`,
+  [what the trial showed](docs/project/plans/2026-12-28-unattended-smoke-test.md#what-the-trial-showed)).
+  The Windows window has not been looked at for it. **Done when** every axis
+  label is whole at the smallest size in both windows, and a window test
+  checks it.
 - [ ] **TEST-8 — Window tests that check usability, not only size.**
   `usable_everywhere` runs at 1x on macOS CI and 100–250% on Windows.
   **Remains:** macOS at 2x on a 2x display. **Done when** that runs too.
@@ -198,6 +212,18 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   own machine using only its documentation. **Done when** the record gives
   tester, release tag, filename, SHA-256, system, host and each step's
   findings, and every finding has been fixed and rechecked.
+- [ ] **PLUG-135 — The formats example's preset plays one entry of its
+  list.** Packages ship `examples/first-use/formats/first-use-formats.vstpreset`,
+  which the changelog calls the whole list as a preset. In REAPER on a Mac
+  CI runner it loaded as the list's first entry only, seen while the
+  unattended smoke trial was built on 28 December 2026 and not in jrp's own run
+  ([what the trial showed](docs/project/plans/2026-12-28-unattended-smoke-test.md#what-the-trial-showed)).
+  Suspected, not yet shown: the package makes it with `convolver-preset`
+  from `formats.txt`, and a preset
+  [made that way](docs/use/presets.md#make-a-preset) holds the list's first
+  entry. **Done when** the cause is shown, and either the shipped preset
+  plays the entry for each of the example's three formats or the package's
+  description and the changelog say what it holds.
 - [ ] **HOST-1 — Consolidated macOS and Windows host and device checks.**
   All remaining human host checks for REAPER, Audacity, GarageBand, Studio One,
   Windows hosts/screen readers, 16-channel layouts, exported tails, 30 s
