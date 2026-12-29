@@ -411,8 +411,12 @@ What it takes care of, and what you do:
     results then hold both, and the release evidence lists them side by
     side. That is how it runs today: its first run beside a person on
     jrp's Mac comes first, and letting its answers stand is a change to
-    `SCRIPT_STANDS` in `mac_smoke.sh` that jrp agrees. A rehearsal tries
-    the other way with `CONVOLVER_SMOKE_SCRIPT_STANDS=yes`.
+    `SCRIPT_STANDS` in `mac_smoke.sh` that jrp agrees, after reading in
+    the release evidence where the script and he differed
+    ([the script beside the tester](releasing.md#drafting-the-release-evidence)).
+    `CONVOLVER_SMOKE_SCRIPT_STANDS=yes` tries the other way in the tests;
+    the [rehearsal on a CI Mac](#rehearsal-on-a-ci-mac) runs as the
+    tester's run does, with every question asked.
   - **Once they stand,** a question whose finding passed is not asked. One
     whose finding failed, or that the script could not try (REAPER was
     open, a script could not be fetched, REAPER would not do a step by
@@ -735,6 +739,91 @@ nothing, the floating window, the keys) was rehearsed on a Mac runner
 whose permission to control other programs had been taken away, and then
 run on jrp's Mac, where the host was the front program while the keys
 were typed.
+
+### Rehearsal on a CI Mac
+
+**Summary:** every night that tests `main`, and whenever the candidates
+workflow is started by hand with **rehearse_smoke** (not on a release
+tag, and not together with signing), a GitHub Mac runner
+runs `scripts/mac_smoke.sh` itself on that run's own Mac packages, with
+stand-ins for the person and for signing
+([`scripts/smoke/rehearsal.py`](../../scripts/smoke/rehearsal.py),
+HOST-31). A fault in the smoke test, or in what it installs, fetches and
+checks, then shows the night it is merged and not in the tester's hour on
+a release. It is a rehearsal and no host test: every question is skipped,
+and nothing it records is release evidence.
+
+To rehearse a branch that changes the smoke test or its scripts, start
+"Plug-in distribution candidates" on the branch
+([how](ci.md#ci-triggers)) with **rehearse_smoke** set, and read the
+`smoke-rehearsal` job:
+
+| rehearse_smoke | What runs |
+| --- | --- |
+| `window` | The installers of parts B, C and H, with their version, architecture and signature checks and `auval` under Rosetta; the window by script (part W) with its findings and pictures; the look list fetched; every question asked and skipped; the restoration and the end of the session |
+| `reaper` (also each night) | The same with REAPER installed on the runner, so also part D's renders and what a script answers in REAPER in parts B, E and H |
+
+The night installs REAPER, as jrp decided on 29 December 2026
+([decisions](../project/decisions.md#licences-and-dependencies)), so each
+night rehearses every part a script works. `window` is the quicker choice
+for a branch that touches nothing REAPER runs.
+
+What stands in for what a runner lacks, each made in the run's own folder:
+
+- **Signing.** The night's packages are unsigned. They are copied under
+  the names signed ones have, with a receipt that says signed, so that the
+  smoke test goes past part A; Gatekeeper still refuses them, and the
+  verdict allows that one failure for unsigned packages.
+- **The tester.** Every question and pause is answered "skip" from a file.
+  `open` of a package installs it for the runner's user with `installer`,
+  as the installer's window does when told Install for me only, and
+  `screencapture` takes nothing.
+
+The smoke test itself is not changed for it and does not know it is
+rehearsed: it runs the lines the tester's run does, but for one argument.
+Left to itself it installs the latest published release in part B and
+stops when that is the version under test, as it is on the night after a
+release until a merge moves the version on; the rehearsal gives it the
+newest published release older than the packages, which also suits a
+branch that is behind `main`. The job
+first takes away the runner's permission to control other programs, so
+each night also shows that the smoke test needs none.
+
+The verdict is the rehearsal's own: the results must be readable by
+[`evidence.py`](../../scripts/release/evidence.py), the session must have
+reached its end, and every automatic check must have passed. A check may
+fail or be skipped only for a reason listed in `ALLOWED` in the script
+(Gatekeeper on unsigned packages; without REAPER, its renders and the
+Convolver log's host lines), and the job's log names each one it allowed.
+A check skipped for any other reason fails the rehearsal, since a part
+that did not run rehearses nothing; so does a part that recorded no check
+at all. With `reaper`, the parts that use REAPER must have run. A fault
+the smoke test only prints, and records no check for, is not seen: read
+`smoke-log.txt` when in doubt. What a runner cannot show stays with the
+tester: sound heard, the
+window in REAPER and GarageBand, GarageBand itself, which a runner lacks,
+the installer's own window, and signed packages.
+
+The rehearsal leans on downloads the project does not serve: Rosetta
+from Apple, which the runner's image lacks, REAPER through Homebrew, the
+previous release's installer, and the smoke test's scripts and look list
+from GitHub. One
+that fails is a failed step of the project's, so the night reports it
+like any failure ([overnight full CI](ci.md#overnight-full-ci)); start
+the job again before looking further.
+
+The job keeps `smoke-results.tsv`, `smoke-log.txt`, the script's own
+`output.txt`, the Convolver log, `window-look.zip` and the note that
+marks the folder as a rehearsal as its `smoke-rehearsal` artifact for
+14 days, and
+writes into its summary how the window's accessibility text differs from
+[the text kept from the last release](releasing.md#the-window-by-script).
+That comparison is not part of the verdict: between releases the window
+is meant to change, and the list shows early what the next release's
+review will find. The script refuses to run outside GitHub Actions, since
+it installs Convolver, answers for the person and stops REAPER; on your
+own Mac, run the smoke test itself. `tests/smoke_trial_tests.py` runs it
+against a stand-in smoke test.
 
 ### The same smoke test by hand
 
