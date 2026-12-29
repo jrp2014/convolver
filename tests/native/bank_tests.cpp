@@ -170,6 +170,28 @@ void longest_tail() {
     close(output, joined(before, after, 3000 + 200), "the longest tail");
 }
 
+// A filter added beside what plays and chosen at once hears its whole tail, as it
+// does when it is chosen later.
+void added_and_chosen() {
+    const std::vector<float> ones(256, 1.f);
+    const auto late = decay(5 * longest / 3, 6);
+    std::array<std::size_t, 2> waits{};
+    for (const bool later : {false, true}) {
+        HostProcessor host(filter_playback(mono({.1f})), 64);
+        play(host, ones, 64);
+        auto next = bank_of({mono({.1f}), late});
+        next.held = 0;
+        host.play(next);
+        if (later)
+            play(host, ones, 64);
+        require(host.select(1), "the filter added was refused");
+        play(host, ones, 64);
+        waits[later] = host.waiting_frames().value_or(0) + (later ? ones.size() : 0);
+    }
+    require(waits[0] > longest && waits[0] == waits[1],
+            "the wait: " + std::to_string(waits[0]) + " and " + std::to_string(waits[1]));
+}
+
 // A bank loaded while music plays has kept only what came since: a filter chosen
 // then waits until all it did not hear has left its tail.
 void loaded_in_the_music() {
@@ -192,6 +214,53 @@ void loaded_in_the_music() {
             require(std::abs(output.back() - .75f) < 1e-6f,
                     "the filter chosen was not heard: " + std::to_string(output.back()));
         }
+}
+
+// One longer than any before, chosen as soon as it is added, also while another
+// still catches up from the shorter input kept until then, plays as if it had
+// always run.
+void longer_than_kept() {
+    const std::vector<Configuration> filters{decay(300, 2), decay(400, 3), decay(3000, 4)};
+    const auto late = decay(8000, 5);
+    const auto input = noise(24000);
+    const auto before = uninterrupted({filters[0], {}}, input),
+               after = uninterrupted({late, {}}, input);
+    for (const bool alone : {true, false})
+        for (const auto callback : callbacks)
+            for (std::size_t at = 9000; at < 9004; ++at) {
+                HostProcessor host(bank_of(filters), callback);
+                std::size_t heard = 0;
+                const auto added = [&](HostProcessor& h) {
+                    if (alone)
+                        return h.replace(playback(late), 2);
+                    auto next = bank_of({filters[0], filters[1], filters[2], late});
+                    auto partner = *next.partner;
+                    next.held = 0;
+                    partner.held = 1;
+                    next.partner = std::make_shared<const HostPlayback>(std::move(partner));
+                    next.idle[0].held = 2;
+                    h.play(next);
+                };
+                std::vector<Event> events;
+                if (!alone)
+                    events.push_back(selected(at - 60, 2));
+                events.push_back({at, added});
+                events.push_back(selected(at + 1, alone ? 2 : 3));
+                events.push_back({at + 2, [&](HostProcessor& h) {
+                                      heard = at + 2 + h.waiting_frames().value_or(0);
+                                  }});
+                const auto output = play(host, input, callback, events);
+                require(heard > at + 2 && heard < 20000, "no wait: " + std::to_string(heard));
+                close(output, joined(before, after, heard),
+                      std::string(alone ? "a longer filter" : "a longer filter meanwhile") +
+                          " in callbacks of " + std::to_string(callback));
+            }
+    // Added long before, it has as much of the input as it needs.
+    HostProcessor host(bank_of(filters), 64);
+    const auto output =
+        play(host, input, 64,
+             {{3000, [&](HostProcessor& h) { h.replace(playback(late), 2); }}, selected(14000, 2)});
+    close(output, joined(before, after, 14000 + wait_of(8000, 0)), "a longer filter added before");
 }
 
 // The input kept for idle filters goes with the last of them, and one added
@@ -318,11 +387,35 @@ void choice_while_prepared() {
                         std::abs(play(host, ones, 64).back() - level(plays, fresh)) < 1e-6f,
                     "what plays after a choice while a bank was prepared");
         }
+    // No filter chosen just before the load says that it may never play.
+    for (const bool fresh : {false, true}) {
+        auto before = bank_of({mono({.1f}), mono({1.f}), mono({.3f})});
+        auto none = *before.partner;
+        none.guarded = true;
+        before.partner = std::make_shared<const HostPlayback>(none);
+        HostProcessor host(before, 64);
+        play(host, ones, 64);
+        auto next = before;
+        next.asked = host.requests();
+        if (!fresh) {
+            next.held = 0;
+            none.held = 1;
+            next.partner = std::make_shared<const HostPlayback>(none);
+            next.idle[0].held = 2;
+        }
+        require(host.host_select(1), "No filter was refused while it may play");
+        next.never_unfiltered = true;
+        if (!host.keep(next))
+            host.publish(host.prepare(next));
+        play(host, ones, 64);
+        require(host.slots().plays == 0 && !host.host_select(1) && host.host_select(2),
+                "No filter plays on after a load that forbids it");
+    }
 }
 
 // A load that changes which slots the host may choose asks again for what plays,
 // so that a choice in the same moment is ordered against it, and a filter the
-// host chose while it was prepared waits for its whole tail all the same.
+// host chose while it was prepared waits as long as one the load chooses.
 void asked_anew() {
     const auto at_8khz = [](std::vector<float> taps) {
         auto c = mono(std::move(taps));
@@ -368,9 +461,39 @@ void asked_anew() {
         play(two, ones, 64);
         waits[added] = two.waiting_frames().value_or(0);
     }
-    require(waits[0] > 30000 && waits[0] == waits[1],
+    require(waits[0] > longest - 2000 && waits[0] <= longest + 64 && waits[0] == waits[1],
             "the wait depends on the other slots: " + std::to_string(waits[0]) + " and " +
                 std::to_string(waits[1]));
+    // Of a project the host opens, nothing from before goes on, whichever slot the
+    // host chooses, and whether before or after the bank is published.
+    for (const bool after : {false, true}) {
+        HostProcessor two(bank_of({filters[0], filters[2]}), 64);
+        play(two, ones, 64);
+        auto next = bank_of({at_8khz({.4f}), at_8khz({.6f}), at_8khz(five_seconds)});
+        next.at_once = true;
+        next.asked = two.requests();
+        auto ready = two.prepare(next);
+        if (!after)
+            require(two.host_select(1), "the host's choice was refused");
+        two.publish(std::move(ready));
+        if (after)
+            require(two.host_select(1), "the host's choice was refused");
+        require(std::abs(play(two, ones, 64).back() - .6f) < 1e-6f, "the project's B");
+        HostProcessor late(bank_of(filters), 64);
+        play(late, ones, 64);
+        next.asked = late.requests();
+        ready = late.prepare(next);
+        if (!after)
+            require(late.host_select(2), "the host's choice was refused");
+        late.publish(std::move(ready));
+        if (after)
+            require(late.host_select(2), "the host's choice was refused");
+        const auto said = late.waiting_frames().value_or(0);
+        const auto heard = play(late, ones, 64);
+        require(std::abs(heard.back() - .5f) < 1e-6f && said <= 128,
+                "the project before plays on: " + std::to_string(heard.back()) + ", " +
+                    std::to_string(said));
+    }
 }
 
 HostBank bank_of_levels(std::initializer_list<float> gains, bool match = false) {
@@ -546,6 +669,125 @@ void chosen_while_loading() {
                         i.filter().refused_slot().has_value() == (chosen > 3),
                     what + "the host's control");
         }
+}
+
+// No filter, while Never play unfiltered sound is on, is refused to the host as
+// the window refuses it: restored so, set so, stopped, or chosen during a load.
+void no_filter_refused() {
+    const std::string why = "Filter Slot chose B, but Never play unfiltered sound is on; ";
+    const auto saved = [](float scale, bool never) {
+        auto bank = bank_of_levels({scale, 1.f, .5f * scale});
+        HostSlot none;
+        none.letter = 1;
+        none.kind = HostSlotHead::Kind::no_filter;
+        bank.slots[1] = none;
+        auto s = pairs::state(bank);
+        s.never_unfiltered = never;
+        return s;
+    };
+    pairs::Instance i;
+    const auto stays = [&](std::uint32_t slot, float heard) {
+        i.log();
+        ask(i, 1);
+        require(i.settled() == heard, "what played before does not play on");
+        look(i);
+        require(i.filter().refused_slot() == 1u && i.bank().playing == slot, "not refused");
+        pairs::require_text(i.log(), why + slot_letter(slot) + " plays");
+        pairs::require_text(note(i), why + slot_letter(slot) + " plays");
+    };
+    const auto box = [&](bool on) {
+        require(i.core.set_never_unfiltered(on).empty(), "the box was refused");
+    };
+    i.load(saved(.5f, true));
+    require(i.settled() == .5f, "the project's own slot");
+    stays(0, .5f);
+    box(false);
+    // Unticked, it starts no sound by itself, nor after a restart.
+    const auto left = [&](std::uint32_t slot) {
+        look(i);
+        require(i.core.asked_slot() == slot && !i.filter().refused_slot(),
+                "Filter Slot stays at what it was refused");
+    };
+    left(0);
+    i.start(pairs::stereo);
+    require(i.settled() == .5f, "a restart plays the slot refused before");
+    ask(i, 1);
+    require(i.settled() == 1, "refused to the host with the box off");
+    look(i);
+    require(i.bank().playing == 1, "the host's choice is not saved");
+    box(true);
+    require(i.settled() == 0, "unfiltered sound that may not play");
+    ask(i, 2);
+    require(i.settled() == .25f, "a filter after silence");
+    stays(2, .25f);
+    // Chosen while a load is prepared: what the load says of the box decides.
+    for (const bool never : {true, false})
+        for (const bool in_call : {true, false}) {
+            i.load(saved(.5f, !never));
+            i.settled();
+            loading = &i;
+            in_a_call = in_call;
+            preparing_filter_for_tests = [] {
+                if (auto* const now = std::exchange(loading, nullptr)) {
+                    if (in_a_call)
+                        ask(*now, 1);
+                    else
+                        now->core.ask_slot(1);
+                    now->heard(64);
+                }
+            };
+            i.load(saved(.8f, never));
+            preparing_filter_for_tests = nullptr;
+            i.core.take_slot(i.playing());
+            const auto what = std::string("chosen while a project with the box ") +
+                              (never ? "on" : "off") + " was loaded";
+            const auto heard = i.settled();
+            require(heard == (never ? .8f : 1.f), what + ": heard " + std::to_string(heard));
+            look(i);
+            require(i.bank().playing == !never, what + ", as it is saved");
+            require(i.filter().refused_slot().has_value() == never, what + ": refused, or not");
+        }
+    // A load that fails leaves what it would have changed.
+    for (const bool never : {true, false}) {
+        i.load(saved(.5f, never));
+        i.settled();
+        loading = &i;
+        preparing_filter_for_tests = [] {
+            ask(*std::exchange(loading, nullptr), 1);
+            throw std::bad_alloc();
+        };
+        bool failed = false;
+        try {
+            i.load(saved(.8f, !never));
+        } catch (const std::exception&) { // It says that memory ran out.
+            failed = true;
+        }
+        preparing_filter_for_tests = nullptr;
+        require(failed && i.settled() == (never ? .5f : 1.f), "heard after a failed load");
+        look(i);
+        require(i.filter().refused_slot().has_value() == never && i.bank().playing == !never,
+                "saved after a failed load");
+    }
+    // While nothing plays.
+    i.load(saved(.5f, true));
+    i.settled();
+    i.core.stop(true);
+    i.core.ask_slot(1);
+    look(i);
+    require(i.filter().refused_slot() == 1u && i.bank().playing == 0, "chosen while stopped");
+    require(i.core.start(i.host, 512, i.settings, false), "a start");
+    require(i.settled() == .5f, "a start plays the slot refused");
+    ask(i, 2);
+    ask(i, 0);
+    require(i.settled() == .5f, "back to A");
+    look(i);
+    stays(0, .5f);
+    i.core.stop(true);
+    i.core.ask_slot(1);
+    look(i);
+    box(false);
+    left(0);
+    require(i.bank().playing == 0, "the box unticked while stopped");
 }
 
 // What plays keeps its own Gain until a filter of the project opened over it is
@@ -794,6 +1036,23 @@ void too_large() {
     require(edit(i, {.kind = ComparisonEdit::Kind::play, .letter = 1}).refused.empty(),
             "the window may not switch a large bank");
     require(i.settled() == .25f, "the window's choice");
+    // One that does not suit the host is not prepared, so it does not count, also
+    // where it is the one to play.
+    for (const std::uint32_t playing : {2U, 0U}) {
+        auto unsuited = bank_of_levels({.5f, .25f});
+        auto fast = pairs::level(1, 96000, 0, 1);
+        fast.paths[0].impulse.resize(9U * 1024U * 1024U);
+        unsuited.slots.push_back(pairs::slot(2, std::move(fast), "fast.cfg"));
+        unsuited.playing = playing;
+        unsuited.partner = 1;
+        i.load(pairs::state(std::move(unsuited)));
+        require(host_switching().on, "counted, though it is not prepared");
+        require(i.settled() == (playing ? 0 : .5f), "what is restored");
+        ask(i, 1);
+        require(i.settled() == .25f, "the host's choice beside one that does not suit it");
+        look(i);
+        require(host_switching().on && i.bank().playing == 1, "and after it");
+    }
 }
 } // namespace
 
@@ -804,6 +1063,8 @@ int main(int argc, char** argv) {
         {"longest_tail", longest_tail},
         {"rapid_requests", rapid_requests},
         {"loaded_in_the_music", loaded_in_the_music},
+        {"added_and_chosen", added_and_chosen},
+        {"longer_than_kept", longer_than_kept},
         {"bank_shrinks", bank_shrinks},
         {"restored_while_stopped", restored_while_stopped},
         {"chosen_while_loading", chosen_while_loading},
@@ -816,6 +1077,7 @@ int main(int argc, char** argv) {
         {"host_choices", host_choices},
         {"bank_restored", bank_restored},
         {"bank_refused", bank_refused},
+        {"no_filter_refused", no_filter_refused},
         {"chosen_before_playing", chosen_before_playing},
         {"bank_matched", bank_matched},
         {"bank_edited", bank_edited},

@@ -1447,6 +1447,9 @@ void deactivate(LV2_Handle handle) {
             lock.lock();
         }
         p.retire();
+        // The port says what it asks for at the next run(). What is restored
+        // before that is not to be switched by what it said here.
+        p.asked_slot.store(max_bank_slots, std::memory_order_relaxed);
         p.record_dropped();
         p.log_skipped(true); // ROBUST-17: all of them, at each start and stop.
         p.log_faults();

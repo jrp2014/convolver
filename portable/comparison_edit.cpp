@@ -55,8 +55,7 @@ const Configuration* configuration(const HostSlot& slot) {
 Advice cannot_play(const HostFilter& filter, const HostSlotHead& slot) {
     if (const auto& why = filter.unsuited(slot.letter); !why.empty())
         return why;
-    if (slot.kind == HostSlotHead::Kind::no_filter &&
-        filter.outputs().never_unfiltered.value_or(false))
+    if (filter.withheld(slot))
         return filter.no_filter_refusal();
     return {};
 }
@@ -491,11 +490,12 @@ std::string slot_refusal(const HostFilter& filter) {
     if (!refused)
         return {};
     const auto* slot = filter.numbered_slot(*refused);
-    const auto* why = !slot                                    ? "which is empty"
-                      : !filter.unsuited(slot->letter).empty() ? "which does not suit the host"
-                      : !host_may_choose(filter.comparison(), slot->letter)
-                          ? "but a blind comparison is going on"
-                          : "but these filters are too large for the host to switch";
+    const auto* why =
+        !slot                                                 ? "which is empty"
+        : !filter.unsuited(slot->letter).empty()              ? "which does not suit the host"
+        : !host_may_choose(filter.comparison(), slot->letter) ? "but a blind comparison is going on"
+        : filter.withheld(*slot) ? "but Never play unfiltered sound is on"
+                                 : "but these filters are too large for the host to switch";
     return "Filter Slot chose " + slot_letter(*refused) + ", " + why + "; " +
            slot_letter(filter.shown_number()) + " plays";
 }

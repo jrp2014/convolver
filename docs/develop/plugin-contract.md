@@ -1569,7 +1569,9 @@ are given no input until one is asked for.
   wait is a number of frames that the filter, the Latency and the input heard
   so far decide, never the callback size or the machine. A bank loaded while
   music plays has kept no input from before it: a filter asked for then waits
-  until everything it missed has left its tail.
+  until everything it missed has left its tail. A load is taken at the start of
+  a callback, after any crossfade or catching up, so the waits just after one
+  can depend on the callback size.
 - **The input kept goes** when fewer than three filters that can play are left.
 - **The one that played becomes the partner,** so going back is immediate.
   A request during a wait replaces the one waiting, and the wait starts
@@ -1607,7 +1609,10 @@ filters come and go.
 - **A choice made while a load is prepared stands** if the new bank has that
   slot and the host may choose it. Otherwise the slot the load says plays, and
   the choice is refused as below. The load's settings are for whichever of its
-  filters is heard, so what plays keeps its own Gain until then.
+  filters is heard, so what plays keeps its own Gain until then. Where what
+  plays goes with the load, the slot chosen waits as long as the load's own
+  would: [3 seconds at most](#settings-during-a-wait), or not at all in a
+  project the host opens.
 - **The audio thread chooses** (`HostProcessor::host_select()`), and the
   control side follows at the next control call (`HostFilter::follow()`),
   which moves the names, the report, the log and what is saved. A project
@@ -1618,6 +1623,14 @@ filters come and go.
   the host, or any other in a bank too large. What plays goes on and stays
   what is saved. The report's note and the log say so once
   (`slot_refusal()`), and the parameter stays where the host put it.
+- **No filter while Never play unfiltered sound is ticked is refused too**, as
+  in the window (`withheld()`). The box that counts is the one accepted: a load
+  brings its own with its filters (`HostPlayback::never_unfiltered`), and
+  `withhold_unfiltered()` follows the user's, without preparing anything again.
+  Ticked while No filter plays, it silences that, and the host can switch away
+  from it. Unticked, it starts no sound by itself: a control left at the No
+  filter it was refused goes back to what plays. LV2's port stays a level. A
+  blind comparison that has begun goes on, its No filter silent.
 - **VST3** makes the parameter the program change of one program list,
   **Filter Bank**, in the root unit, whose programs are named after the
   filters. The Audio Unit gives the names as the parameter's value strings.

@@ -19,7 +19,12 @@ the tag:
   test requires its own installed binary, version and playback observations:
   the person's answers, or for a question the smoke test's script answered
   in REAPER (scripts/smoke/reaper_part.py, HOST-31) that check, passed.
-  Every failed automatic check is listed as missing evidence.
+  Every failed automatic check is listed as missing evidence. The report
+  also sets the script's findings in REAPER beside the person's answers
+  and says where the two differ, says what the smoke test's own host found
+  of Convolver's window (part W), whose pictures a person then reviews, and
+  lists the look list's answers (part L) with the entries to take out of
+  docs/project/host-look.md once the release is published.
 
 A check that did not run, or did not pass, is left out and listed in the
 report, so the production gate refuses it too. What only a person can judge
@@ -47,6 +52,8 @@ from tag_ci import REPORTED_WORKFLOWS, REQUIRED_WORKFLOWS, latest_tag_runs, run_
 # one line after it (release.yml's "Print the candidate record and its sums").
 MARKER = 'CONVOLVER-CANDIDATE-RECORD '
 PENDING = 'pending'
+# How mac_smoke.sh labels a finding of its script in REAPER, recorded under the question's key.
+BY_SCRIPT = 'REAPER by script: '
 
 # Where each kind's record is written down in the report.
 SECTIONS = {
@@ -163,12 +170,17 @@ def smoke_results(text):
             raise ValueError(f'the smoke results do not give {name}')
     if facts.get('script_answers', 'beside') not in ('beside', 'stand'):
         raise ValueError(f'the smoke results give script_answers as {facts["script_answers"]!r}')
+    if not re.fullmatch(r'\d{1,3}', facts.get('look_list', '0')):
+        raise ValueError(f'the smoke results give look_list as {facts["look_list"]!r}')
     checks = found['check']
     return {
         **{name: facts[name] for name in SMOKE_FACTS},
         'structured': True,
         'omitted': facts.get('omitted', ''),
         'script_answers': facts.get('script_answers', ''),
+        # How many entries of the look list part L asked (0: the list had
+        # none), or None where the results give no look_list.
+        'look_list': int(facts['look_list']) if 'look_list' in facts else None,
         'versions': {host: facts[host] for host in ('REAPER', 'GarageBand')},
         'files': files,
         'automatic': checks,
@@ -250,6 +262,153 @@ def observed(smoke, key):
     if finding:
         said.append(finding if not answer else f'the script: {finding}')
     return ', '.join(said) or 'missing'
+
+
+def beside(smoke):
+    """Each question that has both a finding of the smoke test's script and
+    the person's answer, as (key, finding, answer), in the order the script
+    found them. While the script runs beside the person this is every
+    question it could answer; it is what jrp reads before its answers stand
+    for a person's."""
+    answers = smoke['answers']
+    return [
+        (key, check, answers[key])
+        for key, check in smoke.get('automatic', {}).items()
+        if key in answers and check['label'].startswith(BY_SCRIPT)
+    ]
+
+
+def agree(finding, answer):
+    """Whether the script and the person say the same of a question: True,
+    False, or None where either skipped it, which says nothing."""
+    said = {'pass': 'ok', 'fail': 'fail'}.get(finding['result']), answer['result']
+    return None if None in said or 'skip' in said else said[0] == said[1]
+
+
+def beside_results(smoke):
+    """The report's lines on the script's findings beside the person's answers."""
+    pairs = beside(smoke)
+    if not pairs:
+        return []
+    lines = ['### The script beside the tester', '', "The script's findings in REAPER beside the person's answers:", '']
+    lines += [
+        f'- {key}: the script {finding["result"]}, the person {answer["result"]}' for key, finding, answer in pairs
+    ]
+    both = [(key, agree(finding, answer)) for key, finding, answer in pairs]
+    differ = [key for key, same in both if same is False]
+    alone = [key for key, same in both if same is None]
+    compared = len(pairs) - len(alone)
+    lines.append('')
+    if differ:
+        lines += [f'They differ on {len(differ)} of the {compared} that both answered:', '']
+        for key, finding, answer in pairs:
+            if key in differ:
+                lines.append(f'- {key}. {answer["label"]}')
+                lines.append(f'  - the script: {finding["result"]} ({finding["note"] or "no details"})')
+                lines.append(f'  - the person: {answer["result"]} ({answer["note"] or "no details"})')
+        lines.append('')
+    elif compared:
+        lines += [f'They agree on all {compared} that both answered.', '']
+    if alone:
+        lines += [f'One of the two skipped {len(alone)}, which compares nothing: {", ".join(alone)}.', '']
+    return lines
+
+
+def window_gap(smoke):
+    """Why part W of the smoke test left no complete set of pictures of the
+    window to review, or None. A finding of its script that failed is a failed check
+    of its own and is listed with those."""
+    if 'structured' not in smoke:
+        return None
+    checks = smoke['automatic']
+    look = checks.get('window.look')
+    if look is None:
+        if any(key.startswith('window.') for key in checks):
+            return None
+        return 'the window by script: part W recorded nothing, so there is no complete set of pictures to review'
+    if look['result'] == 'skip':
+        return f'the window by script: skipped ({look["note"]}), so there is no complete set of pictures to review'
+    return None
+
+
+def window_results(smoke):
+    """The report's section on Convolver's window in the smoke test's own
+    host (part W): what the script found, and what the person who drafts
+    the evidence writes after reading the pictures."""
+    if 'structured' not in smoke:
+        return []
+    found = {key: check for key, check in smoke['automatic'].items() if key.startswith('window.')}
+    lines = ['### The window by script', '']
+    if not found:
+        lines += ['Part W recorded nothing: there is no complete set of pictures of the window to review.', '']
+        return lines
+    look = found.pop('window.look', None)
+    if look is None:
+        lines.append('The script did not count the window as looked at (`window.look`), for what failed below.')
+    else:
+        lines.append(f'`window.look`: **{look["result"]}** ({look["note"]}).')
+    if found:
+        lines += ['', *(f'- {key}: **{check["result"]}** ({check["note"]})' for key, check in found.items())]
+    lines += [
+        '',
+        '**To write:** what `scripts/smoke/window_compare.py` printed against the text kept from the',
+        'last release, and what the pictures in `window-look.zip` showed (the releasing guide,',
+        '"The window by script").',
+        '',
+    ]
+    return lines
+
+
+def look_answers(smoke):
+    """The look list as part L asked it: [(key, answer or None)] for L1 to
+    the number of entries the smoke test read from the commit under test."""
+    return [(f'L{n}', smoke['answers'].get(f'L{n}')) for n in range(1, (smoke.get('look_list') or 0) + 1)]
+
+
+def look_gaps(smoke):
+    """What is missing of the look list in a session that should have asked it."""
+    if 'structured' not in smoke or smoke['mode'] == 'core':
+        return []
+    unread = smoke['automatic'].get('L.list')
+    if unread is not None and unread['result'] != 'pass':
+        return [f'the look list: not asked ({unread["note"]})']
+    if smoke['look_list'] is None:
+        return ['the look list: the results do not say that part L was reached']
+    return [f'the look list: {key} has no answer' for key, answer in look_answers(smoke) if answer is None]
+
+
+def look_results(smoke):
+    """The report's section on the look list (part L): each entry with its
+    answer, and which entries the pull request that records the published
+    version takes out of docs/project/host-look.md."""
+    if 'structured' not in smoke:
+        return []
+    lines = ['### The look list', '']
+    unread = smoke['automatic'].get('L.list')
+    if smoke['mode'] == 'core':
+        lines.append(
+            'Not asked: a core run leaves part L out. What the list held at the tag stays for the next release.'
+        )
+    elif unread is not None and unread['result'] != 'pass':
+        lines.append(f'Not asked: {unread["note"]}.')
+    elif smoke['look_list'] is None:
+        lines.append('The results do not say that part L was reached. What the list held at the tag stays.')
+    elif smoke['look_list'] == 0:
+        lines.append('The list at the commit under test had no entry.')
+    else:
+        asked = look_answers(smoke)
+        for key, answer in asked:
+            if answer is None:
+                lines.append(f'- {key}. **no answer**')
+            else:
+                lines.append(f'- {key}. {answer["label"]} **{answer["result"]}** {answer["note"]}'.rstrip())
+        taken = [key for key, answer in asked if answer and answer['result'] == 'ok']
+        stay = [f'{key} ({answer["result"] if answer else "no answer"})' for key, answer in asked if key not in taken]
+        if taken:
+            lines += ['', f'Answered ok, to take out of the page once the release is published: {", ".join(taken)}.']
+        if stay:
+            lines += ['', f'To stay on the page, or to become an open item: {", ".join(stay)}.']
+    return [*lines, '']
 
 
 def smoke_gap(smoke, test):
@@ -454,6 +613,8 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
             for key, answer in smoke['answers'].items()
             if answer['result'] == 'fail'
         ]
+        if smoke.get('finished'):
+            missing += [gap for gap in (window_gap(smoke),) if gap] + look_gaps(smoke)
     else:
         missing.append('host tests: no smoke log given (--smoke)')
 
@@ -555,15 +716,10 @@ def report(candidate, notes, *, run, tag, tag_runs, smoke, responsiveness, today
         stood = [f'- {key}: {smoke["automatic"][key]["note"]}' for key in questions if scripted(smoke, key)]
         if stood:
             lines += ['Answered by the script in REAPER, and not asked of the person:', '', *stood, '']
-        beside = [
-            f'- {key}: the script {by_script(smoke, key)}, the person {smoke["answers"][key]["result"]}'
-            for key in questions
-            if by_script(smoke, key) and key in smoke['answers']
-        ]
-        if beside:
-            lines += ["The script's findings in REAPER beside the person's answers:", '', *beside, '']
+        if 'structured' in smoke:
+            lines += beside_results(smoke) + window_results(smoke) + look_results(smoke)
         if smoke['answers']:
-            lines += ['<details><summary>Guided answers</summary>', '']
+            lines += ['### Guided answers', '', '<details><summary>Every question and its answer</summary>', '']
             for key, answer in smoke['answers'].items():
                 lines.append(f'- {key}. {answer["label"]} **{answer["result"]}** {answer["note"]}'.rstrip())
             lines += ['', '</details>', '']

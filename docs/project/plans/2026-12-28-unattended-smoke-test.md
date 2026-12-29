@@ -438,6 +438,46 @@ yet.
   needs the scripts of steps 2 and 3 to have passed on his Mac and his
   word; this step only gives new changes their place.
 
+## What step 5 adds
+
+- **The evidence record reads what the scripts wrote.**
+  `scripts/release/evidence.py` sets every finding of the script in REAPER
+  beside the tester's answer to the same question and names the ones that
+  differ, which is what jrp reads before the script's answers may stand;
+  it reports the window by script with the review left to write, and
+  lists the look list's answers with the entries that leave the page
+  ([drafting the release evidence](../../develop/releasing.md#drafting-the-release-evidence)).
+  A window part that left no pictures, and a look list that was not asked
+  in a run that should have asked it, are missing evidence.
+- **A rehearsal on a CI Mac.** `scripts/smoke/rehearsal.py` runs
+  `mac_smoke.sh` itself, unchanged, on a CI run's unsigned Mac packages
+  with stand-ins for the tester and for signing, and judges what it
+  recorded. The candidates workflow runs it every night that tests
+  `main`, with REAPER installed on the runner as jrp decided, and when
+  started by hand with `rehearse_smoke`
+  ([rehearsal on a CI Mac](../../develop/host-testing.md#rehearsal-on-a-ci-mac)).
+  A release-notes pull request names the rehearsal that passed on what
+  the tag will hold.
+- **What does not change.** The production gate asks what it asked: the
+  smoke test on the signed files, with the tester's answers, and a
+  rehearsal is no evidence. `mac_smoke.sh` is as it was, and every
+  question is still asked.
+
+### What the rehearsals of step 5 showed
+
+On macOS 26 runners, 29 December 2026:
+
+- **Pull request 957's packages** (its candidates run 52504854733,
+  version 1.6.11), by the method of steps 2 and 3, before that pull
+  request merged, since it changes the window the script reads (run
+  52516640230): the smoke test reached its end; 45 automatic checks
+  passed and the two Gatekeeper checks failed, as they do for unsigned
+  packages; every finding of the script in REAPER passed, and so did the
+  window's 89. Against the text kept from the last release the window
+  differed in eight states, each time by what that pull request means to
+  change: the status pictures no longer in the accessibility text, and
+  names on the three disclosure triangles.
+
 ## Steps
 
 Each is its own pull request, and the questions leave `mac_smoke.sh` only
@@ -460,7 +500,8 @@ when the script that replaces them has passed on jrp's Mac.
    December 2026). The smoke test asks the list beside part N; nothing
    leaves the smoke test for it.
 5. The production gate, host-testing guide and `evidence.py` brought into
-   line; the rehearsal on a nightly candidate.
+   line; the rehearsal on a nightly candidate (built and rehearsed on Mac
+   runners, 29 December 2026). No question leaves the smoke test for it.
 6. The same scenarios for the Linux and Windows packages.
 
 ## Decisions

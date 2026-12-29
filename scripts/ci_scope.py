@@ -279,7 +279,8 @@ ARDOUR = (
 )
 ARDOUR_WORKFLOWS = {'vst3', 'lv2'}
 # Host scripts jrp runs by hand (HOST-11), the maintenance scripts (CI-56),
-# and their tests, which pre-commit runs. No workflow builds or runs them.
+# and their tests, which pre-commit runs. No pull request's workflow builds
+# or runs them.
 MANUAL = (
     'scripts/reaper_check.py',
     'scripts/reaper/common.lua',
@@ -301,6 +302,9 @@ MANUAL = (
     'tests/smoke/window-text.txt',  # What the window said in the last release.
     'scripts/smoke/window_tool.swift',
     'scripts/smoke/trial_host.m',
+    # The smoke test's rehearsal on a CI Mac, which the candidates workflow
+    # runs overnight and when started by hand, never for a pull request.
+    'scripts/smoke/rehearsal.py',
     'tests/smoke_trial_tests.py',
     'scripts/maintenance/delete_merged_branches.py',
     'scripts/maintenance/workspace.sh',

@@ -638,6 +638,40 @@ void in_a_bank() {
     require_text(detail::advice_line(w->edit(Do::blind_start, 0, true).refused),
                  "more than 2 seconds apart");
 }
+// Never play unfiltered sound, ticked during a blind comparison with No filter:
+// that side is silent, and the host may choose it as the window may, so that
+// neither tells which it is.
+void protected_meanwhile() {
+    auto w = two();
+    auto bank = *w->filter().bank();
+    bank.slots.back() = {};
+    bank.slots.back().letter = B;
+    bank.slots.back().kind = HostSlotHead::Kind::no_filter;
+    w->load(state(std::move(bank)));
+    w->settled();
+    does(*w, Do::blind_start, 0, true);
+    require(w->core.set_never_unfiltered(true).empty(), "the box was refused");
+    const auto letters = test_of(*w).letters;
+    for (const bool window : {true, false})
+        for (const std::uint32_t number : {0U, 1U, 0U}) {
+            if (window)
+                does(*w, Do::play, number);
+            else
+                w->core.host_slot(w->playing(), number);
+            for (int i = 0; i < 100; ++i) // Past the pause before a round.
+                w->heard();
+            const auto heard = w->heard();
+            const HostInstance::Locked lock(w->core);
+            require(w->filter().slot().letter == letters[number] && !w->filter().refused_slot() &&
+                        (heard == 0) == (letters[number] == B),
+                    "one of the two is refused, or unfiltered");
+        }
+    does(*w, Do::blind_reveal);
+    does(*w, Do::play, A);
+    w->settled();
+    w->core.host_slot(w->playing(), B);
+    require(w->settled() != 0, "chosen after Reveal");
+}
 // The host asks for a third filter over and over while tests start and end:
 // once one has started, what plays is one of its two.
 void a_third_meanwhile() {
@@ -716,6 +750,7 @@ int main(int argc, char** argv) {
                                                        {"replaced_after", replaced_after},
                                                        {"trouble", trouble},
                                                        {"in_a_bank", in_a_bank},
+                                                       {"protected_meanwhile", protected_meanwhile},
                                                        {"a_third_meanwhile", a_third_meanwhile},
                                                        {"reveal_not_loaded", reveal_not_loaded},
                                                        {"refused", refused}},

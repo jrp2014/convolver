@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+import needs_assertions  # noqa: F401
 from helpers import markdown_lines
 from scratch import temporary_directory
 

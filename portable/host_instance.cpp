@@ -338,8 +338,19 @@ void HostInstance::set_soloed(std::vector<std::size_t> outputs) {
 }
 
 Advice HostInstance::set_never_unfiltered(bool on) {
-    return logged_outputs(filter, host(), lines,
-                          [&] { return filter.set_never_unfiltered(on, host()); });
+    const auto withheld = [&] {
+        const auto refused = filter.refused_slot();
+        const auto* const slot = refused ? filter.numbered_slot(*refused) : nullptr;
+        return slot && filter.withheld(*slot);
+    };
+    const bool was = withheld();
+    auto refused = logged_outputs(filter, host(), lines,
+                                  [&] { return filter.set_never_unfiltered(on, host()); });
+    // EDGE-4: unticked, it starts no sound by itself: Filter Slot leaves the No
+    // filter it was refused for what plays, as after any edit in the window.
+    if (was && !withheld())
+        ask_for_what_plays(host());
+    return refused;
 }
 
 OutputEdited HostInstance::edit_outputs(const OutputEdit& edit) {

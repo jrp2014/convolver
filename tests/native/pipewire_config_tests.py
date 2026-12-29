@@ -17,6 +17,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugins'))
 from fixtures import write_float_wav
 
+if not __debug__:
+    sys.exit('This test needs Python assertions. Run without -O or -OO and unset PYTHONOPTIMIZE.')
+
 EXE = str(Path(sys.argv[1]).resolve())
 EXAMPLES = Path(__file__).resolve().parents[2] / 'examples' / 'first-use'
 BASE = json.loads((Path(__file__).resolve().parents[2] / 'plugins' / 'identities.json').read_text(encoding='utf-8'))[

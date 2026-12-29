@@ -473,8 +473,10 @@ bool Effect::reset_meters() {
 
 bool Effect::edit_outputs(const OutputEdit& edit) {
     OutputEdited done;
+    std::uint32_t slot = 0;
     {
         const Locked lock(*this);
+        slot = shown_slot();
         done = core_.edit_outputs(edit);
         update_status(); // The report's snapshot, and a Bypass that is silent now.
     }
@@ -482,8 +484,10 @@ bool Effect::edit_outputs(const OutputEdit& edit) {
     notify_status();
     // As load_file() tells the host; GarageBand heeds only the present preset,
     // which stays the one it is.
-    if (done.project)
+    if (done.project) {
+        slots_changed(slot);
         tell_listeners(notice_class_info | notice_present_preset);
+    }
     return done.refused.empty();
 }
 
