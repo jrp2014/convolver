@@ -116,6 +116,17 @@ using namespace Steinberg::Vst;
 using namespace convolver::view;
 using namespace convolver::vst3::resources;
 
+// In a menu or on a button, where an ampersand marks the letter to press.
+std::wstring menu_words(const std::wstring& text) {
+    std::wstring words;
+    for (const wchar_t letter : text)
+        words += letter == L'&' ? std::wstring(L"&&") : std::wstring(1, letter);
+    return words;
+}
+std::wstring menu_words(const std::string& text) {
+    return menu_words(wide(text));
+}
+
 // Layout in units of 1/96 inch. The window model supplies the dimensions
 // shared with macOS. The rest are specific to Win32 controls.
 constexpr double margin = layout::margin;
@@ -395,7 +406,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     bool uses_key(HWND control, UINT key) const;
     // A button that drops a menu, which Return opens as Space does.
     bool drops_menu(HWND control) const {
-        return control && (control == r_.options || control == problem_example_);
+        return control &&
+               (control == r_.options || control == problem_example_ || control == c_.with);
     }
     bool host_key_seen(HWND control, UINT message, WPARAM key);
 
@@ -540,6 +552,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     }
     void send_comparison(const ComparisonEdit& edit);
     void choose_comparison(const ComparisonItem& item);
+    void compare_with_menu();
     bool comparison_command(int id);
     void start_blind();
     void select_workspace(Workspace workspace);
@@ -666,6 +679,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
         std::array<HWND, 2> play{}, playing{}, detail{}, keep{};
         HWND start = nullptr;
         std::array<HWND, 4> rounds{}; // During a blind comparison.
+        HWND with = nullptr;          // From three filters on.
     };
     ComparisonControls c_;
     ComparisonContent comparison_;
@@ -2035,6 +2049,9 @@ void Editor::create_controls() {
     for (std::size_t i = 0; i < c_.rounds.size(); ++i)
         c_.rounds[i] = make(L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON,
                             win::compare_blind_first + static_cast<int>(i));
+    c_.with = make(L"BUTTON", (wide(compare_with_title) + L" \u25BC").c_str(),
+                   WS_TABSTOP | BS_PUSHBUTTON, win::compare_with);
+    screen_readers_.menu_button(c_.with, wide(compare_with_title));
     // The filter described, with the watch note (PLUG-76) at the end of the
     // same line, its whole text in its tooltip.
     description_ = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::description);
@@ -2270,6 +2287,7 @@ void Editor::create_controls() {
     add_tip(c_.start, L"");
     for (HWND control : c_.rounds)
         add_tip(control, L"");
+    add_tip(c_.with, L"");
     // EDGE-2 step 7: Response's, as on macOS.
     add_tip(r_.view, L"What the plot shows: the impulse, the frequency response, the phase, "
                      L"the decay or the routing.");
@@ -2515,6 +2533,7 @@ void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
         font(c_.start, body_);
         for (HWND control : c_.rounds)
             font(control, body_);
+        font(c_.with, body_);
         for (std::size_t i = 0; i < 2; ++i) {
             font(c_.play[i], body_);
             font(c_.playing[i], strong_);
@@ -3245,6 +3264,8 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
         p.put(c_.question, left, y + (high - line) / 2, end - left, line);
         y += high + px(6);
         const int across = side_wide(full);
+        const bool chooses = comparison_.compare_with.shown;
+        const int with = button_wide(window_text(c_.with));
         for (std::size_t i = 0; i < 2; ++i) {
             const int x = i == 0 ? left : left + full - across;
             const bool plays = comparison_.sides[i].plays;
@@ -3257,6 +3278,9 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
             const int keep = button_wide(wide(comparison_.keep[i].title));
             p.put(c_.keep[i], x + (across - keep) / 2, y + button + px(2) + small_line + px(6),
                   keep, button, comparison_.versions);
+            if (!plays)
+                p.put(c_.with, x + (across - with) / 2, y + button + px(2) + small_line + px(6),
+                      with, button, chooses);
         }
         question_wide_ = end - left;
         int x = left;
@@ -3267,7 +3291,7 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
         }
         if (p.placing)
             write_comparison(); // Cut to the width they now have.
-        if (comparison_.versions || blind)
+        if (comparison_.versions || blind || chooses)
             y += px(6) + button;
         y += button + px(2) + small_line + px(layout::under_description);
     } else {
@@ -3275,6 +3299,7 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
         p.put(c_.levels, 0, 0, 0, 0, false);
         p.put(c_.timing, 0, 0, 0, 0, false);
         p.put(c_.start, 0, 0, 0, 0, false);
+        p.put(c_.with, 0, 0, 0, 0, false);
         for (HWND control : c_.rounds)
             p.put(control, 0, 0, 0, 0, false);
         for (std::size_t i = 0; i < 2; ++i)
@@ -5176,7 +5201,7 @@ void Editor::show_comparison() {
     const auto& c = comparison_;
     const auto placed = [](const ComparisonContent& of) {
         return std::tuple(of.shown, of.timing_shown, of.sides[0].plays, of.sides[1].plays,
-                          of.versions, of.blind);
+                          of.versions, of.blind, of.compare_with.shown);
     };
     const bool began = c.blind && !before.blind, ended = before.blind && !c.blind;
     // A side whose filter now plays loses its button: the focus goes to the
@@ -5192,6 +5217,9 @@ void Editor::show_comparison() {
         next = c_.play[c.sides[0].plays ? 1 : 0];
     else if (ended && std::ranges::count(c_.rounds, GetFocus()))
         next = c.shown ? c_.start : choose_;
+    else if ((before.compare_with.shown && !c.compare_with.shown && GetFocus() == c_.with) ||
+             (before.versions && !c.versions && std::ranges::count(c_.keep, GetFocus())))
+        next = c.shown ? c_.play[c.sides[0].plays ? 1 : 0] : choose_;
     else if (c.blind && !began)
         for (std::size_t i = 0; i < c_.rounds.size(); ++i)
             if (GetFocus() == c_.rounds[i] && !c.rounds[i].enabled)
@@ -5231,6 +5259,9 @@ void Editor::write_comparison() {
     blind(c_.start, c.start);
     for (std::size_t i = 0; i < c_.rounds.size(); ++i)
         blind(c_.rounds[i], c.rounds[i]);
+    screen_readers_.name(c_.with, wide(c.compare_with.spoken));
+    screen_readers_.describe(c_.with, wide(c.compare_with.help));
+    set_tip(c_.with, wide(c.compare_with.help));
     SendMessageW(c_.levels, BM_SETCHECK, c.match_levels ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(c_.timing, BM_SETCHECK, c.match_timing ? BST_CHECKED : BST_UNCHECKED, 0);
     enable(c_.timing, c.timing_enabled);
@@ -5244,11 +5275,7 @@ void Editor::write_comparison() {
             set_text(c_.playing[i], middle_cut(strong_, title, across - px(16)));
             screen_readers_.name(c_.playing[i], wide(side.spoken));
         } else {
-            // A button takes an ampersand for the letter to press.
-            std::wstring words;
-            for (const wchar_t letter : middle_cut(body_, title, across - px(20)))
-                words += letter == L'&' ? std::wstring(L"&&") : std::wstring(1, letter);
-            set_text(c_.play[i], words);
+            set_text(c_.play[i], menu_words(middle_cut(body_, title, across - px(20))));
             screen_readers_.name(c_.play[i], wide(side.spoken));
             enable(c_.play[i], side.enabled);
         }
@@ -5349,6 +5376,24 @@ void Editor::choose_comparison(const ComparisonItem& item) {
     }
 }
 
+// Which of the other filters is beside the one that plays. It plays none.
+void Editor::compare_with_menu() {
+    if (!comparison_.compare_with.shown)
+        return;
+    // What the menu showed, whatever changes while it is open.
+    const auto choices = comparison_.compare_with.choices;
+    MenuGuard menu{CreatePopupMenu()};
+    if (!menu.handle)
+        return;
+    for (std::size_t i = 0; i < choices.size(); ++i)
+        AppendMenuW(menu.handle, MF_STRING | (choices[i].checked ? MF_CHECKED : 0u),
+                    win::menu_with_first + i, menu_words(choices[i].title).c_str());
+    const Held held{*this}; // The menu runs a modal loop, as Choose Filter's does.
+    const int chosen = drop_menu(menu.release(), c_.with) - win::menu_with_first;
+    if (hwnd_ && chosen >= 0 && static_cast<std::size_t>(chosen) < choices.size())
+        send_comparison(choices[static_cast<std::size_t>(chosen)].edit);
+}
+
 // Start Blind Test, which first offers to match the levels.
 void Editor::start_blind() {
     if (!comparison_.shown || comparison_.blind || !comparison_.start.enabled)
@@ -5396,6 +5441,10 @@ bool Editor::comparison_command(int id) {
             comparison_.rounds[static_cast<std::size_t>(id - win::compare_blind_first)];
         if (comparison_.blind && pressed.enabled)
             send_comparison({.kind = pressed.kind, .filters = comparison_.filters});
+        return true;
+    }
+    if (id == win::compare_with) {
+        compare_with_menu(); // May release this view: nothing after it.
         return true;
     }
     if (id < win::compare_play_first || id > win::compare_play_first + 1)
@@ -6279,10 +6328,8 @@ void Editor::filter_menu() {
         const auto& item = compared[i];
         if (i == 0 || item.separated)
             AppendMenuW(menu.handle, MF_SEPARATOR, 0, nullptr);
-        std::wstring title;
-        for (const wchar_t letter :
-             wide(item.enabled ? item.title : item.title + " \u2014 " + item.help))
-            title += letter == L'&' ? std::wstring(L"&&") : std::wstring(1, letter);
+        const auto title =
+            menu_words(item.enabled ? item.title : item.title + " \u2014 " + item.help);
         AppendMenuW(menu.handle,
                     MF_STRING | (item.enabled ? 0u : MF_GRAYED) | (item.checked ? MF_CHECKED : 0u),
                     win::menu_compare_first + i, title.c_str());
@@ -6440,7 +6487,16 @@ void Editor::menu_command(int id) {
     default:
         break;
     }
-    if (id >= win::menu_compare_first) { // EDGE-4.
+    if (id >= win::menu_with_first) { // EDGE-4.
+        const auto& choices = comparison_.compare_with.choices;
+        const auto i = static_cast<std::size_t>(id - win::menu_with_first);
+        if (i < choices.size()) {
+            const auto edit = choices[i].edit;
+            send_comparison(edit); // May release this view: nothing after it.
+        }
+        return;
+    }
+    if (id >= win::menu_compare_first) {
         const auto items = comparison_items(content_);
         const auto i = static_cast<std::size_t>(id - win::menu_compare_first);
         if (i < items.size())

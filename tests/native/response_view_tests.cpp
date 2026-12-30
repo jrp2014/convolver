@@ -420,7 +420,7 @@ void source_from_report() {
     report.comparison.sides[0].letter = 0;
     report.comparison.sides[0].title = "room.cfg";
     report.comparison.sides[0].reduction_db = -1;
-    report.comparison.sides[1].letter = 1;
+    report.comparison.sides[1].letter = report.comparison.sides[1].slot = 1;
     report.comparison.sides[1].title = "hall.wav";
     report.comparison.sides[1].plays = true;
     report.comparison.sides[1].reduction_db = -10;
@@ -475,7 +475,7 @@ void source_from_report() {
     sides[1].reference = true;
     require(!response_source(a, &report, -2, 0, 100).about_playing, "not the reference");
     sides[1].reference = false;
-    report.comparison.versions = true;
+    report.comparison.versions = report.comparison.holds_versions = true;
     sides[0].title = "Before (19:42)";
     sides[1].title = "Now (19:47)";
     s = response_source(a, &report, -2, 0, 100);

@@ -1543,7 +1543,7 @@ filters come and go.
   - The [two versions](#comparing-from-the-window) that Auto-Reload keeps are one
     slot to the host, the one the file was chosen for (`shown_slot()`,
     `shown_number()`). Repeating it chooses neither version over the other, and
-    choosing it from elsewhere plays the version now.
+    choosing it from elsewhere plays the one that played last.
   - In a blind comparison the filter called 1 has the first of the two slots,
     and the names say `Blind 1` and `Blind 2` (`Blind comparison` for two versions
     of a file), so the host's control tells no more than the window. No other slot may be chosen until Reveal
@@ -1605,8 +1605,9 @@ state from a project, preset or `convolver-preset` brings both, and
   partner.
 
 - **Two versions of one file are never saved** (jrp, 26 December 2026).
-  `snapshot()` writes the version that plays, alone, in the slot both stand
-  for, with what Match levels takes off it as its own offset, so an adapter
+  `snapshot()` writes the version that played last, in the slot both stand
+  for, alone or with the bank's other filters, each as loud as it is heard
+  (`saved_with()`), with what Match levels takes off it as its own offset, so an adapter
   gives it the settings and the host's inputs. A host that restores either of
   them while they are compared, as an undo of something else does, gets the
   comparison back with that one playing (`restored_version()`), unless the state
@@ -1624,8 +1625,8 @@ EDGE-4. What a window shows and what an action there means are shared
 (`portable/comparison_view.*`, `portable/comparison_edit.*`); each window only
 draws it.
 
-- **A window sends what the user did** (`ComparisonEdit`: play, match, rename,
-  mark, remove, compare with No filter, put back, and the steps of a blind
+- **A window sends what the user did** (`ComparisonEdit`: play, compare with,
+  match, rename, mark, remove, compare with No filter, put back, and the steps of a blind
   comparison), as it does for
   [the outputs](#output-settings), and `HostInstance::edit_comparison()` works
   the new state out from the filters held when it arrives (`edited()`). It goes
@@ -1640,8 +1641,8 @@ draws it.
   do not count.
 - **A file to compare with is a load of its own** (`HostRequest::beside`,
   `Controller::load_file()`'s third argument, `compare_property` in the Audio
-  Unit). It takes the place of the filter that does not play, in a bank of
-  more than two that of the partner. Without a
+  Unit). It takes the first free letter and becomes the partner, and the partner
+  before it stays held. A ninth is refused. Without a
   filter it is an ordinary load. Unlike a file that replaces the one that
   plays, one that does not suit the track is refused, once the host has given its
   layout. A preset brings its filter and name, and what it records of the
@@ -1649,14 +1650,35 @@ draws it.
   after a comparison ended holds a bank of one, which
   [is taken as its filter](#restoring-and-saving-a-pair); one of two filters is
   refused.
+- **Which side a filter is on** is the control side's to keep, since letters no
+  longer say it once more than two are held: `HostFilter` remembers whether the
+  one that plays is on the second side (`plays_second()`), so neither a switch nor
+  a new partner moves the filter that plays under the pointer. It is in no state;
+  a restored bank puts the lower letter first.
+- **Compare with…** (`Kind::compare`) puts another held filter beside the one that
+  plays. It is not heard until Play, and catches up then, as
+  [any idle filter](#a-bank-of-up-to-eight). When a side empties, by a removal,
+  the reference takes it, else the next letter (`next_slot()`).
 - **Auto-Reload keeps the version before** (`HostRequest::followed`,
   `FileLoad::follow`, `follow_property` in the Audio Unit). The accepted filter
   becomes the partner, `HostBankHead::before` names its slot, and the new
   version plays. Each later save or Reload replaces the version now, silently
   when the one before plays. `keeps_versions()` holds the conditions: the same
-  path, a filter whose taps or routes have changed, one filter held, and
+  path, a filter whose taps or routes have changed, and
   nothing in the request but the filter. Otherwise the file is reloaded as
   before.
+  - **In a bank** the two stand in one of its slots, the letter the file had
+    (`HostBankHead::before`, `is_version()`), and the version now takes a free
+    slot nobody is shown (`HostBankHead::now`). `HostFilter::shown_number()`, `slot_number()` and
+    `numbered_slot()` turn between the letters held and those shown, for the
+    host's Filter Slot and the window alike, so the host sees one filter there:
+    the version that played last (`HostBankHead::before_chosen`), which is also
+    the one a project holds. The reference mark of either is both's.
+    One file at a time has a version before. None is kept with eight held, or
+    where the bank would grow past what the
+    [host may switch](#a-bank-of-up-to-eight).
+  - **Before is on the first side and Now on the second,** while they are
+    compared. The one kept stays on that side, beside another filter.
   - The window follows the version now, whichever plays
     (`HostReport::filter_watched`), so listening to Before does not hide a
     save. A switch, Match levels or a Keep reads nothing again
@@ -1668,7 +1690,7 @@ draws it.
     `HostRequest::stamps` its files' state, so Auto-Reload takes it as seen, and
     Reload compares it again.
   - The two are named by when their files were changed (`version_names()`), and
-    carry no letters. A third filter to compare with is refused while there
+    carry no letters unless others are held. A third filter to compare with is refused while there
     are two versions, and the menu offers no name or reference mark.
 - **An edit is a load too,** of a state with the kind
   `HostRequestKind::edited`, so it reaches the processor, the project, the log

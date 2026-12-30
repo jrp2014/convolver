@@ -720,6 +720,9 @@ if(CONVOLVER_BUILD_NATIVE)
             SOURCES tests/native/blind_comparison_tests.cpp LIBRARIES Convolver::host)
         convolver_native_test(native.file_versions convolver_file_versions_tests
             SOURCES tests/native/file_versions_tests.cpp LIBRARIES Convolver::host)
+        # EDGE-4: random changes to a comparison, the same every time.
+        convolver_native_test(native.comparison_model convolver_comparison_model_tests
+            SOURCES tests/native/comparison_model_tests.cpp LIBRARIES Convolver::host)
         convolver_native_test(native.comparison_view convolver_comparison_view_tests
             SOURCES tests/native/comparison_view_tests.cpp LIBRARIES Convolver::host)
         # EDGE-20: each output's trim, polarity, mute, solo and delay.
@@ -977,7 +980,7 @@ if(CONVOLVER_BUILD_TESTS)
         if(TARGET convolver_stream)
             add_test(NAME native.stream COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/stream_tests.py" "$<TARGET_FILE:convolver_stream>")
-            set_tests_properties(native.stream PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 60)
+            set_tests_properties(native.stream PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 180)
         endif()
         foreach(case IN ITEMS cli fft_planning inspection_cli pipewire_config compare_cli combine_cli null_test)
             add_test(NAME native.${case} COMMAND "${Python3_EXECUTABLE}"

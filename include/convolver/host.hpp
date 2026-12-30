@@ -193,27 +193,39 @@ struct HostBankHead {
     bool match_levels = false, match_timing = false; // Never with one slot.
     // False: the load works each delay out, and a bank says 0 for them all.
     bool delays_known = false;
-    // The two are versions of one file, which Auto-Reload read again: the
-    // letter of the version before, whose slot both stand for; the other holds
-    // the version now. Never saved: a state holds the version that plays, in
-    // that slot.
+    // Two are versions of one file, which Auto-Reload read again: the letter of
+    // the version before, whose slot both stand for, and that of the version
+    // `now`. Never saved: a state holds one of them, in that slot.
     std::optional<std::uint32_t> before = std::nullopt;
+    std::uint32_t now = 0; // Only with `before`.
+    // Of the two, the one that played last is the one before: what the slot
+    // stands for to the host and in a project while another filter plays.
+    bool before_chosen = false;
+    bool is_version(std::uint32_t letter) const noexcept {
+        return before && (letter == *before || letter == now);
+    }
+    // The letter of the other, which the host cannot reach.
+    std::optional<std::uint32_t> hidden_version() const noexcept {
+        return before ? std::optional(before_chosen ? now : *before) : std::nullopt;
+    }
     // During a blind comparison, the letters called 1 and 2. Never saved.
     std::optional<std::array<std::uint32_t, 2>> blind = std::nullopt;
     bool operator==(const HostBankHead&) const = default;
 };
 // EDGE-4: the slot, from 0, by which the processor and the host's Filter Slot
 // know the filter with `letter`, and the letter of one they know: another only
-// where two change places. Of two versions of a file, the one now has the slot
-// both stand for. In a blind comparison the one called 1 has the first of the
+// where two change places. Of two versions of a file, the one that played last
+// has the slot both stand for. In a blind comparison the one called 1 has the first of the
 // two slots, so that Filter Slot says no more than the window.
 std::uint32_t slot_number(const HostBankHead&, std::uint32_t letter) noexcept;
-// Whether the host may choose the filter with `letter`: never the version
-// before, and in a blind comparison only one of the two.
+// Whether the host may choose the filter with `letter`: never the hidden one of
+// two versions, and in a blind comparison only one of the two.
 bool host_may_choose(const HostBankHead&, std::uint32_t letter) noexcept;
 struct HostBank : HostBankHead {
     std::vector<HostSlot> slots{}; // 1 to max_bank_slots, in letter order.
 };
+// The first letter no slot has, from 0; none for a bank that is full.
+std::optional<std::uint32_t> first_free_slot(const std::vector<HostSlot>&) noexcept;
 // EDGE-4 (jrp, 26 December 2026): a blind comparison of the two filters held, in
 // rounds that each end with the side the user prefers or with none. Only for as
 // long as the instance holds the same two: never saved.
@@ -1240,7 +1252,13 @@ class HostFilter {
         return slot_number(comparison_, held_.slot.letter);
     }
     std::uint32_t shown_number() const noexcept {
-        return comparison_.before.value_or(playing_number());
+        return comparison_.is_version(held_.slot.letter) ? *comparison_.before : playing_number();
+    }
+    // EDGE-4: a window shows the one that plays second, right of its partner. A
+    // filter keeps its side whichever plays; one that comes in from the rest of
+    // a bank has the side of the one it replaces.
+    bool plays_second() const noexcept {
+        return plays_second_;
     }
     // The filter Filter Slot knows by `number`; null for none.
     const HostSlotHead* numbered_slot(std::uint32_t number) const noexcept;
@@ -1320,16 +1338,22 @@ class HostFilter {
     // Only with a filter. May throw std::bad_alloc.
     std::shared_ptr<const HostBank> bank() const;
     // EDGE-4: whether filter() and partner() are two versions of one file
-    // (HostBankHead::before), and the one read last, whichever plays.
+    // (HostBankHead::before). In a bank the host may choose another slot, and
+    // both versions stay held.
     bool versions() const noexcept {
-        return partner_ && comparison_.before;
+        return partner_ && comparison_.is_version(held_.slot.letter) &&
+               comparison_.is_version(partner_->slot.letter);
     }
+    // Where filter() is one of two versions, the one read last and the one
+    // before it; else what supplied filter().
     const HostRequest& version_now() const noexcept {
-        return versions() && held_.slot.letter == *comparison_.before ? partner_->from : accepted_;
+        return playing_version(comparison_.now);
     }
     const HostRequest& version_before() const noexcept {
-        return versions() && held_.slot.letter != *comparison_.before ? partner_->from : accepted_;
+        return playing_version(comparison_.before.value_or(0));
     }
+    // What supplied the filter in this slot.
+    const HostRequest& source_of(std::uint32_t letter) const noexcept;
     // PERF-26: what a host saves now: filter(), the accepted preset name
     // with it, and failed(), without copying the filter.
     // EDGE-4: of two versions() the one that plays, with what Match levels
@@ -1727,11 +1751,19 @@ class HostFilter {
             return slot.kind == HostSlotHead::Kind::no_filter;
         }
     };
+    const HostRequest& playing_version(std::uint32_t letter) const noexcept {
+        return comparison_.is_version(held_.slot.letter) ? source_of(letter) : accepted_;
+    }
     HeldFilter held_;
     std::optional<HeldFilter> partner_;
     std::vector<HeldFilter> others_; // In letter order; only with a partner.
     HostBankHead comparison_;
-    // Of versions(): Match levels was off at some moment of the comparison.
+    bool second_side(std::uint32_t was, std::uint32_t beside, std::uint32_t now,
+                     std::uint32_t other) const noexcept;
+    bool second_after(std::uint32_t now, std::uint32_t other, const HostBankHead& head,
+                      bool goes_on) const noexcept;
+    bool plays_second_ = false; // Only with a partner.
+    // While two versions are held: Match levels was off at some moment.
     bool unmatched_ = false;
     std::optional<HostBlind> blind_;
     std::optional<HostRevealed> revealed_;
@@ -1776,16 +1808,19 @@ class HostFilter {
     // preset may hold a bank of one, which it takes from the state.
     std::shared_ptr<const HostBank> in_its_slot(HostState&, HostRequest&) const;
     // EDGE-4: whether a file read again is kept beside the version before it,
-    // or takes the place of the newer of two versions(); false for one that
+    // or takes the place of the newer of two versions; false for one that
     // replaces what plays as any chosen file does.
     bool keeps_versions(const HostState&, const HostRequest&) const;
-    // The slots with the one of two versions() that `state`, restored by the
+    // The slots with the one of two versions that `state`, restored by the
     // host, holds chosen to play as it was saved; null when it holds neither.
     std::shared_ptr<const HostBank> restored_version(const HostState&,
                                                      const std::optional<HostLayout>&) const;
+    // The bank with one of the two versions in the slot both stand for, as loud
+    // as all of it is now, which is what a project holds.
+    HostBank saved_with(bool before, const HostSettings&, std::size_t inputs) const;
     HostLevels levels(const HostSettings&, std::size_t inputs, bool matched) const noexcept;
-    // host_state_size_error() of `state`, or for two versions of a file of
-    // each alone, as only one is ever saved.
+    // host_state_size_error() of `state`, or for two versions of a file with
+    // each of them, as only one is ever saved.
     static Advice size_error(const HostState& state);
     // Whether what is held needs a bank to be saved.
     bool in_a_bank() const noexcept;

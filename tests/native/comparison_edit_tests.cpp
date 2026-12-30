@@ -78,12 +78,12 @@ void a_file_beside() {
     require(*c.sides[1].reduction_db == 0, "the quieter one is as it is");
     const auto bytes = encode_report(r);
     require(decode_report(bytes) == r, "the report as bytes");
-    // Its letter is kept by what replaces it, and the one that plays is not
-    // touched by either.
+    // Another comes beside the one that plays, and the first stays.
     w.beside(state(level(.125f)), "/music/three.wav");
     is(w.settled(), .125, "another beside");
-    require(w.bank().slots.size() == 2 && in(w.bank(), B).source == "three.wav" &&
-                in(w.bank(), A).source == "one.wav",
+    require(w.bank().slots.size() == 3 && in(w.bank(), B).source == "two.wav" &&
+                in(w.bank(), A).source == "one.wav" && in(w.bank(), C).source == "three.wav" &&
+                w.bank().playing == A && w.bank().partner == C,
             "what is saved");
     // One that does not suit is refused, and changes nothing.
     const auto before = w.saved();
@@ -112,6 +112,72 @@ void a_file_beside() {
     require(w.compared().sides[1].title == "Warm", "its name");
 }
 
+// Three filters and more: which of them is beside the one that plays, and which
+// side each is on.
+void among_eight() {
+    const auto w = two();
+    const auto shows = [&](const std::string& what, std::uint32_t left, std::uint32_t right,
+                           std::uint32_t playing, const std::vector<std::uint32_t>& waiting) {
+        const auto r = w->report();
+        const auto& c = r.comparison;
+        std::vector<std::uint32_t> others;
+        for (const auto& other : c.others)
+            others.push_back(static_cast<std::uint32_t>(other.letter));
+        require(c.sides[0].letter == left && c.sides[1].letter == right &&
+                    c.sides[playing == left ? 0 : 1].plays &&
+                    !c.sides[playing == left ? 1 : 0].plays && others == waiting,
+                what);
+        require(decode_report(encode_report(r)) == r, what + ", as bytes");
+    };
+    shows("two", A, B, A, {});
+    w->beside(state(level(.125f)), "/music/three.wav");
+    is(w->settled(), .125, "matched to the third");
+    shows("a third", A, C, A, {B});
+    require(w->compared().others[0].title == "two.wav", "its name");
+    require(!w->does(Do::compare, B) && w->heard() == w->settled(), "compared, and heard");
+    shows("the second again", A, B, A, {C});
+    w->does(Do::play, B);
+    is(w->settled(), .125, "B");
+    shows("B plays, where it was", A, B, B, {C});
+    w->does(Do::compare, C);
+    shows("C beside it, where A was", C, B, B, {A});
+    w->does(Do::play, C);
+    shows("C plays", C, B, C, {A});
+    const auto saved = w->saved();
+    for (const auto letter : {B, C}) {
+        const auto e = w->edit(Do::compare, letter);
+        require(e.refused.empty() && !e.installed, "nothing to change");
+    }
+    require(!w->edit(Do::compare, F).refused.empty() && w->saved() == saved, "none there");
+    // One that is not compared may go, and leaves the rest as they are.
+    w->does(Do::remove, A);
+    is(w->settled(), .125, "without A");
+    shows("without A", C, B, C, {});
+    // The first free letter is taken, and there are eight.
+    for (int i = 0; i < 6; ++i)
+        w->beside(state(level(.5f)), "/music/more" + std::to_string(i) + ".wav");
+    require(w->bank().slots.size() == max_bank_slots && in(w->bank(), A).source == "more0.wav" &&
+                w->bank().playing == C && w->bank().partner == 7u,
+            "eight");
+    const auto full = w->saved();
+    bool refused = false;
+    try {
+        w->beside(state(level(.5f)), "/music/ninth.wav");
+    } catch (const std::invalid_argument& e) {
+        refused = true;
+        require_text(e.what(), "eight filters");
+    }
+    require(refused && w->saved() == full, "a ninth");
+    require_text(detail::advice_line(w->edit(Do::no_filter).refused), "eight filters");
+    is(w->settled(), .125, "as before");
+    // The marked reference is what stays beside, once a side goes.
+    w->does(Do::reference, B, true);
+    w->does(Do::remove, 7);
+    require(w->bank().partner == B, "the reference beside it");
+    w->does(Do::remove, C);
+    require(w->bank().playing == B && w->bank().partner == A, "B plays instead");
+}
+
 // A preset saved from what a comparison left holds a bank of one: its filter
 // comes in, with its name and mark, and without what goes with its Gain.
 void a_preset_of_one() {
@@ -128,15 +194,18 @@ void a_preset_of_one() {
         if (marked)
             w.does(Do::reference, A, true);
         w.beside(state(alone), "/music/kept.vstpreset");
-        const auto now = in(w.bank(), B);
-        require(w.bank().slots.size() == 2 && now.name == "Fourth" && !now.preset_name &&
-                    now.source == "four.wav" && now.offset_db == 0 && now.reference != marked &&
-                    in(w.bank(), A).reference == marked,
+        const auto now = in(w.bank(), marked ? C : B);
+        require(w.bank().slots.size() == (marked ? 3u : 2u) && now.name == "Fourth" &&
+                    !now.preset_name && now.source == "four.wav" && now.offset_db == 0 &&
+                    now.reference != marked && in(w.bank(), A).reference == marked,
                 "a preset of one filter from a comparison");
         is(w.settled(), .25, "matched to that filter");
     }
+    w.does(Do::remove, B);
+    w.does(Do::remove, C);
     w.beside(state(alone, "Kept"), "/music/kept.vstpreset");
     require(in(w.bank(), B).name == "Kept" && in(w.bank(), B).preset_name, "its preset's name");
+    w.does(Do::reference, A, true); // Its mark went as it was left alone.
     // Read again, or chosen in place of the filter that plays, it stays in the
     // comparison: read again with what its slot says now, chosen with what the
     // preset does.
@@ -148,7 +217,9 @@ void a_preset_of_one() {
         require(w.bank().slots.size() == 2 && w.filter().slot().letter == B &&
                     now.name == (again ? "Mine" : "Fourth") && now.offset_db == (again ? 0 : -9) &&
                     !now.reference && in(w.bank(), A).reference && w.bank().match_levels,
-                again ? "read again" : "chosen for the one that plays");
+                (again ? "read again" : "chosen for the one that plays") + (": \"" + now.name) +
+                    "\", " + std::to_string(now.offset_db) + " dB, " +
+                    std::to_string(w.bank().slots.size()) + " held");
     }
     w.does(Do::remove, A);
     const auto kept = w.filter().slot();
@@ -675,7 +746,7 @@ void refused_edits() {
     w->does(Do::no_filter);
     require(!w->edit(Do::no_filter).installed && w->edit(Do::no_filter).refused.empty(),
             "No filter twice");
-    require(!w->edit(Do::rename, B, false, "Night").refused.empty(), "a name for No filter");
+    require(!w->edit(Do::rename, C, false, "Night").refused.empty(), "a name for No filter");
     // The user's own edits and a file read again leave a menu as it is; what
     // else is loaded does not.
     const auto number = [&] { return w->filter().filters_number(); };
@@ -848,7 +919,7 @@ void bytes() {
     const auto good = encode_comparison_edit({Do::play, 1});
     require(!decode_comparison_edit(good.substr(1)) && !decode_comparison_edit(""), "short");
     for (const auto& [at, value] :
-         std::array<std::array<char, 2>, 4>{{{0, 9}, {1, 14}, {2, 8}, {3, 2}}}) {
+         std::array<std::array<char, 2>, 4>{{{0, 9}, {1, 15}, {2, 8}, {3, 2}}}) {
         auto bad = good;
         bad[static_cast<std::size_t>(at)] = value;
         require(!decode_comparison_edit(bad), "byte " + std::to_string(at));
@@ -860,6 +931,7 @@ int main(int argc, char** argv) {
     const auto failed = convolver::test::run_selected(
         {
             {"a_file_beside", a_file_beside},
+            {"among_eight", among_eight},
             {"a_preset_of_one", a_preset_of_one},
             {"switching", switching},
             {"one_is_kept", one_is_kept},

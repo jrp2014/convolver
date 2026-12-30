@@ -106,7 +106,9 @@ void require_hidden(Window& w, const std::string& what) {
                     one.substr(static_cast<std::size_t>(std::max<std::ptrdiff_t>(at - 40, 0)), 80) +
                     '"');
         for (const char* name : {"revised", "reference", "Reference", "No filter", "Before", "Now"})
-            require(one.find(name) == std::string::npos, what + ": it says " + name);
+            if (const auto word = one.find(name); word != std::string::npos)
+                require(false, what + ": it says \"" +
+                                   one.substr(std::max<std::size_t>(word, 60) - 60, 120) + '"');
     }
 }
 
@@ -168,6 +170,7 @@ void hidden() {
                }},
               {"No filter", [](HostSettings s) {
                    auto w = two(s);
+                   w->does(Do::remove, B);
                    w->does(Do::no_filter);
                    return w;
                }}};

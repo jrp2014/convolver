@@ -7,7 +7,9 @@
 // levels and Match timing, then a side for each filter. A filter keeps its
 // side: the one that plays shows as a status in an outline, the other as the
 // button that plays it, each with a line of facts under it, and for two versions
-// of a file a button of their own that keeps that one. During a blind comparison
+// of a file a button of their own that keeps that one. From three filters on, a
+// menu under the side that does not play chooses which of the others is there.
+// During a blind comparison
 // a row of buttons under the sides takes the place of the boxes. It never calls the
 // plug-in: what the user does goes to its `edited` block. The window's main
 // thread only.
@@ -40,6 +42,7 @@ NS_ASSUME_NONNULL_BEGIN
 // As shown, and what a user reads and presses, for the tests: each side's
 // button, hidden while its filter plays, the status shown in its place, the
 // line under both, and, of two versions of a file, the button that keeps it.
+// Its menu of the other filters is made as it opens (menuNeedsUpdate:).
 @property(readonly, nonatomic) std::optional<convolver::view::ComparisonContent> content;
 @property(readonly, nonatomic) NSTextField* questionField;
 @property(readonly, nonatomic) NSButton* levelsButton;
@@ -48,6 +51,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(readonly, nonatomic) NSArray<NSTextField*>* playingFields;
 @property(readonly, nonatomic) NSArray<NSTextField*>* detailFields;
 @property(readonly, nonatomic) NSArray<NSButton*>* keepButtons;
+@property(readonly, nonatomic) NSArray<NSPopUpButton*>* withButtons;
 @property(readonly, nonatomic) NSButton* blindButton;
 @property(readonly, nonatomic) NSArray<NSButton*>* roundButtons;
 @end
