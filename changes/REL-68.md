@@ -12,3 +12,10 @@
 
 - [x] **REL-68 — A Linux package for 64-bit Arm.** 30 December 2026
   ([candidates](../docs/develop/releasing.md#candidates)).
+
+## Decisions: Releases
+
+- **30 December 2026.** Every release has a Linux package for 64-bit Arm,
+  permanently named `linux-aarch64`, as `uname -m` prints it. jrp chose
+  "Ship it as linux-aarch64" over `linux-arm64` and over not shipping it.
+  See [candidates](../docs/develop/releasing.md#candidates).
