@@ -25,6 +25,7 @@ Contents: [kinds of task](#kinds-of-task) ·
 [verification](#verification-for-each-kind-of-change) ·
 [definition of done](#definition-of-done) ·
 [independent review](#independent-review) ·
+[auditing the code](#auditing-the-code) ·
 [merging](#merging-and-afterwards) ·
 [recording progress in TODO](#recording-progress-in-todo) ·
 [change fragments](#change-fragments) ·
@@ -304,7 +305,7 @@ the pull request which rows you followed and what you ran.
 
 | What changed | Run before pushing | Not needed |
 | --- | --- | --- |
-| **Prose:** Markdown whose commands no test runs (most of `docs/develop/`, `docs/project/`, `TODO.md`, `CHANGELOG.md`, `AGENTS.md`, `.claude/skills/`, and pages with marked commands where none of those commands changed, `README.md` included) | The Git hook: Markdown lint, links and anchors, the repository rules. Then check that each command or script you added or changed, and each one that names something your change renames or removes, still works on the branch: the files, scripts, options, targets and tests it names exist and do what the page says. Run it in a scratch folder where that is safe, and say in the pull request what you checked | A native build, CTest or clang-tidy. CI runs only Lint, and for a `docs/use/` page with marked commands, which the packages ship and run, the candidate workflow too ([documentation-only pull requests](ci.md#documentation-only-pull-requests)) |
+| **Prose:** Markdown whose commands no test runs (most of `docs/develop/`, `docs/project/`, `TODO.md`, `CHANGELOG.md`, `AGENTS.md`, `.agents/skills/`, and pages with marked commands where none of those commands changed, `README.md` included) | The Git hook: Markdown lint, links and anchors, the repository rules. Then check that each command or script you added or changed, and each one that names something your change renames or removes, still works on the branch: the files, scripts, options, targets and tests it names exist and do what the page says. Run it in a scratch folder where that is safe, and say in the pull request what you checked | A native build, CTest or clang-tidy. CI runs only Lint, and for a `docs/use/` page with marked commands, which the packages ship and run, the candidate workflow too ([documentation-only pull requests](ci.md#documentation-only-pull-requests)) |
 | **Executable examples:** a command marked `<!-- first-use-example -->` in `README.md`, `examples/first-use/README.md` or `docs/use/first-filter.md` (`examples.first_use` runs them), or a command marked `<!-- executable-example -->` or `<!-- refused-example -->` in `docs/use/`. For the three first-use pages this is the split CI's [scope check](ci.md#documentation-only-pull-requests) makes; CI builds the candidates when an edit to a `docs/use/` page changes its marked commands or an image file no other guide shows | An [everyday build](build.md#everyday-build) and `ctest --test-dir build -R '^examples\.first_use$' --output-on-failure`; run each changed marked command with that build's `convolver` and check its output against the page (the [candidate workflow](testing.md#plug-in-candidate-checks) runs them from a package) | The sanitizer build and clang-tidy, unless code changed too |
 | **Tooling:** Python under `scripts/` or `tests/` that CTest does not run, `.pre-commit-config.yaml`, `.github/`, `.claude/hooks/` | pre-commit (ruff, actionlint, and the checkers' own tests); the script's own tests, such as `python3 tests/repository_checks_tests.py`; for a workflow, the CI run on the draft pull request; for the Mac smoke test or the scripts it runs (`scripts/mac_smoke.sh`, `scripts/smoke/`, and with `reaper` chosen `scripts/reaper_check.py` and `scripts/reaper/`), a [rehearsal on a CI Mac](host-testing.md#rehearsal-on-a-ci-mac) of the branch before it is marked ready, its run named in the pull request, started with `rehearse_smoke` set to `reaper` when the change touches what a script plays in REAPER (the night's rehearsal runs without REAPER) | A native build, unless the script is run by CTest or builds something |
 | **Code:** C++, CMake, or a test CTest runs, outside the DSP path (CLI, I/O, configuration, presets, host lifecycle) | The [sanitizer build](build.md#sanitizer-build-for-changes) with the full CTest configuration, its result recorded in the pull request (portable changes run Linux and one or two Macs in the pull request's CI, [rule 5](#full-ci-runs)); clang-tidy on the changed portable sources ([CONTRIBUTING](../../CONTRIBUTING.md#formatting-and-analysis)); the focused tests in the [change and test map](architecture.md#change-and-test-map) | |
@@ -368,7 +369,7 @@ checklist says so:
 Before marking a pull request ready, when the change
 [needs one](#which-changes-need-one), get it reviewed by someone or something
 that did not write it: a person, or a fresh agent session with no stake in the
-change. In Claude Code, the repository's `review-change` skill starts this
+change. The repository's `review-change` skill starts this
 procedure. The reviewer assumes nothing the author says is true until they have
 checked it.
 
@@ -386,9 +387,22 @@ are enough (jrp, 21 November 2026, DOC-21). When unsure, have one.
 ### Gather
 
 1. Identify the pull request or branch and its TODO IDs. Read the description,
-   the handoff note and any earlier review comments.
+   the handoff note and any earlier review comments, which GitHub keeps in
+   three places. With the pull request's number for `N`:
+
+   ```sh
+   gh api repos/jrp2014/convolver/pulls/N --jq '.head.sha, .body'
+   gh api "repos/jrp2014/convolver/issues/N/comments?per_page=100" --jq '.[].body'
+   gh api "repos/jrp2014/convolver/pulls/N/reviews?per_page=100" --jq '.[].body'
+   gh api "repos/jrp2014/convolver/pulls/N/comments?per_page=100" --jq '.[] | "\(.path):\(.line) \(.body)"'
+   ```
+
 2. Get the full diff against `main`, following renames, and read every changed
-   file, not only the hunks, where behaviour depends on context:
+   file, not only the hunks, where behaviour depends on context. To read a
+   pull request without checking it out, fetch it with
+   `git fetch origin main +refs/pull/N/head:refs/remotes/origin/pr-N`, use
+   `origin/pr-N` for `HEAD` below, and read its files with
+   `git show origin/pr-N:PATH`:
 
    ```sh
    git fetch origin main
@@ -398,6 +412,8 @@ are enough (jrp, 21 November 2026, DOC-21). When unsure, have one.
 
 3. Read the TODO items, and the plan or contract sections the change claims to
    implement.
+4. When the pull request is built on another, or other open ones touch the
+   same code, also follow [related pull requests](#related-pull-requests).
 
 ### Check
 
@@ -418,6 +434,20 @@ Report only problems you can point to in the diff, with file and line.
   (failed loads, initial restore, replacement, bypass) and
   [channel layouts](plugin-identities.md#channel-layouts), checked by the PLUG-2
   comparisons against the independent oracle, not only the CLI.
+- [ ] **Banks of filters:** what holds for one filter also holds for a
+  [bank of up to eight](plugin-contract.md#a-bank-of-up-to-eight). Try the
+  change with a bank of eight, a **No filter** slot, and a first filter that
+  does not suit the host (`HostFilter` is told that one's suitability
+  separately, as `one_suits`; only the others' `unsuited` says it). Look for
+  something that concerns the whole bank but is recorded for, or read from,
+  one filter, and for a list that outgrows a fixed limit: `put_filters()` in
+  `plugins/window/messages.cpp` drops menu items past `most_items` without
+  an error.
+- [ ] **State that outlives its moment:** a value the host or the user set
+  before a deactivation, a restore or a load does not override what the
+  restore or load brought, unless the
+  [contract](plugin-contract.md#the-hosts-filter-slot) says it should; and a
+  buffer sized for the filters held still suits one that is longer.
 - [ ] **Connected surfaces and lifetimes:** the change reaches every
   surface the [connected-features rule](../../AGENTS.md#rules) lists that
   it affects; asynchronous completions are tied to their owner's lifetime
@@ -463,7 +493,45 @@ Report only problems you can point to in the diff, with file and line.
 If you can build, run the tests yourself ([sanitizer build](build.md#sanitizer-build-for-changes))
 and say what you ran.
 
+### Related pull requests
+
+Review each pull request on its own changes, then what they do together:
+
+1. For one built on another, read only what it adds:
+   `git diff -M origin/pr-A...origin/pr-B`.
+2. Try each merge without touching the working tree (Git 2.38 or later). It
+   prints a tree, then any files in conflict:
+
+   ```sh
+   git merge-tree --write-tree --name-only origin/main origin/pr-B
+   git merge-tree --write-tree --name-only origin/pr-A origin/pr-B
+   ```
+
+3. A clean merge does not mean that they agree. When two branches raise a
+   format's number to the same value, that line merges without a conflict,
+   and one number then stands for two layouts (#936 and #945 both took report
+   encoding 16, for different fields). Compare the numbers on `origin/main`
+   and on each branch, and ask for the later one to take the next free number:
+
+   ```sh
+   git grep -nE '(encoding|version) = [0-9]+;' origin/pr-B -- include portable plugins
+   ```
+
+   Compare in the same way the parameter IDs in `plugins/identities.json`,
+   the order of the LV2 ports in `plugins/lv2/plugin.hpp` and the property
+   numbers in `plugins/au/view_properties.hpp`.
+4. When the first was squash-merged and its [change
+   fragment](#change-fragments) already folded, merging `main` into the
+   second can bring the fragment back, because the second branch added it
+   too. `git diff --name-status origin/main...origin/pr-B -- changes/` should
+   list only the second one's own fragments.
+
 ### Report
+
+Just before posting, read the pull request's head commit and its comments
+again ([gather](#gather)). Check each finding against that commit, and leave
+out what a later commit fixed or somebody has already reported. Name the
+commit you reviewed.
 
 Post the review on the pull request it reviews: each finding with file and
 line, why it matters and a suggested fix; then a short list of what you checked
@@ -483,6 +551,28 @@ another contributor's draft, goes to whoever asked for it, and onto GitHub
 only if they ask. Say plainly if you found nothing. The author answers each
 finding: fixed (with the commit), or not fixed and why. Reviewers do not
 approve or merge; jrp does that.
+
+## Auditing the code
+
+An audit looks for faults, dead code, duplication and wrong documentation
+across the repository, not in one change. It is a
+[review](#kinds-of-task), so read-only, until the person asks for the fixes.
+
+1. Search the open pull requests first. Leave alone the files they change, and
+   list what you left for later.
+2. Reproduce each fault on current `main`, with a test or a command that
+   fails, before you call it one. Search for every use before you call code
+   unused, and read the comment and the history of code that looks odd before
+   you remove it. Check each new sentence in a guide against the code.
+3. Put the small fixes together in one pull request, not one each. A fault a
+   user can meet has its own TODO ID, test and [change
+   fragment](#change-fragments). Say in the description what you checked and
+   what you left, with the reason.
+4. The fragment claims a fix only for a fault that you reproduced.
+5. Get an [independent review](#independent-review) that tries `main` and the
+   branch side by side. #948 passed CI, yet its review found a script that
+   no longer stopped, two false statements in the guides and claimed fixes
+   for faults that had never existed.
 
 ## Merging and afterwards
 
@@ -776,6 +866,8 @@ repositories (TEST-10).
   guide names every option it parses: the
   [command line](../use/command-line.md), [presets](../use/presets.md) and
   [Equalizer APO](../use/equalizer-apo.md) (DOC-2);
+- every skill in `.agents/skills/` is linked from `.claude/skills/`, so that
+  each agent finds it ([adding a skill](documentation.md#pages-agents-follow));
 - no change adds a large binary file to Git history by accident
   ([large files](#large-files), CI-58).
 

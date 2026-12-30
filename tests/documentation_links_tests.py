@@ -99,7 +99,7 @@ class DocumentationLinks(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_repository_skills_are_checked(self):
-        skill = '.claude/skills/todo-item/SKILL.md'
+        skill = '.agents/skills/todo-item/SKILL.md'
         files = {
             'README.md': '# Home\n',
             'docs/develop/workflow.md': '# Workflow\n## Before you start\n',

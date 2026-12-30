@@ -34,6 +34,26 @@ Contents: [evidence from failed CI runs](#evidence-from-failed-ci-runs) ·
 
 ## Evidence from failed CI runs
 
+### Reading a failed job
+
+List the failed jobs of a commit, then read the log of one by its number
+(`ID` below):
+
+```sh
+gh api "repos/jrp2014/convolver/commits/SHA/check-runs?per_page=100" --jq '.check_runs[] | select(.conclusion == "failure") | "\(.id) \(.name)"'
+gh api repos/jrp2014/convolver/actions/jobs/ID/logs
+```
+
+GitHub sends the log from another host, which an agent's sandbox may block.
+The failed steps and the messages they left come from the API itself:
+
+```sh
+gh api repos/jrp2014/convolver/actions/jobs/ID --jq '.steps[] | select(.conclusion == "failure") | .name'
+gh api repos/jrp2014/convolver/check-runs/ID/annotations --jq '.[].message'
+```
+
+### Kept artifacts
+
 When a test job fails, the native, VST3, LV2 and Audio Unit workflows keep an
 artifact named `test-evidence-<job>-<index>-attempt-<n>` for 14 days (DIAG-1, jrp's review
 of 24 October 2026), collected by

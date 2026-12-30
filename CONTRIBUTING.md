@@ -38,7 +38,8 @@ goes from here down to files and symbols.
 | `scripts/` | Checks, CI helpers, host checks and release steps ([scripts](scripts/README.md)) |
 | `historical/` | The preserved 2005–2006 Windows code; not built ([history](docs/project/history.md)) |
 | `.github/` | Workflows, their shared actions, issue forms and the pull request template ([CI](docs/develop/ci.md)) |
-| `.claude/` | The cloud-session setup hook and the skills coding agents use ([AGENTS.md](AGENTS.md)) |
+| `.agents/` | The skills coding agents use, which link to the guides ([AGENTS.md](AGENTS.md)) |
+| `.claude/` | The cloud-session setup hook, and links to those skills for Claude Code |
 
 At the top level, [`TODO.md`](TODO.md) holds open work and
 [`CHANGELOG.md`](CHANGELOG.md) what each release changed. A new top-level

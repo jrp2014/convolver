@@ -38,6 +38,7 @@ SCRIPT_INDEXES = ('scripts/', 'scripts/maintenance/')
 # What may sit at the top of the repository. Add to this list deliberately,
 # and describe a new folder in CONTRIBUTING.md's repository layout table.
 TOP_LEVEL = {
+    '.agents',
     '.claude',
     '.clang-format',
     '.clang-format-ignore',
@@ -683,6 +684,18 @@ def check_script_indexes(root, files, errors):
                 errors.append(f'{name}: not listed in {index}; give it a line there, with its test')
 
 
+def check_skills(root, files, errors):
+    """Codex and Antigravity read .agents/skills/, Claude Code .claude/skills/
+    (docs/develop/documentation.md#pages-agents-follow)."""
+    ours, claude = '.agents/skills/', '.claude/skills/'
+    for name in sorted({file.split('/')[2] for file in files if file.startswith((ours, claude))}):
+        skill, link = f'{ours}{name}/SKILL.md', f'{claude}{name}/SKILL.md'
+        if skill not in files:
+            errors.append(f'{skill}: missing; keep the skill here and link {link} to it')
+        elif link not in files or read(root, link) != read(root, skill):
+            errors.append(f'{link}: must link to the skill: ln -sf ../../../{skill} {link}')
+
+
 CMAKE_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|#[^\n]*')
 CMAKE_CACHE_CALL = re.compile(r'\bset\(\s*(CONVOLVER_[A-Z0-9_]+)\s+((?:"(?:\\.|[^"\\])*"|[^)])*)\)')
 CPP_STRING_OR_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|/\*[\s\S]*?\*/|//[^\n]*')
@@ -985,6 +998,7 @@ def check(root):
     check_text_encodings(root, files, errors)
     check_layout(root, files, errors)
     check_script_indexes(root, files, errors)
+    check_skills(root, files, errors)
     check_build_options(root, files, errors)
     check_cli_options(root, files, errors)
     check_large_files(root, None, errors)

@@ -137,10 +137,16 @@ can act on it without a separate copy of the rules:
   [workflow](workflow.md) exist.
 - Keep anchors stable; skills and `AGENTS.md` link to sections by anchor.
 - Put every rule on exactly one page. `AGENTS.md` lists the rules that apply
-  everywhere and links to the rest; a repository skill in `.claude/skills/`
+  everywhere and links to the rest; a repository skill in `.agents/skills/`
   only says when it applies and links to the section to follow, by anchor,
   so the [link check](#automated-checks) catches a renamed section. If a
   skill needs more than that, the missing text belongs on the page.
+- Add a skill as `.agents/skills/NAME/SKILL.md`, where Codex and Antigravity
+  look, and link it for Claude Code with
+  `ln -s ../../../.agents/skills/NAME/SKILL.md .claude/skills/NAME/SKILL.md`.
+  The file is the link, not its folder in `.agents/skills/`: Antigravity has
+  been reported not to follow links there. `scripts/check_repository.py` checks that
+  each skill is in both places.
 
 ## One home for each topic
 
@@ -189,7 +195,7 @@ can act on it without a separate copy of the rules:
 | When CI runs what, and what to do when it fails | [CI](ci.md) | The workflow files and their `scope` jobs, `scripts/ci_scope.py`, `scripts/ci_evidence.py` |
 | Open work | [TODO](../../TODO.md) | Current source and linked issues/plans |
 | What a person should see in a real host at the next release | [What to look at in a host](../project/host-look.md), filled from [change fragments](workflow.md#change-fragments); how a release uses it in [releasing](releasing.md#the-look-list) | The smoke test's part L, which reads the page |
-| Claiming, handing over and reviewing work | [Workflow](workflow.md) | Pull request template, repository checks, `.claude/skills/` (pointers only) |
+| Claiming, handing over and reviewing work | [Workflow](workflow.md) | Pull request template, repository checks, `.agents/skills/` (pointers only) |
 | How documentation is organised and written | This page | The index, the link and repository checks |
 | Product claims in the README, user guides and release notes | [Current claims](#current-claims-and-dated-evidence) on this page; the workflow, the pull request template and AGENTS.md link to it | The guide, test or dated measurement behind each claim; the published release |
 | Past releases and provenance | [History](../project/history.md) and dated records | Recorded evidence; never rewrite a past result as current |
@@ -345,7 +351,7 @@ build in a temporary folder without touching `site/`.
 The pre-commit configuration used by lint CI (which also checks C++ formatting) runs
 [`check_doc_links.py`](../../scripts/check_doc_links.py) and its
 [regression tests](../../tests/documentation_links_tests.py). The checker scans
-top-level `.md` files, the repository skills under `.claude/skills/` and
+top-level `.md` files, the repository skills under `.agents/skills/` and
 Markdown under `docs/`, excluding `archive/`,
 `historical/` and `review-2026-10/` as source pages. Open plans in `project/plans/` are
 checked like maintained guides. Links to the excluded

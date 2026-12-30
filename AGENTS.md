@@ -54,10 +54,12 @@ rules that apply everywhere:
 - jrp merges, in [rounds](docs/develop/workflow.md#merging-and-afterwards).
   Never merge, approve, push to `main` or move tags.
 
-Claude Code sessions reach these sections through the `todo-item`,
-`review-change` and `release` skills (the last for the
-[releasing guide](docs/develop/releasing.md)), which only link to them; the
-link check covers `.claude/skills/`.
+The `todo-item`, `review-change` and `release` skills (the last for the
+[releasing guide](docs/develop/releasing.md)) only link to these sections.
+They are in `.agents/skills/`, where Codex and Antigravity look, and
+`.claude/skills/` links to them for Claude Code. An agent that finds no
+skills follows this table; keep a lesson for every agent on the page it
+belongs to, not in one tool's own skills or memory.
 
 | Task | Section |
 | --- | --- |
@@ -68,7 +70,8 @@ link check covers `.claude/skills/`.
 | Stop or hand over | [Handoff note](docs/develop/workflow.md#handoff-note) |
 | Record a change, a finished item or a decision | [Change fragments](docs/develop/workflow.md#change-fragments) |
 | Finish | [Verification](docs/develop/workflow.md#verification-for-each-kind-of-change), [definition of done](docs/develop/workflow.md#definition-of-done), [clearing processed records](docs/develop/workflow.md#clearing-processed-records) |
-| Review a change | [Independent review](docs/develop/workflow.md#independent-review) |
+| Review a change, or several related pull requests | [Independent review](docs/develop/workflow.md#independent-review), [related pull requests](docs/develop/workflow.md#related-pull-requests) |
+| Audit the code | [Auditing the code](docs/develop/workflow.md#auditing-the-code) |
 
 ## Read only what the task needs
 
@@ -85,7 +88,7 @@ whole.
 | Understand a native test | [Native production tests](docs/develop/testing.md#native-production-tests) |
 | Change or debug a plug-in | The [adapter contract](docs/develop/plugin-contract.md) section for the behaviour, [plug-in comparisons](docs/develop/plugin-testing.md#plug-in-comparisons) and the format's own [tests](docs/develop/plugin-testing.md#plug-in-format-tests) |
 | A load-timing test failed or skipped | [Load timing](docs/develop/load-timing.md) |
-| A CI run failed | [Evidence from failed CI runs](docs/develop/ci.md#evidence-from-failed-ci-runs), [intermittent failures](docs/develop/ci.md#intermittent-failures) |
+| A CI run failed | [Reading a failed job](docs/develop/ci.md#reading-a-failed-job), [evidence from failed CI runs](docs/develop/ci.md#evidence-from-failed-ci-runs), [intermittent failures](docs/develop/ci.md#intermittent-failures) |
 | Why CI ran or skipped a job | [CI triggers](docs/develop/ci.md#ci-triggers) |
 | FFT backend or a speed claim | [Selection and contract](docs/develop/fft-backends.md#selection-and-contract); the evidence on [measurements](docs/develop/fft-measurements.md) |
 | Write host-test steps or record results | [Every report](docs/develop/host-testing.md#every-report) and the host's section of [host testing](docs/develop/host-testing.md) |

@@ -395,6 +395,14 @@ class RepositoryChecks(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_skills_are_where_each_agent_looks(self):
+        skill, link = '.agents/skills/review/SKILL.md', '.claude/skills/review/SKILL.md'
+        text = SPDX_MD + '# Review\n'
+        self.assertEqual(self.run_check({skill: text, link: text}).returncode, 0)
+        self.assertBroken(self.run_check({skill: text}), f'{link}: must link to the skill')
+        self.assertBroken(self.run_check({skill: text, link: text + 'More.\n'}), f'{link}: must link to the skill')
+        self.assertBroken(self.run_check({link: text}), f'{skill}: missing')
+
     def test_missing_path_source_is_reported(self):
         self.assertBroken(
             self.run_check(remove=('docs/develop/workflow.md',)),
