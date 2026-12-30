@@ -98,6 +98,14 @@ class PhaseTests(unittest.TestCase):
         ):
             self.package()
 
+    def test_only_the_bundles_own_manifest_is_exempt(self):
+        # REL-67: a file of the same name anywhere else is listed like any other.
+        self.bundle_archive()
+        bundle = self.temp / 'bundle/Convolver-source'
+        (bundle / 'convolver/source-manifest.json').write_text('{}', encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'inventory/hash mismatch: convolver/source-manifest.json'):
+            candidate.checked_manifest(bundle)
+
     def test_configure_passes_the_release_channel(self):
         # REL-26: the package's VERSION.txt names the channel the policy gives.
         policy = {'channel': 'production', 'dependencies': {}}

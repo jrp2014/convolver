@@ -215,7 +215,7 @@ tests (HOST-1, AU-4) or the independent walkthrough (REL-3).
 
 Each candidate also uploads `symbols-<platform>`: the debugging symbols of the
 packaged binaries (the VST3 plug-in, the Audio Unit on macOS, the LV2
-plug-in on Linux, the `convolver` CLI, `convolver-preset`,
+plug-in and the VST3 plug-in's two window programs on Linux, the `convolver` CLI, `convolver-preset`,
 `convolver-equalizer-apo` and, on Windows, `convolver-doctor`), kept outside the
 package and its inventory
 (DIAG-1, jrp's review of 24 October 2026). The candidate build sets

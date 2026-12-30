@@ -1145,6 +1145,7 @@ FORMAT_REFERENCES = {
         '.github/workflows/vst3.yml': "builds and tests it in its Linux window job: the window's own workflow",
         'scripts/release/candidate.py': 'sets that option for a platform whose policy ships window programs; '
         "the window's files build the candidates (candidates())",
+        'cmake/ConvolverPluginPackaging.cmake': 'lists its programs among the packaged ones, in the candidates',
         'tests/release/candidate_tests.py': 'tests that; release files',
         'tests/release/source_build.py': 'sets that option for a rebuild of a system whose packages ship window '
         'programs; a release file',

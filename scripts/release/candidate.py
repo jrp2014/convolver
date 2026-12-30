@@ -92,7 +92,7 @@ def checked_manifest(bundle):
     actual = {
         p.relative_to(bundle).as_posix(): sha256(p)
         for p in bundle.rglob('*')
-        if p.is_file() and p.name != 'source-manifest.json'
+        if p.is_file() and p != bundle / 'source-manifest.json'
     }
     if actual != manifest['files']:
         differ = sorted(

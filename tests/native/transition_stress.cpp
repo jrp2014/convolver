@@ -54,7 +54,7 @@ struct Random {
         return n ? next() % n : 0;
     }
     float uniform() noexcept { // -1 to 1
-        return static_cast<float>(next() >> 8) / 8388608.f - 1.f;
+        return static_cast<float>(next() >> 7) / 8388608.f - 1.f;
     }
 };
 

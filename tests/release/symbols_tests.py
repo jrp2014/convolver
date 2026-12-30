@@ -161,7 +161,7 @@ class SymbolTests(unittest.TestCase):
 
     # Linux
 
-    def linux(self, ids=(b'\x11' * 20, b'\x44' * 20, b'\x22' * 20, b'\x33' * 20, b'\x55' * 20)):
+    def linux(self, ids=tuple(bytes([n]) * 20 for n in (0x11, 0x44, 0x22, 0x33, 0x55, 0x66, 0x77))):
         for (name, pattern), build_id in zip(symbols.TARGETS['Linux'], ids):
             binary_path = pattern.replace('*', 'x86_64-linux')
             debug = elf(build_id, debug_info=b'\1' * 32)
@@ -172,6 +172,7 @@ class SymbolTests(unittest.TestCase):
         self.linux()
         found = symbols.check(self.kept, self.stage, 'Linux')
         self.assertEqual(found['Convolver.so.debug'], 'GNU build ID ' + '11' * 20)
+        self.assertEqual(sorted(found), sorted(name for name, _ in symbols.TARGETS['Linux']))
 
     def test_linux_empty_file(self):
         self.linux()
@@ -342,7 +343,7 @@ class SymbolTests(unittest.TestCase):
 
     @unittest.skipUnless(platform.system() == 'Linux' and shutil.which('objcopy'), 'needs Linux binutils')
     def test_real_elf(self):
-        for (name, pattern), value in zip(symbols.TARGETS['Linux'], (1, 2, 3, 4, 5)):
+        for (name, pattern), value in zip(symbols.TARGETS['Linux'], range(1, 100)):
             binary = self.stage / pattern.replace('*', 'x86_64-linux')
             binary.parent.mkdir(parents=True, exist_ok=True)
             self.kept.mkdir(exist_ok=True)
