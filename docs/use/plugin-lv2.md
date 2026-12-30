@@ -167,7 +167,7 @@ the wrong ports, so other programs do not allow for it. Jalv 1.8.0
 Jalv 1.8.2 crashes as it starts Convolver; Jalv 1.6 (Ubuntu 24.04's
 package) works best. Jalv 1.8 and 1.10 can also crash when you choose a
 filter file, a fault in Jalv: after opening a preset that changes a
-setting, such as Gain, and, with Convolver 1.6.19 or earlier, always for
+setting, such as Gain, and, with Convolver 1.3.22 to 1.6.19, always for
 Convolver (1 in, 2 out). Instead, make a [preset](presets.md) of the filter
 and start Jalv with it, such as
 `jalv.gtk3 ~/.lv2/room.preset.lv2`.
