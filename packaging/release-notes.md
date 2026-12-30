@@ -150,8 +150,8 @@ pre-commit runs it whenever the file changes.
   in a virtual machine (a test in a desktop host, when the release has one, is named above). In Jalv keep
   Latency at 0, as Jalv 1.6 and 1.8 report a plug-in's latency to JACK on
   the wrong ports and 1.10 reports none; Jalv 1.8.2 crashes as it starts Convolver, and Jalv 1.8
-  and 1.10 crash when given a filter file for the 1-in, 2-out layout,
-  which starting Jalv with a preset avoids ([LV2]({docs}/plugin-lv2.md)). In
+  and 1.10 can crash when a filter file is chosen after opening a preset that
+  changes a setting, which starting Jalv with a preset of that filter avoids ([LV2]({docs}/plugin-lv2.md)). In
   hosts built on JUCE, pluginval among them, closing the plug-in waits up to
   100 ms for a queued Latency, Gain mode or fault report. Since 0.13.24 this
   mitigates a host crash rather than ruling it out: a file request the host
