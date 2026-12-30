@@ -1438,7 +1438,10 @@ void keyboard_waits() {
         for (int elapsed = 90; elapsed <= 240; elapsed += 30)
             require(keyboard.next_look() == 30 && keyboard.recent(start + elapsed),
                     "missing look after " + std::to_string(elapsed) + " ms");
-        require(!keyboard.next_look(), "a look beyond the cutoff");
+        require(!keyboard.next_look(), "a look after the last");
+        // Late timers add up: the last look still acts when it runs late.
+        require(keyboard.recent(start + 300) && !keyboard.recent(start + 301),
+                "a look may act for 300 ms after taking the keyboard");
     };
     {
         ClickKeyboard click;
@@ -1453,7 +1456,7 @@ void keyboard_waits() {
                 "lost 20 ms after a click: looked for at the click's time");
         require(!click.lost(1030), "lost again after the same click: once for each click");
         require(click.recent(1060), "the host can still move the keyboard to its proxy");
-        require(!click.recent(1251), "a delayed timer must leave the keyboard alone");
+        require(!click.recent(1301), "a delayed timer must leave the keyboard alone");
         click.clicked(2000, 78);
         require(click.lost(2250) == 78UL, "lost 250 ms after a click: still the host's answer");
         click.clicked(3000, 79);
@@ -1473,7 +1476,7 @@ void keyboard_waits() {
         ClickKeyboard after_dialog;
         after_dialog.taken(1000);
         check_looks(after_dialog, 1000);
-        require(after_dialog.recent(1060) && !after_dialog.recent(1251),
+        require(after_dialog.recent(1060) && !after_dialog.recent(1301),
                 "the look after the dialog's take is allowed for as long as a click's");
         require(!after_dialog.lost(1010), "a take with no click was taken for a click");
         // After a click, the take leaves the click's own time as it was.
