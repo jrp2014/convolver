@@ -711,7 +711,10 @@ void sizes() {
             to.load(std::move(s), host, {}, r);
             return false;
         } catch (const std::invalid_argument&) {
-            return to.failure() && to.failure()->kind == HostFailureKind::too_large;
+            // Any other refusal is a failure of this test, whichever answer it wants.
+            if (!to.failure() || to.failure()->kind != HostFailureKind::too_large)
+                throw;
+            return true;
         }
     };
     require(refuses(adjusted, HostState{taps(most, .1f)}, HostRequestKind::restore),

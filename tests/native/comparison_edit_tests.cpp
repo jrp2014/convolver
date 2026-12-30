@@ -189,7 +189,7 @@ void one_is_kept() {
                         w->does(Do::match_levels, 0, false);
                     const double heard = w->settled();
                     const double other = w->other();
-                    w->playing().select(w->playing().playing_slot() ^ 1);
+                    w->playing().select(*w->playing().slots().beside);
                     w->settled();
                     const double kept = plays == gone ? other : heard;
                     const std::string what = "mode " + std::to_string(static_cast<int>(mode)) +

@@ -12,6 +12,8 @@ name: Workload measurements
 # With "budget", only the everyday budget's two workloads (PERF-21), the
 # check on the tag before each preview (docs/develop/releasing.md#candidates);
 # a job fails when a workload is over the budget.
+# With "banks", what a bank of filters costs to open and the host's switches in
+# it to play (EDGE-4, about 5 minutes).
 # With "flags", the flags job instead compares the portable Release compiler
 # settings on Linux and Windows (PERF-65, about 6 minutes).
 'on':
@@ -22,6 +24,10 @@ name: Workload measurements
         default: ''
       budget:
         description: Only the everyday budget's workloads (before a preview)
+        type: boolean
+        default: false
+      banks:
+        description: Instead, open and switch banks of filters
         type: boolean
         default: false
       peaks:
@@ -59,6 +65,8 @@ jobs:
     env:
       ROUNDS: ${{ inputs.rounds }}
       BUDGET: ${{ inputs.budget && '--budget' || '' }}
+      BANKS: ${{ inputs.banks }}
+      TARGET: ${{ inputs.banks && 'convolver_banks_benchmark' || 'convolver_callback_benchmark' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -81,8 +89,8 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_BENCHMARKS=ON \
             -DCONVOLVER_BUILD_TESTS=OFF -DCONVOLVER_FFT_BACKEND=${{ matrix.fft }} \
             -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
-          cmake --build build --target convolver_callback_benchmark --parallel
-          echo "BENCHMARK=build/convolver_callback_benchmark" >> "$GITHUB_ENV"
+          cmake --build build --target "$TARGET" --parallel
+          echo "BENCHMARK=build/$TARGET" >> "$GITHUB_ENV"
       # Restores the native workflow's archives (same triplet); saves its own.
       - if: runner.os == 'Windows'
         uses: ./.github/actions/vcpkg-cache
@@ -101,9 +109,9 @@ jobs:
             -DCONVOLVER_BUILD_TESTS=OFF -DCONVOLVER_FFT_BACKEND=${{ matrix.fft }} `
             -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
           if ($LASTEXITCODE -ne 0) { throw 'configure failed' }
-          cmake --build build --config Release --target convolver_callback_benchmark --parallel
+          cmake --build build --config Release --target $env:TARGET --parallel
           if ($LASTEXITCODE -ne 0) { throw 'build failed' }
-          "BENCHMARK=build/Release/convolver_callback_benchmark.exe" >> $env:GITHUB_ENV
+          "BENCHMARK=build/Release/$env:TARGET.exe" >> $env:GITHUB_ENV
       - name: Compiler
         shell: bash
         run: grep -hE 'CMAKE_CXX_COMPILER(_ID|_VERSION)? ' build/CMakeFiles/*/CMakeCXXCompiler.cmake || true
@@ -115,6 +123,11 @@ jobs:
         env:
           PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
         run: |
+          if [ "$BANKS" = true ]; then
+            "$BENCHMARK" --open | tee workloads.csv
+            "$BENCHMARK" --switch | tee -a workloads.csv
+            exit 0
+          fi
           status=0
           # shellcheck disable=SC2086 # BUDGET and the rounds option are empty or one word
           "$PYTHON" tests/native/benchmarks/workloads.py "$BENCHMARK" $BUDGET ${ROUNDS:+--rounds "$ROUNDS"} \

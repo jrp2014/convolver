@@ -26,10 +26,10 @@ no gap.
   ([Before and Now](#compare-a-file-before-and-after-an-edit)).
 
 **Status:** the window has these controls on macOS (VST® 3 and Audio Unit),
-Windows (VST3) and Linux (VST3), but on Linux no blind test. LV2 has no window: it plays the filter that a
-project or [preset of two filters](presets.md#two-filters-in-one-preset) says,
-with no control to switch
-([limitations and open work](../../TODO.md#documented-limitations)).
+Windows (VST3) and Linux (VST3), but on Linux no blind test. LV2 has no window:
+switch there with the host's
+[Filter Slot](#switch-from-the-host-or-among-more-than-two), between the
+filters of a [preset that holds them](presets.md#two-or-more-filters-in-one-preset).
 
 ## Before you start
 
@@ -203,6 +203,54 @@ save.
   prefer?`. The mark is a label: it changes no sound, and Convolver cannot
   check that the filter has no correction in it.
 
+## Switch from the host, or among more than two
+
+The host has a control named **Filter Slot**, with a value for each letter
+from A to H. It shows each filter's name where the host can. Use it to switch
+from the host's own controls, from a remote control the host knows, or with
+automation.
+
+- **Where it is:** among the plug-in's parameters. In VST3 it is also a
+  program list, **Filter Bank**, for hosts that offer programs. In LV2 it is
+  the control `filter_slot`. LV2 starts with **As saved**, which plays the
+  filter the project or preset was saved with. Going back to **As saved**
+  after choosing a letter leaves that letter's filter playing, and a project
+  saved then records it.
+- **More than two filters:** a preset can hold up to eight, which
+  [`convolver-preset --bank`](presets.md#two-or-more-filters-in-one-preset)
+  makes. The window shows the one that plays and the one it is compared with.
+  Filter Slot reaches them all.
+- **Before and Now**
+  ([above](#compare-a-file-before-and-after-an-edit)) share the letter the file
+  had, so Filter Slot shows one filter, whichever of them plays.
+- **During a blind test** Filter Slot calls the two `Blind 1` and `Blind 2`, so
+  that it does not tell which is which. It can switch between them, but to no
+  other filter until you click **Reveal**. Of Before and Now it says
+  `Blind comparison`, and it cannot switch them.
+- **Two filters run at a time:** the one you hear and the one you heard before
+  it, so going back and forth is immediate. Any other first catches up with
+  the music while the one before plays on: for about a fifteenth of its own
+  length, so 0.1 seconds for a correction of 1.4 seconds and 2 seconds for a
+  30-second reverb, and longer for a filter with more than eight impulse
+  responses. An export waits for exactly as long.
+- **A letter with no filter, or whose filter does not suit the track,**
+  changes nothing, and nor does **No filter** while **Never play unfiltered
+  sound** is ticked. The window's message says which was chosen and which plays,
+  such as `Filter Slot chose E, which is empty; A plays`.
+- **Large filters:** the host can switch as long as all of them together need
+  at most 256 MiB of memory once they are ready to play, which is about five
+  stereo reverbs of 30 seconds at 48 kHz. Beyond that Filter Slot changes
+  nothing, the message says so, and the window still switches.
+  - The 256 MiB is for each instance of Convolver and counts only its filters
+    made ready to play, with the music kept for them to catch up. It is not a
+    ceiling on all the memory Convolver uses: the filters as they were loaded
+    and saved, and the window, come on top.
+  - The [64 MiB a project can hold](plugin-filters.md#when-a-filter-does-not-fit)
+    is a separate limit: all the filters together must fit in that too, as they
+    are saved.
+- **Projects** record the filter you chose last. Opened again, they play that
+  one, and Filter Slot follows it.
+
 ## Names, other filters and projects
 
 - **Rename** in the menu gives the filter that plays a name of your own, such
@@ -225,12 +273,13 @@ save.
   filters.
 - The project saves both filters, the one that plays, their names, the mark and
   the two boxes. Convolver 1.5.0 and earlier cannot open such a project's
-  filters. Nor can they open one saved after you removed A and kept B, even if
+  filters, nor 1.6 and earlier those of more than two. 1.5.0 and earlier cannot
+  open one saved after you removed A and kept B either, even if
   you have chosen another file since: update Convolver on every computer that
-  opens it. The two together must fit in the
+  opens it. All of them together must fit in the
   [64 MiB a project can hold](plugin-filters.md#when-a-filter-does-not-fit).
-- To make such a pair without a window, use
-  [`convolver-preset --bank`](presets.md#two-filters-in-one-preset).
+- To make such a preset without a window, use
+  [`convolver-preset --bank`](presets.md#two-or-more-filters-in-one-preset).
 
 ## If something is not as you expect
 
@@ -238,13 +287,14 @@ save.
 | --- | --- |
 | **Compare With No Filter** is dimmed | Hold the pointer over it on macOS, or read the item on Windows and Linux, for the reason. Compare with an uncorrected filter instead |
 | A side is dimmed, with a reason under it | That filter does not suit the track's sample rate or channels. Choose one that does, or change the track |
-| After a switch there is a short wait before the new filter is heard | It has not yet heard enough of the music to play without a gap, which happens just after it was added. The window says when it plays |
+| After a switch there is a short wait before the new filter is heard | It has not yet heard enough of the music to play without a gap, which happens just after it was added, or when it is one of [more than two](#switch-from-the-host-or-among-more-than-two). The window says when it plays |
+| Moving **Filter Slot** changes nothing | The window's message or the Convolver log says why: the letter has no filter, its filter does not suit the track, it is **No filter** while **Never play unfiltered sound** is ticked, or the filters are too large together |
 | `The filters Convolver compares have changed` | Other filters were loaded, by the host for example, while the menu or a box was open. Look at the window and choose again |
 | **Remove** is dimmed for a filter | The other could not play alone: the item says why. Remove that one instead, or choose another |
 | **Start Blind Test** is dimmed | Hold the pointer over it for the reason: one of the filters cannot play here, for example, or they are more than 2 seconds apart |
 | `Click Reveal first` during a blind test | Match levels, names and the rest wait until the test ends. Click **Reveal** |
 | `A file could not be loaded: click Reveal to see why` during a blind test | Both filters still play and you can go on. The reason would name a filter, so it waits for Reveal |
-| `Keep one of the versions first` when you choose a file to compare with | Convolver holds two filters at most, and Before and Now are two. Keep one, then choose the file |
+| `Keep one of the versions first` when you choose a file to compare with | Before and Now are still being compared. Keep one, then choose the file |
 | The filter plays quieter than its Gain after you removed the other | The difference takes Gain below its lowest value. **Clear Matching** in the menu ends it, and asks first if the filter would then play louder |
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->

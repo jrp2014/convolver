@@ -781,22 +781,28 @@ verify_indexes() {
 verify_folder() {
   VERIFY_MISSING=""; VERIFY_LOCAL=""; _nb=0; _nf=0
   # Every NAME-kept folder, with the -2, -3... that fresh_dir adds when two
-  # share a name.
-  _kept_dirs=$(for _k in "$1"/*-kept "$1"/*-kept-[0-9]*; do [ ! -d "$_k" ] || printf '%s\n' "$_k"; done)
+  # share a name. NAME may start with a dot, which * in the shell passes over
+  # and find does not (CI-146).
+  find -H "$1" -mindepth 1 -maxdepth 1 -type d \( -name '*-kept' -o -name '*-kept-[0-9]*' \) -print \
+    >"$TMPLIST.found" || add_line VERIFY_MISSING "$1: could not list its backups"
+  sort "$TMPLIST.found" >"$TMPLIST.keptdirs"
   # A bundle whose record survives it is missing, not merely absent.
   for _t in "$1"/convolver-local-refs-*.bundle.tips "$1"/convolver-local-refs-*-refs.txt; do
     [ -f "$_t" ] || continue
     case "$_t" in *.tips) _b=${_t%.tips} ;; *) _b="${_t%-refs.txt}.bundle" ;; esac
     [ -f "$_b" ] || add_line VERIFY_MISSING "$_b is missing (its record $(basename "$_t") is there)"
   done
-  printf '%s\n' "$_kept_dirs" >"$TMPLIST.keptdirs"
   while IFS= read -r _k; do
     [ -n "$_k" ] || continue
     if [ -f "$_k/refs.bundle.tips" ] && [ ! -f "$_k/refs.bundle" ]; then
       add_line VERIFY_MISSING "$_k/refs.bundle is missing (its record refs.bundle.tips is there)"
     fi
   done <"$TMPLIST.keptdirs"
-  for _b in "$1"/convolver-local-refs-*.bundle "$1"/*-kept/refs.bundle "$1"/*-kept-[0-9]*/refs.bundle; do
+  {
+    for _b in "$1"/convolver-local-refs-*.bundle; do printf '%s\n' "$_b"; done
+    sed 's#$#/refs.bundle#' "$TMPLIST.keptdirs"
+  } >"$TMPLIST.bundles"
+  while IFS= read -r _b; do
     [ -f "$_b" ] || continue
     _nb=$((_nb + 1))
     _tips="$_b.tips"
@@ -831,7 +837,7 @@ verify_folder() {
       fi
       add_line VERIFY_LOCAL "${_ref#refs/} at $(printf %.9s "$_sha") (in ${_b#"$1"/})"
     done <"$_tips"
-  done
+  done <"$TMPLIST.bundles"
   while IFS= read -r _k; do
     [ -n "$_k" ] || continue
     if [ ! -f "$_k/manifest.txt" ]; then

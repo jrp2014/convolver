@@ -73,12 +73,14 @@ number.
 | then | `latency_frames` | Control input | Latency, one of 0, 64, 128, 256, 512, 1024, 2048 and 4096 frames (default 0); another value counts as the nearest |
 | then | `gain_mode` | Control input | Gain mode: 0 Manual, 1 Auto (Estimated), 2 Clip-safe (Static) (default 0) |
 | then | `output_peak` | Control output | Output peak: the loudest output's level now, in dBFS, a peak meter that falls 20 dB a second, not the held Peak that Convolver's window shows; −100 for silence, at most +24 |
-| last | `overs` | Control output | Samples over full scale on any output since the filter or the Latency changed or the host started the plug-in |
+| then | `overs` | Control output | Samples over full scale on any output since the filter or the Latency changed or the host started the plug-in |
+| last | `filter_slot` | Control input | Filter Slot: which filter plays where a preset or session holds [several to compare](compare-two-filters.md#switch-from-the-host-or-among-more-than-two). 0 As saved (default), 1 to 8 for A to H |
 
 The LV2 plug-in has no window, so its two meter ports take the place of the
 other formats' [Speakers levels](plugin-window.md#what-the-window-shows):
 hosts such as Ardour and Carla show output ports as meters or numbers. Both
 are optional: a host may leave them unconnected, and the audio is the same.
+So is `filter_slot`, which then plays the filter as saved.
 
 Load failed stays shown until a filter loads successfully, also after the
 host reactivates the plug-in. Mismatch means nothing failed: Convolver has

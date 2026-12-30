@@ -479,20 +479,23 @@ void HostFilter::AcceptedFilter::find_figures(std::size_t nonfinite_path) {
     if (const auto cached = detail::cached_figures({identity, keyed})) {
         peak = cached->peak;
         tail = cached->tail;
+        bytes = cached->bytes;
         silent = cached->silent;
         dry = cached->dry;
         gains = cached->gains;
         return;
     }
     // Validate first so an invalid filter is rejected before summing kernels.
-    tail = detail::configuration_tail_frames(*filter, nonfinite_path);
+    const auto size = detail::configuration_size(*filter, nonfinite_path);
+    tail = size.tail_frames;
+    bytes = size.bytes;
     // PERF-27: the peak, and the noise gain for gains_for(), from one pass.
     const auto sums = detail::kernel_sums(*filter);
     peak = sums.peak;
     gains = gains_for(*filter, peak, sums.noise_gain);
     silent = detail::plays_silence(*filter); // PLUG-69: once per accepted filter.
     dry = own_dry(*filter, sums.own_inputs);
-    detail::cache_figures({identity, keyed}, {peak, tail, silent, dry, gains});
+    detail::cache_figures({identity, keyed}, {peak, tail, bytes, silent, dry, gains});
 }
 
 // EDGE-3: one with one input and one output plays on each of the host's
@@ -644,29 +647,209 @@ std::string ignored_inputs(const Configuration& c, const HostLayout& host, const
     return "inputs " + first + dash + std::to_string(host.inputs);
 }
 
-void HostFilter::mark_held(HostPlayback& p, const HeldFilter& one, const HeldFilter* other,
+// The one that plays first, its partner, then the others.
+template <class Self> auto HostFilter::all_of(Self& self) {
+    std::vector<decltype(&self.held_)> all{&self.held_};
+    if (self.partner_)
+        all.push_back(&*self.partner_);
+    for (auto& other : self.others_)
+        all.push_back(&other);
+    return all;
+}
+
+void HostFilter::mark_held(HostPlayback& p, std::span<const HeldFilter* const> all,
                            const HostLayout& host) const {
-    // Equal in full (figures_for() shares it), and as late as before.
-    const auto runs = [&](const HeldFilter& next, const HostPlayback& at, const HeldFilter& now) {
-        return next.chosen.filter == now.chosen.filter && next.none() == now.none() &&
-               at.delay_frames == side(now, comparison_, host, true).delay_frames;
+    std::vector<HostPlayback*> plays{&p};
+    std::optional<HostPlayback> partner;
+    if (p.partner)
+        plays.push_back(&partner.emplace(*p.partner));
+    for (auto& other : p.idle)
+        plays.push_back(&other);
+    const auto now = all_of(*this);
+    std::vector<char> used(now.size());
+    // Equal in full (figures_for() shares it), and as late as before. Its own
+    // slot comes first, as a bank may hold one filter twice.
+    for (const bool same_slot : {true, false})
+        for (std::size_t i = 0; i < all.size(); ++i)
+            for (std::size_t k = 0; k < now.size(); ++k) {
+                const auto &next = *all[i], &held = *now[k];
+                const bool suited = k ? held.unsuited.empty() : plays_suiting();
+                if (plays[i]->held || used[k] || !suited || !next.unsuited.empty() ||
+                    (same_slot && next.slot.letter != held.slot.letter) ||
+                    next.chosen.filter != held.chosen.filter || next.none() != held.none() ||
+                    plays[i]->delay_frames != side(held, comparison_, host, true).delay_frames)
+                    continue;
+                plays[i]->held = slot_number(comparison_, held.slot.letter);
+                used[k] = 1;
+            }
+    if (partner)
+        p.partner = std::make_shared<const HostPlayback>(*std::move(partner));
+}
+
+const HostSlotHead* HostFilter::slot(std::uint32_t letter) const noexcept {
+    if (held_.slot.letter == letter)
+        return &held_.slot;
+    if (partner_ && partner_->slot.letter == letter)
+        return &partner_->slot;
+    const auto found =
+        std::ranges::find(others_, letter, [](const HeldFilter& h) { return h.slot.letter; });
+    return found == others_.end() ? nullptr : &found->slot;
+}
+
+const Advice& HostFilter::unsuited(std::uint32_t letter) const noexcept {
+    for (const auto& other : others_)
+        if (other.slot.letter == letter)
+            return other.unsuited;
+    return partner_ && partner_->slot.letter == letter ? partner_->unsuited : held_.unsuited;
+}
+
+HostSwitching HostFilter::switching(std::span<const HeldFilter* const> all, bool one_suits,
+                                    const HostLayout& host) {
+    HostSwitching s;
+    if (all.size() < 2)
+        return s;
+    std::size_t longest = 0;
+    for (const auto* held : all) {
+        const auto& f = held->chosen;
+        // One that does not suit the host is not prepared.
+        if (!measurable(*held, all, one_suits) || held->none() || !f.filter)
+            continue;
+        const auto times = plays_on_each_channel(*f.filter, host) ? host.inputs : 1;
+        s.prepared_bytes += f.bytes * times;
+        longest = std::max(longest, f.tail);
+    }
+    if (all.size() > 2) // The input an idle one starts with.
+        s.prepared_bytes += std::uint64_t(longest) * host.inputs * sizeof(float);
+    const auto count = std::to_string(all.size());
+    constexpr auto fix = "Compare fewer or shorter filters to switch them from the host. In "
+                         "Convolver's window they can be switched all the same.";
+    if (s.prepared_bytes > max_switched_bytes) {
+        const auto mib = [](std::uint64_t bytes) {
+            return std::to_string((bytes + (1U << 20) - 1) >> 20) + " MiB";
+        };
+        s.refused = {.problem = "Host switching is off: the " + count +
+                                " filters prepared would need " + mib(s.prepared_bytes) +
+                                ", and at most " + mib(max_switched_bytes) +
+                                " is prepared for host switching",
+                     .fix = fix};
+    }
+    s.on = s.refused.empty();
+    return s;
+}
+
+std::uint32_t slot_number(const HostBankHead& head, std::uint32_t letter) noexcept {
+    std::array<std::uint32_t, 2> places{letter, letter};
+    if (head.blind) {
+        if ((*head.blind)[0] > (*head.blind)[1])
+            places = *head.blind;
+    } else if (head.before && head.partner) {
+        places = {head.playing, *head.partner};
+    }
+    return letter == places[0] ? places[1] : letter == places[1] ? places[0] : letter;
+}
+bool host_may_choose(const HostBankHead& head, std::uint32_t letter) noexcept {
+    return head.blind ? !head.before && std::ranges::find(*head.blind, letter) != head.blind->end()
+                      : letter != head.before;
+}
+const HostSlotHead* HostFilter::numbered_slot(std::uint32_t number) const noexcept {
+    const auto* const found = slot(slot_number(comparison_, number));
+    // Two versions of a file are one slot to the host.
+    return found && comparison_.before && number != *comparison_.before &&
+                   (found == &held_.slot || (partner_ && found == &partner_->slot))
+               ? nullptr
+               : found;
+}
+
+HostSwitching HostFilter::host_switching(const HostLayout& host) const {
+    const auto all = all_of(*this);
+    return switching(all, plays_suiting(), host);
+}
+
+bool HostFilter::follow(const HostProcessor* processor, const std::optional<HostLayout>& host,
+                        std::optional<std::uint32_t> asked,
+                        std::optional<std::uint32_t> chosen) noexcept {
+    asked_ = processor ? std::optional(processor->requests()) : std::nullopt;
+    const auto elsewhere = [&] { return asked && held_.chosen.filter && *asked != shown_number(); };
+    // Whether the host may choose the slot it asks for, as far as is known.
+    const auto may_play = [&] {
+        try {
+            const auto* found = numbered_slot(*asked);
+            return found && host_may_choose(comparison_, found->letter) && !withheld(*found) &&
+                   unsuited(found->letter).empty() && (!host || host_switching(*host).on);
+        } catch (...) { // Out of memory: said the next time.
+            return true;
+        }
     };
-    const auto mark = [&](HostPlayback& at, const HeldFilter& next, bool suits) {
-        at.playing = suits && plays_suiting() && runs(next, at, held_);
-        at.compared = suits && partner_ && partner_->unsuited.empty() && runs(next, at, *partner_);
+    bool moved = false;
+    if (processor) {
+        const auto now = processor->slots();
+        moved = follow_slots(now.plays, now.beside, host);
+    } else if (host && asked && held_.chosen.filter &&
+               chosen.value_or(*asked) != playing_number() && may_play()) {
+        moved = follow_slots(*asked, playing_number(), host);
+    }
+    const auto refused = elsewhere() && !may_play() ? asked : std::nullopt;
+    if (std::exchange(refused_slot_, refused) != refused)
+        touch();
+    return moved;
+}
+
+bool HostFilter::follow_slots(std::size_t playing, std::optional<std::size_t> compared,
+                              const std::optional<HostLayout>& host) noexcept {
+    if (!partner_)
+        return false;
+    const auto letter_of = [&](std::size_t number) { // Before anything moves.
+        return slot_number(comparison_, static_cast<std::uint32_t>(number));
     };
-    mark(p, one, true);
-    if (p.playing && p.compared) // The same filter in both slots.
-        (one.slot.letter == held_.slot.letter ? p.compared : p.playing) = false;
-    if (!other)
-        return;
-    auto beside = *p.partner;
-    mark(beside, *other, other->unsuited.empty());
-    beside.playing = beside.playing && !p.playing;
-    beside.compared = beside.compared && !p.compared;
-    if (beside.playing)
-        beside.compared = false;
-    p.partner = std::make_shared<const HostPlayback>(std::move(beside));
+    const auto next = letter_of(playing), second = letter_of(compared.value_or(playing));
+    const auto find = [&](std::uint32_t letter) -> HeldFilter* {
+        for (auto& other : others_)
+            if (other.slot.letter == letter)
+                return &other;
+        return partner_->slot.letter == letter ? &*partner_ : nullptr;
+    };
+    auto* const plays = find(next);
+    auto* const beside = compared ? find(second) : nullptr;
+    const bool moves = plays != nullptr;
+    if (!moves && (!beside || beside == &*partner_))
+        return false;
+    if (moves) {
+        try {
+            // All that may fail comes first.
+            auto from = plays->from, before = accepted_;
+            // The comparison's own name stays with what plays.
+            from.preset = accepted_.preset;
+            if (from.source == HostFilterSource::file && !from.preset.empty() && from.name.empty())
+                from.name = plays->slot.source;
+            auto notice =
+                host ? filter_notice(*plays->chosen.filter, *host, plays->chosen.silent) : Advice{};
+            held_.unsuited = start_failure_ ? start_failure_->message : Advice{};
+            start_failure_.reset();
+            held_.from = std::move(before);
+            accepted_ = std::move(from);
+            notice_ = std::move(notice);
+        } catch (...) {
+            return false;
+        }
+        std::swap(held_, *plays);
+    }
+    comparison_.playing = held_.slot.letter;
+    // The one that played is where the new one was, perhaps not beside it.
+    if (auto* const other = compared ? find(second) : nullptr; other && other != &*partner_)
+        std::swap(*partner_, *other);
+    comparison_.partner = partner_->slot.letter;
+    try {
+        std::vector<HeldFilter*> all{&held_, &*partner_};
+        for (auto& other : others_)
+            all.push_back(&other);
+        if (host)
+            measure_lags(std::span(all).first(2), all, *host,
+                         moves ? held_.unsuited.empty() : plays_suiting());
+    } catch (...) { // Out of memory: the window shows no lag.
+    }
+    std::ranges::sort(others_, {}, [](const HeldFilter& h) { return h.slot.letter; });
+    touch();
+    return moves;
 }
 
 std::string HostFilter::error() const {
@@ -775,12 +958,18 @@ std::shared_ptr<const HostBank> HostFilter::bank() const {
                 s.filter = held.chosen.filter;
         }
         s.loudness = held.loudness;
+        if (!comparison_.delays_known) // One does not suit the host: see compare().
+            s.delay_ms = 0;
         bank->slots.push_back(std::move(s));
     };
     add(held_, !held_.slot.source.empty() ? held_.slot.source
                                           : slot_source_name(filter_file_name(accepted_)));
     if (partner_)
         add(*partner_, partner_->slot.source);
+    for (const auto& other : others_)
+        add(other, other.slot.source);
+    if (!blind_) // Reveal could not be loaded: the next edit gives the letters back.
+        bank->blind.reset();
     std::ranges::sort(bank->slots, {}, &HostSlot::letter);
     return bank;
 }
@@ -944,6 +1133,7 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
     auto head = comparison_;
     if (blind_) // Which ends here.
         blind_->put_back(head);
+    head.blind.reset(); // As in bank().
     if (ends) {
         head = {};
         head.playing = s.letter;
@@ -1038,9 +1228,7 @@ HostFilter::figures_for(std::shared_ptr<const Configuration> filter) const {
                (held.filter == filter || same_configuration(*held.filter, *filter));
     };
     const AcceptedFilter* found = nullptr;
-    for (const auto* held : {&held_, partner_ ? &*partner_ : nullptr}) {
-        if (!held)
-            continue;
+    for (const auto* held : all_of(*this)) {
         if (!found && same(held->chosen))
             found = &held->chosen;
         for (const auto& e : held->entries)
@@ -1088,7 +1276,7 @@ HostFilter::HeldFilter HostFilter::hold(std::shared_ptr<const Configuration> fil
 }
 
 namespace {
-// EDGE-4: No filter beside a filter that has, or has not, a dry signal
+// EDGE-4: No filter beside filters that all have, or not, a dry signal
 // (AcceptedFilter::dry).
 std::optional<Mismatch> no_filter_mismatch(bool dry, const HostLayout* host) {
     if (dry && (!host || host->inputs == host->outputs))
@@ -1122,12 +1310,17 @@ Fit fit_none(const Configuration* filter, bool dry, const HostLayout& host) {
     f.named = filter;
     return f;
 }
+// Whether every filter of a bank has a dry signal, so that No filter may be
+// heard among them.
+template <class Held> bool all_dry(const std::vector<Held*>& all) {
+    return std::ranges::all_of(all, [](const auto* h) { return h->none() || h->chosen.dry; });
+}
 } // namespace
 
-HostFailureKind HostFilter::fit_partner(HeldFilter& other, const HeldFilter& one,
-                                        const HostLayout& host, const char* name) {
+HostFailureKind HostFilter::fit_other(HeldFilter& other, bool beside_dry, const HostLayout& host,
+                                      const char* name) {
     if (other.none()) {
-        const auto refused = no_filter_mismatch(one.chosen.dry, &host);
+        const auto refused = no_filter_mismatch(beside_dry, &host);
         other.unsuited = refused ? refused->why : Advice{};
         return HostFailureKind::channels;
     }
@@ -1139,19 +1332,76 @@ HostFailureKind HostFilter::fit_partner(HeldFilter& other, const HeldFilter& one
     return found.unsuited ? found.unsuited->kind : HostFailureKind::channels;
 }
 
+bool HostFilter::withheld(const HostSlotHead& slot) const noexcept {
+    return slot.kind == HostSlotHead::Kind::no_filter && !blind_ &&
+           outputs_.never_unfiltered.value_or(false);
+}
+
 Advice HostFilter::no_filter_refusal() const {
     if (outputs_.never_unfiltered.value_or(false))
         return {.problem = "No filter would play unfiltered sound",
                 .cause = "Never play unfiltered sound is on.",
                 .fix = "Turn it off in Speakers to compare with No Filter."};
-    const auto& filter = held_.none() && partner_ ? *partner_ : held_;
-    const auto refused = no_filter_mismatch(filter.chosen.dry, nullptr);
+    const auto refused = no_filter_mismatch(all_dry(all_of(*this)), nullptr);
     return refused ? refused->why : Advice{};
 }
 
-void HostFilter::compare(HeldFilter& one, HeldFilter& other, HostBankHead& head, HostLag& lag,
-                         const HostLayout& host, bool timed) {
-    for (auto* held : {&one, &other}) {
+bool HostFilter::measurable(const HeldFilter& held, std::span<const HeldFilter* const> all,
+                            bool one_suits) noexcept {
+    return &held == all[0] ? one_suits : held.unsuited.empty();
+}
+
+void HostFilter::measure_lags(std::span<HeldFilter* const> which, std::span<HeldFilter* const> all,
+                              const HostLayout& host, bool one_suits) {
+    // The filters as they are laid out for the host decide the lags, each
+    // against the first of the bank that suits it, so that what plays changes
+    // none of them.
+    const HeldFilter* found_first = nullptr;
+    for (const auto* held : all)
+        if (measurable(*held, all, one_suits) &&
+            (!found_first || held->slot.letter < found_first->slot.letter))
+            found_first = held;
+    if (!found_first) {
+        for (auto* held : which)
+            held->lag = {};
+        return;
+    }
+    const auto& first = *found_first;
+    std::optional<Configuration> from;
+    const auto laid_out = [&](const HeldFilter& held) {
+        if (held.none())
+            return unfiltered_configuration(host, false);
+        const auto& c = *held.chosen.filter;
+        return plays_on_each_channel(c, host) ? on_each_channel(c, host.inputs) : c;
+    };
+    for (auto* held : which) {
+        auto& lag = held->lag;
+        if (!measurable(*held, all, one_suits)) {
+            lag = {};
+            continue;
+        }
+        if (lag.first == first.chosen.filter && lag.other == held->chosen.filter &&
+            lag.host == host)
+            continue;
+        HostLag found{first.chosen.filter, held->chosen.filter, host, std::nullopt};
+        if (held == &first) {
+            found.ms = 0;
+        } else {
+            if (!from)
+                from = laid_out(first);
+            const auto other = laid_out(*held);
+            // One may read fewer inputs than the host has, and the other all.
+            if (from->input_channels == other.input_channels)
+                if (const auto frames = lag_frames(*from, other))
+                    found.ms = static_cast<double>(*frames) * 1000 / host.sample_rate;
+        }
+        lag = std::move(found);
+    }
+}
+
+void HostFilter::compare(std::span<HeldFilter* const> all, HostBankHead& head,
+                         const HostLayout& host, bool one_suits) {
+    for (auto* held : all) {
         if (held->none())
             continue;
         auto& loudness = held->loudness[held->entry];
@@ -1162,50 +1412,66 @@ void HostFilter::compare(HeldFilter& one, HeldFilter& other, HostBankHead& head,
         loudness = {db ? HostLoudness::State::measured : HostLoudness::State::silent,
                     db.value_or(0)};
     }
+    // The window shows the lag of the two compared; Match timing needs them all.
+    // It takes most of the time a bank does, so the others wait
+    // (follow_slots(), widest_lag_ms()).
+    measure_lags(head.match_timing ? all : all.first(2), all, host, one_suits);
     const auto entry = [](const HeldFilter& held) {
         return held.list ? static_cast<std::uint32_t>(held.entry) : 0U;
     };
-    // The filters as they are laid out for the host decide the lag.
-    if (!timed) {
-        lag = {};
-    } else if (lag.first != one.chosen.filter || lag.other != other.chosen.filter ||
-               lag.host != host) {
-        const auto laid_out = [&](const HeldFilter& held) {
-            if (held.none())
-                return unfiltered_configuration(host, false);
-            const auto& c = *held.chosen.filter;
-            return plays_on_each_channel(c, host) ? on_each_channel(c, host.inputs) : c;
-        };
-        const auto a = laid_out(one), b = laid_out(other);
-        HostLag found{one.chosen.filter, other.chosen.filter, host, std::nullopt};
-        // One may read fewer inputs than the host has, and the other all.
-        if (a.input_channels == b.input_channels)
-            if (const auto frames = lag_frames(a, b))
-                found.ms = static_cast<double>(*frames) * 1000 / host.sample_rate;
-        lag = std::move(found);
-    }
-    if (!timed ||
-        (head.delays_known && one.slot.entry == entry(one) && other.slot.entry == entry(other)))
+    if (head.delays_known && std::ranges::all_of(all, [&](const HeldFilter* held) {
+            return held->slot.entry == entry(*held);
+        }))
         return;
-    // Worked out for other entries of a list, or not at all.
-    head.delays_known = head.match_timing;
-    one.slot.delay_ms = other.slot.delay_ms = 0;
-    one.slot.entry = head.match_timing ? entry(one) : 0;
-    other.slot.entry = head.match_timing ? entry(other) : 0;
-    // The earlier one is delayed to meet the later.
-    if (const auto ms = lag.ms.value_or(0); head.match_timing && std::abs(ms) <= max_slot_delay_ms)
-        (ms > 0 ? one : other).slot.delay_ms = std::abs(ms);
+    // Worked out for other entries of a list, or not at all: each earlier one is
+    // delayed to meet the latest. One that shares no route is left alone, and
+    // so is one that does not suit the host: where it does, all are worked out
+    // again.
+    head.delays_known = head.match_timing && std::ranges::all_of(all, [&](const HeldFilter* held) {
+                            return measurable(*held, all, one_suits);
+                        });
+    double latest = 0, earliest = 0;
+    for (const auto* held : all) {
+        latest = std::max(latest, held->lag.ms.value_or(0));
+        earliest = std::min(earliest, held->lag.ms.value_or(0));
+    }
+    const bool near = head.match_timing && latest - earliest <= max_slot_delay_ms;
+    for (auto* held : all) {
+        held->slot.delay_ms = near && held->lag.ms ? latest - *held->lag.ms : 0;
+        held->slot.entry = head.delays_known ? entry(*held) : 0;
+    }
 }
 
 std::optional<double> HostFilter::partner_lag_ms() const noexcept {
-    return partner_ ? lag_.ms : std::nullopt;
+    return partner_ && partner_->lag.ms && held_.lag.ms
+               ? std::optional(*partner_->lag.ms - *held_.lag.ms)
+               : std::nullopt;
 }
 
-std::array<HostSideLevel, 2> HostFilter::levels(const HostSettings& settings, std::size_t inputs,
-                                                bool matched) const noexcept {
-    std::array<HostSideLevel, 2> levels;
-    for (std::size_t i = 0; i < 2; ++i) {
-        const auto* held = i ? (partner_ ? &*partner_ : nullptr) : &held_;
+double HostFilter::widest_lag_ms() const {
+    if (!partner_)
+        return 0;
+    // Of the two compared, one was measured if either suits the host.
+    const auto& known = held_.lag.first ? held_.lag : partner_->lag;
+    if (!known.first)
+        return 0;
+    std::vector<HeldFilter> measured;
+    std::vector<HeldFilter*> all;
+    for (const auto* held : all_of(*this))
+        measured.push_back(*held);
+    for (auto& held : measured)
+        all.push_back(&held);
+    measure_lags(all, all, known.host, plays_suiting());
+    const auto [earliest, latest] = std::ranges::minmax(
+        measured, {}, [](const HeldFilter& held) { return held.lag.ms.value_or(0); });
+    return latest.lag.ms.value_or(0) - earliest.lag.ms.value_or(0);
+}
+
+HostLevels HostFilter::levels(const HostSettings& settings, std::size_t inputs,
+                              bool matched) const noexcept {
+    HostLevels levels;
+    for (std::size_t i = 0; i < others_.size() + 2; ++i) {
+        const auto* held = i > 1 ? &others_[i - 2] : i ? (partner_ ? &*partner_ : nullptr) : &held_;
         if (!held || !held->chosen.filter)
             continue;
         auto& l = levels[i];
@@ -1249,14 +1515,29 @@ HostPlayback HostFilter::side(const HeldFilter& held, const HostBankHead& head,
     return p;
 }
 
-HostPlayback HostFilter::playback(const HeldFilter& one, bool one_suits, const HeldFilter* other,
+HostPlayback HostFilter::playback(std::span<const HeldFilter* const> all, bool one_suits,
                                   const HostBankHead& head, const HostLayout& host) {
-    if (!other && !one_suits)
-        return unfiltered_playback(host, true, false);
-    auto p = side(one, head, host, one_suits);
-    if (other) {
-        p.partner =
-            std::make_shared<const HostPlayback>(side(*other, head, host, other->unsuited.empty()));
+    if (all.size() == 1 && !one_suits) {
+        auto silence = unfiltered_playback(host, true, false);
+        silence.slot = all[0]->slot.letter;
+        return silence;
+    }
+    const bool on = all.size() > 1 && switching(all, one_suits, host).on;
+    const auto of = [&](std::size_t i) {
+        const bool suits = i ? all[i]->unsuited.empty() : one_suits;
+        auto p = side(*all[i], head, host, suits);
+        p.slot = slot_number(head, all[i]->slot.letter);
+        p.offered = on && suits && host_may_choose(head, all[i]->slot.letter);
+        p.guarded = all[i]->none() && !head.blind;
+        // What the host may not choose is prepared when the window does.
+        p.unprepared = i > 1 && !p.offered;
+        return p;
+    };
+    auto p = of(0);
+    if (all.size() > 1) {
+        p.partner = std::make_shared<const HostPlayback>(of(1));
+        for (std::size_t i = 2; i < all.size(); ++i)
+            p.idle.push_back(of(i));
         p.match_levels = head.match_levels;
     }
     return p;
@@ -1414,9 +1695,9 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     std::optional<OfferedName> offered;
     std::shared_ptr<const Configuration> next; // What `carried` points to.
     HeldFilter accepted;                       // What the commit keeps: empty for no filter.
-    std::optional<HeldFilter> partner;         // EDGE-4: and the one it is compared with.
+    std::optional<HeldFilter> partner;         // EDGE-4: and the one it is compared with,
+    std::vector<HeldFilter> others;            // and the rest of its bank.
     HostBankHead comparison;
-    HostLag lag = lag_;
     std::optional<HostPutBack> put_back;
     // EDGE-4: what accepted_ becomes, and whether the filter that plays is the
     // one that did, where it was: only what it is compared with changed.
@@ -1446,19 +1727,16 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     .cause = "The project or preset is damaged, or was not saved by Convolver.",
                     .fix = "Choose the filters again, then save the project."},
                    request, nullptr, std::nullopt);
-        if (state.bank && !plays_bank(*state.bank))
-            refuse(HostFailureKind::state_newer, detail::newer_bank(), request, nullptr,
-                   std::nullopt);
         if (state.bank && request.beside && state.bank->slots.size() > 1)
             refuse(HostFailureKind::filter_file,
-                   {.problem = "the preset holds two filters, and only one can be compared with "
-                               "the one that plays",
-                    .fix = "Choose it with Choose File to load both, or choose another file."},
+                   {.problem = "the preset holds several filters, and only one can be compared "
+                               "with the one that plays",
+                    .fix = "Choose it with Choose File to load them all, or choose another "
+                           "file."},
                    request, nullptr, std::nullopt);
         if (request.beside && versions())
             refuse(HostFailureKind::filter_file,
-                   {.problem = "Convolver is comparing two versions of a filter, and holds two "
-                               "filters at most",
+                   {.problem = "Convolver is still comparing two versions of a filter",
                     .fix = "Keep one of the versions first, then compare with another filter."},
                    request, nullptr, std::nullopt);
         const auto check_channels = [&](const Configuration* one, const HostList* list) {
@@ -1572,13 +1850,17 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             next = std::make_shared<const Configuration>(std::move(*state.configuration));
         auto list = std::move(state.list); // EDGE-1: never with `next`.
         const HostSlot* compared = nullptr;
+        std::vector<const HostSlot*> rest;
         if (const auto* slot = playing_slot()) {
             next = slot->filter;
             list = slot->list;
             accepted.slot = *slot;
             comparison = *state.bank;
             for (const auto& other : state.bank->slots)
-                compared = &other == slot ? compared : &other;
+                if (other.letter == comparison.partner)
+                    compared = &other;
+                else if (&other != slot)
+                    rest.push_back(&other);
         }
         const auto loudness =
             playing_slot() ? playing_slot()->loudness : std::vector<HostLoudness>{};
@@ -1587,20 +1869,24 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         // filter this instance held, whatever is done to the comparison. An
         // unsuitable one that played on cannot be refused either.
         const bool again = edited && put_back_ && state.bank == put_back_->bank;
-        const auto came_from = [&](const HostSlotHead& s, bool plays) {
+        const auto came_from = [&](const HostSlotHead& s) {
             if (s.kind == HostSlotHead::Kind::no_filter) {
                 HostRequest nothing;
                 nothing.name = "No filter";
                 return nothing;
             }
             if (again)
-                return put_back_->sources[plays ? 0 : 1];
+                return put_back_->sources[s.letter % max_bank_slots];
             if (ours || in_place) {
-                const bool file = in_place && plays != request.beside;
+                const bool file = in_place && s.letter == (request.beside ? *state.bank->partner
+                                                                          : state.bank->playing);
                 if (!file && s.letter == held_.slot.letter)
                     return accepted_;
                 if (!file && partner_ && s.letter == partner_->slot.letter)
                     return partner_->from;
+                for (const auto& other : others_)
+                    if (!file && s.letter == other.slot.letter)
+                        return other.from;
             }
             auto from = request;
             if (from.kind != HostRequestKind::chosen_file || !in_place)
@@ -1610,7 +1896,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         unchanged = (ours || request.beside) && !again && playing_slot() &&
                     accepted.slot.letter == held_.slot.letter;
         if (ours || request.beside) {
-            origin = playing_slot() ? came_from(accepted.slot, true) : HostRequest{};
+            origin = playing_slot() ? came_from(accepted.slot) : HostRequest{};
             if (!origin.read_as)
                 origin.read_as = origin.number;
             if (!unchanged)
@@ -1665,33 +1951,58 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         // it the filter compared comes first: it decides whether unfiltered
         // sound may be heard.
         const bool none = accepted.none();
-        const auto hold_partner = [&] {
-            const bool empty = compared->kind == HostSlotHead::Kind::no_filter;
-            partner = held(empty ? no_filter(host, carried) : compared->filter, compared->list, 0,
-                           false, compared->loudness);
+        const auto hold_other = [&](const HostSlot& slot) {
+            const bool empty = slot.kind == HostSlotHead::Kind::no_filter;
+            auto other = held(empty ? no_filter(host, carried) : slot.filter, slot.list, 0, false,
+                              slot.loudness);
             if (empty)
-                partner->loudness.clear();
-            partner->slot = *compared;
-            partner->from = came_from(*compared, false);
+                other.loudness.clear();
+            other.slot = slot;
+            other.from = came_from(slot);
+            return other;
+        };
+        // Those compared with what plays: No filter last, as it depends on the
+        // others.
+        const auto hold_others = [&] {
+            partner = hold_other(*compared);
+            for (const auto* slot : rest)
+                others.push_back(hold_other(*slot));
             if (!host)
                 return;
-            const auto kind = fit_partner(*partner, accepted, *host,
-                                          request.beside ? "the filter" : "the other filter");
-            // As one that is to play (`check`), but nothing here plays silence.
-            const bool new_here =
-                (request.beside && check != HostLoadCheck::keep_until_suited) ||
-                (edited && empty && !held_.none() && !(partner_ && partner_->none()));
-            if (new_here && !partner->unsuited.empty())
-                refuse(kind, std::move(partner->unsuited), request, partner->chosen.filter.get(),
-                       host, partner->list != nullptr);
+            std::vector<HeldFilter*> all{&*partner};
+            for (auto& other : others)
+                all.push_back(&other);
+            std::ranges::stable_partition(all, [](const HeldFilter* h) { return !h->none(); });
+            for (auto* other : all) {
+                const bool beside = other == &*partner, empty = other->none();
+                const auto kind =
+                    fit_other(*other, all_dry(all) && (accepted.none() || accepted.chosen.dry),
+                              *host, beside && request.beside ? "the filter" : "the other filter");
+                // As one that is to play (`check`), but nothing here plays silence.
+                const bool new_here =
+                    beside &&
+                    ((request.beside && check != HostLoadCheck::keep_until_suited) ||
+                     (edited && empty && !held_.none() && !(partner_ && partner_->none())));
+                if (new_here && !other->unsuited.empty())
+                    refuse(kind, std::move(other->unsuited), request, other->chosen.filter.get(),
+                           host, other->list != nullptr);
+            }
+        };
+        const auto everyone = [&] {
+            std::vector<HeldFilter*> all{&accepted};
+            if (partner)
+                all.push_back(&*partner);
+            for (auto& other : others)
+                all.push_back(&other);
+            return all;
         };
         if (none) {
-            hold_partner();
+            hold_others();
             next = no_filter(host, partner->chosen.filter.get());
             carried = next.get();
         }
         if (host && (next || list)) {
-            auto found = none ? fit_none(next.get(), partner->chosen.dry, *host)
+            auto found = none ? fit_none(next.get(), all_dry(everyone()), *host)
                               : fit(carried, list.get(), *host,
                                     check == HostLoadCheck::keep_until_suited &&
                                             request.kind != HostRequestKind::chosen_file
@@ -1745,10 +2056,20 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         carried = filter.get();
         const bool same = filter && filter == held_.chosen.filter;
         if (compared && !none)
-            hold_partner();
-        if (host && partner)
-            compare(accepted, *partner, comparison, lag, *host,
-                    !kept_failure && partner->unsuited.empty());
+            hold_others();
+        if (host && partner) {
+            const auto all = everyone();
+            // A filter held already has its lag, which is not measured again
+            // against a filter that is still there; the lag keeps that one.
+            for (const auto* now : all_of(*this))
+                if (std::ranges::any_of(all, [&](const HeldFilter* h) {
+                        return h->chosen.filter == now->lag.first;
+                    }))
+                    for (auto* next_one : all)
+                        if (now->lag.other == next_one->chosen.filter)
+                            next_one->lag = now->lag;
+            compare(all, comparison, *host, !kept_failure);
+        }
         if (list || partner || !same)
             times.figures = seconds_since(figures_begun);
         const auto identity = list ? accepted.list_identity : accepted.chosen.identity;
@@ -1792,14 +2113,26 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         for (auto* const text : {&speakers_note.last, &speakers_note.text})
             if (taken.copy)
                 *text = taken.note + (text->empty() ? "" : " ") + *text;
-        if (edited && partner_ && !partner && request.before) {
-            // An empty instance is what No filter leaves.
-            const bool stays = filter ? accepted.slot.letter == held_.slot.letter : held_.none();
-            put_back = HostPutBack{bank(),
-                                   accepted_.preset,
-                                   *request.before,
-                                   {accepted_, partner_->from},
-                                   stays ? partner_->slot.letter : held_.slot.letter};
+        // An empty instance is what No filter leaves.
+        const auto gone = [&]() -> std::optional<std::uint32_t> {
+            for (const auto* before : all_of(*this)) {
+                const auto letter = before->slot.letter;
+                const bool stays = filter ? std::ranges::any_of(everyone(),
+                                                                [&](const HeldFilter* h) {
+                                                                    return h->slot.letter == letter;
+                                                                })
+                                          : before->none();
+                if (edited && partner_ && !stays)
+                    return letter;
+            }
+            return std::nullopt;
+        }();
+        if (gone && request.before) {
+            put_back = HostPutBack{bank(), accepted_.preset, *request.before, {}, *gone};
+            put_back->sources[held_.slot.letter % max_bank_slots] = accepted_;
+            put_back->sources[partner_->slot.letter % max_bank_slots] = partner_->from;
+            for (const auto& other : others_)
+                put_back->sources[other.slot.letter % max_bank_slots] = other.from;
         }
         if (edited && versions() && !partner && filter) {
             // The version kept takes the slot both stood for. The file holds
@@ -1850,14 +2183,18 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 playback.settings = state.settings;
                 playback.unknown_settings =
                     request.kind == HostRequestKind::restore && !state.settings;
-                playback.left_alone = edited && !partner;
+                playback.left_alone = edited && (!partner || gone);
                 playback.apart = taken.copy;
+                playback.asked = asked_;
+                playback.never_unfiltered = speakers.never_unfiltered.value_or(false);
             };
             try {
                 if (filter && (!kept_failure || partner)) {
                     // Shared, not copied: a filter can be large.
-                    auto playback = HostFilter::playback(
-                        accepted, !kept_failure, partner ? &*partner : nullptr, comparison, *host);
+                    const auto all = everyone();
+                    const std::vector<const HeldFilter*> held_now(all.begin(), all.end());
+                    auto playback =
+                        HostFilter::playback(held_now, !kept_failure, comparison, *host);
                     // PLUG-38: the filter that plays now, unchanged, may play
                     // on with its history: one accepted, suiting the host
                     // (no failure found at activation keeps it silent), and
@@ -1866,15 +2203,15 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     // nor does one whose playing filter does not suit:
                     // silence() below mutes all that was published before.
                     if (!opening && !kept_failure)
-                        mark_held(playback, accepted, partner ? &*partner : nullptr, *host);
+                        mark_held(playback, held_now, *host);
                     // EDGE-20: outputs that change would do so for what plays.
-                    playback.compared = playback.compared && speakers == outputs_;
+                    if (playback.held && *playback.held != playing_number() && speakers != outputs_)
+                        playback.held.reset();
                     arrives(playback);
                     install(playback);
                     // Kept: nothing is published for it, so nothing to wait
                     // for but a filter that came before.
-                    if (counting && (playback.playing || playback.compared) &&
-                        counting->playing_publication() <= before)
+                    if (counting && playback.held && counting->playing_publication() <= before)
                         detail::give_outputs(*counting, speakers, outputs_, before);
                 } else {
                     arrives(unfiltered);
@@ -1915,6 +2252,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     // The commit, which cannot throw.
     static_assert(std::is_nothrow_move_assignable_v<HeldFilter> &&
                   std::is_nothrow_move_assignable_v<std::optional<HeldFilter>> &&
+                  std::is_nothrow_move_assignable_v<std::vector<HeldFilter>> &&
                   std::is_nothrow_move_assignable_v<HostRequest> &&
                   std::is_nothrow_move_assignable_v<std::optional<OfferedName>> &&
                   std::is_nothrow_move_assignable_v<std::optional<HostFailure>> &&
@@ -1924,15 +2262,16 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     // only from a filter). load() refuses state that records a failed load
     // and holds a filter, so failed_load_ is never set with one.
     failed_load_ = !accepted.chosen.filter && state.failed;
+    refused_slot_.reset(); // Of what was held before.
     if (!unchanged)
         awaiting_ = accepted.chosen.filter && request.kind == HostRequestKind::chosen_file &&
                     check == HostLoadCheck::keep_until_suited;
     const bool compared_versions = versions(), unmatched = compared_versions && unmatched_;
     held_ = std::move(accepted);
     partner_ = std::move(partner);
+    others_ = std::move(others);
     comparison_ = comparison;
     unmatched_ = versions() && (unmatched || !comparison_.match_levels);
-    lag_ = std::move(lag);
     put_back_ = std::move(put_back);
     if (!edited)
         blind_.reset();
@@ -2014,11 +2353,22 @@ HostActivation HostFilter::activation(const HostLayout& host) const {
     // checks it (fit()).
     auto one = held_;
     auto head = comparison_;
-    auto other = partner_;
-    if (other && one.none())
-        fit_partner(*other, one, host, "the other filter");
-    auto found = one.none() && other
-                     ? fit_none(one.chosen.filter.get(), other->chosen.dry, host)
+    std::vector<HeldFilter> rest;
+    if (partner_)
+        rest.push_back(*partner_);
+    rest.insert(rest.end(), others_.begin(), others_.end());
+    std::vector<HeldFilter*> all{&one};
+    for (auto& other : rest)
+        all.push_back(&other);
+    // No filter last, as it depends on the others.
+    const auto fit_others = [&](bool none) {
+        for (auto& other : rest)
+            if (other.none() == none)
+                fit_other(other, all_dry(all), host, "the other filter");
+    };
+    fit_others(false);
+    auto found = one.none() && !rest.empty()
+                     ? fit_none(one.chosen.filter.get(), all_dry(all), host)
                      : fit(one.chosen.filter.get(), one.list.get(), host, "the saved filter");
     if (found.pick) {
         a.entry = found.pick->entry;
@@ -2031,19 +2381,20 @@ HostActivation HostFilter::activation(const HostLayout& host) const {
         a.notice = filter_notice(*one.chosen.filter, host, one.chosen.silent);
     else
         a.failure = unsuited_failure(std::move(found), accepted_);
-    if (other) {
-        if (!one.none())
-            fit_partner(*other, one, host, "the other filter");
-        a.lag = lag_;
-        compare(one, *other, head, a.lag, host, suits && other->unsuited.empty());
-        for (const auto* held : {&one, &*other})
-            a.compared.push_back({held->list ? std::optional(held->entry) : std::nullopt,
-                                  held->true_stereo,
-                                  held->none() ? HostLoudness{} : held->loudness[held->entry],
-                                  held->slot.entry, held->slot.delay_ms, held->unsuited});
+    if (!rest.empty()) {
+        fit_others(true);
+        compare(all, head, host, suits);
+        for (const auto* held : all)
+            a.compared.push_back(
+                {held->list ? std::optional(held->entry) : std::nullopt, held->true_stereo,
+                 held->none() ? HostLoudness{} : held->loudness[held->entry], held->slot.entry,
+                 held->slot.delay_ms, held->unsuited, held->lag});
         a.delays_known = head.delays_known;
     }
-    a.playback = playback(one, suits, other ? &*other : nullptr, head, host); // Shared, not copied.
+    // Shared, not copied.
+    a.playback =
+        playback(std::vector<const HeldFilter*>(all.begin(), all.end()), suits, head, host);
+    a.playback.never_unfiltered = outputs_.never_unfiltered.value_or(false);
     return a;
 }
 
@@ -2066,10 +2417,11 @@ void HostFilter::activate(HostActivation&& a) noexcept {
     // leaves the one chosen before (or the suggested one, from load()).
     if (a.entry)
         held_.take(*a.entry, a.true_stereo);
-    // EDGE-4: and what comparing the two needed.
-    if (partner_ && a.compared.size() == 2) {
-        for (auto* held : {&held_, &*partner_}) {
-            auto& found = a.compared[held == &held_ ? 0 : 1];
+    // EDGE-4: and what comparing them needed.
+    if (partner_ && a.compared.size() == others_.size() + 2) {
+        for (std::size_t i = 0; i < a.compared.size(); ++i) {
+            auto* const held = i > 1 ? &others_[i - 2] : i ? &*partner_ : &held_;
+            auto& found = a.compared[i];
             if (found.entry)
                 held->take(*found.entry, found.true_stereo);
             if (!held->none())
@@ -2077,9 +2429,9 @@ void HostFilter::activate(HostActivation&& a) noexcept {
             held->slot.entry = found.timed_entry;
             held->slot.delay_ms = found.delay_ms;
             held->unsuited = std::move(found.unsuited);
+            held->lag = std::move(found.lag);
         }
         comparison_.delays_known = a.delays_known;
-        lag_ = std::move(a.lag);
     }
     // PLUG-103: only a filter can be kept unsuited (kept_unsuited()), so a
     // failure without one, which activation() never finds, is not kept.
@@ -2100,8 +2452,8 @@ void HostFilter::restarted() noexcept {
 
 void HostFilter::choose_entry(const HostLayout& host) {
     // EDGE-4: No filter has the host's channels.
-    for (auto* held : {&held_, partner_ ? &*partner_ : nullptr})
-        if (held && held->none()) {
+    for (auto* held : all_of(*this))
+        if (held->none()) {
             touch();
             held->chosen = figures_for(no_filter(host, nullptr));
         }
@@ -2702,6 +3054,8 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
                 played_gain_words(settings.gain_mode, *applied_gain_db(settings, filter.gains()));
             line.text += gain_part;
         }
+        if (filter.refused_slot())
+            line.text += " " + slot_refusal(filter) + ".";
         if (host && !filter.notice().empty())
             // A silent filter's notice outranks a speaker notice. No input
             // reaches its outputs, so it has no dry signal either (PLUG-130).

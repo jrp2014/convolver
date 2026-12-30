@@ -38,6 +38,9 @@ FROZEN = {
     ('vst3', 'gain_mode_parameter_id'): 1002,
     ('vst3', 'mix_parameter_id'): 1003,
     ('vst3', 'latency_parameter_id'): 1004,
+    # EDGE-4 and VST3-2 (names approved by jrp 13 December 2026, numbers reserved then).
+    ('vst3', 'filter_slot_parameter_id'): 1005,
+    ('vst3', 'filter_bank_program_list_id'): 1,
     ('au', 'type'): 'aufx',
     ('au', 'subtype'): 'Conv',
     ('au', 'manufacturer'): 'CONV',
@@ -48,6 +51,7 @@ FROZEN = {
     ('au', 'gain_mode_parameter_id'): 1002,
     ('au', 'mix_parameter_id'): 1003,
     ('au', 'latency_parameter_id'): 1004,
+    ('au', 'filter_slot_parameter_id'): 1005,
     ('lv2', 'base_uri'): 'https://github.com/jrp2014/convolver/lv2#',
     ('lv2', 'bundle'): 'convolver.lv2',
     ('macos_installer', 'vst3_package_id'): 'io.github.jrp2014.convolver.pkg.vst3',
@@ -436,20 +440,27 @@ def self_test():
         (('au', 'manufacturer'), 'conv'),
         (('au', 'subtype'), 'Conv1'),
         (('vst3', 'processor_class_id'), '73a81329e6484adf9da7d731a8c94201'),
-        (('vst3', 'macos_bundle_id'), 'org.convolver.vst3'),
         (('lv2', 'base_uri'), 'http://example.org/convolver#'),
     ]
     for path, value in cases:
         mutated = json.loads(json.dumps(registry))
         lookup(mutated, path[:-1])[path[-1]] = value
-        errors = []
-        check_rules(mutated, errors)
-        check_frozen(mutated, errors)
-        assert errors, f'{path} = {value!r} was not caught'
+        # Each check alone: every one of these also differs from the frozen value.
+        for check_one in (check_rules, check_frozen):
+            errors = []
+            check_one(mutated, errors)
+            assert errors, f'{path} = {value!r} was not caught by {check_one.__name__}'
+    # Another well-formed value: only the frozen record can tell.
+    mutated = json.loads(json.dumps(registry))
+    mutated['vst3']['macos_bundle_id'] = 'org.convolver.vst3'
+    errors = []
+    check_rules(mutated, errors)
+    assert not errors, f'a well-formed identifier was refused: {errors}'
+    check_frozen(mutated, errors)
+    assert errors, 'changed bundle identifier was not caught'
     mutated = json.loads(json.dumps(registry))
     mutated['fixed_layouts'][4]['outputs'] = 5
     errors = []
-    check_rules(mutated, errors)
     check_frozen(mutated, errors)
     assert errors, 'changed fixed layout was not caught'
     mutated = json.loads(json.dumps(registry))

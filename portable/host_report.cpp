@@ -504,6 +504,9 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
             take(silent);
         else if (host && !filter.notice().empty())
             take(filter.notice());
+        // EDGE-4
+        if (filter.refused_slot())
+            detail::append(m.note, detail::as_sentence(slot_refusal(filter)));
         // DIAG-40: a filter that plays no sound, with Mix letting the dry
         // signal through, is Active, not Silent: the message says so.
         if (status == HostStatus::active && filter.filter() &&
@@ -971,9 +974,10 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
         if (gone != slots.end()) {
             to.put_back = slot_title(*gone);
             if (const auto before = last->bank->before) {
-                const bool plays_before = last->bank->playing == *before;
-                const auto names = version_names(last->sources[plays_before ? 0 : 1].changed,
-                                                 last->sources[plays_before ? 1 : 0].changed);
+                const auto now =
+                    last->bank->playing == *before ? *last->bank->partner : last->bank->playing;
+                const auto names = version_names(last->sources[*before % max_bank_slots].changed,
+                                                 last->sources[now % max_bank_slots].changed);
                 to.put_back = gone->letter == *before ? names.before : names.now;
             }
         }
@@ -1148,6 +1152,8 @@ HostReport blind_report(const HostFilter& filter, const HostReportFacts& facts) 
             r.outputs.push_back({"Out " + std::to_string(i + 1), {}, {}});
     r.speaker_settings = filter.outputs();
     r.step_refused = step_refusal(filter);
+    for (std::uint32_t number = 0; number < max_bank_slots; ++number)
+        r.slot_labels[number] = slot_label(filter, number);
     r.host_inputs = host ? host->inputs : 0;
     r.host_outputs = host ? host->outputs : 0;
     r.reference.emplace_back("Filters", "hidden during a blind comparison; click Reveal, then "
@@ -1405,6 +1411,10 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
                                                       : filter_reference(accepted));
     if (auto words = comparison_words(filter); !words.empty()) // EDGE-4.
         r.reference.emplace_back("Comparison", std::move(words));
+    if (host && filter.partner())
+        r.reference.emplace_back("Host switching", host_switching_words(filter, *host));
+    for (std::uint32_t number = 0; number < max_bank_slots; ++number)
+        r.slot_labels[number] = slot_label(filter, number);
     // EDGE-1: which of a list's entries this start chose, and how many the
     // list keeps, so names that repeat can be told apart.
     if (unchosen)

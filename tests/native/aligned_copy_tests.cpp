@@ -144,12 +144,16 @@ void every_setting_reads_back() {
     require(worst_gain <= 1e-3, "a gain further off than a copy may hold");
     // A gain that would be written as the channel's number alone, full level.
     std::vector<HostOutputPlay> quiet(64, {.06, 0});
-    try {
-        aligned_text("48000 1 64 0\n0\n" + std::string(127, '0') + "\nx.wav\n0\n0\n63.001\n",
-                     "x.cfg", quiet);
-        require(false, "a number too rough was written");
-    } catch (const std::exception&) {
-    }
+    std::string delays;
+    for (std::size_t c = 0; c < quiet.size(); ++c)
+        delays += "0 ";
+    const auto refused = test::rejects(
+        [&] {
+            aligned_text("48000 1 64 0\n0\n" + delays + "\nx.wav\n0\n0\n63.001\n", "x.cfg", quiet);
+        },
+        "a number too rough was written");
+    require(refused.find("the trim of Out 64") != std::string::npos,
+            "a number too rough was refused for another reason: " + refused);
 }
 
 // A folder with a stereo .cfg whose routes cross, and what reads it.
@@ -778,7 +782,7 @@ void refuses(const Folder& f) {
     {
         Instance i;
         ready(i);
-        require_refused(i.choose(copy, true), "both filters compared");
+        require_refused(i.choose(copy, true), "every filter compared");
         unchanged(i);
         // LV2, which has no way to give the host its settings back.
         require_refused(i.choose(copy, false, false), "new instance of Convolver");

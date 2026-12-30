@@ -45,6 +45,10 @@ inline constexpr AudioUnitParameterID latency_parameter = identity::au_latency_p
 // 1002 (jrp, 12 November 2026). Logged on the Latency queue, as Latency is
 // (request_gain_mode()); Render plays the mode it holds.
 inline constexpr AudioUnitParameterID gain_mode_parameter = identity::au_gain_mode_parameter_id;
+// EDGE-4: Filter Slot, 0 to 7 for a bank's filters A to H, 1005 (jrp, 26 and 28
+// December 2026). The saved state records which filter plays, so its value in
+// AUBase's "data" is not read back. HostInstance::asked_slot() holds it.
+inline constexpr AudioUnitParameterID filter_slot_parameter = identity::au_filter_slot_parameter_id;
 inline constexpr AudioUnitParameterValue default_latency_index = 0;
 // A Gain mode value (an index) as a GainMode: rounded, within range, and Set
 // if it is not a number.
@@ -63,8 +67,9 @@ static_assert(host_latencies[0] == default_host_latency);
 inline constexpr std::string_view latency_frames_key = "convolver-latency-frames";
 // The global parameters in the order GetParameterList gives them, which
 // RestoreState also notifies.
-inline constexpr std::array<AudioUnitParameterID, 5> parameter_order{
-    gain_parameter, gain_mode_parameter, mix_parameter, latency_parameter, status_parameter};
+inline constexpr std::array<AudioUnitParameterID, 6> parameter_order{
+    gain_parameter,    gain_mode_parameter,   mix_parameter,
+    latency_parameter, filter_slot_parameter, status_parameter};
 
 // For the tests only, never offered to hosts as a feature: a custom global
 // property (custom IDs start at 64000) giving the PLUG-8 failure record, which
@@ -184,6 +189,8 @@ class Effect final : public ausdk::AUBase {
     OSStatus GetParameterInfo(AudioUnitScope, AudioUnitParameterID,
                               AudioUnitParameterInfo&) override;
     OSStatus GetParameterValueStrings(AudioUnitScope, AudioUnitParameterID, CFArrayRef*) override;
+    OSStatus GetParameter(AudioUnitParameterID, AudioUnitScope, AudioUnitElement,
+                          AudioUnitParameterValue&) AUSDK_RTSAFE override;
     // The Status parameter is read-only: a host's write is ignored. Gain, Mix
     // and Latency are stored within their ranges; Render hands Gain and Mix to
     // the processor, and a new Latency is applied as request_latency says.
@@ -281,6 +288,14 @@ class Effect final : public ausdk::AUBase {
     // AU-6: a filter file chosen in the window (load_property); PLUG-26: or
     // a Convolver .vstpreset, whose settings apply too.
     OSStatus load_file(const std::string& path, FileLoad how);
+    // EDGE-4: Filter Slot's value.
+    std::uint32_t shown_slot() const noexcept {
+        return core_.shown_slot().value_or(0);
+    }
+    // Outside the lock, after an accepted load or an edit of the comparison:
+    // Filter Slot's names, and its value if it is no longer `before`.
+    void slots_changed(std::uint32_t before) noexcept;
+    void tell_parameter(AudioUnitParameterID) noexcept;
     // Tells parameter listeners that Gain, Mix and Latency (and Status) may
     // have new values, after a restored state or a chosen preset set them.
     void settings_changed() noexcept;
@@ -304,7 +319,7 @@ class Effect final : public ausdk::AUBase {
     // out-of-process host's XPC queue).
     static constexpr std::uintptr_t notice_latency = 1, notice_tail = 2, notice_report = 4,
                                     notice_class_info = 8, notice_present_preset = 16,
-                                    notice_load = 32;
+                                    notice_load = 32, notice_slot_names = 64;
     static constexpr std::array<std::pair<AudioUnitPropertyID, std::uintptr_t>, 6> told_on_main{
         {{kAudioUnitProperty_Latency, notice_latency},
          {kAudioUnitProperty_TailTime, notice_tail},
@@ -405,7 +420,10 @@ class Effect final : public ausdk::AUBase {
     // notification that found the lock taken (notify_status()).
     // PLUG-10: a new Gain mode wakes the queue with its own bit
     // (gain_mode_wake): the run logs the mode and updates the Status.
-    static constexpr std::uintptr_t latency_wake = 1, status_wake = 2, gain_mode_wake = 4;
+    // EDGE-4: so does a new Filter Slot, whether chosen while nothing renders
+    // or played by Render (slot_wake): the run logs it and tells the tail.
+    static constexpr std::uintptr_t latency_wake = 1, status_wake = 2, gain_mode_wake = 4,
+                                    slot_wake = 8;
     void request_latency() noexcept {
         wake(latency_wake);
     }
@@ -414,6 +432,9 @@ class Effect final : public ausdk::AUBase {
     }
     void request_status() noexcept {
         wake(status_wake);
+    }
+    void request_slot() noexcept {
+        wake(slot_wake);
     }
     void wake(std::uintptr_t why) noexcept;
     void apply_latency(std::uintptr_t wakes) noexcept; // The wakes' bits, ORed.

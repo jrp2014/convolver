@@ -33,6 +33,9 @@ TARGETS = {
         ('convolver-equalizer-apo.debug', 'bin/convolver-equalizer-apo'),
         # The LV2 plug-in (LV2-5); its library is convolver.so.
         ('convolver-lv2.debug', 'LV2/convolver.lv2/convolver.so'),
+        # The window programs beside the VST3 plug-in's library (REL-67).
+        ('convolver-window-qt6.debug', 'VST3/Convolver.vst3/Contents/*/convolver-window-qt6'),
+        ('convolver-window-gtk4.debug', 'VST3/Convolver.vst3/Contents/*/convolver-window-gtk4'),
     ),
     'Darwin': (
         ('Convolver.dSYM', 'VST3/Convolver.vst3/Contents/MacOS/Convolver'),

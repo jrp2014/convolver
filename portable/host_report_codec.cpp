@@ -15,7 +15,7 @@ namespace {
 // same order by the two classes below, so the encoding cannot drift from
 // the decoding. Numbers are 8 bytes, least significant first; a text is its
 // length then its bytes; a list is its count then its items.
-constexpr std::uint64_t report_encoding = 14; // The first number; bump on any change.
+constexpr std::uint64_t report_encoding = 15; // The first number; bump on any change.
 
 class ReportWriter {
   public:
@@ -342,6 +342,7 @@ template <class Io, class Report> bool report_io(Io& io, Report& r) {
            io.text(r.gain_note) && io.text(r.gain_played) && io.decibels(r.gain_played_db) &&
            io.pairs(r.reference) && io.outputs(r.outputs) && io.speakers(r.speaker_settings) &&
            io.text(r.outputs_note) && comparison_io(io, r.comparison) &&
+           std::ranges::all_of(r.slot_labels, [&](auto& label) { return io.text(label); }) &&
            io.decibels(r.manual_gain_db) && io.text(r.log_path) && io.flag(r.log_written) &&
            io.status(r.playback_status) && io.text(r.refusal_advice);
 }

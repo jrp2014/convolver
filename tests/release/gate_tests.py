@@ -167,7 +167,7 @@ class GateTests(Fixture):
 
     def test_missing_installer(self):
         self.candidate['platforms'][0]['installers'] = []
-        with self.assertRaisesRegex(ValueError, 'installer'):
+        with self.assertRaisesRegex(ValueError, 'missing production installer'):
             self.gate.check(self.candidate, self.policy, self.root, production=True)
 
     def test_unsigned_installer(self):

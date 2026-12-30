@@ -151,7 +151,8 @@ struct Instance {
     }
     // The filter not heard now, once it is.
     float other() {
-        require(playing().select(1 - playing().playing_slot()), "there is no other filter");
+        const auto beside = playing().slots().beside;
+        require(beside && playing().select(*beside), "there is no other filter");
         return settled();
     }
     std::vector<std::byte> saved() {

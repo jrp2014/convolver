@@ -2098,7 +2098,7 @@ void together() {
     first.wait([&] { return logged(one, "was not loaded, because"); }, "one's late choice", turn);
     require(filter_of(one) == "room one.wav" && saved(one) == project.processor,
             "one's restored project was changed");
-    require(filter_of(two) == "second.wav" && filter_of(three).empty() == false,
+    require(filter_of(two) == "second.wav" && filter_of(three) == "No filter loaded",
             "an instance lost its filter");
     require(one.c.getParamNormalized(bypass_id) == 0.0 &&
                 three.c.getParamNormalized(bypass_id) == 0.0,

@@ -8,6 +8,23 @@ local function escape(text)
   return (tostring(text):gsub("\\", "\\\\"):gsub("\t", "\\t"):gsub("\r", "\\r"):gsub("\n", "\\n"))
 end
 
+-- Puts the finished file PARTIAL in the place of PATH. Where a rename
+-- replaces a file, as on macOS and Linux, the script outside never finds
+-- PATH missing or half written. Windows refuses to rename onto a file
+-- that exists, and to remove one that the script outside is reading at
+-- that moment: there the old file is removed first, and both are tried
+-- again for two seconds.
+local function replace(partial, path)
+  local stop = os.clock() + 2
+  local renamed, problem
+  repeat
+    renamed, problem = os.rename(partial, path)
+    if renamed then return end
+    os.remove(path)
+  until os.clock() > stop
+  error("could not put " .. partial .. " in the place of " .. path .. ": " .. tostring(problem))
+end
+
 -- Rewrites the whole file each time, through a rename, so that the script
 -- outside REAPER never reads half a line and keeps everything up to a crash.
 -- A key recorded again keeps its place and takes the new value.
@@ -26,7 +43,7 @@ local function record(key, value)
     file:write(entry[1], "\t", escape(entry[2]), "\n")
   end
   file:close()
-  assert(os.rename(partial, CONFIG.results))
+  replace(partial, CONFIG.results)
 end
 
 local function exists(path)

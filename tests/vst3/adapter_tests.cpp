@@ -1279,6 +1279,281 @@ void pair_state() {
     require(!saved_state(p, "save one filter").bank, "one filter was saved as a pair");
     stop_and_terminate(p);
 }
+// EDGE-4, VST3-2: a bank of three, of `taps` taps, A at .5, B at .25 and C at 1.
+convolver::HostState bank_of_three(std::size_t taps) {
+    convolver::HostBank bank;
+    bank.playing = 0;
+    bank.partner = 1;
+    std::uint32_t letter = 0;
+    for (const float gain : {.5f, .25f, 1.f}) {
+        convolver::HostSlot s;
+        s.letter = letter++;
+        s.source = std::string(1, static_cast<char>('a' + s.letter)) + ".cfg";
+        std::vector<float> h(taps);
+        h.front() = gain / 2;
+        h.back() += gain / 2;
+        s.filter = std::make_shared<const convolver::Configuration>(convolver::Configuration{
+            48000, 2, 2, 0, {}, {}, {{h, {{0, 1}}, {{0, 1}}}, {h, {{1, 1}}, {{1, 1}}}}});
+        bank.slots.push_back(std::move(s));
+    }
+    convolver::HostState state;
+    state.bank = std::make_shared<const convolver::HostBank>(std::move(bank));
+    return state;
+}
+std::string utf8(const String128 text) {
+    return Steinberg::Vst::StringConvert::convert(text);
+}
+// Filter Slot switches at the sample the host automates it at, the same in
+// every callback size and in a bounce; the filter that plays goes on at its
+// full level until then and while the one chosen hears the input before. What
+// getState() saves is what plays.
+void filter_slot_automation() {
+    constexpr std::size_t frames = 8192, taps = 2000, at = 2500, back = 6000;
+    std::vector<float> first;
+    for (const int32 mode : {int32{kRealtime}, int32{kOffline}})
+        for (const auto callback : {std::size_t{512}, std::size_t{37}, std::size_t{4096}}) {
+            HostApplication context;
+            Processor p;
+            prepare(p, context, SpeakerArr::kStereo, "slot automation");
+            require(p.setState(state_stream(bank_of_three(taps), "encode a bank").get()) ==
+                        kResultOk,
+                    "a bank of three was refused");
+            ProcessSetup setup{mode, kSample32, 4096, 48000};
+            start_processing(p, setup, "slot automation activate");
+            std::vector<float> output;
+            while (output.size() < frames) {
+                const auto n = std::min(callback, frames - output.size());
+                Block block(2, 2, static_cast<int>(n));
+                for (auto& channel : block.in)
+                    std::ranges::fill(channel, 1.f);
+                ParameterChanges changes;
+                for (const auto& [frame, slot] : {std::pair{at, 2u}, std::pair{at + 100, 1u},
+                                                  std::pair{at + 101, 2u}, std::pair{back, 0u}})
+                    if (frame >= output.size() && frame < output.size() + n)
+                        add_edit(changes, slot_id, normalized_slot(slot),
+                                 static_cast<int32>(frame - output.size()));
+                block.data.processMode = mode;
+                block.data.inputParameterChanges = &changes;
+                require(p.process(block.data) == kResultOk, "slot automation process");
+                output.insert(output.end(), block.out[0].begin(), block.out[0].end());
+            }
+            require(saved_state(p, "save slot A").bank->playing == 0, "what plays is not saved");
+            stop_and_terminate(p);
+            if (first.empty())
+                first = output;
+            require(output == first, "a switch depends on the callback size or the render mode");
+        }
+    const auto near = [&](std::size_t frame, float expected) {
+        require(std::abs(first[frame] - expected) < 1e-3f, "slot automation: frame " +
+                                                               std::to_string(frame) + " plays " +
+                                                               std::to_string(first[frame]));
+    };
+    // C, asked for last, hears the 1,999 frames before it at 16 times the speed.
+    const auto heard = at + 101 + 134;
+    near(heard - 1, .5f);
+    near(heard + 255, 1);
+    near(back - 1, 1);
+    near(back + 255, .5f);
+}
+
+// The host's own controls: the parameter's names and the program list's are the
+// filters', change with them, and Filter Slot follows a project, a preset and
+// the window.
+void filter_slot_names() {
+    using Kind = convolver::ComparisonEdit::Kind;
+    HostApplication context;
+    Handler handler;
+    Processor p;
+    Controller c;
+    prepare_connected(context, handler, p, c, SpeakerArr::kStereo, "slot names");
+    ParameterInfo info{};
+    require(c.getParameterInfo(4, info) == kResultOk && info.id == slot_id && info.stepCount == 7 &&
+                info.defaultNormalizedValue == 0 &&
+                info.flags == (ParameterInfo::kCanAutomate | ParameterInfo::kIsList |
+                               ParameterInfo::kIsProgramChange) &&
+                info.unitId == kRootUnitId,
+            "Filter Slot's parameter");
+    FUnknownPtr<IUnitInfo> units(static_cast<IEditController*>(&c));
+    UnitInfo root{};
+    ProgramListInfo list{};
+    require(units && units->getUnitCount() == 1 && units->getUnitInfo(0, root) == kResultTrue &&
+                root.id == kRootUnitId && root.programListId == filter_bank_id &&
+                units->getProgramListCount() == 1 &&
+                units->getProgramListInfo(0, list) == kResultTrue && list.id == filter_bank_id &&
+                list.programCount == 8 && utf8(list.name) == "Filter Bank",
+            "the program list");
+    const auto names = [&](std::uint32_t slot, const std::string& expected) {
+        String128 program{}, value{};
+        ParamValue back = -1;
+        require(units->getProgramName(filter_bank_id, static_cast<int32>(slot), program) ==
+                        kResultTrue &&
+                    c.getParamStringByValue(slot_id, normalized_slot(slot), value) == kResultOk &&
+                    utf8(program) == expected && utf8(value) == expected &&
+                    c.getParamValueByString(slot_id, value, back) == kResultOk &&
+                    filter_slot(back) == slot,
+                "slot " + std::to_string(slot) + " is called " + utf8(program) + " and " +
+                    utf8(value));
+        TChar typed[]{u' ', u' ', static_cast<TChar>(u'a' + slot), 0};
+        require(c.getParamValueByString(slot_id, typed, back) == kResultOk &&
+                    filter_slot(back) == slot,
+                "a slot typed after spaces");
+    };
+    names(0, "A · (empty)");
+    String128 none{};
+    require(units->getProgramName(filter_bank_id, 8, none) != kResultTrue &&
+                units->getProgramName(filter_bank_id + 1, 0, none) != kResultTrue,
+            "a program that is not there");
+    const auto shown_slot = [&] { return filter_slot(c.getParamNormalized(slot_id)); };
+    auto project = bank_of_three(1);
+    const auto restore = [&](std::uint32_t playing) {
+        convolver::HostBank bank = *project.bank;
+        bank.playing = playing;
+        bank.partner = playing ? 0 : 1;
+        project.bank = std::make_shared<const convolver::HostBank>(std::move(bank));
+        const auto stream = state_stream(project, "encode a bank");
+        require(p.setState(stream.get()) == kResultOk &&
+                    c.setComponentState(rewound(*stream)) == kResultOk,
+                "restoring a bank");
+    };
+    restore(2);
+    require(shown_slot() == 2, "Filter Slot does not follow the project");
+    names(2, "C · c.cfg");
+    names(3, "D · (empty)");
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    start_processing(p, setup, "slot names activate");
+    const auto play = [&](std::optional<std::uint32_t> slot) {
+        ParameterChanges changes;
+        if (slot) {
+            add_edit(changes, slot_id, normalized_slot(*slot));
+            require(c.setParamNormalized(slot_id, normalized_slot(*slot)) == kResultOk, "a slot");
+        }
+        float last = 0;
+        for (int i = 0; i < 4; ++i) {
+            Block block(2, 2, 512);
+            for (auto& channel : block.in)
+                std::ranges::fill(channel, 1.f);
+            if (!i)
+                block.data.inputParameterChanges = &changes;
+            require(p.process(block.data) == kResultOk, "slot names process");
+            last = block.out[0].back();
+        }
+        return last;
+    };
+    const auto now = [&] { return shown(c.report()); };
+    require(play({}) == 1 && now().comparison.active, "the project's slot plays");
+    require(play(1) == .25f && shown_slot() == 1 && saved_state(p, "save").bank->playing == 1,
+            "the host's slot");
+    // An empty one leaves what plays, and the window says why.
+    require(play(5) == .25f && shown_slot() == 5 &&
+                contains(now().note, "Filter Slot chose F, which is empty; B plays"),
+            "an empty slot: " + now().note);
+    // The window's choice moves the host's control, as one edit.
+    handler.edits.clear();
+    require(
+        c.edit_comparison({.kind = Kind::play, .letter = 0, .filters = now().comparison.filters})
+                .empty() &&
+            shown_slot() == 0 &&
+            std::ranges::any_of(handler.edits,
+                                [](const Handler::Edit& e) {
+                                    return e.id == slot_id && e.kind == 'p' && e.value == 0;
+                                }),
+        "the host is not told of the window's choice");
+    require(play({}) == .5f && !contains(now().note, "Filter Slot"), "the window's slot");
+    // A project opened over it, while it plays.
+    restore(1);
+    require(shown_slot() == 1 && play({}) == .25f && shown_slot() == 1,
+            "a project restored while it plays");
+    // No filter, refused while Never play unfiltered sound is on: turned off in
+    // the window, the host's control goes back to what plays.
+    auto guarded = project;
+    auto with_none = *project.bank;
+    with_none.playing = 0;
+    with_none.partner = 1;
+    with_none.slots[1] = {};
+    with_none.slots[1].letter = 1;
+    with_none.slots[1].kind = convolver::HostSlotHead::Kind::no_filter;
+    guarded.bank = std::make_shared<const convolver::HostBank>(std::move(with_none));
+    guarded.never_unfiltered = true;
+    const auto stream = state_stream(guarded, "encode a bank with No filter");
+    require(p.setState(stream.get()) == kResultOk &&
+                c.setComponentState(rewound(*stream)) == kResultOk && play({}) == .5f,
+            "restoring a bank with No filter");
+    require(play(1) == .5f && shown_slot() == 1 &&
+                contains(now().note, "but Never play unfiltered sound is on; A plays"),
+            "No filter: " + now().note);
+    require(c.edit_outputs({convolver::OutputEdit::Kind::protect, 0, false}).empty() &&
+                shown_slot() == 0 && play({}) == .5f && !contains(now().note, "Filter Slot"),
+            "the box turned off");
+    require(play(1) == 1 && shown_slot() == 1, "No filter with the box off");
+    // One opened while nothing plays has its own slot, not the host's last.
+    require(play(2) == 1, "the host's slot before a stop");
+    deactivate(p);
+    restore(0);
+    require(shown_slot() == 0 && saved_state(p, "save stopped").bank->playing == 0,
+            "a project restored while stopped");
+    start_processing(p, setup, "slot names activate again");
+    require(play({}) == .5f, "a project restored while stopped plays another slot");
+    deactivate(p);
+    disconnect_and_terminate(p, c);
+}
+
+// A project opened while another plays, and a slot the host chooses in its next
+// block: what plays keeps its own Gain until the filter chosen is heard.
+void filter_slot_after_a_project() {
+    const auto project = [](float scale, double gain_db) {
+        auto s = bank_of_three(24000);
+        convolver::HostBank bank = *s.bank;
+        for (auto& slot : bank.slots) {
+            auto c = *slot.filter;
+            for (auto& path : c.paths)
+                for (auto& tap : path.impulse)
+                    tap *= scale;
+            slot.filter = std::make_shared<const convolver::Configuration>(std::move(c));
+        }
+        s.bank = std::make_shared<const convolver::HostBank>(std::move(bank));
+        s.settings.emplace().gain_db = gain_db;
+        return s;
+    };
+    for (const bool choose : {false, true}) {
+        HostApplication context;
+        Processor p;
+        prepare(p, context, SpeakerArr::kStereo, "slot after a project");
+        const auto restore = [&](const convolver::HostState& s) {
+            require(p.setState(state_stream(s, "encode a bank").get()) == kResultOk, "a project");
+        };
+        restore(project(2, -20));
+        ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+        start_processing(p, setup, "slot after a project activate");
+        // The loudest and the last frame for 1 on both inputs.
+        const auto play = [&](std::optional<std::uint32_t> slot) {
+            ParameterChanges changes;
+            if (slot)
+                add_edit(changes, slot_id, normalized_slot(*slot));
+            std::pair<float, float> heard{};
+            Block block(2, 2, 512);
+            for (auto& channel : block.in)
+                channel.assign(channel.size(), 1.f);
+            for (int i = 0; i < 150; ++i) {
+                block.data.inputParameterChanges = i ? nullptr : &changes;
+                require(p.process(block.data) == kResultOk, "slot after a project process");
+                heard = {std::max(heard.first, *std::ranges::max_element(block.out[0])),
+                         block.out[0].back()};
+            }
+            return heard;
+        };
+        const auto near = [](float got, float expected) {
+            return std::abs(got - expected) < 1e-3f;
+        };
+        require(near(play({}).second, .1f), "the first project");
+        restore(project(.2f, 0));
+        const auto [most, last] = play(choose ? std::optional(2u) : std::nullopt);
+        require(near(last, choose ? .2f : .1f) && most < .201f,
+                "after a project: " + std::to_string(most) + " at most, then " +
+                    std::to_string(last));
+        stop_and_terminate(p);
+    }
+}
+
 // EDGE-20: a project keeps the speaker settings and "Never play unfiltered
 // sound": setState() plays them, getState() saves them in state version 7, and
 // the controller reads that state. A preset without them leaves the instance's
@@ -1776,7 +2051,7 @@ void status_and_log() {
     require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk,
             "status initialize");
     ParameterInfo info{};
-    require(c.getParameterCount() == 6 && c.getParameterInfo(5, info) == kResultOk &&
+    require(c.getParameterCount() == 7 && c.getParameterInfo(6, info) == kResultOk &&
                 info.id == status_id && (info.flags & ParameterInfo::kIsReadOnly) &&
                 (info.flags & ParameterInfo::kIsList) &&
                 !(info.flags & ParameterInfo::kCanAutomate) && info.stepCount == 7,
@@ -2314,10 +2589,10 @@ void settings_parameters() {
     require(c.setComponentHandler(&handler) == kResultOk, "settings handler");
     require(connect_pair(p, c), "settings connect");
     // The settings first, then Bypass and Status, with their IDs and flags.
-    const std::array<ParamID, 6> order{gain_id,    gain_mode_id, mix_id,
-                                       latency_id, bypass_id,    status_id};
-    require(c.getParameterCount() == 6, "settings parameter count");
-    for (int32 i = 0; i < 6; ++i) {
+    const std::array<ParamID, 7> order{gain_id, gain_mode_id, mix_id,   latency_id,
+                                       slot_id, bypass_id,    status_id};
+    require(c.getParameterCount() == 7, "settings parameter count");
+    for (int32 i = 0; i < 7; ++i) {
         ParameterInfo info{};
         require(c.getParameterInfo(i, info) == kResultOk &&
                     info.id == order[static_cast<std::size_t>(i)],
@@ -4359,7 +4634,7 @@ void chosen_preset(bool offers_dirty) {
     slow.settings = convolver::HostSettings{3, 1, 64};
     play_block(p, 1, 1, 64); // PLUG-27: refused only while the host plays audio.
     refused(write("slow.vstpreset", convolver::presets::vst3_preset(slow)),
-            convolver::HostFailureKind::sample_rate, "", "a 44.1 kHz preset at 48 kHz");
+            convolver::HostFailureKind::sample_rate, "44100", "a 44.1 kHz preset at 48 kHz");
     std::filesystem::remove_all(folder);
     p.setActive(false);
     disconnect_and_terminate(p, c);
@@ -5555,12 +5830,22 @@ void window_comparison_edits(bool offers_dirty) {
     require(send({.kind = Kind::blind_start, .on = true}).empty() && now().blind &&
                 now().sides[0].plays && now().sides[0].title == "1" && now().sides[1].title == "2",
             "a blind comparison");
+    // The host's control tells no more than the window.
+    const auto slot_is = [&](std::uint32_t slot, const std::string& name) {
+        String128 value{};
+        require(filter_slot(c.getParamNormalized(slot_id)) == slot &&
+                    c.getParamStringByValue(slot_id, normalized_slot(slot), value) == kResultOk &&
+                    utf8(value) == name,
+                "Filter Slot is not at " + name + ": " + utf8(value));
+    };
+    slot_is(0, "A · Blind 1");
     require(p.process(block.data) == kResultOk, "comparison edits render in the silence");
     require(!send({.kind = Kind::rename, .letter = 1, .name = "Day"}).empty(),
             "a name during a blind comparison");
     require(!c.load_file({}, convolver::FileLoad::next) && now().blind,
             "a step through the folder during a blind comparison");
     require(send({.kind = Kind::play, .letter = 1}).empty() && now().sides[1].plays, "2");
+    slot_is(1, "B · Blind 2");
     const auto during = saved_state(p, "save a blind comparison");
     require(during.bank && during.bank->slots.size() == 2 && during.bank->slots[1].name == "Night",
             "a blind comparison lost what the project holds");
@@ -5570,6 +5855,10 @@ void window_comparison_edits(bool offers_dirty) {
                 now().revealed.starts_with("You preferred ") &&
                 now().sides[0].was + now().sides[1].was == 3,
             "Reveal: " + now().revealed);
+    if (now().sides[1].plays)
+        slot_is(1, "B · Night");
+    else
+        slot_is(0, "A · one.wav");
     p.setActive(false);
     disconnect_and_terminate(p, c);
     require(!c.edit_comparison({.kind = Kind::remove, .letter = 0}).empty(),
@@ -8109,6 +8398,9 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"chosen_file_kept_until_it_fits", chosen_file_kept_until_it_fits},
         {"failed_first_loads", failed_first_loads},
         {"pair_state", pair_state},
+        {"filter_slot_automation", filter_slot_automation},
+        {"filter_slot_names", filter_slot_names},
+        {"filter_slot_after_a_project", filter_slot_after_a_project},
         {"output_settings_state", output_settings_state},
         {"failure_records", failure_records},
         {"preset_name_heading", preset_name_heading},
