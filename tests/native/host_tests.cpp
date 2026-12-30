@@ -461,7 +461,9 @@ void prepared_replacements() {
         auto discarded = host.prepare(filter_playback(mono(7)));
     }
     auto foreign = other.prepare(filter_playback(mono(6)));
+    const auto published = host.publications();
     host.publish(std::move(foreign));
+    require(host.publications() == published, "another processor's replacement was published");
     auto r = host.prepare(filter_playback(mono(2)));
     auto moved = std::move(r);
     host.publish(std::move(moved));

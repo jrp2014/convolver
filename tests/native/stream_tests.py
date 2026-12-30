@@ -322,7 +322,7 @@ class Stream(unittest.TestCase):
         self.write_filter('echo', [16384, 0, 8192])
         self.start()
         self.assertTrue(self.ask(gain_mode='clip-safe')['ok'])
-        self.assertTrue(self.block())
+        self.assertAlmostEqual(self.last(3), 0.5, places=5)
         self.assertTrue(self.ask(load=3, slot='B')['ok'])
         before = self.last(3)
         self.assertLess(before, 0.5)

@@ -498,7 +498,7 @@ jobs:
             ${{ steps.compiler.outcome }} ${{ steps.configure.outcome }} ${{ steps.build.outcome }}
             ${{ steps.test.outcome }}
         run: |
-          if grep -q failure <<<"$OUTCOMES"; then
+          if grep -Eq 'failure|skipped|cancelled' <<<"$OUTCOMES"; then
             echo "::warning title=Next Clang (advisory)::The next Clang could not be installed," \
               "or did not build or pass the tests; see this job's log. It is advice, not a gate (CI-111)."
           else
@@ -609,6 +609,7 @@ jobs:
           cmake --build build-doctor --config Release --target convolver_doctor convolver_doctor_tests
 
           ctest --test-dir build-doctor -C Release --output-on-failure --output-junit junit.xml -L doctor
+          --no-tests=error
       - name: Keep the 32-bit Convolver Doctor
         uses: actions/upload-artifact@v7
         with:

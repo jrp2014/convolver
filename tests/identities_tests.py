@@ -440,20 +440,27 @@ def self_test():
         (('au', 'manufacturer'), 'conv'),
         (('au', 'subtype'), 'Conv1'),
         (('vst3', 'processor_class_id'), '73a81329e6484adf9da7d731a8c94201'),
-        (('vst3', 'macos_bundle_id'), 'org.convolver.vst3'),
         (('lv2', 'base_uri'), 'http://example.org/convolver#'),
     ]
     for path, value in cases:
         mutated = json.loads(json.dumps(registry))
         lookup(mutated, path[:-1])[path[-1]] = value
-        errors = []
-        check_rules(mutated, errors)
-        check_frozen(mutated, errors)
-        assert errors, f'{path} = {value!r} was not caught'
+        # Each check alone: every one of these also differs from the frozen value.
+        for check_one in (check_rules, check_frozen):
+            errors = []
+            check_one(mutated, errors)
+            assert errors, f'{path} = {value!r} was not caught by {check_one.__name__}'
+    # Another well-formed value: only the frozen record can tell.
+    mutated = json.loads(json.dumps(registry))
+    mutated['vst3']['macos_bundle_id'] = 'org.convolver.vst3'
+    errors = []
+    check_rules(mutated, errors)
+    assert not errors, f'a well-formed identifier was refused: {errors}'
+    check_frozen(mutated, errors)
+    assert errors, 'changed bundle identifier was not caught'
     mutated = json.loads(json.dumps(registry))
     mutated['fixed_layouts'][4]['outputs'] = 5
     errors = []
-    check_rules(mutated, errors)
     check_frozen(mutated, errors)
     assert errors, 'changed fixed layout was not caught'
     mutated = json.loads(json.dumps(registry))

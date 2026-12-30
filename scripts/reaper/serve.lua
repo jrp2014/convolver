@@ -29,7 +29,7 @@ local function answer(number, state, values)
   local file = assert(io.open(partial, "w"))
   file:write(table.concat(parts, "\t"), "\n")
   file:close()
-  assert(os.rename(partial, CONFIG.answer))
+  replace(partial, CONFIG.answer)
 end
 
 local function track_at(text)

@@ -40,6 +40,9 @@ if(TARGET convolver_lv2)
     # plugins/lv2/CMakeLists.txt keeps its symbols (convolver-lv2.debug).
     list(APPEND convolver_packaged_plugins convolver_lv2)
 endif()
+# The window programs in the VST3 bundle (Linux). plugins/window keeps
+# their symbols, before they are copied there (REL-67).
+list(APPEND convolver_packaged_plugins ${convolver_window_faces})
 set_target_properties(${convolver_packaged_plugins} ${convolver_packaged_tools} PROPERTIES
     SKIP_BUILD_RPATH TRUE INSTALL_RPATH "" INSTALL_RPATH_USE_LINK_PATH FALSE)
 set(CONVOLVER_DISTRIBUTION_LICENSE_DIR "" CACHE PATH "Notices produced by build_dependencies.py")

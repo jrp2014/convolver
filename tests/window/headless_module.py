@@ -43,18 +43,26 @@ def run(command, **options):
     )
 
 
+def symbols(command):
+    """What readelf or nm prints; one that fails has shown nothing about the library."""
+    result = run(command)
+    if result.returncode:
+        raise SystemExit(f'{command[0]} could not read the plug-in library: {result.stdout[-2000:]}')
+    return result.stdout
+
+
 def main():
     module = sys.argv[1]
     if not shutil.which('readelf') or not shutil.which('nm'):
         print('readelf or nm was not found; skipped.')
         return 77
-    named = re.findall(r'\(NEEDED\).*?\[(.*?)\]', run(['readelf', '-d', module]).stdout)
+    named = re.findall(r'\(NEEDED\).*?\[(.*?)\]', symbols(['readelf', '-d', module]))
     if not named:
         raise SystemExit(f'{module} names no library at all: not read as a shared library')
     desktop = [name for name in named if DESKTOP.match(name)]
     if desktop:
         raise SystemExit(f'the plug-in library names desktop libraries, so it cannot load without them: {desktop}')
-    imported = sorted(set(FUNCTIONS.findall(run(['nm', '-D', '--undefined-only', module]).stdout)))
+    imported = sorted(set(FUNCTIONS.findall(symbols(['nm', '-D', '--undefined-only', module]))))
     if imported:
         raise SystemExit(f'the plug-in library imports desktop functions: {imported[:10]}')
     print(f'{Path(module).name} names {", ".join(named)}: no desktop library.')

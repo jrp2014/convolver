@@ -15,6 +15,14 @@ docs/project/plans/2026-12-28-unattended-smoke-test.md):
   intel     REAPER under Rosetta with the Intel plug-ins: the VST3
             (H.intel, H2.version, H2.rate, H2) and the Audio Unit
             (H1.version, H1.rate, H1, H1.window)
+  window    on Linux, where the plug-in shows its window through a program
+            of its own inside the bundle: REAPER shows the window, that
+            program runs from the installed bundle, a picture of the
+            screen is kept, and the program ends when the window is closed
+            (script.window.shown, script.window.closed). The package's
+            upgrade in REAPER plays this part
+            (scripts/smoke/package_upgrade.py); the Mac smoke test works
+            the window in a host of its own (scripts/smoke/window_part.py)
 
 REAPER runs as in the trial (scripts/smoke/trial.py): with settings of its
 own, in a folder this makes, with only the installed Convolver.vst3 in
@@ -42,10 +50,13 @@ Usage: reaper_part.py PART --package FOLDER --folder NEW_FOLDER --version V
 
 import argparse
 import base64
+import os
 import plistlib
 import re
+import shutil
 import signal
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -56,6 +67,7 @@ from trial import (
     CLI,
     CLIP,
     ECHO,
+    EXE,
     KeptSound,
     RefusedError,
     Results,
@@ -71,7 +83,7 @@ from trial import (
 )
 
 REPEAT_48 = Path('examples/repeat-48000-stereo')
-PRESET_TOOL = Path('bin/convolver-preset')
+PRESET_TOOL = Path(f'bin/convolver-preset{EXE}')
 # Gain's range for a host, linear in decibels (the adapter contract's Settings).
 GAIN_RANGE = (-100.0, 24.0)
 SAVED_GAIN = -3.0
@@ -100,6 +112,13 @@ AU_ACTIVE = 'Active'
 # Seconds REAPER has to list the Mac's Audio Units, and to write or take a
 # track's saved state with a filter inside.
 AU_WAIT = 120
+# How the programs that show the plug-in's window on Linux are named, in the
+# bundle beside the plug-in: convolver-window-qt6 and convolver-window-gtk4.
+WINDOW_PROGRAM = 'convolver-window-'
+# Seconds for the window's program to start, and to end once the window is
+# closed; and the seconds it must then stay, which also lets it draw.
+WINDOW_WAIT = 20
+WINDOW_STAYS = 2
 
 
 def normalized_gain(decibels):
@@ -432,6 +451,87 @@ class Part:
             + (f', the last: {after[-1]}' if after else ''),
         )
 
+    # -- the window on Linux, a program of its own ------------------------
+
+    def window_programs(self):
+        """The programs that the plug-in in this REAPER started for its
+        window, read from /proc: [(process, the file it runs)]."""
+        found = []
+        for stat in Path('/proc').glob('[0-9]*/stat'):
+            try:
+                # "PID (NAME) STATE PARENT ...", and NAME may hold anything.
+                parent = int(stat.read_text(encoding='utf-8', errors='replace').rsplit(')', 1)[1].split()[1])
+                program = Path(os.readlink(stat.parent / 'exe'))
+            except (OSError, IndexError, ValueError):
+                continue
+            if parent == self.session.process.pid and program.name.startswith(WINDOW_PROGRAM):
+                found.append((int(stat.parent.name), program))
+        return sorted(found)
+
+    def window_programs_once(self, *, wanted, timeout=WINDOW_WAIT):
+        """window_programs() once there are some (`wanted`) or none, or
+        as they are when the time is up."""
+        end = time.monotonic() + timeout
+        while True:
+            programs = self.window_programs()
+            if bool(programs) == wanted or time.monotonic() >= end:
+                return programs
+            time.sleep(0.2)
+
+    def screen_picture(self, name):
+        """A picture of the whole screen, for a person to look at: what
+        was kept, in words."""
+        tool = shutil.which('import')
+        if not tool:
+            return "no picture: ImageMagick's import is not installed"
+        picture = self.folder / f'{name}.png'
+        status, text = run([tool, '-window', 'root', picture], timeout=60)
+        return f'the screen is in {picture.name}' if status == 0 else f'no picture: import said {text}'
+
+    def window(self):
+        results, session = self.results, self.session
+        if not sys.platform.startswith('linux'):
+            return results.add(
+                'script.window', 'skip', "the part for Linux, where the plug-in's window is a program of its own"
+            )
+        track = self.new_track(VST3_NAMES, 'window')
+        applied = session.call('preset', track, self.package / preset_of(ECHO))[0]
+        status = session.settled(track)
+        session.call('show', track, '1')
+        started = self.window_programs_once(wanted=True)
+        time.sleep(WINDOW_STAYS)
+        programs = self.window_programs()
+        floating = session.call('shown', track)[1]
+        picture = self.screen_picture('window')
+        bundle = self.bundle.resolve()
+        # One program, still the one that started, from inside the installed bundle.
+        from_bundle = len(programs) == 1 and programs == started and bundle in programs[0][1].resolve().parents
+        # A window that cannot be shown has a line of its own; the Session line names this run's folders.
+        told = [
+            message
+            for _, message in self.own_lines('VST3')
+            if 'window' in message.lower() and not message.startswith('Session: ')
+        ]
+        results.check(
+            'script.window.shown',
+            applied == 'true' and status.startswith('Filter loaded') and floating == 'true' and from_bundle,
+            f'REAPER says the window is shown: {floating}; its program: '
+            + ('; '.join(f'{program} (process {process})' for process, program in programs) or 'none is running')
+            + ('' if programs == started else f', where {len(started)} had started')
+            + ('' if from_bundle or not programs else f', which is not one program inside {bundle}')
+            + f'; Status: {status}; {picture}'
+            + (f'; the Convolver log: {" | ".join(told[-2:])}' if told else ''),
+        )
+        session.call('show', track, '0')
+        left = self.window_programs_once(wanted=False)
+        return results.check(
+            'script.window.closed',
+            not left,
+            f'with the window closed, {len(left)} of its programs still ran after {WINDOW_WAIT} s'
+            if left
+            else "the window's program ended when REAPER closed the window",
+        )
+
     # -- part H: the Intel plug-ins in REAPER under Rosetta --------------
 
     def one_format(self, names, kind, bundle, keys, load):
@@ -571,7 +671,7 @@ class Part:
         return 0
 
 
-PARTS = ('previous', 'upgrade', 'intel')
+PARTS = ('previous', 'upgrade', 'intel', 'window')
 
 
 def main(argv=None):
@@ -597,7 +697,7 @@ def main(argv=None):
     if missing:
         print(f'reaper_part: {package} is not an unzipped package folder; missing: {", ".join(missing)}')
         return 2
-    if args.part != 'intel' and not args.project:
+    if args.part in ('previous', 'upgrade') and not args.project:
         parser.error(f'--project is needed for the {args.part} part')
     if args.part == 'upgrade' and not Path(args.project).is_file():
         print(f'reaper_part: there is no project {args.project}')
