@@ -817,8 +817,10 @@ it once.
   [the look list](#the-look-list) says.
 - With window changes, also do the
   [Windows host checks](host-testing.md#the-windows-window-in-a-host).
-- Use **extended** for every question whether or not the list names it,
-  or for a suspect reopened render.
+- Use **extended** for every deeper check whether or not the list names
+  it, or for a suspect reopened render. It asks what no script or log
+  answers; add `CONVOLVER_SMOKE_SCRIPT_STANDS=no` to be asked what the
+  script answers as well.
 - After significant design changes, also arrange a
   [newcomer's walkthrough](host-testing.md#a-newcomers-walkthrough-of-the-window)
   with someone who has never used Convolver. The next one follows PLUG-119.
@@ -884,7 +886,8 @@ did, `script-and-hand` for some of each. `evidence.py` writes it from the
 smoke results, the gate refuses any other value, and the notes then say
 "by script", "by hand" or "by script and by hand" after each test in
 place of calling every test one made by hand; evidence without it, as
-releases up to 1.6.19 have, reads as before. The
+releases up to 1.6.19 have, reads as before. Give a host entry written
+by hand, as those for Windows and Linux are, `"method": "hand"`. The
 release notes name only host tests the gate accepted. Where a platform's host tests are
 required, each format its files ship needs its own passing test (REL-17):
 a macOS file needs a VST3 test and an Audio Unit test, which are usually
@@ -979,11 +982,13 @@ It supplies the machine, host versions, installer hashes, automatic results,
 omitted steps, the answers and what the smoke test's script found in
 REAPER. The version, commit and both installer SHA-256s must match the
 candidate. The installed binary must match the expected version and the
-version the host loaded must be confirmed from the Convolver log: by the
-script in REAPER, whose answers stand for a person's where the tester was
-not asked (the results' `script_answers` says `stand`), or by the smoke
-test's own reading of the log once the tester has answered the step ok
-(G1.version, and the sample rates F1.rate and G2.rate). An ok that the
+version the host loaded must be confirmed: by the script in REAPER, which
+reads it from the Convolver log and whose answers stand for a person's
+where the tester was not asked (the results' `script_answers` says
+`stand`); by the smoke test's own reading of the log once the tester has
+answered the step ok (G1.version, and the sample rates F1.rate and
+G2.rate); or, where the script left a version question to the tester
+(E1.version, H1.version, H2.version), by the tester's ok. An ok that the
 smoke test did not take, because the log showed no such host at work, is
 a skip in the results and confirms nothing. Each row records how it was
 made, its `method`. Each row also needs a verified package receipt and

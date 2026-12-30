@@ -48,6 +48,13 @@ LOOK_SECTION = 'To look at'
 LOOK_ENTRY = re.compile(r'^- [A-Z][A-Z0-9]*-\d+(?:, [A-Z][A-Z0-9]*-\d+)*: \S')
 LOOK_LONGEST = 600
 LOOK_MOST = 10
+# An entry that has the smoke test work one of its deeper checks in place of
+# asking the entry: "ID: Deeper check NAME: what changed. Question?", NAME
+# being one the smoke test has in its DEEPER list. Anything else that sets
+# out to name one would be asked as an ordinary question, which nobody meant.
+LOOK_DEEPER = re.compile(r'^- [^:]+: deeper checks?\b', re.IGNORECASE)
+LOOK_DEEPER_NAMED = re.compile(r'^- [^:]+: Deeper check ([a-z][a-z-]*): \S')
+SMOKE_TEST = Path(__file__).resolve().parent / 'mac_smoke.sh'
 # decisions.md runs each section oldest first, except this one, newest first.
 NEWEST_FIRST_DECISIONS = {'Releases'}
 # The paragraph that opens TODO's list of items finished since the last move
@@ -165,6 +172,14 @@ def look_entries(lines):
     return entries
 
 
+def deeper_checks():
+    """The names of the smoke test's deeper checks, from its DEEPER list."""
+    found = re.search(r'^DEEPER="([a-z -]+)"$', SMOKE_TEST.read_text(encoding='utf-8'), re.MULTILINE)
+    if not found:
+        raise FragmentError(f'{SMOKE_TEST.name} has no DEEPER="…" line naming its deeper checks')
+    return found[1].split()
+
+
 def look_problem(entry):
     """Why the smoke test could not ask this entry of a person, or ''."""
     text = entry[2:]
@@ -179,6 +194,13 @@ def look_problem(entry):
         )
     if len(text) > LOOK_LONGEST:
         return f'is {len(text)} characters long; say what to do and what to see in {LOOK_LONGEST} at most'
+    if LOOK_DEEPER.match(entry):
+        named = LOOK_DEEPER_NAMED.match(entry)
+        if not named or named[1] not in deeper_checks():
+            return (
+                'names no deeper check of the smoke test: write "ID: Deeper check NAME: what changed. Question?" '
+                f'with NAME one of {", ".join(deeper_checks())}'
+            )
     return ''
 
 

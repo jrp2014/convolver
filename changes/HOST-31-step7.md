@@ -11,8 +11,9 @@
   where the Convolver log shows that the host ran the release under
   test; otherwise it is recorded as not observed. The version GarageBand
   loaded and the sample rates are read from that log and no longer
-  asked. `CONVOLVER_SMOKE=extended` still asks every question, and the
-  core and window walks are gone. See
+  asked. `CONVOLVER_SMOKE=extended` still asks every question that no
+  script or log answers (with `CONVOLVER_SMOKE_SCRIPT_STANDS=no`, those
+  the script answers too), and the core and window walks are gone. See
   [choose the run](../docs/develop/host-testing.md#choose-the-run).
 - Releasing (HOST-31): what takes longer in a host (VoiceOver,
   keyboard-only use, the window dragged and resized, the Speakers panel,
@@ -43,7 +44,10 @@
   every choice the answers are checked against the Convolver log and
   the release notes say how each host was tested. GarageBand and the
   installer stay in every release, and the whole list of questions
-  stays as the extended walk. See
+  stays as the extended walk. How a change says that a deeper check's
+  code changed (its Host look entry names the check) and which checks
+  are asked once first (those no person has yet answered ok in a host)
+  are the builder's reading of that choice, not part of it. See
   [choose the run](../docs/develop/host-testing.md#choose-the-run).
 
 ## Host look

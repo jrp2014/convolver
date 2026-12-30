@@ -123,7 +123,10 @@ unanswered() {
   done
   return 1
 }
-# The time as the Convolver log writes it: local, to the second.
+# The time as the Convolver log writes it: local, to the second. A host
+# opened from the Dock writes in the system's time zone, so a TZ this shell
+# was given is set aside for the script and for the REAPER it starts.
+unset TZ
 log_time() { date '+%Y-%m-%d %H:%M:%S'; }
 # The host a part's steps are worked in and the Convolver that runs there
 # (HOST-31). An ok for a step in a host counts only where the Convolver log
@@ -325,7 +328,7 @@ window_checks() {
   fi
   gain_checks "$host"
   if deeper keyboard; then
-    observe "Stop. Show Response. From Gain, Tab around then Shift-Tab. Repeat with Keyboard navigation off, then restore it to on. Test Space on Technical details and Copy Diagnostics in Details, Bypass twice (VST3), Choose Filter (Escape) and the Gain slider." \
+    observe "Stop. Show Response. From Gain, Tab around then Shift-Tab. Repeat with Keyboard navigation off (System Settings > Keyboard), then put it back as it was. Test Space on Technical details and Copy Diagnostics in Details, Bypass twice (VST3), Choose Filter (Escape) and the Gain slider." \
       "$host.Q5" "Focus visible, scrolled into view and never stuck, on and off? With navigation off, text and plot reachable? Buttons worked without starting playback, slider passed Space to host?"
   fi
   if deeper window-layout; then
@@ -340,7 +343,7 @@ window_checks() {
     outputs_checks "$host"
   fi
   if deeper voiceover; then
-    observe "With VoiceOver (Command-F5), move from the filter name to Latency with Control-Option-Right on Response and Speakers. Open Plot options with Control-Option-Space, explore Smoothing with arrows, then check unavailable items in Routing. Return to Frequency and try Copy Data. Choose $wrong again, then Copy Diagnostics in Details." \
+    observe "With VoiceOver (Command-F5), move from the filter name to Latency with Control-Option-Right on Response and Speakers. Open Plot options with Control-Option-Space, explore Smoothing with arrows, then check unavailable items in Routing. Return to Frequency and try Copy Data. With the echo playing, Choose File... > $wrong (a filter for another sample rate, which Convolver refuses), then Copy Diagnostics in Details." \
       "$host.M1" "Every control named, with View, legend, plot and finding, and each speaker's Mute and Solo and the box that adjusts it? Menu button, ticks and disabled items spoken? Data copied? Refusal announced once without moving focus? Diagnostics copied? Note any omission."
   fi
   [ -z "$settings" ] || printf 'Restore VoiceOver, Keyboard navigation and Show scroll bars.\n'
@@ -461,7 +464,9 @@ look_checks() {
   done 3<<<"$entries"
 }
 # What each deeper check that an entry named came to, as that entry's
-# answer: ok only when every question of the check was answered ok.
+# answer: ok only when every question of the check was answered ok. One
+# skip is the step's own: GarageBand does not let its window be resized, and
+# Q6/Q7 says to skip then (G1.size has GarageBand's side of it).
 look_deeper_answers() {
   local number name key result answers entry all
   [ -n "$LOOK_DEEPER" ] || return 0
@@ -473,6 +478,7 @@ look_deeper_answers() {
       result=$(answer_of "$key")
       result=${result:-not asked}
       answers="$answers${answers:+, }$key $result"
+      if [ "$key" = GarageBand.Q6/Q7 ] && [ "$result" = skip ]; then continue; fi
       case "$result" in
         ok) ;;
         fail) all=fail ;;
@@ -531,14 +537,17 @@ scripted() {
   local part=$1 version=$2 package=$3 folder="$WORK/script-$1" line key result detail tab=$'\t'
   shift 3
   if [ -z "$SCENARIOS" ] || [ ! -x "$REAPER_APP" ]; then
-    say "No script for this part (not fetched, or no REAPER): its questions are asked."
+    case "$part" in
+      ready) say "No script for this part (not fetched, or no REAPER): the next step says how to make its project." ;;
+      *) say "No script for this part (not fetched, or no REAPER): its questions are asked." ;;
+    esac
     return 0
   fi
   say "REAPER now starts by itself with settings of its own, works for a minute and quits: leave it alone."
   say "\$ reaper_part.py $part --package $package --folder $folder --version $version $*"
   /usr/bin/python3 "$SCENARIOS" "$part" --package "$package" --folder "$folder" --version "$version" \
     ${WINDOW_TOOL:+--window-tool "$WINDOW_TOOL"} "$@" >>"$LOG" 2>&1 ||
-    say "reaper_part.py $part ended with status $?: the questions it left are asked."
+    say "reaper_part.py $part ended with status $?: what it left is asked or done by hand."
   # Its REAPER wrote the Convolver log as a person's would.
   script_used_host
   [ -f "$folder/results.tsv" ] || return 0
@@ -1286,6 +1295,9 @@ shot window-reaper-response "Choose Try an Example > Concert hall from Choose Fi
 # it, saved by the script so that nobody builds it. Without it the step
 # says how to make one.
 READY="$WORK/by-hand.rpp"
+if [ -z "$E_START" ] || [ "$MODE" = extended ]; then
+  pause "Quit REAPER (don't save) if it is open: a script now leaves the project for the next steps ready."
+fi
 scripted ready "$VERSION" "$ARM" --project "$READY"
 say ""
 say "== F. Convolver's window in REAPER, by hand: a list that follows the host's format"
@@ -1432,8 +1444,12 @@ if [ -n "$ROSETTA" ]; then
   if unanswered H.intel H2.version H2.rate H2 H1.version H1.rate H1 H1.window; then
     say "Starting REAPER under Rosetta for the VST3 and Audio Unit."
     "$WRAPPER" >/dev/null 2>&1 &
+    # Read in Activity Monitor before Convolver is in REAPER: the Convolver
+    # log has nothing to say of this step.
+    in_host ""
     observe "In Activity Monitor's CPU view, find REAPER and read its Kind column." \
       H.intel "REAPER's Kind is Intel?"
+    in_host REAPER "$VERSION"
     H_START="In REAPER: new project at 48 kHz, put $WORK/transients-48000-stereo.wav on a stereo track, insert Convolver"
     observe "$H_START (VST3), and in its window Choose File... > $WORK/echo-48000-stereo/filter.cfg. Play the first 7 s, then choose Show > Details > Technical details." \
       H2.version "Details says Convolver $VERSION?" \

@@ -23,6 +23,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -684,10 +685,13 @@ class WholeSession(StandIns):
     def plugin(self, name):
         return self.home / 'Library/Audio/Plug-Ins' / name / 'Contents'
 
-    def scripted(self, findings):
+    def scripted(self, findings, *, logs=False):
         """A stand-in for scripts/smoke/reaper_part.py that finds, in each
         part, what `findings` gives for it (lines of KEY, result, detail),
-        and saves the project the previous part is asked for."""
+        and saves the project the previous part is asked for. With `logs`
+        its REAPER writes the Convolver log as the real one does: a line of
+        the version it was given, dated when it is written, a second and
+        more after the part began."""
         stand_in = self.tmp / 'reaper_part.py'
         stand_in.write_text(
             textwrap.dedent(f"""\
@@ -704,10 +708,24 @@ class WholeSession(StandIns):
                     open(named['--project'], 'w').write('project')
                 with open(os.path.join(named['--folder'], 'results.tsv'), 'w') as results:
                     results.write(findings)
+                if {logs!r}:
+                    import time
+                    time.sleep(1.1)
+                    with open({str(self.log)!r}, 'a') as log:
+                        log.write(time.strftime('%Y-%m-%d %H:%M:%S') + ' Convolver ' + named['--version']
+                                  + ' VST3 #1 in REAPER (process 9): Started at 48000 Hz, 2 in, 2 out.\\n')
                 """),
             encoding='utf-8',
         )
         return str(stand_in)
+
+    PROMPTS = re.compile(r'    Press Return when done\. |    ok, fail or skip \(o, f, s\), then any details: ')
+
+    def answers_but(self, transcript, key, answer):
+        """ok to everything, as the session that printed `transcript` was
+        answered, but `answer` to the question `key`."""
+        before = transcript[: transcript.index(f'??? {key}.')]
+        return 'ok\n' * len(self.PROMPTS.findall(before)) + answer + '\n' + 'ok\n' * 200
 
     def window(self, findings, pictures=('window-light-response.png',), *, zipped=True, first=None, status=0):
         """A stand-in for scripts/smoke/window_part.py that writes `findings`
@@ -1254,6 +1272,80 @@ class WholeSession(StandIns):
                 },
             )
 
+    def test_the_scripts_own_reaper_does_not_stand_for_a_person(self):
+        # The run of 1.6.19 as it was: the scripts ran REAPER, whose plug-in
+        # wrote the Convolver log, and nobody opened a host. Each line is dated
+        # when it is written, so this holds the "since" of the check: lines
+        # from before a part, and from the script inside it, show nothing of
+        # the steps by hand that follow.
+        for name in ('installer', 'open'):
+            text = (self.bin / name).read_text(encoding='utf-8')
+            (self.bin / name).write_text(text.replace(self.hosts, ''), encoding='utf-8')
+        part = self.scripted(
+            {
+                'previous': self.findings(self.PREVIOUS_KEYS),
+                'upgrade': self.findings(self.UPGRADE_KEYS),
+                'ready': 'script.project\tpass\tsaved\n',
+                'intel': self.findings(self.INTEL_KEYS),
+            },
+            logs=True,
+        )
+        _, text = self.session('short', part=part)
+        found = evidence.smoke_facts(text)
+        self.assertTrue(found['finished'])
+        by_hand = sorted(set(SHORT_QUESTIONS) - set(PREVIOUS_QUESTIONS + UPGRADE_QUESTIONS + INTEL_QUESTIONS))
+        self.assertEqual(sorted(found['answers']), by_hand)
+        self.assertEqual([key for key, answer in found['answers'].items() if answer['result'] == 'ok'], ['C1'])
+        for key in set(by_hand) - {'C1'}:
+            self.assertTrue(found['answers'][key]['note'].startswith('not observed: '), key)
+        # The script's own findings stand, each read from its own REAPER.
+        for key in ('B1', 'E1', 'H2'):
+            self.assertTrue(evidence.scripted(found, key), key)
+        gaps = [evidence.smoke_gap(found, test) for test in evidence.SMOKE_TESTS]
+        self.assertEqual(gaps[:2], ['F1 was not confirmed (skip)', 'G1.version was not confirmed (skip)'])
+        self.assertEqual(gaps[2:], [None, None])
+
+    def test_another_hosts_audio_unit_is_not_garagebands(self):
+        # auval validates the Audio Unit during the run and REAPER can load it:
+        # neither shows that GarageBand was opened.
+        for host in ('auval', 'auvaltool', 'REAPER'):
+            with self.subTest(host=host), mock.patch.dict(os.environ, FAKE_UNIT_HOST=host):
+                _, text = self.session('short')
+                found = evidence.smoke_facts(text)
+                self.assertEqual(found['answers']['F1']['result'], 'ok')
+                for key in GARAGEBAND_STEPS:
+                    self.assertIn('in GarageBand since', found['answers'][key]['note'], key)
+                self.assertEqual(found['automatic']['G1.version']['result'], 'skip')
+
+    def test_a_skip_the_step_asks_for_does_not_hold_its_deeper_check(self):
+        # GarageBand does not let its window be resized, and Q6/Q7 says to skip then.
+        page = '# What to look at\n\n## To look at\n\n- HOST-1: Deeper check window-layout: never whole. Whole?\n'
+        first, _ = self.session('short', look=self.look(page))
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        _, text = self.session(
+            'short',
+            self.answers_but(first.stdout, 'GarageBand.Q6/Q7', 'skip GarageBand fixed size'),
+            look=self.look(page),
+        )
+        found = evidence.smoke_facts(text)
+        self.assertEqual(found['answers']['GarageBand.Q6/Q7']['result'], 'skip')
+        self.assertEqual(found['answers']['L1']['result'], 'ok')
+        self.assertIn('GarageBand.Q6/Q7 skip', found['answers']['L1']['note'])
+        # The same skip in REAPER, which does resize, leaves the entry unanswered.
+        _, text = self.session('short', self.answers_but(first.stdout, 'REAPER.Q6/Q7', 'skip'), look=self.look(page))
+        self.assertEqual(evidence.smoke_facts(text)['answers']['L1']['result'], 'skip')
+
+    def test_the_kind_of_reaper_is_read_before_convolver_is_there(self):
+        # Without the script's answer, H.intel is read in Activity Monitor
+        # before Convolver is in REAPER, so the Convolver log has no say in it.
+        for name in ('installer', 'open'):
+            text = (self.bin / name).read_text(encoding='utf-8')
+            (self.bin / name).write_text(text.replace(self.hosts, ''), encoding='utf-8')
+        _, text = self.session('short')
+        found = evidence.smoke_facts(text)
+        self.assertEqual(found['answers']['H.intel'], {'result': 'ok', 'label': "REAPER's Kind is Intel?", 'note': ''})
+        self.assertTrue(found['answers']['H2']['note'].startswith('not observed: '))
+
     def test_an_ok_for_a_host_that_wrote_nothing_in_the_convolver_log_is_not_taken(self):
         # jrp's run of 1.6.19: every question ok, and no host had run but for the scripts.
         for name in ('installer', 'open'):
@@ -1265,15 +1357,15 @@ class WholeSession(StandIns):
         found = evidence.smoke_facts(text)
         self.assertTrue(found['finished'])
         self.assertEqual(sorted(found['answers']), sorted(SHORT_QUESTIONS))
-        # The installer needs no host; every other step does.
+        # The installer needs no host, nor does REAPER's Kind in Activity Monitor; every other step does.
         self.assertEqual(found['answers']['C1'], {'result': 'ok', 'label': found['answers']['C1']['label'], 'note': ''})
-        for key in set(SHORT_QUESTIONS) - {'C1'}:
+        for key in set(SHORT_QUESTIONS) - {'C1', 'H.intel'}:
             self.assertEqual(found['answers'][key]['result'], 'skip', key)
             self.assertTrue(found['answers'][key]['note'].startswith('not observed: answered ok, but the'), key)
         self.assertIn('no line from Convolver 1.2.2 in REAPER since', found['answers']['B1']['note'])
         self.assertIn('no line from Convolver 1.3.0 in REAPER since', found['answers']['F1']['note'])
         self.assertIn('no line from Convolver 1.3.0 in GarageBand since', found['answers']['G2']['note'])
-        self.assertEqual(result.stdout.count('Not taken as ok:'), len(SHORT_QUESTIONS) - 1)
+        self.assertEqual(result.stdout.count('Not taken as ok:'), len(SHORT_QUESTIONS) - 2)
         for test in evidence.SMOKE_TESTS:
             self.assertIsNotNone(evidence.smoke_gap(found, test))
 

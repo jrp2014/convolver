@@ -595,7 +595,7 @@ Step 7 makes that the form of every release:
   lists at other rates, the crossover, Reservoir, Manual after
   Estimated) and part N's steps for the newest features each have a
   name, and are worked only where an entry of the look list names one;
-  the extended walk asks them all.
+  the extended walk works them all.
 - **How "when changed" is decided.** jrp's choice was that a deeper
   check is asked only when its code changed. A rule by source file was
   tried against the last two releases and would have asked everything
@@ -653,9 +653,12 @@ when the script that replaces them has passed on jrp's Mac.
    jrp's Mac in the smoke test of 1.6.19): the scripts' findings stand,
    eight steps by hand and the look list at every release, each ok
    checked against the Convolver log, and the deeper checks worked only
-   where the look list names one. No question is deleted: the extended
-   walk still asks them all. Its first run on jrp's Mac is the next
-   release's smoke test.
+   where the look list names one. No step is deleted: the extended
+   walk still works them all, asking what no script or log answers
+   (four questions, the version GarageBand loaded and three sample
+   rates, are now read from the Convolver log in every walk, and
+   `CONVOLVER_SMOKE_SCRIPT_STANDS=no` asks what the script answers as
+   well). Its first run on jrp's Mac is the next release's smoke test.
 
 ## Decisions
 

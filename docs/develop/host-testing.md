@@ -536,9 +536,10 @@ What it takes care of, and what you do:
   question, in REAPER, in GarageBand or in both, and records the entry's
   answer from theirs: ok only when every one was ok.
 - **Audio fault.** If the window or Status ever shows Audio fault (orange),
-  note when; the script asks at the end, and checks the hosts' lines in
-  the Convolver log for it, leaving out `auval`'s, which come from calls
-  it makes on purpose.
+  fail the step you are on and say so. At the end the script checks the
+  hosts' lines in the Convolver log for it in every walk, leaving out
+  `auval`'s, which come from calls it makes on purpose; only the extended
+  walk also asks (J1).
 
 ### Choose the run
 
@@ -564,9 +565,12 @@ pages. The eight steps are those places:
 
 `CONVOLVER_SMOKE=extended bash mac_smoke.sh . RUN_ID` is the **extended**
 walk: the short walk, every [deeper check](#the-deeper-checks) whether or
-not the look list names it, two more plain REAPER runs in part D and the
-five pictures for the guides. Use it when you want the whole list of
-questions, or for a suspect reopened render. Any other value of
+not the look list names it, two more plain REAPER runs in part D, the
+five pictures for the guides and the question about Audio fault at the
+end (J1). Use it when you want the whole list, or for a suspect reopened
+render. It asks what no script or log answers; add
+`CONVOLVER_SMOKE_SCRIPT_STANDS=no` to be asked what the script answers
+as well. Any other value of
 `CONVOLVER_SMOKE` is refused before anything is installed: the earlier
 core and window walks are gone, since the short walk holds what the
 [production gates](releasing.md#production-gates) ask for.
@@ -579,8 +583,12 @@ them covers names it in its fragment's
 [Host look](../../changes/README.md#the-form) entry, as
 `ID: Deeper check NAME: what changed. Question?`; the smoke test of the
 next release then works that check, and the entry leaves the look list
-once the check is answered ok, as any entry does. The pull request that
-records a published release brings the last column up to date.
+once the check is answered ok, as any entry does. `fold_changes.py
+--check` refuses an entry that names a check this table does not have.
+One skip does not hold an entry: GarageBand does not let its window be
+resized, so Q6/Q7 there says to skip, and `window-layout` is ok when the
+rest is. The pull request that records a published release brings the
+last column up to date.
 
 | Name | In a real host it shows | Questions | Last all ok |
 | --- | --- | --- | --- |
