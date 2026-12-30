@@ -258,7 +258,8 @@ bundles](#replace-or-remove) first so old files cannot remain inside them.
 
 Extract the archive to a new folder and copy the bundles for your account.
 Replace `VERSION` with the version in the downloaded file name;
-`$(uname -m)` fills in the processor.
+`$(uname -m)` fills in this computer's processor, so type the file's own
+name if you took the package for the other one.
 
 ```sh
 unzip "Convolver-VERSION-linux-$(uname -m).zip" -d Convolver

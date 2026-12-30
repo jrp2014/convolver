@@ -164,6 +164,8 @@ def main():
     manifest = json.loads((package / 'artifact-manifest.json').read_text(encoding='utf-8'))
     if manifest['version'] != args.version or manifest['source_commit'] != args.source_commit:
         sys.exit('the package is not the named version and commit')
+    if manifest['platform'] != 'linux-x86_64':
+        sys.exit(f'the package is {manifest["platform"]}, not linux-x86_64')
     source = linux_zip([z.name for z in args.zip])
     packages = {z.name: sha256(z) for z in args.zip}
     version_text = run([cli, '--version']).splitlines()
