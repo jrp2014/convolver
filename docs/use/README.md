@@ -27,6 +27,7 @@ for your host and plug-in format.
 | --- | --- | --- |
 | Filter sound files (WAV, AIFF, CAF and others), or a stream through a pipe | [Your first filter](first-filter.md) | [Check file rendering with the command line](check-files-with-the-command-line.md), [command-line reference](command-line.md) |
 | Filter audio in a DAW or other plug-in host | [Install](install.md), then [your first sound in a host](first-sound-in-a-host.md) | [Check a stereo filter in a host](check-a-stereo-filter.md), [check a crossover in a host](check-a-crossover-in-a-host.md), [plug-in presets](presets.md), [how the plug-ins behave](plugins.md) |
+| Compare filters on a track | [Switch between two](compare-two-filters.md#1-add-the-second-filter) | [Compare more than two](compare-two-filters.md#compare-more-than-two), [switch from the host](compare-two-filters.md#switch-from-the-host-or-among-more-than-two) |
 | Filter everything Windows plays | [Equalizer APO export](equalizer-apo.md) | |
 | Filter one program or the whole Linux desktop | [Install](install.md), then [system-wide filtering with PipeWire](pipewire.md) | |
 | Use a filter made for Roon, JRiver, Audiolense or the old Windows Convolver | [Other programs](other-programs.md) | [Configuration files](configuration.md) |
@@ -72,7 +73,7 @@ you need that proof.
 | [Equalizer APO export](equalizer-apo.md) | How-to | System-wide filtering on Windows |
 | [System-wide filtering with PipeWire](pipewire.md) | How-to | System-wide filtering on Linux, through the LV2 plug-in |
 | [Other programs](other-programs.md) | How-to | Configurations for Roon, JRiver, Audiolense and the old Windows Convolver |
-| [Compare two filters by ear](compare-two-filters.md) | How-to | Switching between two filters in the window at matched level, against No filter or an uncorrected crossover, and keeping one |
+| [Compare two filters by ear](compare-two-filters.md) | How-to | Comparing up to eight filters, switching from the host, blind tests and keeping a favourite |
 | [Line up speakers while listening](line-up-speakers.md) | How-to | Muting, soloing, trimming, delaying and inverting each output in the window, and naming the speakers |
 | [Configuration examples](configuration-examples.md) | How-to | Recipes for routing, polarity, delays, mixing, mid/side, a subwoofer feed and a 2 × 2 matrix |
 | [Free impulse responses to try](free-impulse-responses.md) | How-to | Free reverb collections, what their files hold and how to play each one |
@@ -86,7 +87,7 @@ you need that proof.
 | [Configuration files](configuration.md) | Reference | The `.cfg` and list formats |
 | [How the plug-ins behave](plugins.md) | Reference | The formats (VST® 3, Audio Unit and LV2), channels and audio, projects from earlier versions, and the map of the plug-in pages |
 | [Loading a filter in the plug-ins](plugin-filters.md) | Reference | What each way of loading reads, configuration lists, and what plays when a filter does not fit |
-| [Plug-in settings, latency and bypass](plugin-settings.md) | Reference | Gain, Gain mode, Mix and Latency, which Gain mode to choose, and what bypass plays |
+| [Plug-in settings, latency and bypass](plugin-settings.md) | Reference | Choosing a Gain mode, matching loudness, stereo width, wet/dry mix, delay compensation and bypass |
 | [Plug-in status and the Convolver log](plugin-status.md) | Reference | What each Status means, and where the log is |
 | [Convolver's window](plugin-window.md) | Reference | Each part of the window in the Audio Unit and in the VST3 plug-in on macOS and Windows, and the smaller VST3 window on Linux |
 | [Notes for particular hosts](plugin-hosts.md) | Reference | Host controls, channels, files and workarounds |

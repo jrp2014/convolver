@@ -20,7 +20,7 @@ of their own.
 | `all-configurations` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
 | Audio Unit | [Formats](plugins.md#formats), [install](install.md) |
 | `auto` gain | [Gain and attenuation](command-line.md#gain-and-attenuation) |
-| `bank`, `slot` | [Two filters in one preset](presets.md#two-filters-in-one-preset) |
+| `bank`, `slot` | [Two or more filters in one preset](presets.md#two-or-more-filters-in-one-preset) |
 | Before and Now | [Compare a file before and after an edit](compare-two-filters.md#compare-a-file-before-and-after-an-edit) |
 | Blind test | [Choose without knowing which is which](compare-two-filters.md#3-choose-without-knowing-which-is-which) |
 | Block size, `block-size` | [File rendering](command-line.md#file-rendering), [latency and processor time](processing.md#latency-and-processor-time) |
@@ -53,7 +53,7 @@ of their own.
 | FFmpeg | [With FFmpeg](command-line.md#with-ffmpeg) |
 | FFT library | [FFT libraries](processing.md#fft-libraries) |
 | `fft-plan`, `fft-time-limit`, `fft-wisdom` | [FFTW plan tuning](command-line-fft-tuning.md) |
-| Filter Slot | [Switch from the host, or among more than two](compare-two-filters.md#switch-from-the-host-or-among-more-than-two) |
+| Filter Bank, Filter Slot | [Switch from the host, or among more than two](compare-two-filters.md#switch-from-the-host-or-among-more-than-two) |
 | FLAC and Ogg | [FLAC and Ogg](command-line-formats.md#flac-and-ogg) |
 | Folder of sample rates | [A folder of sample rates](plugin-filters.md#a-folder-of-sample-rates) |
 | Gain, `gain-db` | [Gain and attenuation](command-line.md#gain-and-attenuation), [plug-in settings](plugin-settings.md#settings) |

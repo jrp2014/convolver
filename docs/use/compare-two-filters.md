@@ -3,34 +3,24 @@
 
 [Using Convolver](README.md) · [Convolver's window](plugin-window.md) · [Plug-in presets](presets.md)
 
-For anyone choosing between two filters, such as a new room correction and
-the one it would replace, or among up to eight, or a filter before and after an
-edit: how to switch between them in the plug-in's window while music plays,
-equally loud and with no gap.
+Load two filters on the same track and switch between them while the music
+plays. **Match levels** turns the louder one down so you can judge the sound.
+Your project keeps both until you remove one.
 
-**In short:**
+| I want to… | Where to start |
+| --- | --- |
+| Compare a pair in the window | [Add the second filter](#1-add-the-second-filter), [switch](#2-switch-between-them) and [keep one](#4-keep-the-one-you-prefer) |
+| Hide the names while I listen | [Start a blind test](#3-choose-without-knowing-which-is-which) |
+| Compare up to eight filters | [Choose the pair](#compare-more-than-two) or [switch from the host](#switch-from-the-host-or-among-more-than-two) |
+| Hear what changed when I saved a file | [Compare Before and Now](#compare-a-file-before-and-after-an-edit) |
+| Hear the sound without room correction | [Choose a safe reference](#hear-what-a-correction-does) |
+| Find out why a switch did nothing | [Check the message](#if-something-is-not-as-you-expect) |
 
-- With one filter loaded, open the **Choose Filter** menu and choose
-  **Compare With Another Filter…**.
-- The window then shows both, as **A** and **B**. Click the one you want to
-  hear.
-- **Match levels** turns the louder filter down to the quieter one, because
-  the louder of two sounds usually seems better.
-- **Start Blind Test** hides which is which while you decide
-  ([below](#3-choose-without-knowing-which-is-which)).
-- To finish, choose **Remove** in the same menu for the filter you don't want.
-  The other plays on, as loud as it was.
-- The project keeps every filter until you remove it.
-- You can hold [up to eight](#compare-more-than-two): **Compare with…** chooses
-  which one stands beside the one that plays.
-- When you save the filter's file again in another program, the window compares
-  the version before with the new one by itself
-  ([Before and Now](#compare-a-file-before-and-after-an-edit)).
-
-**Status:** the window has these controls on macOS (VST® 3 and Audio Unit),
-Windows (VST3) and Linux (VST3), but on Linux no blind test. LV2 has no window:
-switch there with the host's [Filter Slot](#switch-from-the-host-or-among-more-than-two), between the
-filters of a [preset that holds them](presets.md#two-or-more-filters-in-one-preset).
+**Where to listen.** The VST® 3 and Audio Unit windows on macOS and the
+VST3 window on Windows have all these controls. The Linux VST3 window
+has no blind test or automatic reload. In LV2, or without a window, load
+[a preset with several filters](presets.md#two-or-more-filters-in-one-preset)
+and switch with the host's [Filter Slot](#switch-from-the-host-or-among-more-than-two).
 
 ## Before you start
 
@@ -168,9 +158,10 @@ held, ready to be compared.
 - **Match levels** turns every filter down to the quietest one held, so all are
   equally loud whichever two you compare. Adding a quieter one therefore turns
   the others down.
-- **Two filters run at a time,** the two you see. One you choose first catches
-  up with the music while the other plays on, so its first switch may take a
-  moment ([how long](#switch-from-the-host-or-among-more-than-two)). The window says when it plays.
+- **Watch the Play button.** A filter you have just chosen may need to
+  [catch up with the music](#switch-from-the-host-or-among-more-than-two).
+  The window says how long until you hear it. The previous filter plays
+  until then.
 - **Remove** in the menu is for the two you see. When you remove the one that
   plays, the other plays, and one of those held takes the empty side. The rest
   keep their letters and stay as loud as they were, so none jumps in level.
@@ -254,10 +245,9 @@ automation.
   filter the project or preset was saved with. Going back to **As saved**
   after choosing a letter leaves that letter's filter playing, and a project
   saved then records it.
-- **More than two filters:** Filter Slot reaches every one held, up to eight,
-  whichever two the window shows. Add them in the window
-  ([compare more than two](#compare-more-than-two)) or make a preset with
-  [`convolver-preset --bank`](presets.md#two-or-more-filters-in-one-preset).
+- **Filter Slot** reaches every filter held, whichever pair the window shows.
+  Choosing a letter here asks to play it straight away. **Compare with…**
+  only changes which filter stands beside the one you hear.
 - **Before and Now**
   ([above](#compare-a-file-before-and-after-an-edit)) share the letter the file
   had, so Filter Slot shows one filter, whichever of them plays. Coming back to

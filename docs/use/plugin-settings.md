@@ -33,7 +33,9 @@ suits a filter, and what plays when Convolver is bypassed.
 - Each output's mute, trim, delay and polarity are set in the window
   ([line up speakers while listening](line-up-speakers.md)).
 
-Contents: [settings](#settings) · [latency and tail](#latency-and-tail) ·
+Contents: [settings](#settings) · [Match loudness](#match-loudness) ·
+[Width](#width) · [Report filter delay](#report-filter-delay) ·
+[latency and tail](#latency-and-tail) ·
 [bypass](#bypass)
 
 ## Settings
@@ -157,6 +159,10 @@ In Convolver's window:
 - Choosing Manual while it is on keeps the level you were hearing too.
 
 The host's own control only turns it on and off, as in LV2.
+
+**Which match?** Use **Match loudness** to bring a reverb close to the
+input level. Use [Match levels](compare-two-filters.md#2-switch-between-them)
+to bring the filters you are comparing down to the quietest of them.
 
 ### Width
 
