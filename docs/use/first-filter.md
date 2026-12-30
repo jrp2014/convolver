@@ -11,7 +11,9 @@ For streaming audio, see [pipes and FFmpeg](command-line.md#raw-streams).
 
 Download the ZIP archive for your computer from the
 [release page](https://github.com/jrp2014/convolver/releases)
-([which file is yours](install.md#install-the-plug-ins)) and extract it into a new folder. Use the ZIP archive
+and extract it into a new folder. The files' names end with the system and
+processor: see [macOS](install.md#macos), [Windows](install.md#windows) or
+[Linux](install.md#linux) for which is yours. Use the ZIP archive
 here even if you installed the
 plug-ins with an installer: the commands write their output files into
 the folder they run in.
