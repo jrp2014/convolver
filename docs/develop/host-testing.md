@@ -304,8 +304,11 @@ outputs from the same cycle, and the recording was compared with
 ## Walkthrough across hosts
 
 Use this pass to review a change across the [hosts already tried](../project/host-compatibility.md).
-It supplements the [short release walk](#choose-the-run). Reuse its results
-for the same build and steps. A row below is a test plan, not a result.
+No release needs it: a release gets the [short walk](#choose-the-run) and the
+[deeper checks](#the-deeper-checks) its look list names. Use this pass when a
+change reaches several hosts or systems, and only the rows it touches. Reuse
+results already recorded for the same build and steps. A row below is a test
+plan, not a result.
 
 ### One project to follow
 
@@ -357,7 +360,7 @@ controls, saved project and render. Record unavailable steps as skipped.
 | Windows x64, including emulation on Arm | Check both installations with [Convolver Doctor](../use/report-a-problem.md#convolver-doctor). In REAPER at 200% and 250% scaling, check the full Status word, scrolling and Narrator or NVDA. In Audacity repeat the [second-host check](#the-windows-window-in-a-host). |
 | Windows, foobar2000 and 32-bit VSTHost | In [foobar2000](../use/plugin-hosts.md#foobar2000) export at 44.1, 48 and 96 kHz and measure the 300 ms echo. In [VSTHost 1.58](../use/plugin-hosts.md#vsthost) record Mix at 0% and each bypass separately. |
 | Windows, Equalizer APO | Compare the [export](testing.md#equalizer-apo-export-tests) with the reference in Benchmark before any [device check](#equalizer-apo-on-a-real-device). |
-| Linux x86-64 and Arm64, REAPER and Ardour | Try VST3 with Qt 6 and GTK 4 separately, then scan without a display. After a file dialog check Space, Escape and focus with Orca. Repeat [Ardour's exports](plugin-testing.md#ardour-headless) in LV2. |
+| Linux x86-64 and Arm64, REAPER and Ardour | On Arm64 use a [source build](build.md#plug-ins), because the packages are x86-64 only. Try VST3 with Qt 6 and GTK 4 separately, then scan without a display. After a file dialog check Space, Escape and focus with Orca. Repeat [Ardour's exports](plugin-testing.md#ardour-headless) in LV2. |
 | Linux, Qtractor and Carla | Insert VST3, check keys after a click, then save and reopen in each format. Check [Carla's](../use/plugin-hosts.md#carla) actual output count and Latency. Verify the LV2 project still finds the IRs. |
 | Linux, Jalv and PipeWire | Follow the [LV2 host checks](#lv2-hosts). Start Jalv with a preset. Check [version and layout limits](plugin-testing.md#jalv-headless) before using its file chooser or interpreting Status and latency. Switch rates on a virtual PipeWire device and capture the tail before stopping. |
 | Windows and Linux, Pedalboard | [Render in growing blocks](plugin-testing.md#pedalboard) with reset off, keep the tail and reopen the saved state in a fresh process on the other system. |

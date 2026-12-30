@@ -199,6 +199,7 @@ std::optional<HostSlot> comparison_slot(HostState&& state, std::string_view file
         const auto& kept = state.bank->slots.front();
         slot.filter = kept.filter;
         slot.list = kept.list;
+        slot.name = kept.name;
         if (file_name.empty())
             file_name = kept.source;
     } else if (state.configuration) {
@@ -210,8 +211,11 @@ std::optional<HostSlot> comparison_slot(HostState&& state, std::string_view file
     }
     if (slot.list)
         slot.kind = HostSlotHead::Kind::list;
-    slot.name = std::move(state.preset_name);
-    slot.preset_name = !slot.name.empty();
+    // A name the slot itself had is the user's, not a preset's.
+    if (!state.preset_name.empty()) {
+        slot.name = std::move(state.preset_name);
+        slot.preset_name = true;
+    }
     slot.source = slot_source_name(file_name);
     return slot;
 }
