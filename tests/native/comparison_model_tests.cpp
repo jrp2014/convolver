@@ -525,11 +525,20 @@ struct Model {
         const Held a(w.filter());
         const bool on = !w.settings.match_loudness;
         steps += on ? "match loudness\n" : "loudness as the filters have it\n";
+        const double was = w.heard();
         w.give(with_match_loudness(w.settings, w.report().reverb.match_gain, on));
         agree();
         const Held b(w.filter());
         kept(a, b);
         same_view(a, b);
+        // Cleared, what it did moves into Gain; Manual then turns down where
+        // that is past Gain's range, and in a blind comparison.
+        if (was == 0)
+            require(w.heard() == 0, "silence is louder");
+        else if (!on && !a.blind)
+            is(w.heard(), was, "Match loudness cleared");
+        else if (!on)
+            require(w.heard() <= was * 1.001, "louder in a blind comparison");
     }
     void step() {
         settings_before = w.settings;
@@ -577,7 +586,8 @@ void at_96_khz() {
         run(seed, 96000);
 }
 void match_loudness_changes() {
-    for (const std::uint32_t seed : {1U, 2U, 3U})
+    // Each clears it among several filters, or saves versions matched with it.
+    for (const std::uint32_t seed : {1U, 4U, 26U})
         run(seed, 48000, true);
 }
 } // namespace

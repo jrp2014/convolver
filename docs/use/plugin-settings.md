@@ -187,8 +187,11 @@ to match. Mix and Bypass line up with the filtered sound too.
 It works only for a filter with one delay at every frequency on every path,
 up to 2 seconds. Room corrections that mix delays, minimum-phase filters and
 reverbs have no single delay to report. The window, the log and Copy
-Diagnostics then say why, and nothing changes. The delays you set for
-[each speaker](line-up-speakers.md) are never reported.
+Diagnostics then say why, and nothing changes. With
+[several filters](compare-two-filters.md) held, all that suit the track must
+have the same delay, those that do not play too; **Match timing** can give them
+one. The delays you set for [each speaker](line-up-speakers.md) are never
+reported.
 
 Leave it off when you play or monitor live through your host: hosts line
 tracks up by delaying everything else, so all you hear comes later.
