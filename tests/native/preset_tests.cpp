@@ -431,6 +431,38 @@ int main() {
             require(rejects([&] { presets::PresetData(three, all, "Room"); }, "3->3 in LV2")
                             .find("no LV2 plug-in takes") != std::string::npos,
                     "PresetData does not give the LV2 layout's refusal");
+            // A comparison saved with B alone can become a slot again. Its
+            // old letter and gain reduction belong to the old comparison.
+            auto kept = std::make_shared<HostBank>();
+            kept->playing = 1;
+            auto& last = kept->slots.emplace_back();
+            last.letter = 1;
+            last.source = "room.wav";
+            last.offset_db = -6;
+            last.filter = std::make_shared<Configuration>(*stereo.configuration);
+            HostState saved;
+            saved.bank = kept;
+            saved.preset_name = "Room";
+            const auto slot = presets::comparison_slot(
+                presets::read_vst3_preset(presets::vst3_preset(saved)), {});
+            require(slot && slot->filter && slot->source == last.source && slot->preset_name &&
+                        slot->name == saved.preset_name && slot->letter == 0 &&
+                        slot->offset_db == 0,
+                    "the one remaining filter did not start a fresh comparison");
+            // Without a preset name, the slot's own name stays the user's.
+            last.name = "Night";
+            saved.preset_name.clear();
+            const auto users_own = presets::comparison_slot(
+                presets::read_vst3_preset(presets::vst3_preset(saved)), {});
+            require(users_own && users_own->name == last.name && !users_own->preset_name,
+                    "the one remaining filter lost the name the user gave it");
+            // The decoder rejects a lone "No filter", but callers can build one in memory.
+            auto empty_bank = std::make_shared<HostBank>();
+            empty_bank->slots.emplace_back().kind = HostSlot::Kind::no_filter;
+            HostState no_filter;
+            no_filter.bank = empty_bank;
+            require(!presets::comparison_slot(std::move(no_filter), {}),
+                    "a slot without a filter or list started a comparison");
             // EDGE-4: "No filter" that plays, compared with a filter.
             const auto beside_none = [](const HostState& with) {
                 auto bank = std::make_shared<HostBank>();

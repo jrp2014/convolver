@@ -938,9 +938,10 @@ says what a filter does. The LV2 plug-in has no window.
   own dialog that cannot be closed for it stays, and a file then chosen
   in it is not loaded.
 - **The arrow beside Choose Filter…** opens the **Choose Filter** menu, with
-  what the menu has on macOS and Windows for
-  [two filters to compare](compare-two-filters.md). Two rows then appear
-  under the top line, one for each filter: a **Play** button, or
+  **Compare With Another Filter…** for a second filter and **Add Filter to
+  Compare…** for more. **Compare With** followed by a letter and name
+  [changes the pair](compare-two-filters.md#compare-more-than-two).
+  Each of the two rows under the top line shows a **Play** button, or
   **✓ Playing** for the one you hear, and what was done to its level and
   timing. **Match levels** and **Match timing** are above them. **Rename**
   asks for the name in the window, where the message is: Return enters it

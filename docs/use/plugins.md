@@ -49,7 +49,8 @@ Installing is in [install](install.md); making presets is in
 | Page | What it covers |
 | --- | --- |
 | [Loading a filter](plugin-filters.md) | What each way of loading reads, configuration lists, what plays when a filter does not fit, and replacing a filter during playback |
-| [Settings, latency and bypass](plugin-settings.md) | Gain, Gain mode, Mix and Latency, which Gain mode suits a filter, the tail, and what bypass plays |
+| [Compare filters by ear](compare-two-filters.md) | Choose a pair, match levels, listen blind or switch with the host's Filter Slot control |
+| [Settings, latency and bypass](plugin-settings.md) | Gain modes, loudness, width, wet/dry mix, delay compensation, the tail and bypass |
 | [Status and the Convolver log](plugin-status.md) | What each Status means, what the log records and where to find it |
 | [Convolver's window](plugin-window.md) | Each part of the window of the Audio Unit and of the VST3 plug-in on macOS and Windows, and the smaller VST3 window on Linux |
 | [Notes for particular hosts](plugin-hosts.md) | Host controls, channels and workarounds, with [tested versions](../project/host-compatibility.md) |

@@ -45,27 +45,35 @@ incomplete.
 
 ## The host does not list Convolver
 
-| Cause | Fix |
-| --- | --- |
-| The bundle is in a folder the host does not scan, or only part of it was copied | Copy the whole bundle to a [plug-in folder](install.md#where-each-plug-in-goes) and rescan |
-| macOS quarantined the downloaded, unsigned bundle | Clear the quarantine for the Convolver bundle only ([unsigned downloads](install.md#unsigned-downloads)) |
-| The package is for another processor or system | Use the package for your processor (Intel or Apple silicon, x64) and system; on Windows, the `windows-x86` package for a 32-bit host and the x64 one otherwise ([32-bit hosts](install.md#32-bit-windows-hosts)) |
-| A runtime library is missing (Windows) | Install the Microsoft Visual C++ 2015–2022 runtime: x64, or x86 for the 32-bit package |
-| The Audio Unit was not noticed | Run `killall -9 AudioComponentRegistrar`, then `auval -v aufx Conv CONV` |
+Read the host's scan log. Check that you copied the **whole bundle** into
+[a folder the host scans](install.md#where-each-plug-in-goes). If the host
+finds an older version, check your own account's folder first.
+[Keep one copy](install.md#replace-or-remove) and [rescan](add-to-a-track.md#in-some-common-hosts)
+after the fix. Leave system security checks on.
 
-The host's scan log names the reason. Follow the host's rescan steps
-([in common hosts](add-to-a-track.md#in-some-common-hosts)) after the
-fix. Do not turn off the system's security checks.
+### macOS
 
-If the host lists an older version than the one you installed, an older
-copy is in your own account's plug-in folder, which hosts search first.
-Keep one copy ([replace or remove](install.md#replace-or-remove)); the
-installers move such a copy for you when you install for all users
-([macOS](install.md#older-copies-on-macos), [Windows](install.md#windows)).
-If it lists the 2006 Windows Convolver (`convolverVST.dll`, a VST® 2
-plug-in), that is a different plug-in: insert Convolver from the host's
-VST3 plug-ins, `Convolver.vst3`
-([from the 2006 Windows Convolver](install.md#from-the-2006-windows-convolver)).
+- Match the [package](install.md#macos) to the processor running the host.
+- For an [unsigned download](install.md#unsigned-downloads), clear quarantine
+  only for the Convolver bundle.
+- For a missing Audio Unit, [refresh the list of units](install.md#macos).
+  Check for [older copies](install.md#older-copies-on-macos).
+
+### Windows
+
+[Convolver Doctor](report-a-problem.md#convolver-doctor) shows which copy
+each host can find and which libraries are missing. Match the package and
+[Visual C++ runtime](install.md#windows) to the host, x64 or
+[x86 for a 32-bit host](install.md#32-bit-windows-hosts).
+
+If the host lists `convolverVST.dll`, that is the [2006 plug-in](install.md#from-the-2006-windows-convolver).
+Insert `Convolver.vst3` from the host's VST® 3 list.
+
+### Linux
+
+Check the [package architecture and search paths](install.md#linux).
+If VST3 appears in the host but its window does not open, check for
+[Qt 6 or GTK 4](plugin-window.md#on-linux). LV2 has no window of its own.
 
 ## A plug-in plays silence
 

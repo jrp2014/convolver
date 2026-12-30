@@ -24,7 +24,7 @@
 }
 .platform-tab-bar button[aria-selected="true"] {
   border-bottom-color: #2980b9;
-  color: #2980b9;
+  color: #17689c;
 }
 .platform-tab-bar button:focus-visible {
   outline: 2px solid #2980b9;
@@ -32,4 +32,11 @@
 }
 .platform-tab[hidden] {
   display: none;
+}
+
+@media (max-width: 30em) {
+  .platform-tab-bar button {
+    flex: 1;
+    padding-inline: 0.4em;
+  }
 }

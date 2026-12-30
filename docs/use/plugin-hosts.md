@@ -8,40 +8,15 @@ audio channels and files. Adding the plug-in to a track in each host is
 in [add Convolver to a track](add-to-a-track.md). See [host compatibility](../project/host-compatibility.md)
 for the versions tested, failures and successful retests.
 
-**In short:**
+Jump to your host for advice on VST® 3, Audio Units or LV2.
 
-- Audacity sets up the plug-in at 44.1 kHz until it first plays, and plays
-  real-time effects at its default sample rate, which can differ from the
-  rate it exports at.
-- GarageBand runs an effect on a mono track with one channel, its plug-in
-  button opens Convolver's window, and it never lets Convolver read files
-  in Downloads or on the Desktop: keep filters in Music.
-- REAPER gives the VST® 3 plug-in as many inputs as the track has channels;
-  a crossover reads the first inputs and ignores the rest.
-- In Ardour, the channels Convolver gets depend on the track's Pin Mode. On
-  Linux, use the LV2 plug-in for a crossover.
-- In [Carla 2.5.10](#carla), keep the VST3 rack slot on while editing and
-  saving. Use LV2 for a crossover. Carla tells JACK no latency.
-- In [32-bit VSTHost 1.57](#vsthost), Convolver's own **Bypass** and **Mix**
-  don't change the sound: use the host's **PlugIn › Bypass**, or switch
-  to 1.58.
-- ZestBay 1.5.2, a PipeWire patchbay for Linux, can host the plug-in but
-  cannot give it a filter. Use it to link programs to the Room correction
-  device instead.
-- foobar2000 changes the sample rate while the plug-in runs. Convolver
-  1.4.14 then kept the first rate's filter, with every delay
-  too short. Convolver 1.4.31 follows the new rate. Load a configuration list
-  with a filter for each rate your music uses.
-- Qtractor 1.5.11 crashed when Convolver 1.4.14's VST3 plug-in was
-  inserted. Use LV2, Convolver 1.4.31 or Qtractor 1.7.1.
-- In [hosts built on JUCE](#hosts-built-on-juce), VST3's **Gain** can stay at
-  an earlier value if Status changes just as automation ends.
+| System | Host notes |
+| --- | --- |
+| macOS | [GarageBand](#garageband) · [REAPER](#reaper) · [Audacity](#audacity) |
+| Windows | [REAPER](#reaper) · [Audacity](#audacity) · [VSTHost](#vsthost) · [foobar2000](#foobar2000) |
+| Linux | [REAPER](#reaper) · [Ardour](#ardour) · [Carla](#carla) · [Qtractor](#qtractor) · [ZestBay](#zestbay) |
 
-Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
-[REAPER](#reaper) · [Ardour](#ardour) · [Carla](#carla) ·
-[VSTHost](#vsthost) · [ZestBay](#zestbay) · [foobar2000](#foobar2000) ·
-[Qtractor](#qtractor) · [Pedalboard](#pedalboard) ·
-[hosts built on JUCE](#hosts-built-on-juce)
+See also [Pedalboard](#pedalboard) and [hosts built on JUCE](#hosts-built-on-juce).
 
 ## Audacity
 

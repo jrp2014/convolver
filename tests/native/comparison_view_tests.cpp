@@ -283,6 +283,8 @@ void menu_of_a_bank() {
     f.comparison.sides[1].unavailable = "For 44100 Hz.";
     require(item(comparison_items(f), "Remove A · one.wav").enabled, "C can play");
     f.comparison.others[0].unavailable = "For 96000 Hz.";
+    same(item(comparison_items(f, true), "Compare With C · 3.wav (cannot play here)").help,
+         "For 96000 Hz.");
     same(item(comparison_items(f), "Remove A · one.wav").help, "For 44100 Hz.");
     require(!item(comparison_items(f), "Remove A · one.wav").enabled, "none that stays can play");
     // Eight are the most.
@@ -316,6 +318,15 @@ void notes_of_a_bank() {
          "3 filters are held. The menu beside Choose Filter… chooses which to hear next.");
     n.read(two()); // One removed: nothing more to choose from.
     same(n.text(), "");
+    // A preset loaded into an open window can introduce a whole bank at
+    // once. The level of A need not have been matched to B.
+    ComparisonNote loaded;
+    loaded.read({});
+    auto bank = bank_of(3);
+    bank.comparison.host_switches = true;
+    loaded.read(bank);
+    same(loaded.text(), "3 filters are held. Press Compare with… to choose which to hear next.");
+    same(loaded.whole(), loaded.text() + " The host can switch them too, with Filter Slot.");
     ComparisonNote restored;
     restored.read(bank_of(4));
     same(restored.text(), "");
