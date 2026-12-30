@@ -1092,6 +1092,29 @@ def check(args, env, scratch, notes, host_libraries):
 
         wait_for(lambda: 'window state: Normal' in run(['xprop', '-id', str(top), 'WM_STATE'], env).stdout, said)
 
+    def user_moves(top, x, y):
+        """The user moves a host's window: answers once it stays there.
+
+        The window manager may still be giving a new window its first place
+        after it has said that the window is shown (Mutter in a Wayland
+        session does), and `xdotool windowmove --sync` waits for any move,
+        that one too. A pointer aimed then is beside the control a moment
+        later: this window's tooltip was waited for in vain.
+        """
+        xdo('windowmove', str(top), str(x), str(y))
+        seen, since = place_of(top), time.monotonic()
+
+        def stays():
+            nonlocal seen, since
+            now = place_of(top)
+            if now != seen:
+                seen, since = now, time.monotonic()
+            # The place asked for is the frame's, and this the window's in it.
+            there = 0 <= now[0] - x <= 100 and 0 <= now[1] - y <= 100
+            return there and time.monotonic() - since > 0.3
+
+        wait_for(stays, lambda: f"the host's window to stay at {x}, {y}, where it was moved: it is at {place_of(top)}")
+
     def fills(area):
         """The size of the plug-in's area, once it holds one window (the
         holder) that fills it, and that one the face's window, filling it."""
@@ -1387,8 +1410,8 @@ def check(args, env, scratch, notes, host_libraries):
             box = pixels(node, by)
             return box[0] + box[2] // 2, box[1] + box[3] // 2
 
-        def click(node, by=None):
-            """Clicks a control where it has come to rest; answers where."""
+        def at_rest(node, by=None):
+            """The middle of a control, once it has come to rest."""
             x, y = centre(node, by)
             end = time.monotonic() + WAIT
             while True:
@@ -1398,6 +1421,11 @@ def check(args, env, scratch, notes, host_libraries):
                     break
                 require(time.monotonic() < end, f'a control kept moving: {(x, y)}, then {again}')
                 x, y = again
+            return x, y
+
+        def click(node, by=None):
+            """Clicks a control where it has come to rest; answers where."""
+            x, y = at_rest(node, by)
             xdo('mousemove', str(x), str(y), 'click', '1')
             xdo('mousemove', '5', '5')
             return x, y
@@ -1428,7 +1456,7 @@ def check(args, env, scratch, notes, host_libraries):
         # A tooltip appears by the pointer, not elsewhere on the screen.
         # The answer is how wide it was.
         def tooltip(when, of=None, whose="Bypass's"):
-            px, py = centre(of or bypass)
+            px, py = at_rest(of or bypass)
             before = root_children(env)
             for step in (6, 3, 0):
                 xdo('mousemove', str(px - step), str(py - step))
@@ -1440,9 +1468,18 @@ def check(args, env, scratch, notes, host_libraries):
                         return place
                 return None
 
+            def missing():
+                """Where all of it is, for a failure's message."""
+                return (
+                    f'{whose} tooltip {when}: the pointer was put at {px}, {py} and is at {xdo("getmouselocation")}; '
+                    f'the control is now at {pixels(of or bypass)} (left, top, width, height), the window of the host '
+                    f'at {place_of(top)} and the area in it at {place_of(area)}, {fills(area) or "not"} filled; '
+                    f'windows shown before: {before}, and now: {root_children(env)}'
+                )
+
             # Twice the same: a window's size is asked a moment before
             # whether it is shown.
-            tx, ty, tw, th = wait_for(lambda: (first := tip()) and tip() == first and first, f'{whose} tooltip {when}')
+            tx, ty, tw, th = wait_for(lambda: (first := tip()) and tip() == first and first, missing)
             apart = max(tx - px, px - (tx + tw), 0), max(ty - py, py - (ty + th), 0)
             require(
                 max(apart) <= 80 * scale, f'{when}, the tooltip is at {tx}, {ty}, away from the pointer at {px}, {py}'
@@ -2871,8 +2908,7 @@ def check(args, env, scratch, notes, host_libraries):
 
         # The user moves the host's window: nothing tells the plug-in's
         # window, and its tooltips must still follow it.
-        xdo('windowmove', '--sync', str(top), '300', '200')
-        time.sleep(0.3)
+        user_moves(top, 300, 200)
         tooltip('after the host window moved')
 
         # The host moves the plug-in's area into another of its windows (a
@@ -2884,7 +2920,7 @@ def check(args, env, scratch, notes, host_libraries):
         one.done('dock', 'docked')
         top, area = one.windows()
         managed(top)
-        xdo('windowmove', '--sync', str(top), '700', '500')
+        user_moves(top, 700, 500)
 
         def bypass_in_area():
             now = fills(area)
