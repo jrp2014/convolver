@@ -117,7 +117,7 @@ if __name__ == '__main__':
             actual = {
                 p.relative_to(source).as_posix(): sha256(p)
                 for p in source.rglob('*')
-                if p.is_file() and p.name != 'source-manifest.json'
+                if p.is_file() and p != source / 'source-manifest.json'
             }
             if actual != manifest['files']:
                 raise ValueError('source archive file inventory/hash mismatch')

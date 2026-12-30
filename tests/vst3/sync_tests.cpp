@@ -457,7 +457,7 @@ bool same_response(const std::vector<float>& a, const std::vector<float>& b) {
     for (const auto v : b)
         peak = std::max(peak, std::abs(v));
     for (std::size_t i = 0; i < a.size(); ++i)
-        if (std::abs(a[i] - b[i]) > 1e-5f * std::max(peak, 1e-3f))
+        if (!(std::abs(a[i] - b[i]) <= 1e-5f * std::max(peak, 1e-3f))) // Nor NaN.
             return false;
     return true;
 }

@@ -35,6 +35,9 @@
   window. On a machine that had just started, `window.face.qt6.100` and `.150`
   could fail with "timed out waiting for "Active" to be drawn", because Openbox
   was still reading its fonts and left the test's window hidden.
+- Tests (EDGE-21): each test of `native.stream` has 45 s before it counts as
+  stuck. All of them had 45 s together, which a busy Mac sometimes needs: two
+  runs on GitHub failed with nothing stuck.
 
 ## Host look
 

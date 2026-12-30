@@ -992,6 +992,7 @@ def kept_name(args):
         + ('' if args.dialog == 'qt' else f'-{args.dialog}-dialog')
         + ('' if args.window_manager == 'openbox' else f'-{args.window_manager}')
         + (f'-after-{args.passed_over}' if args.passed_over else '')
+        + ('-screen-reader' if args.screen_reader else '')
     )
 
 
