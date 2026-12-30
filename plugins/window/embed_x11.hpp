@@ -160,10 +160,13 @@ class ClickKeyboard {
     // lost the keyboard, seldom has to. (A click on the host's own control
     // in that time can lose the keyboard to this window.)
     static constexpr int settle_again = 30; // ms
-    static constexpr int looks = 5;         // The last 180 ms after the click.
     // How long after a click a loss is taken for the host's answer to it.
     // Carla's came within 20 ms. After that the user has gone elsewhere.
     static constexpr long long within = 250; // ms
+    // A busy host can still be on its top-level window at 180 ms and move
+    // to its proxy just afterwards. Use every interval that fits before
+    // the cutoff. recent() also checks when each timer actually fires.
+    static constexpr int looks = 1 + (within - settle) / settle_again;
     // `now`: a clock's milliseconds. `time`: the click's, from the X
     // server.
     constexpr void clicked(long long now, unsigned long time) {
