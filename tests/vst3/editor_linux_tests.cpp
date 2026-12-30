@@ -3580,7 +3580,7 @@ void says() {
                     files.good.string() + answer + "note good\ngate bad\nload " +
                     files.bad.string() + answer + "note bad\ngate again\nload " +
                     files.bad.string() + answer + "note again\ngate host" + answer +
-                    "note without\nexpect summary\nnote host\n");
+                    "note without\ngate refusal\nexpect summary\nnote host\n");
     IPlugView* view = open(plug, host);
     require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
     // `words`, then each of `more` in its order, to the end of what is
@@ -3641,6 +3641,9 @@ void says() {
     require(script.last("summary ").starts_with("summary Active|room one.wav||") &&
                 script.last("settings ").find(" said=3 ") != std::string::npos,
             "a load that was not the window's was said: " + script.last("settings "));
+    // The refusal may already be queued. Read it only after checking the
+    // successful load above, or its settings can replace the ones we check.
+    script.open("refusal");
     told("host", "4", refusal, why);
     require(!plug.c.load_file(files.bad.string()), "the host's refused load, again");
     turns();
