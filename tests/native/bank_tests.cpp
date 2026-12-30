@@ -771,7 +771,7 @@ void no_filter_refused() {
             const auto heard = i.settled();
             require(heard == (never ? .8f : 1.f), what + ": heard " + std::to_string(heard));
             look(i);
-            require(i.bank().playing == !never, what + ", as it is saved");
+            require(i.bank().playing == (never ? 0U : 1U), what + ", as it is saved");
             require(i.filter().refused_slot().has_value() == never, what + ": refused, or not");
         }
     // A load that fails leaves what it would have changed.
@@ -792,7 +792,8 @@ void no_filter_refused() {
         preparing_filter_for_tests = nullptr;
         require(failed && i.settled() == (never ? .5f : 1.f), "heard after a failed load");
         look(i);
-        require(i.filter().refused_slot().has_value() == never && i.bank().playing == !never,
+        require(i.filter().refused_slot().has_value() == never &&
+                    i.bank().playing == (never ? 0U : 1U),
                 "saved after a failed load");
     }
     // While nothing plays.
