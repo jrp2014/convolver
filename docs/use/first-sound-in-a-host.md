@@ -4,10 +4,10 @@
 [Using Convolver](README.md) · [Install](install.md)
 
 1. [Add Convolver to a stereo track](add-to-a-track.md) in REAPER,
-   GarageBand or another host that supports VST® 3 or Audio Units.
+   GarageBand or another host that supports VST® 3, Audio Units or LV2.
 2. On macOS or Windows, select **Choose Filter → Try an Example → Echo**.
-   On [Linux](#on-linux), choose the example's file, or use a preset or
-   the LV2 file chooser.
+   On [Linux](#on-linux), open `examples/echo-48000-stereo/filter.cfg`
+   for a 48 kHz stereo track. For other rates, use the matching folder.
 3. Play a short sound. Listen for three fading repeats.
 4. Save and reopen the project. The echo should still be there.
 
@@ -75,33 +75,38 @@ shows no window ([on Linux](#on-linux)).
 
 ### Where the examples are
 
-| You installed | The `examples/` folder is in |
-| --- | --- |
-| With the Mac installer, for all users | `/Library/Application Support/Convolver/` |
-| With the Mac installer, for you only | `~/Library/Application Support/Convolver/` (in your home folder) |
-| With the Windows installer | The tools folder you chose, or the [default for your Windows host](install.md#where-the-windows-installer-puts-the-files) |
-| From a ZIP archive | The folder you extracted it to |
+For a ZIP archive, look in the folder you extracted.
 
-On macOS and Linux the **Try an Example** lists are in `examples/try/`.
-For a [manual Mac installation](install.md#copy-a-plug-in-by-hand), copy
-that folder too. On Windows the lists are inside
-`Convolver.vst3/Contents/Resources/Examples/` under the
-[shared VST3 folder](install.md#where-the-windows-installer-puts-the-files)
+#### macOS
+
+The installer puts `examples/` in `/Library/Application Support/Convolver/`
+for all users or `~/Library/Application Support/Convolver/` for you alone.
+In a file dialog, press **Command-Shift-G**, paste the path and press Return.
+For a [manual installation](install.md#copy-a-plug-in-by-hand), copy
+`examples/try/` too. It holds the **Try an Example** lists.
+
+#### Windows
+
+Look for `examples/` in the tools folder you chose or the
+[default folder](install.md#where-the-windows-installer-puts-the-files).
+The **Try an Example** lists are in
+`Convolver.vst3/Contents/Resources/Examples/` under the shared VST3 folder
 or the ZIP's `VST3/` folder. Copy the whole Examples folder elsewhere
 before editing a filter.
 
-A Mac file dialog hides the Library folders: press **Command-Shift-G**,
-paste the folder's path and press Return.
+#### Linux
 
-To load one of these files instead of a Try an Example entry:
+The lists are in `examples/try/`. For a single rate, choose the
+`filter.cfg` that matches your track in [VST3 or LV2](#on-linux).
+
+### Load an example file
 
 1. Set the host to 44100, 48000 or 96000 Hz, and select a mono or stereo
    track.
 2. Add Convolver to the track, as above.
-3. Choose **Choose Filter** > **Choose File…** at the top of the window, or drop
-   the file on the window (macOS and Windows),
-   and pick `examples/identity-RATE-LAYOUT/filter.cfg` for your track's rate
-   and layout.
+3. Open `examples/identity-RATE-LAYOUT/filter.cfg` for your track's rate and
+   layout. Use **Choose Filter** > **Choose File…** or drop the file on the
+   window. [Linux hosts](#on-linux) have a different file chooser.
 
 **Choose File…** reads an IR file (a WAV, AIFF or other sound file; FLAC on
 macOS only in the packages, [FLAC and Ogg](command-line-formats.md#flac-and-ogg)), a

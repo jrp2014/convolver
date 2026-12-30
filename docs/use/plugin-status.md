@@ -157,6 +157,30 @@ shown: the window, Status details and the Convolver log, or LV2's host log.
 
 ## The Convolver log
 
+Find the instance that logged `Started at` for your playback rate.
+Follow its request number to see which filter loaded or why it failed.
+[Report a problem](report-a-problem.md#2-collect-convolvers-messages)
+gives the commands to copy the log.
+
+### macOS
+
+Open `~/Library/Logs/Convolver/Convolver.log` or look under Log Reports in
+Console. GarageBand can keep the file inside its own container
+(`~/Library/Containers/<host>/Data/Library/Logs/Convolver/`).
+The same messages go to the system log.
+
+### Windows
+
+Paste `%LOCALAPPDATA%\Convolver\Convolver.log` into File Explorer.
+[Convolver Doctor](report-a-problem.md#convolver-doctor) also lists recent sessions.
+
+### Linux
+
+For VST3 open `~/.local/state/convolver/convolver.log`, or
+`$XDG_STATE_HOME/convolver/convolver.log` if set. For LV2 check the host's log.
+
+### Read a request
+
 The Convolver log is a text file with one line for each filter loaded,
 each time the host sends its audio settings (the sample rate, channels and block
 size), and each failure, explained in full with what to change. Each line
@@ -167,12 +191,25 @@ Audio Unit the line for an accepted filter ends with how long Convolver took
 to prepare it, and on what: `Preparing it took 41.3 ms (checks 0.3 ms, gain
 figures 15.0 ms, building the playback 26.0 ms).` So does the LV2 line for a
 saved filter a session keeps although it cannot play it. Reading the file
-comes before that and is not counted. A failure keeps to
-one line: what plays instead, the problem, then its `Cause:`, `Fix:` and
-`Note:`, as the window shows them, for example:
+comes before that and is not counted.
+
+**When a load fails**, check what is playing first. Read `Fix:` for what
+to change and `Cause:` for the details. This example occupies one line
+in the file, wrapped here for readability.
 
 ```text
-Request 2: Not loaded; the previous filter keeps playing: /Users/me/Music/Convolver/echo-44100-stereo/filter.cfg cannot be used with this host: its sample rate is 44100 Hz, not 48000 Hz. Cause: /Users/me/Music/Convolver/echo-44100-stereo/filter.cfg is a configuration for 44100 Hz audio with 2 input channels and 2 output channels (the first three numbers on its first non-comment line). Fix: Use a filter made for 48000 Hz (with IRs recorded or designed at that rate), or set the host's project or audio device to 44100 Hz. The host may play at a different rate from the one it exports at. Note: Convolver never resamples, so a filter only fits audio at the rate it was made for. A configuration list can hold one configuration per sample rate and picks the matching one automatically.
+Request 2: Not loaded; the previous filter keeps playing:
+/Users/me/Music/Convolver/echo-44100-stereo/filter.cfg cannot be used
+with this host: its sample rate is 44100 Hz, not 48000 Hz.
+Cause: /Users/me/Music/Convolver/echo-44100-stereo/filter.cfg is a
+configuration for 44100 Hz audio with 2 input channels and 2 output
+channels (the first three numbers on its first non-comment line).
+Fix: Use a filter made for 48000 Hz (with IRs recorded or designed at
+that rate), or set the host's project or audio device to 44100 Hz. The
+host may play at a different rate from the one it exports at.
+Note: Convolver never resamples, so a filter only fits audio at the rate
+it was made for. A configuration list can hold one configuration per
+sample rate and picks the matching one automatically.
 ```
 
 The VST3 plug-in
@@ -209,20 +246,7 @@ If the file cannot be written (its folder cannot be created or written to, or
 there is no home folder), the Status text ends with "The log could not be
 written." instead of pointing to it, and the lines go to the
 host's standard error output instead (and, on Windows, to the debugger output,
-which DebugView shows). On macOS they are in the system log either way.
-
-| System | Log file |
-| --- | --- |
-| macOS | `~/Library/Logs/Convolver/Convolver.log` (the Console application lists it under Log Reports) |
-| Windows | `%LOCALAPPDATA%\Convolver\Convolver.log` |
-| Linux | `~/.local/state/convolver/convolver.log` (or under `$XDG_STATE_HOME`) |
-
-On macOS the same lines also go to the system log, which also works when a
-sandboxed host such as GarageBand may keep the file inside its own container
-(`~/Library/Containers/<host>/Data/Library/Logs/Convolver/`).
-[Report a problem](report-a-problem.md#2-collect-convolvers-messages) gives
-each system's commands to copy the log, or the system log's recent lines,
-for a report.
+which DebugView shows).
 
 When the file passes 1 MB it is renamed with `.old` added and a new one is
 started. Setting the environment variable `CONVOLVER_LOG` to a file path

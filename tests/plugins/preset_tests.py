@@ -107,7 +107,7 @@ def decode_state(data):
 
 
 def decode_bank(data):
-    """A version 7 state with two filters (EDGE-4), read as
+    """A version 7 state with two or more filters (EDGE-4), read as
     docs/develop/plugin-state-format.md lays it out: its name, the slot that
     plays, its partner, the matching bits and each slot."""
     position = 0
@@ -547,7 +547,8 @@ def bank_tests(root):
         (('--bank', *a, '--slot', 'I=x.wav', new), 2, '--slot needs a letter from A to H and a file'),
         (('--bank', *a, '--slot', 'B=', new), 2, '--slot needs a letter from A to H and a file'),
         (('--bank', *a, new, '--slot'), 2, '--slot needs a value'),
-        (('--bank', *pair), 2, 'Usage: convolver-preset'),
+        (('--bank', *pair), 2, 'no output preset given'),
+        ((work / 'reference.wav',), 2, 'no output preset given'),
         (('--bank', *a, '--slot', f'B={names[0]}', new), 1, 'holds filters to compare already'),
         (('--bank', *a, '--slot', f'B={work / "none.wav"}', new), 1, 'none.wav'),
         (

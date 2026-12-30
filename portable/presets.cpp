@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <system_error>
@@ -189,6 +190,31 @@ std::string filter_identity(const HostState& state) {
     return filter ? filter_identity_text(configuration_identity(*filter)) : std::string();
 }
 } // namespace
+
+std::optional<HostSlot> comparison_slot(HostState&& state, std::string_view file_name) {
+    HostSlot slot;
+    if (state.bank && state.bank->slots.size() == 1) {
+        // Removing all but one filter can leave it in its original slot.
+        // Only the filter and its source belong in the new comparison.
+        const auto& kept = state.bank->slots.front();
+        slot.filter = kept.filter;
+        slot.list = kept.list;
+        if (file_name.empty())
+            file_name = kept.source;
+    } else if (state.configuration) {
+        slot.filter = std::make_shared<const Configuration>(std::move(*state.configuration));
+    } else if (state.list) {
+        slot.list = std::move(state.list);
+    } else {
+        return std::nullopt;
+    }
+    if (slot.list)
+        slot.kind = HostSlotHead::Kind::list;
+    slot.name = std::move(state.preset_name);
+    slot.preset_name = !slot.name.empty();
+    slot.source = slot_source_name(file_name);
+    return slot;
+}
 
 vst3::ControllerState vst3_filter_name(const HostState& state, std::string_view file_name) {
     // The identity reads the whole filter, so only for a name it can keep.
@@ -679,9 +705,10 @@ void check_writable(Format format, const HostState& state, std::string_view name
                  .fix = "Make the LV2 preset from the IR, .cfg or configuration list instead."});
         return;
     }
-    check_filter(format, playing.filter, playing.list);
-    if (!state.bank)
+    if (!state.bank) {
+        check_filter(format, playing.filter, playing.list);
         return;
+    }
     for (const auto& s : state.bank->slots)
         check_filter(format, s.filter.get(), s.list.get());
     if (format == Format::lv2 && !lv2_filter(state))

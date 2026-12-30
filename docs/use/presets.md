@@ -165,7 +165,8 @@ in Convolver's window, where you can also add filters without a preset
 - **Slots:** `--slot` takes a letter from A to H and a file, once for each
   filter, two to eight times. The file is anything [make a preset](#make-a-preset) accepts, or a
   `.vstpreset` that holds one filter, of which the filter and its name are
-  used and not its settings. `--sample-rate`, `--input-channels` and
+  used and not its settings. That includes a preset saved after removing
+  all but one filter from a comparison. `--sample-rate`, `--input-channels` and
   `--output-channels` choose the entry of each list.
 - **All must fit the same track:** the same sample rate and the same
   channels, except that a mono filter fits beside any with as many inputs as
@@ -186,16 +187,18 @@ even after its original files are gone:
 convolver-preset room.vstpreset room.aupreset room.preset.lv2
 ```
 
-The filter is copied byte for byte, and the new presets take the name
-`--name` gives, or their file name, as [making a preset](#make-a-preset)
-describes. The preset must be one of Convolver's: a
-preset for another plug-in is refused. Presets saved by a host (which add the
-host's own data) are accepted. The list options do not apply, since the preset
-is converted as it is: one filter, two filters to compare, or a whole
-configuration list the plug-in kept, which converts to an `.aupreset` but not to an LV2 preset. A preset a host saved also keeps the VST3 plug-in's
-Gain, Gain mode, Mix and Latency: a `.vstpreset` made from it applies them, while
-an `.aupreset` or LV2 preset made from it carries them but its plug-in
-ignores them there.
+The conversion keeps a single filter, a [comparison of up to eight
+filters](#two-or-more-filters-in-one-preset) or a whole configuration list.
+A whole list can go into an `.aupreset`. For LV2,
+[choose one entry](#make-a-preset) from the original list instead.
+The new preset takes its name from `--name` or the output file name.
+
+A host can save its own data alongside Convolver's in a `.vstpreset`.
+Convolver reads its part and refuses presets for other plug-ins. If the host
+saved [plug-in settings](plugin-settings.md#settings), a new `.vstpreset`
+applies them. An Audio Unit or LV2 preset carries them too, but those
+plug-ins keep their own settings. Check Gain and Match loudness before
+playing at full volume.
 
 ## Load it in a host
 
@@ -268,24 +271,36 @@ A preset loads from any folder through the host's preset menu. These are
 the folders where hosts look for presets on their own, to list them in a
 preset library. None of them is needed for **Choose File…**.
 
-| Format | System | Your user account | All users (needs an administrator) |
-| --- | --- | --- | --- |
-| VST3 | macOS | `~/Library/Audio/Presets/Convolver/Convolver/` | `/Library/Audio/Presets/Convolver/Convolver/` |
-| VST3 | Windows | `%USERPROFILE%\Documents\VST3 Presets\Convolver\Convolver\` | `C:\ProgramData\VST3 Presets\Convolver\Convolver\` |
-| VST3 | Linux | `~/.vst3/presets/Convolver/Convolver/` | `/usr/local/share/vst3/presets/Convolver/Convolver/` or `/usr/share/vst3/presets/Convolver/Convolver/` |
-| AU | macOS | `~/Library/Audio/Presets/Convolver/Convolver/` | `/Library/Audio/Presets/Convolver/Convolver/` |
-| LV2 | Linux | `~/.lv2/` | `/usr/lib/lv2/` |
-
 The VST3 folders follow Steinberg's
 [preset locations](https://steinbergmedia.github.io/vst3_dev_portal/pages/Technical+Documentation/Locations+Format/Preset+Locations.html);
 hosts differ in which of them they read (Audacity 4 reads only the folder
 for all users).
 
+### macOS
+
+| Format | Your account | All users (administrator) |
+| --- | --- | --- |
+| VST3 | `~/Library/Audio/Presets/Convolver/Convolver/` | `/Library/Audio/Presets/Convolver/Convolver/` |
+| AU | `~/Library/Audio/Presets/Convolver/Convolver/` | `/Library/Audio/Presets/Convolver/Convolver/` |
+
+### Windows
+
+| Format | Your account | All users (administrator) |
+| --- | --- | --- |
+| VST3 | `%USERPROFILE%\Documents\VST3 Presets\Convolver\Convolver\` | `C:\ProgramData\VST3 Presets\Convolver\Convolver\` |
+
+### Linux
+
+| Format | Your account | All users (administrator) |
+| --- | --- | --- |
+| VST3 | `~/.vst3/presets/Convolver/Convolver/` | `/usr/local/share/vst3/presets/Convolver/Convolver/` or `/usr/share/vst3/presets/Convolver/Convolver/` |
+| LV2 | `~/.lv2/` | `/usr/lib/lv2/` |
+
 ## When a preset does not fit
 
-A preset holds one filter at one sample rate, with fixed input and output
-channel counts, unless it was made with `--whole-list` or saved from a
-configuration list. Its rate and outputs must match the host's, and the host must
+Each filter in a preset has a fixed rate and channel counts. For a whole
+list, the host settings select the entry. The filter's rate and outputs
+must match the host's, and the host must
 give at least its inputs: a filter reads the first ones and ignores the rest
 ([channels](plugins.md#channels)). A preset that does not fit never plays
 unfiltered audio in its place. In VST3 and the Audio Unit, a preset loaded
@@ -315,8 +330,9 @@ The problems, with what lies behind them:
 | `NAME: … saved by a newer version of Convolver` | The `.vstpreset` came from a later Convolver than this tool. Update Convolver, then convert it again |
 | `NAME: it is not a VST3 preset`, `… is damaged` | Only a `.vstpreset` that holds a Convolver filter can be converted: one saved from Convolver's VST3 plug-in, or made by this tool |
 | `NAME: a VST3 preset, not a filter …`, `… an Audio Unit preset (.aupreset), not a filter …` | `convolver` and the plug-in windows take an IR file, `.cfg` or configuration list as the filter. Load a `.vstpreset` through the host's preset menu (or Convolver's window, for one whose name ends in `.vstpreset`), and an `.aupreset` through the host's Audio Unit preset menu |
-| `--sample-rate, --input-channels and --output-channels cannot choose from a .vstpreset` | A `.vstpreset` is converted as it is, one filter or a whole list: leave out those options |
+| `--sample-rate, --input-channels and --output-channels cannot choose from a .vstpreset` | Leave out those options. Conversion keeps the filters already in the preset |
 | `--whole-list cannot be used with --sample-rate, …` | Those options choose one entry; leave out either them or `--whole-list` |
+| `no output preset given` | Add a new preset name after the filter or slots, for example `room.vstpreset` |
 | `--bank needs two or more --slot options`, `two --slot options have the same letter` | [Two or more filters in one preset](#two-or-more-filters-in-one-preset) shows the command |
 | `filters A and C cannot play on the same track`, `the filters to compare are not for the same sample rate and channels …` | No host plays them all. Choose filters made for the same rate and channels |
 | `NAME holds filters to compare already` | Each `--slot` takes a file with one filter |
@@ -344,6 +360,11 @@ give the same explanations as `convolver`; see
 - A preset made by a newer version that records something an older plug-in
   cannot read is refused by that older plug-in: a filter already playing keeps
   playing, and otherwise the plug-in plays silence.
+- Before opening a project in Convolver 1.6 or earlier, check
+  [Match loudness, Width and Report filter delay](plugin-settings.md#settings).
+  With any of these away from its default, older VST3 versions refuse
+  the project or preset. Older Audio Unit and LV2 versions ignore those
+  controls, so a reverb can play much louder. Turn down the volume first.
 - Presets made by the older `convolver-vst3-preset` still load; they do not
   keep the filter's name.
 

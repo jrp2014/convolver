@@ -276,23 +276,25 @@ void ComparisonNote::read(const HostWindowFacts& facts, bool watching, bool choi
                           "before.";
         return;
     }
-    if (grew && !came) {
+    // A preset can bring several filters at once. The quietest one,
+    // which sets the level, need not be either of the two on screen.
+    if (grew) {
         note_ = std::to_string(c.others.size() + 2) + " filters are held. ";
         note_ +=
-            choices ? "The menu beside Choose Filter…" : "Press " + std::string(compare_with_title);
-        note_ += choices ? " chooses which to hear next." : " to choose which to hear next.";
+            choices ? "The menu beside Choose Filter… chooses which to hear next."
+                    : "Press " + std::string(compare_with_title) + " to choose which to hear next.";
+    } else if (came) {
+        note_ = "Click " + shown_letter(c.sides[0]) + " or " + shown_letter(c.sides[1]) +
+                " to hear it.";
+        const auto& plays = playing(c);
+        const auto& other = c.sides[c.sides[0].plays ? 1 : 0];
+        if (const auto lower = plays.reduction_db.value_or(0); c.match_levels && lower <= -.05) {
+            note_ += ' '; // Appended: GCC 12 warns wrongly of " " + a temporary.
+            note_ += shown_letter(plays) + " now plays " + detail::fixed_text(-lower, 1) +
+                     " dB lower, to match " + shown_letter(other) + ".";
+        }
+    } else {
         return;
-    }
-    if (!came)
-        return;
-    note_ =
-        "Click " + shown_letter(c.sides[0]) + " or " + shown_letter(c.sides[1]) + " to hear it.";
-    const auto& plays = playing(c);
-    const auto& other = c.sides[c.sides[0].plays ? 1 : 0];
-    if (const auto lower = plays.reduction_db.value_or(0); c.match_levels && lower <= -.05) {
-        note_ += ' '; // Appended: GCC 12 warns wrongly of " " + a temporary.
-        note_ += shown_letter(plays) + " now plays " + detail::fixed_text(-lower, 1) +
-                 " dB lower, to match " + shown_letter(other) + ".";
     }
     if (c.host_switches)
         note_in_whole_ = note_ + " The host can switch them too, with Filter Slot.";
@@ -373,7 +375,8 @@ std::vector<ComparisonItem> comparison_items(const HostWindowFacts& facts, bool 
         compare_with(with, c);
         for (auto& choice : with.choices)
             if (!choice.checked)
-                add("Compare With " + choice.title, "Puts it beside the one that plays.",
+                add("Compare With " + choice.title,
+                    choice.help.empty() ? "Puts it beside the one that plays." : choice.help,
                     std::move(choice.edit));
     }
     if (c.active && !c.versions) {

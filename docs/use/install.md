@@ -3,25 +3,14 @@
 
 [Using Convolver](README.md)
 
-For anyone putting a Convolver plug-in where a host can find it, from a
-package or from your own build. Afterwards, follow
-[your first sound in a host](first-sound-in-a-host.md).
+[Download Convolver](https://github.com/jrp2014/convolver/releases/latest)
+and follow the steps for [macOS](#macos), [Windows](#windows) or
+[Linux](#linux). Then [add Convolver to a track](add-to-a-track.md)
+and [play the echo](first-sound-in-a-host.md).
 
-**In short:**
-
-- Download Convolver from its
-  [releases page](https://github.com/jrp2014/convolver/releases/latest). On
-  macOS and Windows, run the installer and keep its choices. On Linux, copy the bundles from the ZIP archive into your plug-in
-  folders.
-- On macOS 15 or later, take `macos-arm64` for Apple silicon or `macos-x86_64` for Intel.
-  On Windows 11, take `windows-x86_64` unless your host is a
-  [32-bit program](#32-bit-windows-hosts), and install Microsoft's Visual C++
-  runtime first if you do not have it.
-- Then open the host, let it rescan its plug-ins and add Convolver to a
-  track as an effect ([in each host](add-to-a-track.md)).
-- Every package has the VST® 3 plug-in, on macOS the Audio Unit and on Linux
-  the LV2 plug-in, with the command-line tools, example filters and these
-  guides.
+Every package includes VST® 3, the command-line tools, examples and guides.
+For a ZIP archive or your own build, see [copy a plug-in by hand](#copy-a-plug-in-by-hand).
+Already installed? [Replace or remove a copy](#replace-or-remove).
 
 **Status:** the installers have not yet been tried by a person on a clean
 computer; the [status page](../project/status.md) says what has.
@@ -29,6 +18,8 @@ computer; the [status page](../project/status.md) says what has.
 <a id="installers"></a>
 
 ## macOS
+
+Requires macOS 15 or later. The installer includes the Audio Unit and VST3.
 
 1. Download the installer for your Mac's processor from the release page:
    the file ending `macos-arm64.pkg` for Apple silicon, `macos-x86_64.pkg`
@@ -96,6 +87,8 @@ management tool that does not name that account tidies none. Its log
 (**Window > Installer Log**) lists each step under "Convolver".
 
 ## Windows
+
+On Windows 11, choose the package for your host, usually x64.
 
 1. Install the [Microsoft Visual C++ v14 Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (also
    called the 2015–2022 runtime), `vc_redist.x64.exe`, if your computer
@@ -216,6 +209,43 @@ installer neither replaces nor removes those files. So after installing:
   which the DirectShow and Media Player front ends gave, use the
   [Equalizer APO export](equalizer-apo.md).
 
+### 32-bit Windows hosts
+
+The Windows downloads also include a
+32-bit package, `Convolver-VERSION-windows-x86.zip`, and its installer,
+`Convolver-VERSION-windows-x86-unsigned-setup.exe`. Use it only with a host
+that is itself a 32-bit program: a 64-bit host cannot load it, and a 32-bit
+host cannot load the x64 package. Task Manager shows "(32 bit)" after the
+name of a 32-bit program.
+
+- It holds the same VST3 plug-in, tools, examples and guides as the x64
+  package, built from the same source. The plug-in has the same identity,
+  so projects and presets made with one open with the other.
+- It needs the Microsoft Visual C++ 2015–2022 **x86** runtime
+  (`vc_redist.x86.exe` from [Microsoft](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)), even on a computer that already has
+  the x64 one.
+- For a manual installation, copy the whole `VST3\Convolver.vst3` folder
+  from the ZIP to the x86 host's shared folder in the
+  [Windows locations table](#where-the-windows-installer-puts-the-files).
+  Windows lists the installed package as
+  **Convolver (32-bit)**, apart from the x64 installation, so both can be
+  installed at once; each installer upgrades and removes only its own, and
+  refuses the other's tools folder.
+- It gives the same output as the x64 plug-in within float rounding but
+  uses more processor time, because 32-bit code cannot use the x64 build's
+  faster processing code: in one test on Linux, 8 to 26% more for room
+  correction and crossovers, still under 1% and 2% of one core
+  ([measurements](../develop/fft-backends.md#32-bit-x86)). Loading a long
+  filter takes longer too: on GitHub's Windows test machines a 30-second stereo filter
+  held a 32-bit host for 48 to 80 ms, up to two and a half times as long as
+  the x64 plug-in
+  ([load timing](../develop/load-timing.md#32-bit-windows)).
+- A 32-bit host has at most 4 GB of memory for itself and all its
+  plug-ins, so very long or many-channel filters may fail to load there
+  when they would load in a 64-bit host.
+- In [32-bit VSTHost](plugin-hosts.md#vsthost), use 1.58 for Convolver's
+  Bypass and Mix controls. See the [versions tested](../project/host-compatibility.md#windows-hosts).
+
 ## Linux
 
 Linux has the ZIP archive only, for x86-64 with glibc 2.35 or later
@@ -258,75 +288,48 @@ after that you set the plug-in with the host's own controls
 
 ## Copy a plug-in by hand
 
-On any system you can copy a bundle from the ZIP archive instead of using
-the installer. For an unsigned Mac ZIP, also clear the quarantine
-([unsigned downloads](#unsigned-downloads)). Close the host first. Copy the complete bundle; keep the tools, examples and
-these pages together in a separate folder.
+Close the host. Copy the complete bundle and keep the tools, examples
+and guides together in a separate folder. Choose one location per plug-in.
+Then reopen the host and [rescan](add-to-a-track.md) if necessary
+([standard VST3 locations](https://steinbergmedia.github.io/vst3_dev_portal/pages/Technical%2BDocumentation/Locations%2BFormat/Plugin%2BLocations.html)).
 
-| Plug-in | System | Folder for your account | For all accounts |
-| --- | --- | --- | --- |
-| VST3 (`Convolver.vst3`) | Windows | `%LOCALAPPDATA%\Programs\Common\VST3\` | [Shared VST3 folder for your host](#where-the-windows-installer-puts-the-files) (administrator) |
-| VST3 | macOS | `~/Library/Audio/Plug-Ins/VST3/` | `/Library/Audio/Plug-Ins/VST3/` |
-| VST3 | Linux | `~/.vst3/` | `/usr/lib/vst3/` |
-| Audio Unit (`Convolver.component`) | macOS | `~/Library/Audio/Plug-Ins/Components/` | `/Library/Audio/Plug-Ins/Components/` |
-| LV2 (`convolver.lv2`) | Linux | `~/.lv2/` | `/usr/lib/lv2/` |
+### macOS
 
-On macOS, to use **Try an Example** with either plug-in from the ZIP,
+| Bundle | Your account | All accounts |
+| --- | --- | --- |
+| `Convolver.vst3` | `~/Library/Audio/Plug-Ins/VST3/` | `/Library/Audio/Plug-Ins/VST3/` |
+| `Convolver.component` | `~/Library/Audio/Plug-Ins/Components/` | `/Library/Audio/Plug-Ins/Components/` |
+
+For an [unsigned ZIP](#unsigned-downloads), clear the quarantine on the
+copied bundles. After copying the Audio Unit, refresh the list of units
+with the two commands under [macOS](#macos).
+
+To use **Try an Example** with either plug-in from the ZIP,
 copy the archive's `examples/try` folder once to
 `~/Library/Application Support/Convolver/examples/try` for your account,
 or `/Library/Application Support/Convolver/examples/try` for all accounts.
 Use the same Library as the plug-in. Create the parent folders if needed.
 If the plug-in finds no lists, **Try an Example** is dimmed and shows
 the folder it checked. After copying the files, reopen **Choose Filter**.
-You can still choose your own filters. On Windows the complete VST3 folder
-includes the examples.
+You can still choose your own filters.
 
-Then reopen the host, turn on scanning for that format if needed, and use its
-rescan command. Exact menu names depend on the host. Steinberg lists every
-standard [VST3 location](https://steinbergmedia.github.io/vst3_dev_portal/pages/Technical%2BDocumentation/Locations%2BFormat/Plugin%2BLocations.html).
+### Windows
 
-After copying an Audio Unit, refresh macOS's list of units with the two
-commands under [macOS](#macos). For the LV2 plug-in from your own build,
-you can instead add the build folder to the host's search path, for
-example by starting the host with
+Copy the whole `Convolver.vst3` folder, including the examples, to
+`%LOCALAPPDATA%\Programs\Common\VST3\` for your account or to the
+[shared folder for your host](#where-the-windows-installer-puts-the-files)
+for all accounts (administrator required).
+
+### Linux
+
+| Bundle | Your account | All accounts |
+| --- | --- | --- |
+| `Convolver.vst3` | `~/.vst3/` | `/usr/lib/vst3/` |
+| `convolver.lv2` | `~/.lv2/` | `/usr/lib/lv2/` |
+
+For the LV2 plug-in from your own build, you can instead add the build
+folder to the host's search path, for example by starting the host with
 `LV2_PATH="$HOME/src/convolver/build/lv2:$HOME/.lv2:/usr/local/lib/lv2:/usr/lib/lv2"`.
-
-## 32-bit Windows hosts
-
-The Windows downloads also include a
-32-bit package, `Convolver-VERSION-windows-x86.zip`, and its installer,
-`Convolver-VERSION-windows-x86-unsigned-setup.exe`. Use it only with a host
-that is itself a 32-bit program: a 64-bit host cannot load it, and a 32-bit
-host cannot load the x64 package. Task Manager shows "(32 bit)" after the
-name of a 32-bit program.
-
-- It holds the same VST3 plug-in, tools, examples and guides as the x64
-  package, built from the same source. The plug-in has the same identity,
-  so projects and presets made with one open with the other.
-- It needs the Microsoft Visual C++ 2015–2022 **x86** runtime
-  (`vc_redist.x86.exe` from [Microsoft](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)), even on a computer that already has
-  the x64 one.
-- For a manual installation, copy the whole `VST3\Convolver.vst3` folder
-  from the ZIP to the x86 host's shared folder in the
-  [Windows locations table](#where-the-windows-installer-puts-the-files).
-  Windows lists the installed package as
-  **Convolver (32-bit)**, apart from the x64 installation, so both can be
-  installed at once; each installer upgrades and removes only its own, and
-  refuses the other's tools folder.
-- It gives the same output as the x64 plug-in within float rounding but
-  uses more processor time, because 32-bit code cannot use the x64 build's
-  faster processing code: in one test on Linux, 8 to 26% more for room
-  correction and crossovers, still under 1% and 2% of one core
-  ([measurements](../develop/fft-backends.md#32-bit-x86)). Loading a long
-  filter takes longer too: on GitHub's Windows test machines a 30-second stereo filter
-  held a 32-bit host for 48 to 80 ms, up to two and a half times as long as
-  the x64 plug-in
-  ([load timing](../develop/load-timing.md#32-bit-windows)).
-- A 32-bit host has at most 4 GB of memory for itself and all its
-  plug-ins, so very long or many-channel filters may fail to load there
-  when they would load in a 64-bit host.
-- In [32-bit VSTHost](plugin-hosts.md#vsthost), use 1.58 for Convolver's
-  Bypass and Mix controls. See the [versions tested](../project/host-compatibility.md#windows-hosts).
 
 <a id="what-a-preview-package-contains"></a>
 
@@ -403,17 +406,19 @@ if you pass on a changed plug-in.
 
 ## Unsigned downloads
 
-Use these steps when the release notes identify your download as unsigned.
+If the release notes identify your download as unsigned,
+[check the download](#check-the-download) before opening it.
 
-- **macOS installer (`.pkg`):** check the file's SHA-256 against the release
-  notes first. The first time you open it, macOS says it cannot verify the
+### macOS
+
+- **Installer (`.pkg`):** the first time you open it, macOS says it cannot verify the
   installer or its developer; close that message (**Done** or **OK**). Open
   **System Settings**, then **Privacy & Security**, scroll down to the message
   that the installer was blocked and choose **Open Anyway**. macOS asks once
   more (**Open** or **Open Anyway**) and then for your password or Touch ID,
   and the installer starts. **Open Anyway** is offered for about an hour after
   the first attempt.
-- **macOS ZIP archive:** the bundle carries only an ad-hoc signature. Files
+- **ZIP archive:** the bundle carries only an ad-hoc signature. Files
   downloaded with a browser are quarantined, and hosts may refuse to load a
   quarantined unsigned bundle. After copying, clear the quarantine for this
   bundle only:
@@ -426,30 +431,38 @@ Use these steps when the release notes identify your download as unsigned.
   Do the same for the tools if you use them (`xattr -dr com.apple.quarantine bin`
   in the package folder). This changes nothing else; do not turn off Gatekeeper
   for the whole system.
-- **Windows:** an unsigned installer shows "Windows protected your PC". Choose
-  **More info**, check that the publisher is "Unknown publisher" and that the
-  file name matches, then **Run anyway**. Copying the bundle from the ZIP
-  shows no warning.
+
+### Windows
+
+If the installer shows "Windows protected your PC", choose **More info**.
+Check the file name and compare the checksum with the release notes
+before choosing **Run anyway**. An unsigned installer shows "Unknown
+publisher". You can also [copy the bundle from the ZIP](#copy-a-plug-in-by-hand).
+
+### Linux
+
+After verifying the archive, [copy the bundles](#copy-a-plug-in-by-hand).
 
 ## Replace or remove
 
 Close the host before replacing or removing a bundle, and keep backups of your
 projects. To replace a copied bundle, delete the old one first and then copy
 the new one, so no files from the old version stay inside it. Look in both
-folders of [the table above](#where-each-plug-in-goes) and keep one copy:
-hosts use the one in your own account's folder first, even when it is
-older. On macOS, this lists every copy:
+locations for [your system](#where-each-plug-in-goes). Keep one copy.
+Hosts use your own account's copy first, even when it is older.
+Uninstallers leave other plug-ins, projects and your own presets alone.
+For a manual installation, delete only the bundle you copied and the
+extracted package folder.
+
+### macOS
+
+To list every copy, run
 
 ```sh
 find ~/Library/Audio/Plug-Ins /Library/Audio/Plug-Ins -maxdepth 2 -name 'Convolver.*'
 ```
 
-To remove a copied installation, delete only the bundle you copied
-and the extracted package folder. Uninstallers leave other plug-ins, projects
-and your own presets alone; on Windows, a file in use stops the uninstaller,
-which you can then run again.
-
-On macOS, to remove a per-user installation with the tools, close your host and run
+To remove a per-user installation with the tools, close your host and run
 `sh "$HOME/Library/Application Support/Convolver/uninstall.sh"`. For an
 all-users installation run `sudo sh "/Library/Application Support/Convolver/uninstall.sh"`.
 The script removes the shipped files in its own Library and leaves your
@@ -464,8 +477,16 @@ for your account or
 for all users. For a manual ZIP installation, remove the `examples/try`
 folder you copied, keeping any files you added.
 
-On Windows, remove Convolver (or **Convolver
-(32-bit)**) in **Settings > Apps > Installed apps**.
+### Windows
+
+Remove Convolver (or **Convolver (32-bit)**) in **Settings > Apps >
+Installed apps**. If a file is in use, close the program using it and
+run the uninstaller again.
+
+### Linux
+
+Check both the VST3 and LV2 locations if you copied both bundles.
+Remove any custom search path you added for this build.
 
 ## Check it worked
 

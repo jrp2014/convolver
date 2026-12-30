@@ -9,6 +9,10 @@
 or [filter a recording from the command line](first-filter.md).
 Both examples come with Convolver.
 
+On the website, choose your system on the [installation page](install.md).
+The guide remembers your choice for file locations and troubleshooting.
+You can switch systems on any page with tabs.
+
 Use the same filters in the plug-ins and command-line tools. Open a WAV
 impulse response for reverb or room correction. Use a [configuration
 file](configuration.md) for a crossover, or a [list](plugin-filters.md#configuration-lists)

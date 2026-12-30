@@ -33,3 +33,10 @@
 .platform-tab[hidden] {
   display: none;
 }
+
+@media (max-width: 30em) {
+  .platform-tab-bar button {
+    flex: 1;
+    padding-inline: 0.4em;
+  }
+}

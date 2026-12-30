@@ -19,7 +19,8 @@ installer. The [steps in each first host](#smoke-test-in-each-first-host)
 tracking down a problem. Every report records the exact package, host,
 system and settings. No named DAW is qualified yet.
 
-Contents: [first hosts](#first-hosts) · [hosts in CI](#hosts-in-ci) ·
+Contents: [walkthrough across hosts](#walkthrough-across-hosts) ·
+[first hosts](#first-hosts) · [hosts in CI](#hosts-in-ci) ·
 [Steinberg's SDK hosts](#steinbergs-sdk-hosts) · [every report](#every-report) ·
 [smoke test for a release](#smoke-test-for-a-release) ·
 [steps in each first host](#smoke-test-in-each-first-host) ·
@@ -299,6 +300,74 @@ outputs from the same cycle, and the recording was compared with
 - **Outside these runs** were a person using the Jalv or Carla window,
   a real sound card and a desktop PipeWire session. See the separate
   [Qtractor checks](../project/host-compatibility.md#ardour-and-qtractor).
+
+## Walkthrough across hosts
+
+Use this pass to review a change across the [hosts already tried](../project/host-compatibility.md).
+It supplements the [short release walk](#choose-the-run). Reuse its results
+for the same build and steps. A row below is a test plan, not a result.
+
+### One project to follow
+
+1. **Start from the guide.** At desktop width and at 320 CSS pixels, find
+   [installation](../use/install.md), choose the system with the arrow keys
+   and follow a link into another system's section. Check that its heading
+   is visible. From the [A to Z](../use/index-of-terms.md), find Filter Slot,
+   Match loudness and the log. Can you read each message beside its remedy?
+2. **Establish the reference.** In a disposable project at low volume, use
+   [the stereo example](../use/check-a-stereo-filter.md) at 48 kHz, or the
+   44.1 kHz echo in GarageBand. Check the build actually loaded in the log.
+   Keep the dry input and the first render with its tail. Use headphones or
+   an offline render for routing checks. Never bypass into individual drivers.
+3. **Read a failure.** While the echo plays, choose one for the wrong rate
+   in the window. Check that you can tell which file failed, why, what still
+   plays and what to do next. Compare the message with the log. Try a valid
+   file and check the stale error clears. Separately reopen a saved filter
+   at the wrong rate and check [Mismatch](../use/plugin-status.md).
+4. **Choose, then listen.** In a build with Filter Slot, load a
+   [three-filter preset](../use/presets.md#two-or-more-filters-in-one-preset)
+   into an open window. Use distinguishable filters, with C quietest.
+   Check the count and the hint. Choose C beside A, then play C. Only the
+   second action should change the sound. Switch back from the host, save,
+   move the source copies away and reopen. Check the letter, level and tail.
+   In LV2 use the host's control throughout. On Mac and Windows also try
+   [a blind round](../use/compare-two-filters.md#3-choose-without-knowing-which-is-which).
+5. **Stress the window.** Repeat the refusal at minimum size, then with
+   the window wide. Follow focus through the settings and back, cancel a
+   typed edit and check that the host did not act on the same key. Choose
+   a long filter then a short one, and close the window during another load.
+   Reopen and check the latest choice, log and audio agree.
+6. **Check the new settings** where present. Use the
+   [look list](../project/host-look.md#to-look-at) for Match loudness,
+   Width and Report filter delay. Try a stereo reverb and a configuration
+   that cannot use the setting. Check the reason, Undo and project recall.
+   Use the [deeper checks](#the-deeper-checks) for folder stepping, a pair of
+   files, rates, Before and Now, an aligned copy and Speakers beside Response.
+
+### Where to repeat it
+
+Use the rows that apply to each machine. With no window, check the host's
+controls, saved project and render. Record unavailable steps as skipped.
+
+| System and app | What to check there |
+| --- | --- |
+| Apple silicon, REAPER VST3 and GarageBand Audio Unit | Run the [short walk](#choose-the-run) and keyboard and VoiceOver checks. A large REAPER window must leave GarageBand at its normal size. Try a refused file in Downloads and the same copy in Music. |
+| Mac, Audacity VST3 | [Export](#audacity-vst3) before and after playback. Check the actual rate and exported samples even when Status says Active. |
+| Mac, REAPER under Rosetta | Repeat the echo and bypass with [Intel VST3 and Audio Unit](#intel-mac-host-under-rosetta). Confirm both architectures in the record. |
+| Windows x64, including emulation on Arm | Check both installations with [Convolver Doctor](../use/report-a-problem.md#convolver-doctor). In REAPER at 200% and 250% scaling, check the full Status word, scrolling and Narrator or NVDA. In Audacity repeat the [second-host check](#the-windows-window-in-a-host). |
+| Windows, foobar2000 and 32-bit VSTHost | In [foobar2000](../use/plugin-hosts.md#foobar2000) export at 44.1, 48 and 96 kHz and measure the 300 ms echo. In [VSTHost 1.58](../use/plugin-hosts.md#vsthost) record Mix at 0% and each bypass separately. |
+| Windows, Equalizer APO | Compare the [export](testing.md#equalizer-apo-export-tests) with the reference in Benchmark before any [device check](#equalizer-apo-on-a-real-device). |
+| Linux x86-64 and Arm64, REAPER and Ardour | Try VST3 with Qt 6 and GTK 4 separately, then scan without a display. After a file dialog check Space, Escape and focus with Orca. Repeat [Ardour's exports](plugin-testing.md#ardour-headless) in LV2. |
+| Linux, Qtractor and Carla | Insert VST3, check keys after a click, then save and reopen in each format. Check [Carla's](../use/plugin-hosts.md#carla) actual output count and Latency. Verify the LV2 project still finds the IRs. |
+| Linux, Jalv and PipeWire | Follow the [LV2 host checks](#lv2-hosts). Use a preset for Jalv's 1 in → 2 out case. Check the status and latency ports. Switch rates on a virtual PipeWire device and capture the tail before stopping. |
+| Windows and Linux, Pedalboard | [Render in growing blocks](plugin-testing.md#pedalboard) with reset off, keep the tail and reopen the saved state in a fresh process on the other system. |
+
+Use [every report](#every-report) for each run. Record pass, fail or skip
+per step, with expected and observed behaviour, the first failing action,
+and a screenshot or spoken words for a display or focus problem. Keep
+scripted measurements separate from what someone heard or saw. Leave a
+missing machine, host or permission explicit. Restore the original files,
+audio routing and plug-in installations afterwards.
 
 ## Every report
 

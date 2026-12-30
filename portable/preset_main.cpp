@@ -65,8 +65,8 @@ constexpr const char* usage =
     "               the host's Filter Slot control, switches between with no gap.\n"
     "               Match levels is on\n"
     "  --slot LETTER=FILE\n"
-    "               one of them, in slot A to H; FILE is as INPUT. The first one given\n"
-    "               plays, compared with the second\n"
+    "               one filter per slot, A to H. The first plays and the second is\n"
+    "               ready to compare. A .vstpreset must hold just one filter\n"
     "  --help, -h   show this help\n"
     "  --version    show this program's version\n"
     "Options may come before or after the file names.\n"
@@ -225,26 +225,17 @@ Input compared(const std::vector<Slot>& slots, const Chosen& chosen) {
     convolver::HostBank bank;
     for (const auto& given : slots) {
         auto input = read_input(given.file, chosen);
-        auto& state = input.state;
-        if (!state.configuration && !state.list)
+        const bool several = input.state.bank && input.state.bank->slots.size() > 1;
+        auto slot = convolver::presets::comparison_slot(std::move(input.state), input.file_name);
+        if (!slot)
             throw convolver::detail::AdvisedError<std::invalid_argument>(
-                {.problem = utf8_string(given.file) +
-                            (state.bank ? " holds filters to compare already" : " holds no filter"),
+                {.problem = std::string("slot ") + static_cast<char>('A' + given.letter) + ": " +
+                            utf8_string(given.file) +
+                            (several ? " holds filters to compare already" : " holds no filter"),
                  .fix = "Give each --slot a file with one filter: an IR, a .cfg, a configuration "
                         "list or a .vstpreset."});
-        convolver::HostSlot slot;
-        slot.letter = given.letter;
-        slot.name = state.preset_name;
-        slot.preset_name = !slot.name.empty();
-        slot.source = convolver::slot_source_name(input.file_name);
-        if (state.list) {
-            slot.kind = convolver::HostSlotHead::Kind::list;
-            slot.list = std::move(state.list);
-        } else {
-            slot.filter =
-                std::make_shared<const convolver::Configuration>(std::move(*state.configuration));
-        }
-        bank.slots.push_back(std::move(slot));
+        slot->letter = given.letter;
+        bank.slots.push_back(std::move(*slot));
     }
     // No host plays two unless one suits the other's rate and channels.
     const auto beside = [](const convolver::HostSlot& one, const convolver::HostSlot& other) {
@@ -257,14 +248,18 @@ Input compared(const std::vector<Slot>& slots, const Chosen& chosen) {
                " Hz with " +
                convolver::detail::counts(s.filter->input_channels, s.filter->output_channels);
     };
-    for (const auto& a : bank.slots)
-        for (const auto& b : bank.slots)
+    for (std::size_t i = 0; i < bank.slots.size(); ++i) {
+        const auto& a = bank.slots[i];
+        for (std::size_t j = i + 1; j < bank.slots.size(); ++j) {
+            const auto& b = bank.slots[j];
             if (a.filter && b.filter && !beside(a, b) && !beside(b, a))
                 throw convolver::detail::AdvisedError<std::invalid_argument>(
                     {.problem = std::string("filters ") + letter_of(a) + " and " + letter_of(b) +
                                 " cannot play on the same track",
                      .cause = made_for(a) + ", and " + made_for(b) + ".",
                      .fix = "Choose filters for the same sample rate and channels."});
+        }
+    }
     bank.playing = bank.slots[0].letter;
     bank.partner = bank.slots[1].letter;
     bank.match_levels = true;
@@ -483,10 +478,13 @@ int convolver::cli::native_run(int argc, std::filesystem::path::value_type** arg
              .fix = "Give the filters to compare, such as --bank --slot A=reference.cfg "
                     "--slot B=corrected.cfg comparison.vstpreset."});
     const std::size_t first = bank ? 0 : 1;
-    if (positional.size() <= first) {
-        std::cerr << usage;
-        return 2;
-    }
+    if (positional.empty() && !bank)
+        return usage_error(
+            {.problem = "no input or output file given",
+             .fix = "Give a filter and a new preset name, such as room.wav room.vstpreset."});
+    if (positional.size() <= first)
+        return usage_error({.problem = "no output preset given",
+                            .fix = "Add a new preset name, such as room.vstpreset."});
     std::vector<fs::path> outputs;
     for (std::size_t k = first; k < positional.size(); ++k)
         outputs.emplace_back(argv[positional[k]]);

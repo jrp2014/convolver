@@ -46,15 +46,16 @@ Convolver's window shows as sliders, menus and tick boxes (in
 GarageBand, the window replaces the generic controls). At their
 defaults Convolver plays the filter as it is, with no added delay.
 
-| Setting | Values | Default | What it does |
-| --- | --- | --- | --- |
-| **Gain** | −100 to +24 dB | 0 dB | Scales the filtered signal, as the command line's `--gain-db` does. Negative values make room for a filter that boosts some frequencies; positive values make up level. |
-| **Gain mode** | Manual, Auto (Estimated) or Clip-safe (Static) | Manual | Which gain plays: your Gain, or one Convolver works out for each filter ([Gain mode](#gain-mode), below). |
-| **Mix** | 0 to 100% | 100% | The share of filtered sound; the rest is the input, delayed by the latency so the two line up. Where bypass plays silence there is no dry signal, so the mix stays at 100%: when the filter's input and output counts differ or not every output is fed by its own input, and in the cases [bypass](#bypass) lists when no filter plays, a kept filter that does not fit (Mismatch) among them. A filter that is silent only because its Gain mode has no gain for it (see below) still lets Mix's input share through. |
-| **Latency** | 0, 64, 128, 256, 512, 1024, 2048 or 4096 frames | 0 frames | How long Convolver delays the audio, in frames (samples per channel): at 48 kHz, 256 frames is 5.3 ms. At 0 Convolver adds no processing delay; any delay in the filter itself still plays. A larger value uses less processor time, most of all for short filters. It is the command line's `--block-size`. A change during playback leaves a short gap; see [latency and tail](#latency-and-tail). |
-| **Match loudness** | Off or on | Off | In Manual, plays each reverb file about as loud as the sound going in ([Match loudness](#match-loudness)). |
-| **Width** | 0 to 200% | 100% | Narrows or widens the filtered sound in stereo ([Width](#width)). |
-| **Report filter delay** | Off or on | Off | Tells the host the delay in the filter itself, so that it can line the track up ([Report filter delay](#report-filter-delay)). |
+| Setting and default | What it does |
+| --- | --- |
+| **Gain** (0 dB) | Scales the filtered signal from −100 to +24 dB, like `--gain-db`. Negative values make room for a boost. |
+| **Gain mode** (Manual) | [Choose](#which-gain-mode-to-choose) between your Gain, Auto (Estimated) and Clip-safe (Static). |
+| **Mix** (100% wet) | Blends filtered sound with the delayed input, from 0% to 100% filtered. Without a [dry signal](#bypass), Mix stays fully wet. |
+| **Latency** (0 frames) | Trades [processing delay for lower processor use](#latency-and-tail). A change during playback leaves a short gap. |
+| **[Match loudness](#match-loudness)** (Off) | In Manual, plays a reverb file about as loud as the input. |
+| **[Width](#width)** (100%) | Narrows or widens the filtered stereo sound from 0% to 200%. |
+| **[Report filter delay](#report-filter-delay)** (Off) | Tells the host about a delay in the filter itself so it can line up the tracks. |
+| **[Filter Slot](compare-two-filters.md#switch-from-the-host-or-among-more-than-two)** | Switches between filters A to H. Reopening a comparison recalls the last selection. |
 
 ### Gain mode
 
@@ -296,7 +297,8 @@ block boundaries:
   saved before Gain mode existed has none, so loading it leaves the mode
   as it is.
 - The host saves the settings in the project and in presets it saves itself.
-  A preset made by `convolver-preset` holds the filter only, so loading it
+  A preset made directly from filter files with `convolver-preset`
+  holds no gain, mix or delay settings. Loading it
   leaves the settings as they are, unless you choose it in Convolver's window
   and it would play [far too loud](#a-file-that-would-play-far-too-loud). In VST3 and the Audio Unit, the
   [Convolver log](plugin-status.md#the-convolver-log) lists the settings each
@@ -344,9 +346,10 @@ Convolver adds no processing delay by default, whatever the host's
 buffer size: the engine sums a filter's first taps directly, so its output
 starts with the input. Delay that the filter itself contains (a delay in
 its impulse response, the phase delay of a crossover or a room
-correction) still plays, as it would in any convolver. The [Latency setting](#settings)
-can add one, from 64 to 4096 samples, and the plug-in reports it so the host
-can line the audio up. It reports the filter's own delay only when you ask for
+correction) still plays, as it would in any convolver. The [Latency setting](#settings) takes the same values as
+`--block-size` on the command line. Choose 0, 64, 128, 256, 512, 1024, 2048
+or 4096 frames (samples per channel). At 48 kHz, 256 frames adds 5.3 ms.
+The plug-in reports this delay so the host can line the audio up. It reports the filter's own delay only when you ask for
 it ([Report filter delay](#report-filter-delay)).
 
 Zero added delay costs some processor time. Latency 256 used about a fifth
@@ -393,6 +396,9 @@ of a region may cut it off: render with a little silence after the audio.
 The host's bypass switch fades over 1.3 ms to the input, delayed by the
 latency so nothing jumps in time, and back. The filter keeps running
 underneath, so switching back loses nothing.
+
+Even if the [Gain mode](#gain-mode) cannot find a gain and the filtered
+sound is silent, Mix still lets the dry share through when available.
 
 Some filters have no dry signal. Bypass then fades every output to silence
 instead, and Mix has no effect, so the sound stays fully filtered at any Mix.

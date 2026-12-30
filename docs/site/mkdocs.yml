@@ -28,6 +28,7 @@ theme:
   collapse_navigation: false
   sticky_navigation: true
 extra_css:
+  - site-assets/guide.css
   - site-assets/platform-tabs.css
 extra_javascript:
   - site-assets/platform-tabs.js
