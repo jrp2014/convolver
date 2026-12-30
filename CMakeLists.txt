@@ -980,7 +980,7 @@ if(CONVOLVER_BUILD_TESTS)
         if(TARGET convolver_stream)
             add_test(NAME native.stream COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/stream_tests.py" "$<TARGET_FILE:convolver_stream>")
-            set_tests_properties(native.stream PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 60)
+            set_tests_properties(native.stream PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 180)
         endif()
         foreach(case IN ITEMS cli fft_planning inspection_cli pipewire_config compare_cli combine_cli null_test)
             add_test(NAME native.${case} COMMAND "${Python3_EXECUTABLE}"

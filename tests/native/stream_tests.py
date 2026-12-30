@@ -55,6 +55,10 @@ def halved(signal):
 
 class Stream(unittest.TestCase):
     def setUp(self):
+        # A hang prints every thread's stack before CTest's limit, so the
+        # failure names the test and the wait that never ended. Each test has
+        # the time to itself: a busy Mac takes 45 s for all of them.
+        faulthandler.dump_traceback_later(45, exit=True)
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.files = []
@@ -1094,7 +1098,4 @@ class Stream(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    # A hang prints every thread's stack before CTest's limit, so the
-    # failure names the test and the wait that never ended.
-    faulthandler.dump_traceback_later(45, exit=True)
     unittest.main()
