@@ -4,45 +4,19 @@
 [Using Convolver](README.md) · [How the plug-ins behave](plugins.md) ·
 [Configuration files](configuration.md)
 
-For anyone who wants a preset of their own filter, for a plug-in without a
-window or for a host's preset library. You will make a preset from an IR or
-`.cfg` with `convolver-preset` and load it in your host.
+To play your filter, [open it directly](first-sound-in-a-host.md) and save
+the project. Make a preset if your host has no file chooser or you want
+the filter in its preset library. The preset includes the filter, so you
+can move the original files afterwards.
 
-**In short:**
+| Plug-in | Make a preset from `room.cfg` |
+| --- | --- |
+| VST® 3 | `convolver-preset room.cfg room.vstpreset` |
+| Audio Unit (macOS) | `convolver-preset room.cfg room.aupreset` |
+| LV2 (Linux) | `convolver-preset room.cfg room.preset.lv2` |
 
-- You do not need a preset to use a filter. The ordinary way is to choose
-  the IR file, `.cfg` or configuration list itself, from any folder, with
-  **Choose Filter** in [Convolver's window](plugin-window.md) (the
-  Audio Unit and the VST® 3 plug-in) or the host's file chooser
-  (LV2, in hosts that show it), then save the project
-  ([your first sound in a host](first-sound-in-a-host.md)).
-- A **preset** is the same filter in the host's preset format, loaded from
-  the host's preset menu. You need one where the plug-in shows no window
-  (the VST3 plug-in on a Linux computer with neither Qt 6 nor GTK 4), in
-  an LV2 host with no file chooser,
-  or to keep filters in the host's preset library. `convolver-preset` makes
-  one from an impulse response (IR), a [`.cfg`](configuration.md) or a
-  configuration list.
-- The name you give the new file picks the format: `room.vstpreset` (VST3),
-  `room.aupreset` (Audio Unit) or `room.preset.lv2` (an LV2 preset folder).
-  Name several to make them all at once:
-  `convolver-preset room.cfg room.vstpreset room.aupreset room.preset.lv2`.
-- The filter itself is copied into the preset, so the preset keeps working when
-  the original WAV and `.cfg` files move or are deleted. All three formats carry
-  the same bytes, so the filter sounds the same in every format.
-- A preset must match the host's sample rate. A **mono filter** (one input
-  and one output, such as a mono reverb IR) plays separately on each channel
-  of a track with as many outputs as inputs, so a stereo track needs no
-  stereo copy of it. Any other filter must have the host's number of
-  outputs and no more inputs than the host gives (extra inputs are ignored);
-  [channels](plugins.md#channels) has the rules for crossovers and other
-  layouts. A plug-in that
-  cannot use a preset as its first filter plays **silence** rather than passing
-  unfiltered audio to your speakers; [when a filter does not fit](plugin-filters.md#when-a-filter-does-not-fit)
-  says how each format reports it.
-- `convolver-vst3-preset`, the tool's older name, has been removed: use
-  `convolver-preset` with the same arguments, naming the output `.vstpreset`
-  (it chooses the format from the extension).
+Use the same sample rate as the host. A preset that
+[does not fit](#when-a-preset-does-not-fit) can leave the track silent.
 
 Contents: [make a preset](#make-a-preset) ·
 [two or more filters in one preset](#two-or-more-filters-in-one-preset) · [convert a VST3 preset](#convert-a-vst3-preset) ·
@@ -55,10 +29,11 @@ Contents: [make a preset](#make-a-preset) ·
 
 Packages have `convolver-preset` in `bin/`. A source build makes it
 beside `convolver` (`build/convolver-preset`, or in `build/Release/` with Visual
-Studio).
+Studio). It replaces `convolver-vst3-preset`, with the same arguments
+for a VST3 preset. Name several outputs to write the same filter in
+several formats, or use `--name` to give the preset a title.
 
 ```sh
-convolver-preset room.cfg room.vstpreset
 convolver-preset room.cfg room.vstpreset room.aupreset room.preset.lv2
 convolver-preset --name "Living room" impulse.wav living.aupreset
 ```
@@ -280,8 +255,7 @@ for all users).
 
 | Format | Your account | All users (administrator) |
 | --- | --- | --- |
-| VST3 | `~/Library/Audio/Presets/Convolver/Convolver/` | `/Library/Audio/Presets/Convolver/Convolver/` |
-| AU | `~/Library/Audio/Presets/Convolver/Convolver/` | `/Library/Audio/Presets/Convolver/Convolver/` |
+| VST3 and AU | `~/Library/Audio/Presets/Convolver/Convolver/` | `/Library/Audio/Presets/Convolver/Convolver/` |
 
 ### Windows
 
@@ -299,7 +273,9 @@ for all users).
 ## When a preset does not fit
 
 Each filter in a preset has a fixed rate and channel counts. For a whole
-list, the host settings select the entry. The filter's rate and outputs
+list, the host settings select the entry. A mono filter (one input and
+one output) at the host rate can filter each channel separately on a track with as many
+outputs as inputs. Otherwise the filter's rate and outputs
 must match the host's, and the host must
 give at least its inputs: a filter reads the first ones and ignores the rest
 ([channels](plugins.md#channels)). A preset that does not fit never plays
@@ -315,9 +291,9 @@ preset loads on any host arrangement with 2 inputs and 6 outputs.
 
 ## Messages
 
-Each message gives the problem, then its cause and the fix on their own lines
+Start with the problem and read `Fix:` for what to do next
 ([reading Convolver's messages](troubleshooting.md#reading-convolvers-messages)).
-The problems, with what lies behind them:
+For the full list of options, run `convolver-preset --help`.
 
 | Problem | Behind it |
 | --- | --- |

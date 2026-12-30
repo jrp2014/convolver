@@ -319,8 +319,8 @@ for the same build and steps. A row below is a test plan, not a result.
    44.1 kHz echo in GarageBand. Check the build actually loaded in the log.
    Keep the dry input and the first render with its tail. Use headphones or
    an offline render for routing checks. Never bypass into individual drivers.
-3. **Read a failure.** While the echo plays, choose one for the wrong rate
-   in the window. Check that you can tell which file failed, why, what still
+3. **Read a failure.** Load a single-rate echo for the project, then try
+   the other rate's `filter.cfg` in the window. Check that you can tell which file failed, why, what still
    plays and what to do next. Compare the message with the log. Try a valid
    file and check the stale error clears. Separately reopen a saved filter
    at the wrong rate and check [Mismatch](../use/plugin-status.md).
@@ -330,7 +330,7 @@ for the same build and steps. A row below is a test plan, not a result.
    Check the count and the hint. Choose C beside A, then play C. Only the
    second action should change the sound. Switch back from the host, save,
    move the source copies away and reopen. Check the letter, level and tail.
-   In LV2 use the host's control throughout. On Mac and Windows also try
+   In LV2 use the host's Filter Slot control to switch directly. On Mac and Windows also try
    [a blind round](../use/compare-two-filters.md#3-choose-without-knowing-which-is-which).
 5. **Stress the window.** Repeat the refusal at minimum size, then with
    the window wide. Follow focus through the settings and back, cancel a
@@ -351,7 +351,7 @@ controls, saved project and render. Record unavailable steps as skipped.
 
 | System and app | What to check there |
 | --- | --- |
-| Apple silicon, REAPER VST3 and GarageBand Audio Unit | Run the [short walk](#choose-the-run) and keyboard and VoiceOver checks. A large REAPER window must leave GarageBand at its normal size. Try a refused file in Downloads and the same copy in Music. |
+| Apple silicon, REAPER VST3 and AU, GarageBand AU | Run the [short walk](#choose-the-run) and keyboard and VoiceOver checks. A large REAPER window must leave GarageBand at its normal size. In GarageBand try a refused file in Downloads and the same copy in Music. |
 | Mac, Audacity VST3 | [Export](#audacity-vst3) before and after playback. Check the actual rate and exported samples even when Status says Active. |
 | Mac, REAPER under Rosetta | Repeat the echo and bypass with [Intel VST3 and Audio Unit](#intel-mac-host-under-rosetta). Confirm both architectures in the record. |
 | Windows x64, including emulation on Arm | Check both installations with [Convolver Doctor](../use/report-a-problem.md#convolver-doctor). In REAPER at 200% and 250% scaling, check the full Status word, scrolling and Narrator or NVDA. In Audacity repeat the [second-host check](#the-windows-window-in-a-host). |
@@ -359,8 +359,12 @@ controls, saved project and render. Record unavailable steps as skipped.
 | Windows, Equalizer APO | Compare the [export](testing.md#equalizer-apo-export-tests) with the reference in Benchmark before any [device check](#equalizer-apo-on-a-real-device). |
 | Linux x86-64 and Arm64, REAPER and Ardour | Try VST3 with Qt 6 and GTK 4 separately, then scan without a display. After a file dialog check Space, Escape and focus with Orca. Repeat [Ardour's exports](plugin-testing.md#ardour-headless) in LV2. |
 | Linux, Qtractor and Carla | Insert VST3, check keys after a click, then save and reopen in each format. Check [Carla's](../use/plugin-hosts.md#carla) actual output count and Latency. Verify the LV2 project still finds the IRs. |
-| Linux, Jalv and PipeWire | Follow the [LV2 host checks](#lv2-hosts). Use a preset for Jalv's 1 in → 2 out case. Check the status and latency ports. Switch rates on a virtual PipeWire device and capture the tail before stopping. |
+| Linux, Jalv and PipeWire | Follow the [LV2 host checks](#lv2-hosts). Start Jalv with a preset. Check [version and layout limits](plugin-testing.md#jalv-headless) before using its file chooser or interpreting Status and latency. Switch rates on a virtual PipeWire device and capture the tail before stopping. |
 | Windows and Linux, Pedalboard | [Render in growing blocks](plugin-testing.md#pedalboard) with reset off, keep the tail and reopen the saved state in a fresh process on the other system. |
+
+For a plug-in failure, repeat the smallest failing step in the relevant
+[harness or validator](../project/host-compatibility.md#harnesses-and-validators).
+For VST3 include the [SDK hosts](#steinbergs-sdk-hosts) where applicable.
 
 Use [every report](#every-report) for each run. Record pass, fail or skip
 per step, with expected and observed behaviour, the first failing action,

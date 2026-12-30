@@ -158,7 +158,8 @@ shown: the window, Status details and the Convolver log, or LV2's host log.
 ## The Convolver log
 
 Find the instance that logged `Started at` for your playback rate.
-Follow its request number to see which filter loaded or why it failed.
+Read the `Request` lines for that instance to see which filter loaded
+or why it failed.
 [Report a problem](report-a-problem.md#2-collect-convolvers-messages)
 gives the commands to copy the log.
 

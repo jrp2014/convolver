@@ -6,7 +6,8 @@
 - Plug-ins and presets (ROBUST-70). A preset saved after removing all but
   one filter can supply a slot in a new comparison. Loading three or more
   filters together in an open window now explains how to choose the pair.
-  The preset tool identifies a missing output name.
+  The preset tool explains usage errors and how to fix them without
+  printing the whole manual.
 - User guide (ROBUST-70). Settings and diagnostic tables wrap on small
   screens. The website follows the selected system for installation,
   examples, presets, logs and troubleshooting. The [comparison guide](../docs/use/compare-two-filters.md)

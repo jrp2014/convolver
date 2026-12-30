@@ -6,8 +6,8 @@
 1. [Add Convolver to a stereo track](add-to-a-track.md) in REAPER,
    GarageBand or another host that supports VST® 3, Audio Units or LV2.
 2. On macOS or Windows, select **Choose Filter → Try an Example → Echo**.
-   On [Linux](#on-linux), open `examples/echo-48000-stereo/filter.cfg`
-   for a 48 kHz stereo track. For other rates, use the matching folder.
+   On [Linux](#on-linux), open `examples/try/echo.txt` in the VST3 window
+   or the LV2 **Filter** chooser. The list picks the right rate for you.
 3. Play a short sound. Listen for three fading repeats.
 4. Save and reopen the project. The echo should still be there.
 
@@ -96,8 +96,9 @@ before editing a filter.
 
 #### Linux
 
-The lists are in `examples/try/`. For a single rate, choose the
-`filter.cfg` that matches your track in [VST3 or LV2](#on-linux).
+Open the list in `examples/try/` for any of the four rates, including
+88.2 kHz. For a single rate at 44.1, 48 or 96 kHz, you can also choose
+the matching `filter.cfg` in [VST3 or LV2](#on-linux).
 
 ### Load an example file
 
@@ -244,7 +245,7 @@ it does not open, load the example's [preset](#optional-load-a-preset)
 instead, and set Gain, Mix and Latency in the host's own controls. The
 LV2 plug-in has no window. It works in hosts such as Ardour:
 add the Convolver layout that matches the track (2→2 for stereo,
-[LV2 layouts](plugin-lv2.md#lv2-channel-layouts)) and pick the same
+[LV2 layouts](plugin-lv2.md#lv2-channel-layouts)) and pick the list or
 `filter.cfg` with the file chooser of its **Filter** parameter
 ([LV2 filter files](plugin-lv2.md#lv2-filter-files)); its **Status** shows
 Active once the filter plays.

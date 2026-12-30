@@ -9,7 +9,7 @@
 or [filter a recording from the command line](first-filter.md).
 Both examples come with Convolver.
 
-On the website, choose your system on the [installation page](install.md).
+On the website, use the tabs on the [installation page](install.md) to choose your system.
 The guide remembers your choice for file locations and troubleshooting.
 You can switch systems on any page with tabs.
 

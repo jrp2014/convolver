@@ -346,8 +346,9 @@ Convolver adds no processing delay by default, whatever the host's
 buffer size: the engine sums a filter's first taps directly, so its output
 starts with the input. Delay that the filter itself contains (a delay in
 its impulse response, the phase delay of a crossover or a room
-correction) still plays, as it would in any convolver. The [Latency setting](#settings) takes the same values as
-`--block-size` on the command line. Choose 0, 64, 128, 256, 512, 1024, 2048
+correction) still plays, as it would in any convolver. Like `--block-size`
+on the command line, [Latency](#settings) sets the processing delay in frames.
+In the plug-in, choose 0, 64, 128, 256, 512, 1024, 2048
 or 4096 frames (samples per channel). At 48 kHz, 256 frames adds 5.3 ms.
 The plug-in reports this delay so the host can line the audio up. It reports the filter's own delay only when you ask for
 it ([Report filter delay](#report-filter-delay)).

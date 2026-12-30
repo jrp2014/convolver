@@ -160,8 +160,8 @@ held, ready to be compared.
   the others down.
 - **Watch the Play button.** A filter you have just chosen may need to
   [catch up with the music](#switch-from-the-host-or-among-more-than-two).
-  The window says how long until you hear it. The previous filter plays
-  until then.
+  The previous filter plays until then. If the wait exceeds a tenth of a
+  second, the button shows how long it will take.
 - **Remove** in the menu is for the two you see. When you remove the one that
   plays, the other plays, and one of those held takes the empty side. The rest
   keep their letters and stay as loud as they were, so none jumps in level.

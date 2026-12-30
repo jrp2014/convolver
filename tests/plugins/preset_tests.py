@@ -547,6 +547,7 @@ def bank_tests(root):
         (('--bank', *a, '--slot', 'I=x.wav', new), 2, '--slot needs a letter from A to H and a file'),
         (('--bank', *a, '--slot', 'B=', new), 2, '--slot needs a letter from A to H and a file'),
         (('--bank', *a, new, '--slot'), 2, '--slot needs a value'),
+        ((), 2, 'convolver-preset --help'),
         (('--bank', *pair), 2, 'no output preset given'),
         ((work / 'reference.wav',), 2, 'no output preset given'),
         (('--bank', *a, '--slot', f'B={names[0]}', new), 1, 'holds filters to compare already'),
@@ -567,6 +568,8 @@ def bank_tests(root):
     ):
         message = run(*args, ok=False, status=status).stderr
         assert text in message, (args, text, message)
+        if status == 2:
+            assert 'Fix:' in message and 'Usage: convolver-preset' not in message, message
     assert sorted(p.name for p in work.iterdir()) == before, 'refusals wrote nothing'
     shutil.rmtree(work)
     print('Two to eight filters in one preset: the same state in every format, converted, and refusals')

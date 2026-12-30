@@ -373,7 +373,7 @@ int make_presets(const fs::path& input, const std::vector<Slot>& slots,
 }
 
 int usage_error(const convolver::detail::Advice& advice) {
-    std::cerr << cli_error("convolver-preset", advice_text(advice)) << usage;
+    std::cerr << cli_error("convolver-preset", advice_text(advice));
     return 2;
 }
 
@@ -414,7 +414,7 @@ int convolver::cli::native_run(int argc, std::filesystem::path::value_type** arg
         if (!rate && !named && !slot && option != "--input-channels" &&
             option != "--output-channels")
             return usage_error({.problem = "invalid option: " + option,
-                                .fix = "Use one of the options listed below."});
+                                .fix = "Run convolver-preset --help to list the options."});
         if (i + 1 >= argc)
             return usage_error({.problem = option + " needs a value",
                                 .fix = "Write the value after it, such as " + option +
@@ -481,7 +481,8 @@ int convolver::cli::native_run(int argc, std::filesystem::path::value_type** arg
     if (positional.empty() && !bank)
         return usage_error(
             {.problem = "no input or output file given",
-             .fix = "Give a filter and a new preset name, such as room.wav room.vstpreset."});
+             .fix =
+                 "Try convolver-preset room.wav room.vstpreset or run convolver-preset --help."});
     if (positional.size() <= first)
         return usage_error({.problem = "no output preset given",
                             .fix = "Add a new preset name, such as room.vstpreset."});
