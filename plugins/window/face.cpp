@@ -96,8 +96,11 @@ Session::Update Session::read() {
         add_line(shown_.message, "", summary->note);
         shown_.gain = summary->gain;
         shown_.mix = summary->mix;
+        shown_.width = summary->width;
         shown_.gain_mode = summary->gain_mode;
         shown_.latency = summary->latency;
+        shown_.match_loudness = summary->match_loudness;
+        shown_.report_filter_delay = summary->report_filter_delay;
         shown_.speakers = summary->speakers;
         shown_.compared = summary->compared;
         shown_.filter_menu = summary->filter_menu;
@@ -179,9 +182,10 @@ void Session::set_bypass(bool on) {
     send(socket_, Kind::set_bypass, request(request_, flag(on)), Wait::for_room);
 }
 Slider* Session::slider(Setting setting) noexcept {
-    return setting == Setting::gain  ? &shown_.gain
-           : setting == Setting::mix ? &shown_.mix
-                                     : nullptr;
+    return setting == Setting::gain    ? &shown_.gain
+           : setting == Setting::mix   ? &shown_.mix
+           : setting == Setting::width ? &shown_.width
+                                       : nullptr;
 }
 void Session::send_edit(const Edit& edit, std::uint64_t number) {
     send(socket_, Kind::edit, request(number, window::edit(edit)), Wait::for_room);
@@ -246,6 +250,14 @@ void Session::chosen(Setting setting, std::uint32_t entry) {
         return;
     menu->chosen = entry; // Until the plug-in says what it has, as for Bypass.
     send_edit({setting, Edit::Action::choose, 0, entry, {}}, request_);
+}
+void Session::ticked(Setting setting, bool on) {
+    if (!is_box(setting))
+        return;
+    auto& box =
+        setting == Setting::match_loudness ? shown_.match_loudness : shown_.report_filter_delay;
+    box.ticked = on; // As for Bypass.
+    send_edit({setting, on ? Edit::Action::tick : Edit::Action::untick, 0, 0, {}}, request_);
 }
 void Session::pressed(Press::What what) {
     if (what == Press::What::tick || what == Press::What::untick)

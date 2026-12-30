@@ -21,6 +21,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 // PERF-53: the bytes allocated now and at most since peak_from(), each
 // allocation carrying its size in front of it. Single-threaded.
@@ -754,8 +755,133 @@ void version_7_packed_alone() {
     require(!host_state_size_error(floats).empty(), "a filter that fits neither way");
     rejects([&] { (void)encode_host_state(floats); });
 }
+// Version 8 (EDGE-14, EDGE-26, EDGE-13): version 7 or earlier with three more
+// words after the Gain mode, written only for a setting not at its default.
+void version_8_layout() {
+    auto state = full_bank();
+    auto wire = full_bank_wire();
+    state.settings->match_loudness = state.settings->report_filter_delay = true;
+    state.settings->width = 1.5;
+    Wire added;
+    added.word(3).number(1.5);
+    // The added words come just before "slots", so nothing else moves.
+    auto bytes = wire.with("flags", Wire{}.word(2 | 8 | 32 | 64 | 128 | 256 | 512).bytes);
+    bytes[4] = std::byte{8};
+    bytes.insert(bytes.begin() + static_cast<std::ptrdiff_t>(wire.fields.at("slots")),
+                 added.bytes.begin(), added.bytes.end());
+    require(encode_host_state(state) == bytes && encoded_host_state_size(state) == bytes.size(),
+            "version-8 wire encoding beside a bank");
+    const auto read = decode_host_state(bytes);
+    require(read.settings == state.settings && read.bank && same_bank(*read.bank, *state.bank) &&
+                read.outputs == state.outputs && read.never_unfiltered == true,
+            "version-8 wire decoding beside a bank");
+    // A plug-in's host takes the settings from the start of the state.
+    const auto header = decode_host_state_header(
+        std::span(bytes).first(std::min(bytes.size(), host_state_header_bytes)), bytes.size());
+    require(header.settings == state.settings && header.slots.size() == 3, "version-8 header");
+
+    // The longest header still fits in what a reader takes.
+    auto longest = full_bank();
+    auto bank = *longest.bank;
+    bank.slots.clear();
+    for (std::uint32_t letter = 0; letter < 8; ++letter) {
+        bank.slots.push_back(filter_slot(letter, one_path({.25f})));
+        bank.slots.back().name = std::string(max_preset_name_bytes, 'n');
+        bank.slots.back().source = std::string(max_slot_source_bytes, 's');
+    }
+    bank.playing = 0;
+    longest.bank = std::make_shared<const HostBank>(bank);
+    longest.preset_name = std::string(max_preset_name_bytes, 'p');
+    longest.settings->width = 0;
+    const auto long_bytes = encode_host_state(longest);
+    require(decode_host_state_header(std::span(long_bytes).first(host_state_header_bytes),
+                                     long_bytes.size())
+                    .slots.size() == 8,
+            "the longest version-8 header fits in what a reader takes");
+}
+// Each kind of state with each setting: read back as it was, and with every
+// setting at its default written exactly as before.
+void version_8_contents() {
+    std::vector<HostState> states(5);
+    states[1].configuration = *one_path({.1f, .2f});
+    states[2].failed = true;
+    states[3].list =
+        std::make_shared<const HostList>(HostList{{1, false, false, "44.1", one_path({1.f}, 44100)},
+                                                  {4, false, false, "48", one_path({.5f})}});
+    states[4].configuration = *one_path({.1f, .2f});
+    states[4].outputs = {{"Left", -3}};
+    states[4].never_unfiltered = true;
+    for (auto& state : states)
+        for (const std::string name : {"", "Halls"})
+            for (const auto mode : {GainMode::set, GainMode::no_clipping}) {
+                state.preset_name = name;
+                state.settings = HostSettings{-6, .5, 256, mode};
+                const auto before = encode_host_state(state);
+                require(std::to_integer<int>(before[4]) < 8, "defaults keep the older version");
+                for (const auto& [match, width, delay] :
+                     {std::tuple(true, 1., false), std::tuple(false, 0., false),
+                      std::tuple(false, 2., false), std::tuple(false, 1., true),
+                      std::tuple(true, .25, true)}) {
+                    auto changed = state;
+                    changed.settings->match_loudness = match;
+                    changed.settings->width = width;
+                    changed.settings->report_filter_delay = delay;
+                    const auto bytes = encode_host_state(changed);
+                    require(std::to_integer<int>(bytes[4]) == 8 &&
+                                encoded_host_state_size(changed) == bytes.size(),
+                            "a setting not at its default is written as version 8");
+                    auto back = decode_host_state(bytes);
+                    require(back.settings == changed.settings && back.failed == state.failed &&
+                                back.preset_name == name && back.outputs == state.outputs &&
+                                back.never_unfiltered == state.never_unfiltered &&
+                                encode_host_state(back) == bytes,
+                            "version 8 reads back as it was");
+                    // With the settings back at their defaults it is the
+                    // state it was before, filter and all.
+                    back.settings = state.settings;
+                    require(encode_host_state(back) == before, "version 8 keeps the rest");
+                }
+            }
+    // No settings, as in a preset of a filter alone: none are made up.
+    require(!decode_host_state(encode_host_state(HostState{})).settings, "none recorded");
+}
+void version_8_damage() {
+    HostState small;
+    small.configuration = *one_path({.5f});
+    small.settings = HostSettings{-6, .5, 256, GainMode::set};
+    small.settings->width = .5;
+    const auto good = encode_host_state(small);
+    check_decoders(good, "version-8 decoders disagree");
+    // Magic, version, flags, name length, then the settings' five words and
+    // the Gain mode: the added words begin at byte 40.
+    const auto refused = [&](std::size_t at, const std::vector<std::byte>& words) {
+        auto bad = good;
+        std::ranges::copy(words, bad.begin() + static_cast<std::ptrdiff_t>(at));
+        rejects([&] { (void)decode_host_state(bad); });
+        rejects([&] { (void)decode_host_state_header(bad, bad.size()); });
+    };
+    require(decode_host_state(good).settings->width == .5, "the added words are where they are");
+    refused(40, Wire{}.word(4).bytes);           // An unknown setting.
+    refused(40, Wire{}.word(0).number(1).bytes); // All at their defaults.
+    for (const double width : {-.01, 2.01, double(NAN), double(INFINITY)})
+        refused(44, Wire{}.number(width).bytes);
+    refused(4, Wire{}.word(5).bytes);    // The flag in an older version.
+    refused(8, Wire{}.word(8).bytes);    // Version 8 without its flag.
+    refused(8, Wire{}.word(512).bytes);  // Or without settings.
+    refused(8, Wire{}.word(1544).bytes); // An unknown flag.
+    refused(4, Wire{}.word(9).bytes);    // Newer still.
+    for (const auto& [match, width] : {std::pair(true, 2.01), std::pair(false, double(NAN))}) {
+        auto bad = small;
+        bad.settings->match_loudness = match;
+        bad.settings->width = width;
+        rejects([&] { (void)encode_host_state(bad); });
+    }
+}
 int main() {
     try {
+        version_8_layout();
+        version_8_contents();
+        version_8_damage();
         version_7_layout();
         version_7_damage();
         version_7_refusals();
@@ -992,7 +1118,7 @@ int main() {
             rejects([&] { (void)decode_host_state(bytes_bad); });
         }
         // PLUG-8: a newer state version is told apart from damaged state.
-        for (const unsigned char format : std::to_array<unsigned char>({8, 0xff})) {
+        for (const unsigned char format : std::to_array<unsigned char>({9, 0xff})) {
             const auto newer =
                 std::to_array<unsigned char>({0x43, 0x4e, 0x56, 0x53, format, 0, 0, 0, 0, 0, 0, 0});
             try {

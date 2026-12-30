@@ -139,8 +139,10 @@ struct Model {
     std::mt19937 random;
     std::string steps;
     unsigned made_so_far = 0;
+    bool changes_loudness; // Not where a seed was chosen for the steps it makes.
 
-    Model(std::uint32_t seed, int rate) : w({}, {rate, 2, 2}), random(seed) {}
+    Model(std::uint32_t seed, int rate, bool loudness)
+        : w({}, {rate, 2, 2}), random(seed), changes_loudness(loudness) {}
     // Not a distribution, whose choices the standard leaves to the library.
     std::uint32_t one_of(std::size_t count) {
         return static_cast<std::uint32_t>(random() % count);
@@ -516,9 +518,31 @@ struct Model {
         kept(a, b);
         same_view(a, b);
     }
+    // EDGE-14: as the window does it, Gain with it. No filter that is held changes.
+    void match_loudness() {
+        if (!w.filter().filter())
+            return;
+        const Held a(w.filter());
+        const bool on = !w.settings.match_loudness;
+        steps += on ? "match loudness\n" : "loudness as the filters have it\n";
+        const double was = w.heard();
+        w.give(with_match_loudness(w.settings, w.report().reverb.match_gain, on));
+        agree();
+        const Held b(w.filter());
+        kept(a, b);
+        same_view(a, b);
+        // Cleared, what it did moves into Gain; Manual then turns down where
+        // that is past Gain's range, and in a blind comparison.
+        if (was == 0)
+            require(w.heard() == 0, "silence is louder");
+        else if (!on && !a.blind)
+            is(w.heard(), was, "Match loudness cleared");
+        else if (!on)
+            require(w.heard() <= was * 1.001, "louder in a blind comparison");
+    }
     void step() {
         settings_before = w.settings;
-        switch (one_of(12)) {
+        switch (one_of(changes_loudness ? 13 : 12)) {
         case 0:
             return choose();
         case 1:
@@ -534,14 +558,16 @@ struct Model {
             return restore();
         case 8:
             return protect();
+        case 12:
+            return match_loudness();
         default:
             return edit();
         }
     }
 };
 
-void run(std::uint32_t seed, int rate) {
-    Model m(seed, rate);
+void run(std::uint32_t seed, int rate, bool loudness = false) {
+    Model m(seed, rate, loudness);
     try {
         for (int i = 0; i < 45; ++i)
             m.step();
@@ -559,10 +585,18 @@ void at_96_khz() {
     for (const std::uint32_t seed : {4U, 38U, 304U})
         run(seed, 96000);
 }
+void match_loudness_changes() {
+    // Each clears it among several filters, or saves versions matched with it.
+    for (const std::uint32_t seed : {1U, 4U, 26U})
+        run(seed, 48000, true);
+}
 } // namespace
 int main(int argc, char** argv) {
-    const auto failed = convolver::test::run_selected(
-        {{"at_48_khz", at_48_khz}, {"at_96_khz", at_96_khz}}, argc, argv);
+    const auto failed =
+        convolver::test::run_selected({{"at_48_khz", at_48_khz},
+                                       {"at_96_khz", at_96_khz},
+                                       {"match_loudness_changes", match_loudness_changes}},
+                                      argc, argv);
     if (failed)
         return 1;
     std::cout << "comparison model passed\n";

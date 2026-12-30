@@ -11,6 +11,7 @@
 #include "host_report.hpp"
 #import "outputs_workspace.h"
 #import "response_workspace.h"
+#import "reverb_workspace.h"
 #import "setting_rows.h"
 #import <AppKit/AppKit.h>
 #include <optional>
@@ -181,8 +182,9 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // their place for a while, what to know about the comparison (ComparisonNote).
 @property(readonly, nonatomic) NSTextField* descriptionField;
 @property(readonly, nonatomic) NSTextField* watchNoteField;
-// The workspace bar: a segmented control after "Show:", Response, Speakers
-// and Details (decision 24), and the three workspaces, one shown at a time.
+// The workspace bar: a segmented control after "Show:", Response, Speakers,
+// Reverb and Details (decision 24, EDGE-14), and the four workspaces, one
+// shown at a time.
 // The window opens on Response; the workspace chosen is remembered for the
 // library's session. Speakers' segment carries a warning sign while
 // samples have gone over full scale, or a dot while an output is muted.
@@ -197,6 +199,7 @@ typedef BOOL (^ConvolverMeterReset)(void);
 @property(readonly, nonatomic) BOOL moreAbove;
 @property(readonly, nonatomic) BOOL moreBelow;
 @property(readonly, nonatomic) CONVOLVER_OUTPUTS_WORKSPACE* speakersWorkspace;
+@property(readonly, nonatomic) CONVOLVER_REVERB_WORKSPACE* reverbWorkspace;
 @property(readonly, nonatomic) NSView* detailsWorkspace;
 // Shows the workspace at `index` of workspaces, as clicking its segment does.
 - (void)showWorkspace:(NSInteger)index;
@@ -255,6 +258,9 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // while Mix applies, in a slot of fixed height (PLUG-110). The Mix slider and its value are
 // disabled meanwhile.
 @property(readonly, nonatomic) NSTextField* mixNoteField;
+// EDGE-14, EDGE-26, EDGE-13: the settings of Reverb and the box beside
+// Latency, with every row's controls.
+@property(readonly, nonatomic) CONVOLVER_SETTING_ROWS* settingRows;
 // EDGE-19: in Details, a list's entries, or a folder of rates', with the line
 // under them; hidden for a single filter.
 @property(readonly, nonatomic) NSTableView* listTable;

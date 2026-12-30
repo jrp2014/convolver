@@ -54,6 +54,8 @@ LATENCIES = [0, 64, 128, 256, 512, 1024, 2048, 4096]
 # PLUG-10's Gain modes, as in convolver/host.hpp's GainMode and gain_mode_name.
 # DIAG-28: as gain_mode_label() names them.
 GAIN_MODES = [(0, 'Manual'), (1, 'Auto (Estimated)'), (2, 'Clip-safe (Static)')]
+# EDGE-26: 100 * max_width (host.hpp).
+MAX_WIDTH_PERCENT = 200
 # EDGE-4: which filter of a saved bank plays, as in plugin.hpp's filter_slot_port().
 FILTER_SLOTS = [(0, 'As saved')] + [(i + 1, letter) for i, letter in enumerate('ABCDEFGH')]
 
@@ -251,6 +253,21 @@ def plugin(base, layout, vendor, version):
         'Which filter plays, for a preset or project that holds several to compare. As saved plays the one it was '
         'saved with, or goes on with the one chosen last. Choosing an empty slot changes nothing.'
     )
+    match_comment = (
+        'In Gain mode Manual, plays a sound file used directly, such as a reverb, about as loud as its input. Gain '
+        'is then added to that. No effect with a configuration file.'
+    )
+    # EDGE-26: Width is for two channels in and out (host_log.hpp's no_width_reason()).
+    width_comment = (
+        'The stereo width of the filtered sound: 0% is mono, 100% is as recorded, 200% is widest. No effect with a '
+        'filter that does not feed every output from its own input, such as most crossovers.'
+        if inputs == outputs == 2
+        else 'No effect with this layout: it is for two channels in and two out.'
+    )
+    delay_comment = (
+        "Adds the filter's own delay to the latency the host is told, where the filter has one delay at every "
+        'frequency (linear phase), and delays the dry sound to match. A change leaves a short gap.'
+    )
     settings = [
         f"""\t[
 \t\ta lv2:ControlPort , lv2:InputPort ;
@@ -342,6 +359,41 @@ def plugin(base, layout, vendor, version):
 \t\tlv2:maximum {FILTER_SLOTS[-1][0]} ;
 \t\tlv2:scalePoint
 {slot_points}
+\t]""",
+        # EDGE-14, EDGE-26 and EDGE-13 (jrp, 28 December 2026), optional too.
+        f"""\t[
+\t\ta lv2:ControlPort , lv2:InputPort ;
+\t\tlv2:index {first_setting + 7} ;
+\t\tlv2:symbol "match_loudness" ;
+\t\tlv2:name "Match loudness" ;
+\t\trdfs:comment "{match_comment}" ;
+\t\tlv2:portProperty lv2:toggled , lv2:integer , lv2:connectionOptional , pprops:notAutomatic ;
+\t\tlv2:default 0 ;
+\t\tlv2:minimum 0 ;
+\t\tlv2:maximum 1
+\t]""",
+        f"""\t[
+\t\ta lv2:ControlPort , lv2:InputPort ;
+\t\tlv2:index {first_setting + 8} ;
+\t\tlv2:symbol "width" ;
+\t\tlv2:name "Width" ;
+\t\trdfs:comment "{width_comment}" ;
+\t\tlv2:portProperty lv2:connectionOptional ;
+\t\tunits:unit units:pc ;
+\t\tlv2:default 100 ;
+\t\tlv2:minimum 0 ;
+\t\tlv2:maximum {MAX_WIDTH_PERCENT}
+\t]""",
+        f"""\t[
+\t\ta lv2:ControlPort , lv2:InputPort ;
+\t\tlv2:index {first_setting + 9} ;
+\t\tlv2:symbol "report_filter_delay" ;
+\t\tlv2:name "Report filter delay" ;
+\t\trdfs:comment "{delay_comment}" ;
+\t\tlv2:portProperty lv2:toggled , lv2:integer , lv2:connectionOptional , pprops:notAutomatic , pprops:expensive ;
+\t\tlv2:default 0 ;
+\t\tlv2:minimum 0 ;
+\t\tlv2:maximum 1
 \t]""",
     ]
     ports = ' ,\n'.join(control + audio_ports(base, layout, 3) + atoms + settings)

@@ -274,7 +274,8 @@ format.
   payload for the compared filter); and, for stepping (EDGE-19), 64016
   (write-only: load the next filter in the folder of the one that plays, or
   the first that suits in the folder whose path is given) and 64017 (the
-  previous one), with a property-change notification for 64000 wherever the Status
+  previous one); and 64018 (write-only: Gain, Manual and Match loudness in
+  one step, EDGE-14), with a property-change notification for 64000 wherever the Status
   parameter's event is sent. They are internal between the unit and its own
   window, which ship together, so they are not permanent identities.
   Audio Unit listeners (AU-17): the unit's own notifications of the

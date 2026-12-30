@@ -1679,9 +1679,9 @@ void failure_records() {
     require(f && f->kind == HostFailureKind::state_unreadable && f->request.number == 3,
             "damaged state not recorded");
     MemoryStream newer;
-    const std::array<unsigned char, 16> v8{12, 0, 0, 0, 0x43, 0x4e, 0x56, 0x53,
-                                           8,  0, 0, 0, 0,    0,    0,    0};
-    newer.write(const_cast<unsigned char*>(v8.data()), 16, nullptr);
+    const std::array<unsigned char, 16> v9{12, 0, 0, 0, 0x43, 0x4e, 0x56, 0x53,
+                                           9,  0, 0, 0, 0,    0,    0,    0};
+    newer.write(const_cast<unsigned char*>(v9.data()), 16, nullptr);
     newer.seek(0, IBStream::kIBSeekSet, nullptr);
     require(p.setState(&newer) == kResultFalse, "newer state accepted");
     f = p.failure();
@@ -2051,7 +2051,7 @@ void status_and_log() {
     require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk,
             "status initialize");
     ParameterInfo info{};
-    require(c.getParameterCount() == 7 && c.getParameterInfo(6, info) == kResultOk &&
+    require(c.getParameterCount() == 10 && c.getParameterInfo(9, info) == kResultOk &&
                 info.id == status_id && (info.flags & ParameterInfo::kIsReadOnly) &&
                 (info.flags & ParameterInfo::kIsList) &&
                 !(info.flags & ParameterInfo::kCanAutomate) && info.stepCount == 7,
@@ -2589,10 +2589,11 @@ void settings_parameters() {
     require(c.setComponentHandler(&handler) == kResultOk, "settings handler");
     require(connect_pair(p, c), "settings connect");
     // The settings first, then Bypass and Status, with their IDs and flags.
-    const std::array<ParamID, 7> order{gain_id, gain_mode_id, mix_id,   latency_id,
-                                       slot_id, bypass_id,    status_id};
-    require(c.getParameterCount() == 7, "settings parameter count");
-    for (int32 i = 0; i < 7; ++i) {
+    const std::array<ParamID, 10> order{
+        gain_id,  gain_mode_id,           mix_id,    latency_id, slot_id, match_loudness_id,
+        width_id, report_filter_delay_id, bypass_id, status_id};
+    require(c.getParameterCount() == 10, "settings parameter count");
+    for (int32 i = 0; i < 10; ++i) {
         ParameterInfo info{};
         require(c.getParameterInfo(i, info) == kResultOk &&
                     info.id == order[static_cast<std::size_t>(i)],
@@ -2616,6 +2617,13 @@ void settings_parameters() {
                 "Gain near 0 dB from a float host");
         if (info.id == mix_id)
             require(automatable && info.defaultNormalizedValue == 1, "Mix parameter");
+        if (info.id == width_id)
+            require(automatable && info.stepCount == 0 && info.defaultNormalizedValue == .5 &&
+                        width(static_cast<float>(info.defaultNormalizedValue)) == 1,
+                    "Width parameter");
+        if (info.id == match_loudness_id || info.id == report_filter_delay_id)
+            require(!automatable && info.stepCount == 1 && info.defaultNormalizedValue == 0,
+                    "an off and on parameter");
         if (info.id == gain_mode_id)
             require(!automatable && (info.flags & ParameterInfo::kIsList) && info.stepCount == 2 &&
                         gain_mode(info.defaultNormalizedValue) == convolver::GainMode::set,
@@ -2634,6 +2642,8 @@ void settings_parameters() {
         return ascii;
     };
     require(text(gain_id, normalized_gain(-6.5)) == "-6.5" && text(mix_id, .25) == "25" &&
+                text(width_id, .75) == "150" && text(match_loudness_id, 1) == "On" &&
+                text(report_filter_delay_id, 0) == "Off" &&
                 text(latency_id, normalized_latency(1024)) == "1024 frames" &&
                 text(latency_id, normalized_latency(0)) == "0 frames" &&
                 text(gain_mode_id, normalized_gain_mode(convolver::GainMode::no_clipping)) ==
@@ -2665,9 +2675,10 @@ void settings_parameters() {
     {
         const auto nan = std::numeric_limits<ParamValue>::quiet_NaN();
         require(latency_frames(nan) == 0 && gain_mode(nan) == convolver::GainMode::set &&
-                    gain_db(nan) == 0 && text(latency_id, nan) == "0 frames",
+                    gain_db(nan) == 0 && width(nan) == 1 && text(latency_id, nan) == "0 frames",
                 "a value that is not a number is the default");
-        for (const ParamID id : {gain_id, mix_id, latency_id, gain_mode_id, bypass_id, status_id}) {
+        for (const ParamID id : {gain_id, mix_id, latency_id, gain_mode_id, match_loudness_id,
+                                 width_id, report_filter_delay_id, bypass_id, status_id}) {
             ParameterInfo info{};
             for (int32 i = 0; i < c.getParameterCount(); ++i)
                 if (c.getParameterInfo(i, info) == kResultOk && info.id == id)
@@ -2687,7 +2698,8 @@ void settings_parameters() {
         // ROBUST-21: an infinite value is no normalized value either: read
         // as the default, refused, and never handed to std::lround.
         const auto inf = std::numeric_limits<ParamValue>::infinity();
-        for (const ParamID id : {gain_id, mix_id, latency_id, gain_mode_id, bypass_id, status_id}) {
+        for (const ParamID id : {gain_id, mix_id, latency_id, gain_mode_id, match_loudness_id,
+                                 width_id, report_filter_delay_id, bypass_id, status_id}) {
             require(text(id, inf) == text(id, nan) && text(id, -inf) == text(id, nan) &&
                         c.plainParamToNormalized(id, inf) == c.plainParamToNormalized(id, nan),
                     "an infinite value reads and converts as the default");
@@ -5823,8 +5835,15 @@ void window_comparison_edits(bool offers_dirty) {
                 std::ranges::any_of(handler.edits,
                                     [](const Handler::Edit& e) { return e.id == gain_id; }),
             "Gain did not take the level over: " + std::to_string(gain()));
-    require(send({.kind = Kind::put_back}).empty() && now().active && std::abs(gain()) < 1e-3,
-            "Put Back: Gain " + std::to_string(gain()));
+    // EDGE-14: and the end of it gives Match loudness back as it was.
+    require(c.setParamNormalized(match_loudness_id, 1) == kResultOk, "Match loudness");
+    handler.edits.clear();
+    require(
+        send({.kind = Kind::put_back}).empty() && now().active && std::abs(gain()) < 1e-3 &&
+            c.getParamNormalized(match_loudness_id) == 0 &&
+            std::ranges::any_of(handler.edits,
+                                [](const Handler::Edit& e) { return e.id == match_loudness_id; }),
+        "Put Back: Gain " + std::to_string(gain()));
     // A blind comparison: each step reaches the processor, the report names
     // neither filter and the project, which holds both, says nothing of it.
     require(send({.kind = Kind::blind_start, .on = true}).empty() && now().blind &&
@@ -5949,6 +5968,155 @@ void file_versions() {
             "opened again at " + std::to_string(left.back()));
     again.setActive(false);
     disconnect_and_terminate(again, window);
+    disconnect_and_terminate(p, c);
+    std::filesystem::remove_all(folder);
+}
+
+// EDGE-26 and EDGE-13 with a stereo filter, whose delay is the 100 frames of
+// its one tap: Width arrives in process(), as Mix does; Report filter delay is
+// in what the host reads and in the dry signal, played or stopped, and every
+// file, comparison or state that changes the delay changes both at once.
+void width_and_filter_delay() {
+    using Kind = convolver::ComparisonEdit::Kind;
+    HostApplication context;
+    Handler handler;
+    Processor p;
+    Controller c;
+    prepare_connected(context, handler, p, c, SpeakerArr::kStereo, "filter delay");
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-filter-delay");
+    const auto at_100 = folder / "at 100.wav", at_40 = folder / "at 40.wav";
+    write_impulse_wav(at_100, 48000, 2, 101, 1, 100);
+    write_impulse_wav(at_40, 48000, 2, 101, 1, 40);
+    require(c.load_file(at_100.string()) && p.getLatencySamples() == 0, "the filter at 100");
+    const auto report = [&](bool on) {
+        require(c.setParamNormalized(report_filter_delay_id, on ? 1 : 0) == kResultOk,
+                "Report filter delay");
+    };
+    std::vector<uint32> told;
+    handler.on_restart = record_latency(p, told);
+    // Stopped, the host reads what the next start will play.
+    report(true);
+    require(p.getLatencySamples() == 100 && told == std::vector<uint32>{100},
+            "the delay a stopped plug-in tells: " + std::to_string(p.getLatencySamples()));
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    activate_processing(p, setup, "filter delay activate");
+    require(p.getLatencySamples() == 100 && told.size() == 1, "the start changed the delay told");
+
+    std::array<float, 512> in_left{}, in_right{}, left{}, right{};
+    FloatBlock<2> block({in_left.data(), in_right.data()}, {left.data(), right.data()}, 512);
+    const auto play = [&](ParameterChanges* changes = nullptr) {
+        block.data.inputParameterChanges = changes;
+        require(p.process(block.data) == kResultOk, "filter delay render");
+        block.data.inputParameterChanges = nullptr;
+    };
+    // An impulse on the left alone, after silence: where it comes out.
+    const auto probe = [&] {
+        in_left.fill(0);
+        play();
+        play();
+        in_left[0] = 1;
+        play();
+        in_left[0] = 0;
+        const auto at = std::ranges::find_if(left, [](float v) { return std::abs(v) > 1e-6f; });
+        return at - left.begin();
+    };
+    const auto edit = [&](ParamID id, ParamValue value) {
+        ParameterChanges changes;
+        add_edit(changes, id, value);
+        play(&changes);
+    };
+    // The dry signal, which Bypass plays, comes with the filtered one.
+    require(probe() == 100 && std::abs(left[100] - .5f) < 1e-6 && std::abs(right[100]) < 1e-6,
+            "the filtered sound");
+    edit(bypass_id, 1);
+    require(probe() == 100, "Bypass is not as late as the filter");
+    edit(bypass_id, 0);
+    // Width: 0 gives both outputs the middle; 200% halves it.
+    edit(width_id, 0);
+    require(probe() == 100 && std::abs(left[100] - .25f) < 1e-6 &&
+                std::abs(right[100] - .25f) < 1e-6 && p.settings().width == 0,
+            "Width 0");
+    edit(width_id, normalized_width(2));
+    require(probe() == 100 && std::abs(left[100] - .375f) < 1e-6 &&
+                std::abs(right[100] + .125f) < 1e-6,
+            "Width 200%");
+    require(saved_state(p, "save Width").settings.value_or(convolver::HostSettings{}).width == 2,
+            "Width is not saved");
+    edit(width_id, normalized_width(1));
+
+    // While it plays: off and on, a file with another delay, and one beside it.
+    told.clear();
+    {
+        const convolver::test_log::LogSince log(process_log);
+        report(false);
+        require(told == std::vector<uint32>{0} && probe() == 100 &&
+                    contains(log.text(), "no longer"),
+                "the delay no longer reported: " + log.text());
+        edit(bypass_id, 1);
+        require(probe() == 0, "Bypass is late without a delay reported");
+        edit(bypass_id, 0);
+        report(true);
+        require(told == std::vector<uint32>{0, 100}, "the delay reported again");
+    }
+    require(c.load_file(at_40.string()) && p.getLatencySamples() == 40 && told.back() == 40 &&
+                probe() == 40,
+            "a file with another delay");
+    // One that cannot be built is refused, and what plays plays on.
+    told.clear();
+    latency_preparation_for_tests = [] { throw std::runtime_error("no memory for the test"); };
+    const bool refused = !c.load_file(at_100.string());
+    latency_preparation_for_tests = nullptr;
+    require(refused && told.empty() && p.getLatencySamples() == 40 && probe() == 40,
+            "a file whose processor could not be built");
+    // Two that differ have none to report; the last one alone has its own.
+    require(c.load_file(at_100.string(), convolver::FileLoad::beside) &&
+                p.getLatencySamples() == 0 && told.back() == 0 && probe() == 40,
+            "two filters with different delays");
+    // EDGE-4: a blind comparison lines them up, so they have one; the processor
+    // built for it starts in the silence that hides which of them plays.
+    const auto edit_pair = [&](Kind kind) {
+        return c.edit_comparison({.kind = kind,
+                                  .on = kind == Kind::blind_start,
+                                  .filters = shown(c.report()).comparison.filters});
+    };
+    edit(gain_id, normalized_gain(-6));
+    in_left.fill(.5f);
+    play();
+    FUnknownPtr<Presonus::IGainReductionInfo> meter(static_cast<IEditController*>(&c));
+    require(meter != nullptr, "IGainReductionInfo not offered beside a comparison");
+    const double metered = meter->getGainReductionValueInDb();
+    require(edit_pair(Kind::blind_start).empty() && p.getLatencySamples() == 100,
+            "a blind comparison lines the delays up: " + std::to_string(p.getLatencySamples()));
+    require(metered < -5 && meter->getGainReductionValueInDb() == 0,
+            "the host's meter in a blind comparison: " + std::to_string(metered));
+    std::size_t silent = 0;
+    for (; silent < 100; ++silent) {
+        play();
+        if (std::ranges::any_of(left, [](float v) { return v != 0; }))
+            break;
+    }
+    require(silent >= 24000 / 512 && silent < 60,
+            "the silence before a round: " + std::to_string(silent) + " blocks");
+    require(edit_pair(Kind::blind_reveal).empty() && p.getLatencySamples() == 0, "Reveal");
+    edit(gain_id, normalized_gain(0));
+    const auto comparison = shown(c.report()).comparison;
+    require(
+        comparison.active &&
+            c.edit_comparison({.kind = Kind::remove, .letter = 1, .filters = comparison.filters})
+                .empty(),
+        "the second filter removed");
+    require(p.getLatencySamples() == 40 && told.back() == 40 && probe() == 40,
+            "the filter left: " + std::to_string(p.getLatencySamples()));
+    // A project without the setting brings the latency back with it.
+    auto plain = saved_state(p, "save the delay");
+    require(plain.settings && plain.settings->report_filter_delay, "the setting is not saved");
+    plain.settings->report_filter_delay = false;
+    require(p.setState(state_stream(plain, "encode the project").get()) == kResultOk &&
+                p.getLatencySamples() == 0 && told.back() == 0 &&
+                c.getParamNormalized(report_filter_delay_id) == 0,
+            "a project without the setting");
+    handler.on_restart = nullptr;
+    p.setActive(false);
     disconnect_and_terminate(p, c);
     std::filesystem::remove_all(folder);
 }
@@ -8366,6 +8534,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"window_comparison_edits", [] { window_comparison_edits(true); }},
         {"window_comparison_edits_without_set_dirty", [] { window_comparison_edits(false); }},
         {"file_versions", file_versions},
+        {"width_and_filter_delay", width_and_filter_delay},
         {"load_without_set_dirty", [] { load_without_set_dirty(false); }},
         {"load_with_failing_set_dirty", [] { load_without_set_dirty(true); }},
         {"bypass_handoff", bypass_handoff},

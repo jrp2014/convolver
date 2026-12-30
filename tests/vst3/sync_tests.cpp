@@ -16,6 +16,7 @@
 //   M  the host's generic view chooses the next Gain mode
 //   G  host automation of Gain; m  of Mix; B  of Bypass (setParamNormalized,
 //      then the same value in the next process() call, as hosts do)
+//   T  the host's generic view turns Match loudness on or off (EDGE-14)
 //   W  the window chooses preset W (.vstpreset with settings, PLUG-26)
 //   w  the window chooses a file that does not exist (refused)
 //   R  the host restores state R (accepted); X  state with 17 inputs, more
@@ -25,6 +26,9 @@
 //   F  the window chooses preset F, a filter without settings
 //   l  the host's generic view chooses Latency 64, X's
 //   Q  the host restores state Q (accepted), another filter and Latency
+//   D  the host's generic view turns Report filter delay on or off (EDGE-13),
+//      which the filters of F, R and Q have
+//   d  host automation of Width (EDGE-26)
 //
 // Variations: the connection (direct, a proxy that forwards at once, one
 // that delivers later), and for the delaying proxy what is delivered after
@@ -113,11 +117,21 @@ constexpr int rate = 48000;
 constexpr int block = 512;
 
 // What the user and the host have asked for, as the model keeps it: the
-// filter (a single tap, which identifies it) and the settings.
+// filter (a single tap, which identifies it, `at` frames late, its delay) and
+// the settings.
 struct Model {
     float tap = 1;
     HostSettings settings{};
     bool bypass = false;
+    std::size_t at = 0;
+    std::vector<float> taps() const {
+        std::vector<float> all(at + 1);
+        all.back() = tap;
+        return all;
+    }
+    std::size_t latency() const {
+        return settings.latency + (settings.report_filter_delay ? at : 0);
+    }
 };
 
 // The steps' values. Each L, M, G, m and B takes the next value in its list,
@@ -126,14 +140,19 @@ constexpr std::size_t latencies[] = {256, 1024, 64};
 constexpr GainMode modes[] = {GainMode::no_clipping, GainMode::estimate, GainMode::set};
 constexpr double gains[] = {-6, -12, 3};
 constexpr double mixes[] = {.5, .25, .75};
+constexpr double widths[] = {1.5, 0, 2};
 
-HostState state_with(int at_rate, float tap, const HostSettings& settings, bool bypass) {
+HostState state_with(int at_rate, float tap, const HostSettings& settings, bool bypass,
+                     std::size_t at = 0) {
     HostState state;
     state.configuration = convolver::Configuration{at_rate, 1, 1, 0, {}, {}, {}};
-    state.configuration->paths.push_back({{tap}, {{0, 1}}, {{0, 1}}});
+    state.configuration->paths.push_back({Model{.tap = tap, .at = at}.taps(), {{0, 1}}, {{0, 1}}});
     state.settings = settings;
     state.bypass = bypass;
     return state;
+}
+HostState state_with(const Model& m) {
+    return state_with(rate, m.tap, m.settings, m.bypass, m.at);
 }
 // State X: well formed, but with 17 inputs, more than any bus takes, so it is
 // refused whatever the host's settings (PLUG-84 keeps another rate).
@@ -154,9 +173,18 @@ HostSettings settings_of(double gain, double mix, std::size_t latency, GainMode 
 }
 // Preset W (chosen in the window), state R (restored) and state X (refused).
 const Model preset_w{.125f, settings_of(-3, .75, 2048, GainMode::estimate), false};
-const Model state_r{.5f, settings_of(-9, 1, 512, GainMode::set), false};
-const Model state_q{.375f, settings_of(0, 1, 128, GainMode::set), false};
-constexpr float preset_f_tap = .0625f; // Preset F holds no settings.
+const Model state_r{.5f, settings_of(-9, 1, 512, GainMode::set), false, 100};
+const Model state_q{.375f,
+                    {.gain_db = -4,
+                     .latency = 128,
+                     .match_loudness = true,
+                     .width = 1.25,
+                     .report_filter_delay = true},
+                    false,
+                    40};
+// Preset F holds no settings.
+constexpr float preset_f_tap = .0625f;
+constexpr std::size_t preset_f_at = 30;
 const Model initial{1, HostSettings{}, false};
 
 std::unique_ptr<MemoryStream> stream_of(const HostState& state) {
@@ -295,7 +323,8 @@ class Host final : public IComponentHandler, public IComponentHandler2 {
     // `float_values`: as Ardour 8 and 9, which hold values as float and pass
     // a value that changed back to the controller when they next read it.
     void rescan() {
-        for (const auto id : {gain_id, mix_id, latency_id, gain_mode_id, bypass_id}) {
+        for (const auto id : {gain_id, mix_id, latency_id, gain_mode_id, match_loudness_id,
+                              width_id, report_filter_delay_id, bypass_id}) {
             const auto value = controller->getParamNormalized(id);
             const auto held = static_cast<ParamValue>(static_cast<float>(value));
             values[id] = float_values ? held : value;
@@ -311,7 +340,7 @@ class Host final : public IComponentHandler, public IComponentHandler2 {
         queue(id, value);
     }
     void queue(ParamID id, ParamValue value) {
-        if (id == gain_id || id == mix_id || id == bypass_id)
+        if (id == gain_id || id == mix_id || id == width_id || id == bypass_id)
             pending[id] = value;
     }
     void note_thread() {
@@ -418,7 +447,7 @@ std::vector<float> fresh_response(IBStream& stream) {
     return response;
 }
 std::vector<float> model_response(const Model& m) {
-    auto stream = stream_of(state_with(rate, m.tap, m.settings, m.bypass));
+    auto stream = stream_of(state_with(m));
     return fresh_response(*stream);
 }
 bool same_response(const std::vector<float>& a, const std::vector<float>& b) {
@@ -434,17 +463,25 @@ bool same_response(const std::vector<float>& a, const std::vector<float>& b) {
 }
 bool same_settings(const HostSettings& a, const HostSettings& b) {
     return std::abs(a.gain_db - b.gain_db) < 1e-3 && std::abs(a.mix - b.mix) < 1e-6 &&
-           a.latency == b.latency && a.gain_mode == b.gain_mode;
+           a.latency == b.latency && a.gain_mode == b.gain_mode &&
+           a.match_loudness == b.match_loudness && std::abs(a.width - b.width) < 1e-6 &&
+           a.report_filter_delay == b.report_filter_delay;
 }
 std::string describe(const HostSettings& s) {
     return "Gain " + std::to_string(s.gain_db) + " dB, Mix " + std::to_string(s.mix) +
            ", Latency " + std::to_string(s.latency) + ", Gain mode " +
-           std::to_string(static_cast<int>(s.gain_mode));
+           std::to_string(static_cast<int>(s.gain_mode)) + ", Match loudness " +
+           (s.match_loudness ? "on" : "off") + ", Width " + std::to_string(s.width) +
+           ", Report filter delay " + (s.report_filter_delay ? "on" : "off");
 }
 // The settings parameters as the controller or the host holds them.
 HostSettings settings_from(const std::function<ParamValue(ParamID)>& value) {
-    return settings_of(gain_db(value(gain_id)), value(mix_id), latency_frames(value(latency_id)),
-                       gain_mode(value(gain_mode_id)));
+    auto s = settings_of(gain_db(value(gain_id)), value(mix_id), latency_frames(value(latency_id)),
+                         gain_mode(value(gain_mode_id)));
+    s.match_loudness = switched_on(value(match_loudness_id));
+    s.width = width(value(width_id));
+    s.report_filter_delay = switched_on(value(report_filter_delay_id));
+    return s;
 }
 
 enum class Connection { direct, forwarding, delaying };
@@ -568,7 +605,7 @@ struct Pair {
         }
     }
     void start(const Model& first) {
-        restore(state_with(rate, first.tap, first.settings, first.bypass), false, false);
+        restore(state_with(first), false, false);
         while (deliver() > 0) {
         }
         if (p.setActive(true) != kResultOk)
@@ -606,8 +643,8 @@ struct Failures {
 };
 const Reference& reference(const Model& m) {
     static std::map<std::string, Reference> cache;
-    const auto key =
-        std::to_string(m.tap) + " " + describe(m.settings) + (m.bypass ? " bypassed" : "");
+    const auto key = std::to_string(m.tap) + " " + std::to_string(m.at) + " " +
+                     describe(m.settings) + (m.bypass ? " bypassed" : "");
     if (const auto found = cache.find(key); found != cache.end())
         return found->second;
     Pair pair(Connection::direct);
@@ -638,7 +675,7 @@ std::vector<std::string> judge(Pair& pair, const Model& m) {
                                     expected.report_settings + "\""
                               : "no report");
     const auto playing = pair.p.settings();
-    if (!same_settings(playing, want) || pair.p.getLatencySamples() != want.latency)
+    if (!same_settings(playing, want) || pair.p.getLatencySamples() != m.latency())
         fail("playing", "processor has " + describe(playing) + ", reports latency " +
                             std::to_string(pair.p.getLatencySamples()));
     if (pair.host.latency_read != pair.p.getLatencySamples())
@@ -659,8 +696,8 @@ std::vector<std::string> judge(Pair& pair, const Model& m) {
     saved.seek(0, IBStream::kIBSeekSet, nullptr);
     const auto state = read_state(&saved);
     const auto& config = state.configuration;
-    const bool saved_filter = config && config->paths.size() == 1 &&
-                              config->paths.front().impulse == std::vector<float>{m.tap};
+    const bool saved_filter =
+        config && config->paths.size() == 1 && config->paths.front().impulse == m.taps();
     const auto saved_settings = state.settings.value_or(HostSettings{});
     if (!saved_filter || !same_settings(saved_settings, want) || state.bypass != m.bypass)
         fail("saved",
@@ -683,7 +720,13 @@ std::vector<std::string> run(std::string_view steps, const Variant& v, const Fil
     Pair pair(v.connection, kRealtime, v.hand_back);
     pair.start(initial);
     Model m = initial;
-    std::size_t next_latency = 0, next_mode = 0, next_gain = 0, next_mix = 0;
+    std::size_t next_latency = 0, next_mode = 0, next_gain = 0, next_mix = 0, next_width = 0;
+    // As a host's own on and off control.
+    const auto toggle = [&](ParamID id, bool& on) {
+        on = !on;
+        pair.c.setParamNormalized(id, on ? 1 : 0);
+        pair.host.values[id] = on ? 1 : 0;
+    };
     // Bypass is the host's and a refused state does not correct it (the
     // contract's PLUG-48 paragraph), so X leaves Bypass as it is.
     const auto x_state = refused_state(settings_of(-1, .5, 64, GainMode::set));
@@ -715,6 +758,16 @@ std::vector<std::string> run(std::string_view steps, const Variant& v, const Fil
             m.settings.mix = mix;
             break;
         }
+        case 'T':
+            toggle(match_loudness_id, m.settings.match_loudness);
+            break;
+        case 'D':
+            toggle(report_filter_delay_id, m.settings.report_filter_delay);
+            break;
+        case 'd':
+            m.settings.width = widths[next_width++ % std::size(widths)];
+            pair.host.automate(width_id, normalized_width(m.settings.width));
+            break;
         case 'B':
             m.bypass = !m.bypass;
             pair.host.automate(bypass_id, m.bypass ? 1 : 0);
@@ -723,12 +776,14 @@ std::vector<std::string> run(std::string_view steps, const Variant& v, const Fil
             if (!pair.c.load_file(files.preset.string()))
                 return {"step (the window's preset was refused)"};
             m.tap = preset_w.tap;
+            m.at = preset_w.at;
             m.settings = preset_w.settings;
             break;
         case 'F':
             if (!pair.c.load_file(files.bare_preset.string()))
                 return {"step (preset F was refused)"};
             m.tap = preset_f_tap;
+            m.at = preset_f_at;
             break;
         case 'w':
             pair.c.load_file(files.missing);
@@ -739,14 +794,12 @@ std::vector<std::string> run(std::string_view steps, const Variant& v, const Fil
             m.settings.latency = 64;
             break;
         case 'Q':
-            if (!pair.restore(state_with(rate, state_q.tap, state_q.settings, state_q.bypass),
-                              v.controller_first, v.split_delivery, v.flush))
+            if (!pair.restore(state_with(state_q), v.controller_first, v.split_delivery, v.flush))
                 return {"step (state Q was refused)"};
             m = state_q;
             break;
         case 'R':
-            if (!pair.restore(state_with(rate, state_r.tap, state_r.settings, state_r.bypass),
-                              v.controller_first, v.split_delivery, v.flush))
+            if (!pair.restore(state_with(state_r), v.controller_first, v.split_delivery, v.flush))
                 return {"step (state R was refused)"};
             m = state_r;
             break;
@@ -767,13 +820,16 @@ std::vector<std::string> run(std::string_view steps, const Variant& v, const Fil
 }
 
 constexpr std::string_view alphabet = "LMGmBWwRX";
-constexpr std::string_view random_alphabet = "LMGmBWwRXFlQ";
+constexpr std::string_view random_alphabet = "LMGmBWwRXFlQTDd";
 // PR #281's latest_action_wins rows (its K, Mix, is m here).
 constexpr std::string_view earlier_rows[] = {
-    "WL",  "WR",  "LRX", "LW",  "RW",   "WX",  "LWL", "Ww", "WLR", "WRL",  "RWL",
-    "RLW", "WRX", "WXL", "WwR", "RQWR", "RWR", "WRR", "WM", "MW",  "MWM",  "LFw",
-    "FL",  "WF",  "WG",  "GW",  "WGX",  "GR",  "RG",  "GX", "WGR", "WGRX", "WmRX",
-    "Wm",  "mW",  "WmX", "Rm",  "BW",   "WBX", "BR",  "BX", "Xl",  "WmXX", "WGXX"};
+    "WL", "WR", "LRX", "LW", "RW", "WX", "LWL", "Ww", "WLR", "WRL", "RWL", "RLW", "WRX", "WXL",
+    "WwR", "RQWR", "RWR", "WRR", "WM", "MW", "MWM", "LFw", "FL", "WF", "WG", "GW", "WGX", "GR",
+    "RG", "GX", "WGR", "WGRX", "WmRX", "Wm", "mW", "WmX", "Rm", "BW", "WBX", "BR", "BX", "Xl",
+    "WmXX", "WGXX",
+    // EDGE-14, EDGE-26 and EDGE-13.
+    "T", "TW", "WT", "TX", "TG", "TM", "TR", "d", "dW", "Wd", "dR", "D", "DF", "FD", "DR", "RD",
+    "DL", "RDL", "DW", "DX", "Q", "QD", "QF", "QW", "QDX", "DFR", "QT", "Qd", "QB", "DFL"};
 
 // Every variant of a sequence of `length` steps.
 std::vector<Variant> every_variant(std::size_t length) {
@@ -812,7 +868,7 @@ void two_instances(const std::filesystem::path& preset) {
     a->start(initial);
     b.start(initial);
     require(a->c.load_file(preset.string()), "two instances: A's preset");
-    b.restore(state_with(rate, state_r.tap, state_r.settings, state_r.bypass), false, false);
+    b.restore(state_with(state_r), false, false);
     a->settle();
     b.settle();
     auto failed = judge(*a, preset_w);
@@ -837,7 +893,7 @@ void headless_processor() {
     Processor p;
     require(p.initialize(&context) == kResultOk, "headless: initialize");
     prepare(p);
-    auto stream = stream_of(state_with(rate, state_r.tap, state_r.settings, state_r.bypass));
+    auto stream = stream_of(state_with(state_r));
     require(p.setState(stream.get()) == kResultOk, "headless: restore");
     require(p.setActive(true) == kResultOk, "headless: activate");
     require(same_response(impulse_response(p), model_response(state_r)), "headless: what plays");
@@ -856,12 +912,11 @@ void offline_restore() {
         Pair pair(connection, kOffline);
         pair.start(initial);
         std::thread render([&] {
-            auto stream =
-                stream_of(state_with(rate, state_r.tap, state_r.settings, state_r.bypass));
+            auto stream = stream_of(state_with(state_r));
             pair.p.setState(stream.get());
         });
         render.join();
-        auto stream = stream_of(state_with(rate, state_r.tap, state_r.settings, state_r.bypass));
+        auto stream = stream_of(state_with(state_r));
         pair.c.setComponentState(stream.get());
         pair.host.rescan();
         pair.settle();
@@ -897,8 +952,7 @@ void choice_before_pairing() {
         Pair pair(Connection::delaying);
         pair.c.setParamNormalized(latency_id, normalized_latency(1024));
         pair.host.values[latency_id] = normalized_latency(1024);
-        pair.restore(state_with(rate, state_r.tap, state_r.settings, state_r.bypass),
-                     controller_first, !controller_first);
+        pair.restore(state_with(state_r), controller_first, !controller_first);
         require(pair.p.setActive(true) == kResultOk, "restore after a choice: activate");
         pair.host.latency_read = pair.p.getLatencySamples();
         pair.settle();
@@ -912,7 +966,7 @@ void choice_before_pairing() {
     // controller and the host keep it, and it plays.
     {
         Pair pair(Connection::delaying);
-        auto stream = stream_of(state_with(rate, state_r.tap, state_r.settings, state_r.bypass));
+        auto stream = stream_of(state_with(state_r));
         pair.p.setState(stream.get());
         pair.host.automate(gain_id, normalized_gain(-6));
         while (pair.deliver() > 0) {
@@ -934,7 +988,7 @@ void choice_before_pairing() {
     // VST3-26's fix for edits before pairing).
     for (const bool controller_first : {false, true}) {
         Pair pair(Connection::delaying);
-        auto stream = stream_of(state_with(rate, state_r.tap, state_r.settings, state_r.bypass));
+        auto stream = stream_of(state_with(state_r));
         pair.p.setState(stream.get());
         require(pair.p.setActive(true) == kResultOk, "Gain then a refusal: activate");
         pair.host.latency_read = pair.p.getLatencySamples();
@@ -966,7 +1020,7 @@ void choice_before_pairing() {
         }
         require(!identity.empty(), "name before pairing: no filter identity");
         Pair pair(Connection::delaying);
-        pair.restore(state_with(rate, state_r.tap, state_r.settings, state_r.bypass), false, false);
+        pair.restore(state_with(state_r), false, false);
         const auto bytes = encode_controller_state({"Room.wav", identity});
         MemoryStream controller_state;
         int32 written = 0;
@@ -987,7 +1041,7 @@ void choice_before_pairing() {
         Pair pair(Connection::delaying);
         pair.c.setParamNormalized(latency_id, normalized_latency(1024));
         pair.host.values[latency_id] = normalized_latency(1024);
-        auto stream = stream_of(state_with(rate, state_r.tap, state_r.settings, state_r.bypass));
+        auto stream = stream_of(state_with(state_r));
         pair.p.setState(stream.get());
         pair.c.setParamNormalized(gain_mode_id, normalized_gain_mode(GainMode::estimate));
         pair.host.values[gain_mode_id] = normalized_gain_mode(GainMode::estimate);
@@ -1005,26 +1059,32 @@ void choice_before_pairing() {
         require(failed.empty(), "choices before and after a restore, before pairing: " +
                                     (failed.empty() ? "" : failed.front()));
     }
-    for (const bool latency : {true, false}) {
+    for (const auto id : {latency_id, gain_mode_id, match_loudness_id, report_filter_delay_id}) {
         Pair pair(Connection::delaying);
-        pair.restore(state_with(rate, initial.tap, initial.settings, initial.bypass), false, false);
-        auto m = initial;
-        if (latency) {
+        const Model first{.25f, HostSettings{}, false, 50};
+        pair.restore(state_with(first), false, false);
+        auto m = first;
+        const auto choose = [&](ParamValue value) {
+            pair.c.setParamNormalized(id, value);
+            pair.host.values[id] = value;
+        };
+        if (id == latency_id) {
             m.settings.latency = 1024;
-            pair.c.setParamNormalized(latency_id, normalized_latency(1024));
-            pair.host.values[latency_id] = normalized_latency(1024);
-        } else {
+            choose(normalized_latency(1024));
+        } else if (id == gain_mode_id) {
             m.settings.gain_mode = GainMode::estimate;
-            pair.c.setParamNormalized(gain_mode_id, normalized_gain_mode(GainMode::estimate));
-            pair.host.values[gain_mode_id] = normalized_gain_mode(GainMode::estimate);
+            choose(normalized_gain_mode(GainMode::estimate));
+        } else {
+            (id == match_loudness_id ? m.settings.match_loudness : m.settings.report_filter_delay) =
+                true;
+            choose(1);
         }
         require(pair.p.setActive(true) == kResultOk, "choice before pairing: activate");
         pair.host.latency_read = pair.p.getLatencySamples();
         pair.settle();
         pair.host.rescan();
         const auto failed = judge(pair, m);
-        require(failed.empty(), std::string("choice before pairing (") +
-                                    (latency ? "Latency" : "Gain mode") +
+        require(failed.empty(), "choice before pairing (" + std::to_string(id) +
                                     "): " + (failed.empty() ? "" : failed.front()));
     }
 }
@@ -1232,6 +1292,80 @@ void manual_from_window() {
     const auto failed = judge(pair, m);
     require(failed.empty(), "Manual from the host: " + (failed.empty() ? "" : failed.front()));
 }
+// EDGE-14: Match loudness ticked in the window sets Manual and 0 dB with it, and
+// cleared leaves what it added in Gain. No block between plays another level,
+// although the host has not passed the new Gain on yet, and the host is told of
+// one step.
+void match_from_window() {
+    for (const auto connection : {Connection::direct, Connection::delaying})
+        for (const bool hand_back : {false, true}) {
+            const std::string what = std::string("Match loudness from the window") +
+                                     (hand_back ? ", handed back: " : ": ");
+            Pair pair(connection, kRealtime, hand_back);
+            Model m{40, settings_of(-20, 1, 0, GainMode::set), false};
+            pair.start(m);
+            pair.settle();
+            const std::vector<float> ones(block, 1.f);
+            const auto level = [&](bool passes_edits) {
+                return process(pair.p, passes_edits ? &pair.host.pending : nullptr, ones);
+            };
+            for (int i = 0; i < 4; ++i)
+                level(true);
+            const float first = level(true).back();
+            // One tap is matched at one: ticked, the level goes there from 4
+            // and nowhere else; cleared, it stays.
+            for (const bool on : {true, false, true}) {
+                const auto report = pair.c.report();
+                require(report.has_value(), what + "no report");
+                m.settings =
+                    convolver::with_match_loudness(m.settings, report->reverb.match_gain, on);
+                require(on ? m.settings.gain_db == 0 : std::abs(m.settings.gain_db + 32.04) < .01,
+                        what + "Gain " + std::to_string(m.settings.gain_db));
+                const float before = level(true).back();
+                pair.host.gestures.clear();
+                require(pair.c.manual_from_window(m.settings.gain_db, on) == kResultOk,
+                        what + "refused");
+                std::string edits;
+                for (const auto id : {gain_id, gain_mode_id, match_loudness_id})
+                    edits.append("b")
+                        .append(std::to_string(id))
+                        .append(" e")
+                        .append(std::to_string(id))
+                        .append(" ");
+                require(pair.host.gestures == (hand_back ? edits : "( " + edits + ") "),
+                        what + "the host saw " + pair.host.gestures);
+                const auto [low, high] = std::minmax({before, 1.f}); // By value.
+                std::vector<float> played;
+                for (int i = 0; i < 6; ++i)
+                    for (const float v : played = level(i >= 3))
+                        require(v > low - 1e-5f && v < high + 1e-5f,
+                                what + "a sample played " + std::to_string(v) + ", from " +
+                                    std::to_string(before));
+                require(std::abs(played.back() - 1) < 1e-5f && first > 3.9f,
+                        what + "played " + std::to_string(played.back()) + " after " +
+                            std::to_string(first));
+                pair.settle();
+                const auto failed = judge(pair, m);
+                require(failed.empty(), what + (failed.empty() ? "" : failed.front()));
+            }
+        }
+    // Chosen while the halves are apart, all three wait for the next pairing.
+    Pair pair(Connection::direct);
+    Model m{40, settings_of(-3, 1, 0, GainMode::no_clipping), false};
+    pair.start(m);
+    pair.settle();
+    pair.p.disconnect(&pair.c);
+    pair.c.disconnect(&pair.p);
+    require(pair.c.manual_from_window(0, true) == kResultOk, "Match loudness while unpaired");
+    require(pair.p.connect(&pair.c) == kResultOk && pair.c.connect(&pair.p) == kResultOk,
+            "Match loudness: connected again");
+    m.settings = settings_of(0, 1, 0, GainMode::set);
+    m.settings.match_loudness = true;
+    pair.settle();
+    const auto failed = judge(pair, m);
+    require(failed.empty(),
+            "Match loudness while unpaired: " + (failed.empty() ? "" : failed.front()));
+}
 // PLUG-119: a file chosen in the window that is far too loud for the default
 // Gain turns Gain mode to Estimated, and the host's parameter with it.
 void loud_file_from_window(const std::filesystem::path& folder) {
@@ -1321,7 +1455,7 @@ int main(int argc, char** argv) {
     }
     const auto bare_preset = folder / "F.vstpreset";
     {
-        auto state = state_with(rate, preset_f_tap, HostSettings{}, false);
+        auto state = state_with(rate, preset_f_tap, HostSettings{}, false, preset_f_at);
         state.settings.reset();
         const auto bytes = convolver::presets::vst3_preset(state);
         std::ofstream out(bare_preset, std::ios::binary);
@@ -1419,6 +1553,7 @@ int main(int argc, char** argv) {
         {"choice_before_pairing", choice_before_pairing},
         {"float_host", float_host},
         {"manual_from_window", manual_from_window},
+        {"match_from_window", match_from_window},
         {"loud_file_from_window", [&] { loud_file_from_window(folder); }},
         {"bypass_status", bypass_status},
     };

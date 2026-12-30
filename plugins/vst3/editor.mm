@@ -173,6 +173,20 @@ Editor::Editor(Controller& controller) : EditorView(&controller), link_(std::mak
         [settings addObject:mix];
     if (CONVOLVER_SETTING* latency = choice(link_, latency_id, ConvolverSettingKind::latency))
         [settings addObject:latency];
+    // EDGE-14, EDGE-26, EDGE-13: Reverb's, and the box beside Latency.
+    if (CONVOLVER_SETTING* match =
+            setting(link_, match_loudness_id, ConvolverSettingKind::matchLoudness)) {
+        match.takeMatchedGain = ^(double gain, BOOL on) {
+          if (Controller* c = held->controller)
+              c->manual_from_window(gain, on == YES);
+        };
+        [settings addObject:match];
+    }
+    if (CONVOLVER_SETTING* width = setting(link_, width_id, ConvolverSettingKind::width))
+        [settings addObject:width];
+    if (CONVOLVER_SETTING* reports =
+            setting(link_, report_filter_delay_id, ConvolverSettingKind::reportFilterDelay))
+        [settings addObject:reports];
     // Bypass: the plug-in's bypass parameter, edited as the settings are, so
     // the host's own bypass button, automation and undo follow it.
     CONVOLVER_SETTING* bypass = setting(link_, bypass_id, ConvolverSettingKind::bypass);

@@ -155,6 +155,9 @@ ComparisonEdited beside_no_filter(const HostFilter& filter) {
             bank.partner = slot.letter;
             return holding(std::move(bank), filter.accepted().preset);
         }
+    // Its level is exact, so the others' are measured now (HostFilter::compare()).
+    for (auto& slot : bank.slots)
+        slot.loudness.clear();
     HostSlot none;
     none.kind = HostSlotHead::Kind::no_filter;
     auto preset = filter.accepted().preset;
@@ -273,7 +276,10 @@ std::optional<HostSettings> into_gain(double& own_offset_db, const HostSideLevel
     own_offset_db = 0;
     if (offset_db == 0)
         return std::nullopt;
-    const auto total = level.gain_db ? std::optional(*level.gain_db + offset_db) : std::nullopt;
+    // EDGE-14: Match loudness goes on adding its part.
+    const auto total = level.gain_db
+                           ? std::optional(*level.gain_db + offset_db - level.loudness_match_db)
+                           : std::nullopt;
     if (!total || *total < min_gain_db || *total > max_gain_db) {
         own_offset_db = offset_db;
         return std::nullopt;
@@ -326,6 +332,7 @@ ComparisonEdited edited(const HostFilter& filter, const ComparisonEdit& edit,
         auto settings = now;
         settings.gain_db = last->settings.gain_db;
         settings.gain_mode = last->settings.gain_mode;
+        settings.match_loudness = last->settings.match_loudness; // Gain counts from it.
         if (!filter.filter())
             settings.mix = last->settings.mix;
         r.state->settings = settings;
@@ -547,8 +554,14 @@ std::string slot_refusal(const HostFilter& filter) {
            slot_letter(filter.shown_number()) + " plays";
 }
 
-std::optional<double> manual_takeover_db(const HostFilter& filter, const HostSettings& now,
-                                         std::size_t inputs) noexcept {
+namespace {
+// Whether what is heard does not depend on which filter of a pair plays.
+bool heard_alike(const HostFilter& filter, const HostLevels& levels) noexcept {
+    return filter.comparison().match_levels && matched_to(levels[0]) && matched_to(levels[1]);
+}
+// manual_takeover_db(), with Match loudness on or off once Manual plays.
+std::optional<double> takeover_db(const HostFilter& filter, const HostSettings& now,
+                                  std::size_t inputs, bool match_loudness) noexcept {
     const auto levels = filter.levels(now, inputs);
     const auto none = [](const HostSlotHead* slot) {
         return slot && slot->kind == HostSlotHead::Kind::no_filter;
@@ -556,14 +569,21 @@ std::optional<double> manual_takeover_db(const HostFilter& filter, const HostSet
     const auto at = [&](std::size_t i) {
         return i > 1 ? &filter.other(i - 2) : i ? filter.partner() : &filter.slot();
     };
+    // EDGE-14: what Match loudness then adds to Manual's Gain.
+    const auto added = [match_loudness](const HostSideLevel& level) {
+        return match_loudness ? level.loudness_match_db : 0;
+    };
+    const auto manual = [&](const HostSideLevel& level) {
+        return level.gain_db ? std::optional(*level.gain_db - added(level)) : std::nullopt;
+    };
     const std::size_t held = filter.partner() ? filter.others() + 2 : 1;
     // The same whichever of the two plays, and louder for neither.
-    if (filter.blind() &&
-        !(filter.comparison().match_levels && matched_to(levels[0]) && matched_to(levels[1]))) {
+    if (filter.blind() && !heard_alike(filter, levels)) {
         std::optional<double> lower;
         for (std::size_t i = 0; i < 2; ++i)
-            if (!none(at(i)) && levels[i].gain_db && (!lower || *levels[i].gain_db < *lower))
-                lower = levels[i].gain_db;
+            if (!none(at(i)))
+                if (const auto gain = manual(levels[i]); gain && (!lower || *gain < *lower))
+                    lower = gain;
         return lower;
     }
     if (filter.comparison().match_levels) {
@@ -579,13 +599,40 @@ std::optional<double> manual_takeover_db(const HostFilter& filter, const HostSet
                 first = at(i)->letter;
                 heard = to;
             }
-            if (const auto own = *levels[i].level_db + levels[i].offset_db;
+            if (const auto own = *levels[i].level_db + levels[i].offset_db + added(levels[i]);
                 !none(at(i)) && (!quietest || own < *quietest))
                 quietest = own;
         }
         if (heard && quietest && matched_to(levels[0]))
             return *heard - *quietest;
     }
-    return none(&filter.slot()) ? levels[1].gain_db : levels[0].gain_db;
+    return manual(levels[none(&filter.slot()) ? 1 : 0]);
+}
+} // namespace
+
+std::optional<double> manual_takeover_db(const HostFilter& filter, const HostSettings& now,
+                                         std::size_t inputs) noexcept {
+    return takeover_db(filter, now, inputs, now.match_loudness);
+}
+
+MatchGain match_gain(const HostFilter& filter, const HostSettings& now,
+                     std::size_t inputs) noexcept {
+    MatchGain match;
+    if (!filter.filter())
+        return {.sets = true}; // For the reverb loaded next.
+    auto ticked = now;
+    ticked.match_loudness = true;
+    ticked.gain_mode = GainMode::set;
+    const auto levels = filter.levels(ticked, inputs);
+    // Which of the two is matched is not for a blind comparison to tell.
+    match.sets = !filter.blind() && filter.slot().kind != HostSlotHead::Kind::no_filter &&
+                 filter.gains().level_db.has_value();
+    match.lowers = !match.sets && std::ranges::any_of(levels, [](const HostSideLevel& level) {
+        return level.loudness_match_db != 0;
+    });
+    if (const auto gain = takeover_db(filter, ticked, inputs, false))
+        match.keeps_db = *gain - now.gain_db;
+    match.same_level = !filter.blind() || heard_alike(filter, levels);
+    return match;
 }
 } // namespace convolver

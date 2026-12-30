@@ -55,8 +55,21 @@ struct HostSettings {
     std::size_t latency = default_host_latency;
     // Which gain plays (GainMode); gain_db keeps the Set value meanwhile.
     GainMode gain_mode = GainMode::set;
+    // EDGE-14: in Manual, a sound file used directly plays as loud as what
+    // goes in (match_loudness_db()), with Gain on top of that.
+    bool match_loudness = false;
+    // EDGE-26: the stereo width of the filtered signal, 0 (both outputs the
+    // same) to 2, for a filter with two inputs, two outputs and a dry signal;
+    // 1 for any other and where unfiltered sound may not play. Exactly 1 is
+    // not calculated at all. Clamped to 0..max_width.
+    double width = 1;
+    // EDGE-13: the host is told the filter's own delay beside the latency, and
+    // the dry signal is as late (FilterDelay). Fixed while a processor runs,
+    // like the latency.
+    bool report_filter_delay = false;
     bool operator==(const HostSettings&) const = default;
 };
+inline constexpr double max_width = 2;
 
 // EDGE-20: what one output plays after the filter, Gain, Mix and bypass: a
 // delay in whole frames and one factor from -1 to 1, which is trim, polarity,
@@ -86,8 +99,45 @@ struct FilterGains {
     // as for a long reverb, so Clip-safe plays it far too quietly and the
     // window, log and report say so (bound_far_above_music()).
     bool bound_far_above_music = false;
+    // EDGE-14: how much louder than its input a sound file used directly plays
+    // pink noise, K-weighted from 20 Hz to 20 kHz (pink_level_db(), against
+    // the same inputs unfiltered). Absent for a .cfg, which plays as it was
+    // designed, for a silent filter and without one.
+    std::optional<double> level_db = std::nullopt;
     bool operator==(const FilterGains&) const = default;
 };
+// EDGE-14: what Match loudness adds to Gain for this filter: enough to play it
+// as loud as its input, at most max_match_db; 0 for one it does not match.
+inline constexpr double max_match_db = 24;
+double match_loudness_db(const FilterGains&) noexcept;
+// EDGE-14: whether `c` is routed as a sound file used directly is: each channel
+// to itself, or four as true stereo, undelayed. What a saved filter tells of
+// the file it came from; a .cfg that does no more is the same filter.
+bool plays_a_sound_file(const Configuration& c) noexcept;
+// EDGE-13: the delay a filter has at every frequency and on every route, for
+// one whose responses mirror about their middle (linear phase), or why it has
+// none (docs/develop/plugin-contract.md#report-filter-delay).
+struct FilterDelay {
+    enum class Kind : std::uint8_t {
+        no_filter,      // None.
+        silent,         // It plays nothing that could be late.
+        shared,         // `frames` on every route.
+        uneven,         // Some response does not mirror about its middle.
+        routes_differ,  // Each has one, but not at the same time.
+        filters_differ, // Two compared have each their own.
+        too_long,       // Past max_slot_delay_ms.
+    };
+    Kind kind = Kind::no_filter;
+    std::size_t frames = 0;  // Only when shared; half a sample is left out.
+    std::size_t loudest = 0; // When the loudest sample of any route comes.
+    // What the host is told, when it is.
+    std::size_t reported() const noexcept {
+        return kind == Kind::shared ? frames : 0;
+    }
+    bool operator==(const FilterDelay&) const = default;
+};
+// Reads every tap a few times: not for the audio thread.
+FilterDelay filter_delay(const Configuration&);
 // PLUG-52, DIAG-31: whether a filter's bound (`peak`, the largest sum of
 // absolute taps) is more than 21 dB over its gain for steady noise (`noise`),
 // which kernel_sums() finds in its pass over the taps. The estimate's
@@ -99,7 +149,8 @@ bool bound_far_above_music(double peak, double noise) noexcept;
 // cannot compute: that figure is absent.
 FilterGains filter_gains(const Configuration&);
 // The gain in decibels that plays under `settings` with these figures: the
-// Gain setting (clamped to its range) in Manual mode, the filter's figure
+// Gain setting (clamped to its range) in Manual mode, with
+// match_loudness_db() added while that is on; the filter's figure
 // otherwise; absent when the filter plays silence.
 std::optional<double> applied_gain_db(const HostSettings&, const FilterGains&) noexcept;
 const char* gain_mode_name(GainMode) noexcept; // "Manual", "Estimated", "Clip-safe".
@@ -160,7 +211,12 @@ struct HostLoudness {
     enum class State : std::uint8_t { not_measured, measured, silent };
     State state = State::not_measured;
     double db = 0; // Only when measured.
-    bool operator==(const HostLoudness&) const = default;
+    // Read from a state, whose Convolver may have measured a little differently:
+    // never compared with one measured here (HostFilter::compare()).
+    bool saved = false;
+    bool operator==(const HostLoudness& other) const noexcept {
+        return state == other.state && db == other.db;
+    }
 };
 // What a state says about a slot before any filter's samples.
 struct HostSlotHead {
@@ -406,7 +462,7 @@ inline constexpr std::size_t max_preset_name_bytes = 200;
 bool storable_preset_name(std::string_view name) noexcept;
 inline constexpr std::size_t max_host_state_bytes = 64U * 1024 * 1024;
 // The newest version of the state the plug-ins and convolver-preset read.
-inline constexpr std::uint32_t plugin_state_version = 7;
+inline constexpr std::uint32_t plugin_state_version = 8;
 // Whether a saved state can hold it, as storable_host_list().
 bool storable_host_bank(const HostBank&, bool validated = false);
 // PLUG-13: the room a filter's state keeps free for the settings, more than
@@ -495,9 +551,9 @@ struct HostStateHeader {
     std::optional<bool> never_unfiltered = std::nullopt;
 };
 // The bytes before the filter, or before version 7's output settings, in any
-// state: at most version 7's magic, version, flags, preset name and settings,
+// state: at most version 8's magic, version, flags, preset name and settings,
 // with eight slots whose names are at their longest.
-inline constexpr std::size_t host_state_header_bytes = 4224;
+inline constexpr std::size_t host_state_header_bytes = 4240;
 // The header of a state of `size` bytes, from `start`, at least its first
 // host_state_header_bytes (or the whole state, when shorter). Throws as
 // decode_host_state() does for the same parts, and for bytes after the
@@ -617,6 +673,9 @@ struct HostPlayback {
     double offset_db = 0;
     // Whole samples added to every output (Match timing).
     std::size_t delay_frames = 0;
+    // EDGE-13: FilterDelay::reported() of what plays, both filters of a pair
+    // and `delay_frames` included, for HostSettings::report_filter_delay.
+    std::size_t own_delay_frames = 0;
     // The filter this one is compared with, which runs beside it to be heard
     // the moment it is chosen; it has no partner of its own. Null for one
     // filter alone.
@@ -1095,6 +1154,9 @@ struct HostSideLevel {
     std::optional<double> gain_db{}; // applied_gain_db(); 0 for No filter.
     double offset_db = 0, match_db = 0;
     std::optional<double> level_db{}; // Its loudness; none for a silent filter.
+    // EDGE-14: what Match loudness adds to Gain for it in Manual, whichever
+    // Gain mode plays now; 0 while it is off.
+    double loudness_match_db = 0;
     std::optional<double> total_db() const {
         return gain_db ? std::optional(*gain_db + offset_db + match_db) : std::nullopt;
     }
@@ -1396,6 +1458,9 @@ class HostFilter {
     const FilterGains& gains() const noexcept {
         return held_.chosen.gains;
     }
+    // EDGE-13: the delay of what plays, or why it has none to report: of
+    // filter(), found when it was accepted, or of every filter held.
+    FilterDelay delay() const;
     // PLUG-22, PLUG-39 step 4: a name kept apart from the filter's state
     // (VST3's controller state), offered with the identity of the filter it
     // names (filter_identity()). A name shows only while its filter plays:
@@ -1701,9 +1766,11 @@ class HostFilter {
         std::shared_ptr<const Configuration> filter; // filter()
         double peak = 0;                             // filter_peak()
         std::size_t tail = 0;                        // filter_tail()
-        std::uint64_t bytes = 0;    // EDGE-4: what it takes prepared, for host_switching().
-        FilterGains gains;          // gains()
-        std::uint64_t identity = 0; // filter_identity()
+        std::uint64_t bytes = 0; // EDGE-4: what it takes prepared, for host_switching().
+        FilterGains gains;       // gains()
+        std::optional<double> file_level_db; // EDGE-14: FilterGains::level_db.
+        FilterDelay delay;                   // EDGE-13
+        std::uint64_t identity = 0;          // filter_identity()
         // PERF-47: the figure cache's keyed hash of `filter`, beside identity.
         std::uint64_t keyed = 0;
         bool silent = false; // filter_plays_silence()
@@ -1746,6 +1813,7 @@ class HostFilter {
         HostRequest from; // partner_accepted(), likewise.
         HostLag lag{};    // Behind the bank's first filter.
         void take(std::size_t entry_, bool true_stereo_) noexcept;
+        void forget_saved_loudness() noexcept; // Those of a list's other entries.
         // No filter: `chosen` is the input unchanged, for the host's channels.
         bool none() const noexcept {
             return slot.kind == HostSlotHead::Kind::no_filter;
@@ -1844,6 +1912,10 @@ class HostFilter {
                              const HostLayout&, bool one_suits);
     // The loudness of a held filter on `inputs` channels, or none.
     static std::optional<double> level_db(const HeldFilter&, std::size_t inputs) noexcept;
+    // EDGE-13: what those held (all_of()) that suit the host have to report
+    // together, also while the first does not: the host may switch to another.
+    static FilterDelay delay_of(std::span<const HeldFilter* const> all, const HostBankHead&,
+                                bool one_suits) noexcept;
     // host_switching() for these.
     static HostSwitching switching(std::span<const HeldFilter* const> all, bool one_suits,
                                    const HostLayout&);
@@ -2197,6 +2269,11 @@ class HostProcessor {
     // a filter whose figure is absent plays silence in that mode. During a replacement each filter
     // plays at its own figure, so the crossfade covers the change.
     void set_gain_mode(GainMode) noexcept;
+    // EDGE-14 and EDGE-26, audio thread: HostSettings::match_loudness and
+    // width. Each change ramps as Gain's and Mix's do; neither does anything
+    // to a filter it does not suit.
+    void set_match_loudness(bool) noexcept;
+    void set_width(double) noexcept;
     // PLUG-10, control thread, serialized with replace() and publish(): new
     // figures for the filter published last (or built with). Its engine keeps playing with its
     // history, so nothing is interrupted; the gain ramps like a Gain change. Does not allocate or
@@ -2313,7 +2390,25 @@ class HostProcessor {
     std::uint64_t serial() const noexcept {
         return serial_;
     }
+    // The Latency (HostSettings::latency) it was built with.
     std::size_t latency_frames() const noexcept;
+    // EDGE-13: the filter's own delay the dry signal has beside that: that of
+    // the playback it was built with, while its settings report it; else 0.
+    std::size_t filter_delay_frames() const noexcept;
+    // Both together: what the host is told.
+    std::size_t reported_latency_frames() const noexcept {
+        return latency_frames() + filter_delay_frames();
+    }
+    // EDGE-13, control thread: whether `playback`, under the settings that
+    // come with it if any do, can replace what plays without a change to
+    // filter_delay_frames(), which needs a new processor: keep() keeps
+    // nothing for one that cannot, and prepare() without a slot refuses it
+    // (std::invalid_argument).
+    bool same_filter_delay(const HostPlayback& playback) const noexcept;
+    // The same for HostSettings::report_filter_delay alone, with the filter
+    // published last: true once it is in use, or false, with nothing changed,
+    // when that takes a new processor.
+    bool set_report_filter_delay(bool) noexcept;
     std::size_t tail_frames() const noexcept;
     // PLUG-10: the output meters (HostMeters), all of one moment: a reading
     // that overlaps the audio thread's change of them is read again. Control

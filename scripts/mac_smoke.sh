@@ -343,7 +343,7 @@ window_checks() {
     outputs_checks "$host"
   fi
   if deeper voiceover; then
-    observe "With VoiceOver (Command-F5), move from the filter name to Latency with Control-Option-Right on Response and Speakers. Open Plot options with Control-Option-Space, explore Smoothing with arrows, then check unavailable items in Routing. Return to Frequency and try Copy Data. With the echo playing, Choose File... > $wrong (a filter for another sample rate, which Convolver refuses), then Copy Diagnostics in Details." \
+    observe "With VoiceOver (Command-F5), move from the filter name to Latency with Control-Option-Right on Response, Speakers and Reverb. Open Plot options with Control-Option-Space, explore Smoothing with arrows, then check unavailable items in Routing. Return to Frequency and try Copy Data. With the echo playing, Choose File... > $wrong (a filter for another sample rate, which Convolver refuses), then Copy Diagnostics in Details." \
       "$host.M1" "Every control named, with View, legend, plot and finding, and each speaker's Mute and Solo and the box that adjusts it? Menu button, ticks and disabled items spoken? Data copied? Refusal announced once without moving focus? Diagnostics copied? Note any omission."
   fi
   [ -z "$settings" ] || printf 'Restore VoiceOver, Keyboard navigation and Show scroll bars.\n'
@@ -410,7 +410,7 @@ new_checks() {
   fi
   if deeper speakers-beside; then
     observe "Show > Response, make the window wider than about 1,100 points and tick Speakers beside Response at the end of the Show bar. Set Gain to -20 first, then select the clip in REAPER, press F2 and set its Volume to +20 dB (or raise the clip's own volume by 20 dB another way), and play. Afterwards set the clip's Volume back to 0 dB, Gain to 0 and press Clear Peaks, and untick Speakers beside Response if it was not ticked before." \
-      N8 "Speakers in a column to the right of the plot, with the bar offering Response and Details? With the clip 20 dB up: the Input peak line orange after a warning sign, over full scale? After Clear Peaks at 0 dB: no warning?"
+      N8 "Speakers in a column to the right of the plot, with the bar offering Response, Reverb and Details? With the clip 20 dB up: the Input peak line orange after a warning sign, over full scale? After Clear Peaks at 0 dB: no warning?"
   fi
 }
 # Part L, after N: the look list (HOST-31, step 4). A change that alters

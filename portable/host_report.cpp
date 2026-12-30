@@ -10,6 +10,7 @@
 #include "host_log.hpp"
 #include "host_report_text.hpp"
 #include "output_settings.hpp"
+#include "reverb_notes.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <atomic>
@@ -852,6 +853,10 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         const double no_clip_db = -20 * std::log10(peak);
         const bool within_full_scale = mix == 0 || !played || *played <= no_clip_db;
         const bool set = facts.settings.gain_mode == GainMode::set;
+        // EDGE-14: the Gain to set, as Match loudness adds its own part.
+        const double gain_limit_db =
+            no_clip_db -
+            (set && facts.settings.match_loudness ? match_loudness_db(filter.gains()) : 0);
         // PLUG-52: a long reverb's bound is far above what music makes
         // through it (bound_far_above_music()), so following the bound alone
         // leaves it almost silent. The note then names Estimated first, with
@@ -873,10 +878,10 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
                    : facts.settings.gain_mode == GainMode::no_clipping
                        ? rarely + "won't clip input up to full scale in this Gain mode and Mix"
                        : "won't clip input up to full scale in this Gain mode and Mix";
-        } else if (set && no_clip_db >= min_gain_db) {
+        } else if (set && gain_limit_db >= min_gain_db) {
             // The user enters this number. Rounding to nearest could suggest
             // a gain above the bound (a twofold peak needs more than -6.0 dB).
-            const double manual_db = std::floor(no_clip_db * 10) / 10;
+            const double manual_db = std::floor(gain_limit_db * 10) / 10;
             note = rarely + "set Manual gain to " + decibels(manual_db) + " or lower";
         } else if (!filter.gains().no_clipping_db) {
             note = "reduce the filter's gain in the source file; Clip-safe plays silence";
@@ -902,6 +907,20 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
              "it can be tens of decibels above what music reaches; Gain mode Auto (Estimated) "
              "plays a level worked out from how loud noise would come out of the filter."});
     }
+    // EDGE-13: when the loudest sample comes, which for many filters is their
+    // delay, and whether the filter has one at every frequency.
+    if (c && !unchosen && !no_filter(filter.slot()) && !filter.kept_unsuited() &&
+        filter.filter_peak() > 0 && rate > 0)
+        if (const auto delay = filter.delay(); delay.loudest || delay.frames)
+            audio.push_back(
+                {"Loudest sample", "after " + duration(delay.loudest, c->sample_rate),
+                 delay.kind == FilterDelay::Kind::shared
+                     ? "(the filter delays every frequency alike, so its delay can be reported)"
+                     : "",
+                 false,
+                 "How long after a click goes in the filter's loudest sample plays, beside "
+                 "Latency. Report filter delay tells the host this time for a filter that "
+                 "delays every frequency by the same time, such as a linear-phase one."});
     // PLUG-52 (jrp's look at the window, 26 November 2026): the host's
     // block size is with the reference lines, so its milliseconds are not
     // read as delay the plug-in adds beside Latency.
@@ -1002,8 +1021,10 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
         to.no_filter_refused = no_filter_reason(filter, filter.no_filter_refusal());
         if (plays.offset_db != 0) {
             to.own_offset_db = plays.offset_db;
-            const auto total = levels[0].total_db();
-            to.clearing_is_louder = !total || *total < min_gain_db || *total > max_gain_db;
+            // As into_gain() asks.
+            const auto total =
+                levels[0].total_db().value_or(INFINITY) - levels[0].loudness_match_db;
+            to.clearing_is_louder = !(total >= min_gain_db && total <= max_gain_db);
         }
         return;
     }
@@ -1061,6 +1082,7 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
         side.silent = !levels[i].level_db;
         side.reduction_db = levels[i].offset_db + levels[i].match_db;
         side.total_db = levels[i].total_db();
+        side.loudness_match_db = levels[i].loudness_match_db;
         if (lag && (i ? *lag > 0 : *lag < 0))
             side.later_ms = std::abs(*lag);
         if (to.match_timing && slot.delay_ms > 0)
@@ -1164,6 +1186,7 @@ HostReport blind_report(const HostFilter& filter, const HostReportFacts& facts) 
         r.gain_note = "Not shown during a blind comparison";
     r.manual_gain_db = manual_takeover_db(filter, facts.settings,
                                           host ? host->inputs : filter.filter()->input_channels);
+    r.reverb = reverb_notes(facts.settings, filter, host, {});
     r.sample_rate = host ? host->sample_rate : 0;
     r.latency_waits = latency_waits(facts);
     r.latency_next_start = !facts.running && !r.latency_waits;
@@ -1413,11 +1436,15 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
                            : no_dry_reason(dry);
     // EDGE-1: no gain figure before a list's entry is chosen.
     const auto* gains = filter.filter() && !unchosen ? &filter.gains() : nullptr;
-    r.settings = settings_words(facts.settings, dry, gains);
+    r.settings = unchosen ? settings_words(facts.settings, dry, gains)
+                          : settings_words(facts.settings, filter, host);
     r.reported_gain_mode = facts.settings.gain_mode;
+    // EDGE-14: No filter plays the input as it is: nothing makes it as loud.
+    const bool as_it_is = filter.slot().kind == HostSlotHead::Kind::no_filter,
+               manual = facts.settings.gain_mode == GainMode::set;
     r.gain_note = facts.turned_down_db && facts.settings.gain_mode == GainMode::estimate
                       ? too_loud_note(*facts.turned_down_db)
-                      : gain_note(facts.settings, filter.gains(), gains != nullptr);
+                      : gain_note(facts.settings, filter.gains(), gains && !(as_it_is && manual));
     r.gain_played = gain_played(facts.settings, filter.gains(), gains != nullptr);
     if (!r.gain_played.empty())
         r.gain_played_db = applied_gain_db(facts.settings, filter.gains());
@@ -1427,8 +1454,15 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         gains && filter.partner()
             ? manual_takeover_db(filter, facts.settings, host ? host->inputs : c->input_channels)
             : r.gain_played_db;
+    // EDGE-14: Manual adds the match to it.
+    if (r.manual_gain_db && gains && !filter.partner() && facts.settings.match_loudness)
+        *r.manual_gain_db -= match_loudness_db(*gains);
     r.mix_note = c && no_filter(filter.slot()) ? no_filter_note()
                                                : mix_note(dry); // PLUG-23 (dry_signal_rule()).
+    r.reverb = reverb_notes(facts.settings, filter, host,
+                            heading_name(accepted, "").empty() && filter.slot().name.empty()
+                                ? "This filter"
+                                : r.filter_name);
     r.sample_rate = host ? host->sample_rate : 0;
     r.host_inputs = host ? host->inputs : 0;
     r.host_outputs = host ? host->outputs : 0;

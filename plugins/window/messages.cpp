@@ -116,9 +116,9 @@ template <class S, class Each> bool texts(S& s, Each&& each) {
 // A slider and a menu, each text with its limit, in the order sent.
 template <class S, class Each> bool slider_texts(S& s, Each&& each) {
     return each(s.name, most_short) && each(s.unit, most_short) && each(s.low, most_short) &&
-           each(s.high, most_short) && each(s.text, most_short) && each(s.spoken, most_short) &&
-           each(s.slider_help, most_name) && each(s.box_help, most_name) &&
-           each(s.note, most_name) && each(s.note_room, most_name);
+           each(s.high, most_short) && each(s.middle, most_short) && each(s.text, most_short) &&
+           each(s.spoken, most_short) && each(s.slider_help, most_name) &&
+           each(s.box_help, most_name) && each(s.note, most_name) && each(s.note_room, most_name);
 }
 void put_slider(std::string& out, const Slider& s) {
     put(out, s.position > whole ? whole : s.position);
@@ -171,6 +171,26 @@ bool get_menu(std::string_view& rest, Menu& m) {
     m.chosen = get(rest);
     rest.remove_prefix(4);
     return count == 0 ? m.chosen == 0 : m.chosen < count;
+}
+template <class S, class Each> bool tick_box_texts(S& s, Each&& each) {
+    return each(s.name, most_short) && each(s.help, most_name) && each(s.note, most_name) &&
+           each(s.note_room, most_name);
+}
+void put_tick_box(std::string& out, const TickBox& b) {
+    out += flag(b.ticked);
+    tick_box_texts(b, [&](const std::string& text, std::size_t most) {
+        put_text(out, text, most);
+        return true;
+    });
+}
+bool get_tick_box(std::string_view& rest, TickBox& b) {
+    const auto ticked = read_flag(rest.substr(0, 1));
+    if (!ticked)
+        return false;
+    b.ticked = *ticked;
+    rest.remove_prefix(1);
+    return tick_box_texts(
+        b, [&](std::string& text, std::size_t most) { return get_text(rest, text, most); });
 }
 template <class S, class Each> bool speaker_texts(S& s, Each&& each) {
     return each(s.name, most_short) && each(s.text, most_name) && each(s.whole, most_text) &&
@@ -297,8 +317,11 @@ std::string summary(const Summary& s) {
     });
     put_slider(out, s.gain);
     put_slider(out, s.mix);
+    put_slider(out, s.width);
     put_menu(out, s.gain_mode);
     put_menu(out, s.latency);
+    put_tick_box(out, s.match_loudness);
+    put_tick_box(out, s.report_filter_delay);
     put_speakers(out, s.speakers);
     put_filters(out, s.compared, s.filter_menu);
     put_text(out, s.said, most_name);
@@ -327,10 +350,11 @@ std::optional<Summary> read_summary(std::string_view payload) {
     std::string_view rest = payload.substr(11);
     if (!texts(s,
                [&](std::string& text, std::size_t most) { return get_text(rest, text, most); }) ||
-        !get_slider(rest, s.gain) || !get_slider(rest, s.mix) || !get_menu(rest, s.gain_mode) ||
-        !get_menu(rest, s.latency) || !get_speakers(rest, s.speakers) ||
-        !get_filters(rest, s.compared, s.filter_menu) || !get_text(rest, s.said, most_name) ||
-        rest.size() != 16)
+        !get_slider(rest, s.gain) || !get_slider(rest, s.mix) || !get_slider(rest, s.width) ||
+        !get_menu(rest, s.gain_mode) || !get_menu(rest, s.latency) ||
+        !get_tick_box(rest, s.match_loudness) || !get_tick_box(rest, s.report_filter_delay) ||
+        !get_speakers(rest, s.speakers) || !get_filters(rest, s.compared, s.filter_menu) ||
+        !get_text(rest, s.said, most_name) || rest.size() != 16)
         return std::nullopt;
     s.said_count = get(rest);
     s.refused = get(rest.substr(4));
@@ -370,19 +394,19 @@ std::optional<Edit> read_edit(std::string_view what) {
     Edit e;
     const auto setting = static_cast<unsigned char>(what[0]);
     const auto action = static_cast<unsigned char>(what[1]);
-    if (setting > static_cast<unsigned char>(Setting::latency))
+    if (setting >= setting_count)
         return std::nullopt;
     e.setting = static_cast<Setting>(setting);
     e.action = static_cast<Edit::Action>(action);
-    const bool menu = e.setting == Setting::gain_mode || e.setting == Setting::latency;
+    const bool menu = is_menu(e.setting), box = is_box(e.setting), slider = !menu && !box;
     const std::string_view rest = what.substr(2);
     switch (e.action) {
     case Edit::Action::begin:
     case Edit::Action::end:
     case Edit::Action::reset:
-        return !menu && rest.empty() ? std::optional(e) : std::nullopt;
+        return slider && rest.empty() ? std::optional(e) : std::nullopt;
     case Edit::Action::move:
-        if (menu || rest.size() != 4 || get(rest) > whole)
+        if (!slider || rest.size() != 4 || get(rest) > whole)
             return std::nullopt;
         e.position = get(rest);
         return e;
@@ -392,10 +416,13 @@ std::optional<Edit> read_edit(std::string_view what) {
         e.entry = get(rest);
         return e;
     case Edit::Action::typed:
-        if (menu || rest.size() > most_short)
+        if (!slider || rest.size() > most_short)
             return std::nullopt;
         e.text = rest;
         return e;
+    case Edit::Action::tick:
+    case Edit::Action::untick:
+        return box && rest.empty() ? std::optional(e) : std::nullopt;
     }
     return std::nullopt;
 }

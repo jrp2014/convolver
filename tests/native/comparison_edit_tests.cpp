@@ -4,8 +4,10 @@
 // what is heard while and after it, what is saved, what the window is told and
 // what is refused.
 #include "cases.hpp"
+#include "comparison.hpp"
 #include "comparison_edit.hpp"
 #include "comparison_window.hpp"
+#include "gain_rules.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
 #include "host_report_codec.hpp"
@@ -19,6 +21,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -305,6 +308,87 @@ void one_is_kept() {
                             what + ": the file put back");
                     require(w->compared().put_back.empty(), what + ": twice");
                 }
+}
+
+// EDGE-14: Gain counts from the match, so Put Back restores Match loudness with
+// it, whichever way the box was changed meanwhile.
+void match_put_back() {
+    for (const bool matched : {true, false}) {
+        const std::string what = matched ? "matched" : "not matched";
+        HostSettings s;
+        s.match_loudness = matched;
+        const auto w = two(s, 8, 4);
+        const auto heard = w->settled();
+        if (matched)
+            is(heard, 1, what + ", compared", .05);
+        w->give(w->does(Do::remove, B).value_or(w->settings));
+        const auto kept = w->settled();
+        const auto other =
+            with_match_loudness(w->settings, w->report().reverb.match_gain, !matched);
+        w->give(other);
+        if (matched) // Clearing the box moves the match into Gain.
+            is(w->settled(), kept, what + ", the box changed");
+        const auto back = w->does(Do::put_back);
+        require(back && back->match_loudness == matched && back->gain_db == s.gain_db,
+                what + ": the settings put back");
+        w->give(*back);
+        is(w->settled(), heard, what + ", put back");
+    }
+}
+
+// The same in a bank, of three and of all eight: whichever goes, Put Back has
+// each filter as loud as it was, on its side, and the loudness of each measured.
+void match_put_back_in_a_bank() {
+    for (const std::size_t count : {std::size_t{3}, std::size_t{max_bank_slots}})
+        for (const bool matched : {true, false})
+            for (std::uint32_t gone = 0; gone < count; ++gone) {
+                HostSettings s;
+                s.match_loudness = matched;
+                const auto w = two(s, 8, 4);
+                for (std::size_t i = 2; i < count; ++i) {
+                    w->beside(state(level(3.f / static_cast<float>(i))),
+                              "/music/" + std::to_string(i) + ".wav");
+                    w->settled();
+                }
+                w->does(Do::play, B);
+                const std::string what = std::to_string(count) + (matched ? ", matched, " : ", ") +
+                                         slot_letter(gone) + " goes";
+                // What each plays, in its slot, and what the window says of all.
+                const auto each = [&] {
+                    std::vector<double> gains;
+                    for (const auto& slot : w->bank().slots) {
+                        require(!slot.loudness.empty() &&
+                                    slot.loudness[0].state == HostLoudness::State::measured,
+                                what + ": not measured");
+                        gains.push_back(slot.loudness[0].db);
+                        gains.push_back(slot.offset_db);
+                    }
+                    return gains;
+                };
+                const auto heard = w->settled();
+                if (matched)
+                    is(heard, 1, what + ", compared", .05);
+                const auto was = w->report();
+                const auto gains = each();
+                require(was.comparison.others.size() == count - 2 &&
+                            decode_report(encode_report(was)) == was,
+                        what + ": as bytes");
+                w->give(w->does(Do::remove, gone).value_or(w->settings));
+                is(w->settled(), heard, what);
+                // The box is changed meanwhile, as a user may.
+                w->give(with_match_loudness(w->settings, w->report().reverb.match_gain, !matched));
+                w->settled();
+                const auto back = w->does(Do::put_back);
+                require(back && *back == s, what + ": the settings put back");
+                w->give(*back);
+                is(w->settled(), heard, what + ", put back");
+                const auto now = w->report();
+                require(each() == gains, what + ": as loud as each was");
+                require(now.comparison.sides == was.comparison.sides &&
+                            now.comparison.others == was.comparison.others &&
+                            now.slot_labels == was.slot_labels && now.reverb == was.reverb,
+                        what + ": what the window shows");
+            }
 }
 
 // Calls of 64 frames in which nothing plays beside `one` and `other`.
@@ -900,6 +984,38 @@ void manual_takes_over() {
             if (matched)
                 is(w->other(), other, what + ", the other");
         }
+    // EDGE-14: Match loudness, which acts in Manual only, goes on adding its
+    // part; during a blind comparison whichever plays, and louder for neither.
+    for (const bool matched : {true, false}) {
+        auto s = with_gain(0, GainMode::estimate);
+        s.match_loudness = true;
+        const auto w = two(s, 2.f, 4.f);
+        if (!matched)
+            w->does(Do::match_levels, 0, false);
+        const double heard = w->settled();
+        const auto manual = [&] {
+            auto to = s;
+            to.gain_mode = GainMode::set;
+            to.gain_db = w->report().manual_gain_db.value();
+            return to;
+        };
+        w->give(manual());
+        is(w->settled(), heard, "with Match loudness");
+        w->give(s);
+        w->settled();
+        const std::array before{w->settled(), w->other()};
+        w->other();
+        w->does(Do::blind_start, 0, matched);
+        w->settled();
+        const auto to = manual();
+        w->does(Do::play, w->compared().sides[0].plays ? 1 : 0);
+        w->settled();
+        require(std::abs(manual().gain_db - to.gain_db) < 1e-9, "a gain that tells which plays");
+        w->give(to);
+        const double most = std::max(before[0], before[1]);
+        require(w->settled() < most * 1.001 && w->other() < most * 1.001,
+                "louder than either played");
+    }
     // With No filter, which has no gain.
     Window w(with_gain(0, GainMode::estimate));
     w.choose(state(level(4)), "/music/one.wav");
@@ -910,6 +1026,172 @@ void manual_takes_over() {
     w.give(with_gain(*w.report().manual_gain_db));
     is(w.settled(), heard, "No filter");
     is(w.other(), heard, "the filter beside it");
+}
+
+// EDGE-14: clearing Match loudness keeps the level of what is compared, or
+// during a blind comparison without Match levels makes neither louder.
+void loudness_box() {
+    const auto crossed = [](float gain) {
+        auto c = level(gain);
+        std::swap(c.paths[0].outputs, c.paths[1].outputs);
+        return c;
+    };
+    struct Case {
+        const char* name;
+        Configuration a, b;
+        bool none = false;
+    };
+    for (const auto& of : {Case{"two loud ones", level(8), level(4)},
+                           Case{"a loud and a quiet one", level(8), level(.5f)},
+                           Case{"a file and a configuration", level(.1f), crossed(.18f)},
+                           Case{"a configuration and a file", crossed(.18f), level(.1f)},
+                           Case{"a loud one and No filter", level(8), level(8), true}})
+        for (const double gain : {0., 10., -20.})
+            for (const bool matched : {true, false})
+                for (const bool blind : {false, true})
+                    for (const bool other_plays : {false, true}) {
+                        auto s = with_gain(gain);
+                        s.match_loudness = true;
+                        Window w(s);
+                        w.choose(state(of.a), "/music/one.wav");
+                        w.settled();
+                        if (of.none)
+                            w.does(Do::no_filter);
+                        else
+                            w.beside(state(of.b), "/music/two.wav");
+                        w.settled();
+                        if (!matched)
+                            w.does(Do::match_levels, 0, false);
+                        if (blind)
+                            w.does(Do::blind_start, 0, matched);
+                        for (int n = 0; blind && n < 500 && w.heard() == 0; ++n) // The silence.
+                            continue;
+                        if (other_plays)
+                            w.other();
+                        const std::array before{w.settled(), w.other()};
+                        w.other();
+                        const HostInstance::Locked lock(w.core); // Follows what plays.
+                        const auto box = w.report().reverb.match_gain;
+                        require(box.same_level == (matched || !blind), "what the note says");
+                        const auto cleared = with_match_loudness(w.settings, box, false);
+                        w.give(cleared);
+                        const std::array after{w.settled(), w.other()};
+                        const std::string what =
+                            std::string(of.name) + (matched ? ", matched" : "") +
+                            (blind ? ", blind" : "") + (other_plays ? ", the other plays" : "") +
+                            ", Gain " + std::to_string(gain);
+                        if (cleared.gain_db == min_gain_db || cleared.gain_db == max_gain_db)
+                            continue;
+                        if (box.same_level && !(of.none && !matched))
+                            is(after[0], before[0], what);
+                        if (matched)
+                            is(after[1], before[1], what + ", the one beside it");
+                        if (blind)
+                            require(after[0] <= before[0] * 1.001 && after[1] <= before[1] * 1.001,
+                                    what + ": louder");
+                    }
+}
+
+// Ticking it makes no filter held louder than what goes in, unless it was, not
+// even in a blind comparison, whose filters it must not tell apart.
+void loudness_box_ticked() {
+    auto swapped = level(.18f);
+    std::swap(swapped.paths[0].outputs, swapped.paths[1].outputs);
+    for (const auto& [name, a, b] :
+         {std::tuple{"two quiet ones", level(.05f), level(.06f)},
+          std::tuple{"a quiet and a louder one", level(.1f), level(.5f)},
+          std::tuple{"a configuration and a quiet one", swapped, level(.1f)},
+          std::tuple{"two configurations", swapped, swapped}})
+        for (const double gain : {24., 20., 0., -20.})
+            for (const bool matched : {true, false})
+                for (const bool blind : {false, true}) {
+                    std::array<MatchGain, 2> told;
+                    for (const bool other_plays : {false, true}) {
+                        Window w(with_gain(gain));
+                        w.choose(state(a), "/music/one.wav");
+                        w.settled();
+                        w.beside(state(b), "/music/two.wav");
+                        w.settled();
+                        if (!matched)
+                            w.does(Do::match_levels, 0, false);
+                        if (blind)
+                            w.does(Do::blind_start, 0, matched);
+                        for (int n = 0; blind && n < 500 && w.heard() == 0; ++n) // The silence.
+                            continue;
+                        if (other_plays)
+                            w.other();
+                        const std::array before{w.settled(), w.other()};
+                        w.other();
+                        const HostInstance::Locked lock(w.core); // Follows what plays.
+                        const auto box = w.report().reverb.match_gain;
+                        told[other_plays ? 1 : 0] = box;
+                        const auto ticked = with_match_loudness(w.settings, box, true);
+                        w.give(ticked);
+                        const std::array after{w.settled(), w.other()};
+                        const std::string what = std::string(name) + (matched ? ", matched" : "") +
+                                                 (blind ? ", blind" : "") +
+                                                 (other_plays ? ", the other plays" : "") +
+                                                 ", Gain " + std::to_string(gain);
+                        for (const std::size_t i : {0U, 1U})
+                            require(after[i] <= std::max(before[i], 1.f) * 1.001f,
+                                    what + ": louder, " + std::to_string(before[i]) + " to " +
+                                        std::to_string(after[i]));
+                        if (std::string(name) == "two configurations")
+                            require(ticked.gain_db == gain, what + ": nothing is matched");
+                    }
+                    if (blind)
+                        require(told[0] == told[1], "the box tells the two apart");
+                }
+}
+
+// Loudness a project saved, measured another way, serves until a filter is
+// measured beside it: the same filter twice is then as loud as itself.
+void saved_loudness() {
+    auto one = slot(A, level(.5f), "one.wav"), two = slot(B, level(.25f), "two.wav");
+    const double truly = *pink_level_db(level(.5f));
+    one.loudness = {{HostLoudness::State::measured, truly + 1.77}};
+    two.loudness = {{HostLoudness::State::measured, truly - 20 * std::log10(2.)}};
+    Window w;
+    w.load(decode_host_state(encode_host_state(state(pair(one, two)))), Kind::session);
+    const auto bytes = w.saved();
+    const double plays = w.settled(), other = w.other();
+    is(plays, other * std::pow(10, -1.77 / 20), "the project sounds as it was saved");
+    require(w.saved() == bytes, "and is saved as it was");
+    w.other();
+    w.beside(state(level(.5f)), "/music/one-again.wav");
+    is(w.settled(), w.other(), "the same filter beside itself");
+    w.beside(state(level(.25f)), "/music/two-again.wav");
+    is(w.settled(), w.other(), "another beside it");
+
+    // A preset that has a figure too, and No filter, whose level is exact.
+    two.loudness = {{HostLoudness::State::measured, truly + 3}};
+    const auto open = [&](Window& at) {
+        at.load(decode_host_state(encode_host_state(state(pair(one, two)))), Kind::session);
+    };
+    Window preset;
+    open(preset);
+    auto same = slot(A, level(.5f));
+    same.offset_db = -1; // Else it is saved as a filter without a comparison.
+    same.loudness = {{HostLoudness::State::measured, truly}};
+    preset.beside(decode_host_state(encode_host_state(state(alone(same)))), "/music/one.vstpreset");
+    is(preset.settled(), preset.other(), "a preset beside a project's filter");
+    Window none;
+    open(none);
+    none.does(Do::no_filter);
+    is(none.settled(), none.other(), "No filter beside a project's filter");
+
+    // The entry of a list for another rate, once a figure beside it is new.
+    auto list = list_slot(A, .5f);
+    list.loudness = {{HostLoudness::State::measured, truly + 1.77}, {}};
+    auto file = slot(B, level(.5f), "file.wav");
+    file.loudness = {{HostLoudness::State::measured, truly + 1.77}};
+    auto both = pair(list, file);
+    Window other_rate(HostSettings{}, {96000, 2, 2});
+    other_rate.load(decode_host_state(encode_host_state(state(both))), Kind::session);
+    other_rate.settled();
+    Window again;
+    again.load(decode_host_state(other_rate.saved()), Kind::session);
+    is(again.settled(), again.other(), "a list's entry beside a file, at the first rate again");
 }
 
 void bytes() {
@@ -935,6 +1217,8 @@ int main(int argc, char** argv) {
             {"a_preset_of_one", a_preset_of_one},
             {"switching", switching},
             {"one_is_kept", one_is_kept},
+            {"match_put_back", match_put_back},
+            {"match_put_back_in_a_bank", match_put_back_in_a_bank},
             {"its_settings_are_there", its_settings_are_there},
             {"gain_moves_on", gain_moves_on},
             {"what_goes_keeps_its_level", what_goes_keeps_its_level},
@@ -952,6 +1236,9 @@ int main(int argc, char** argv) {
             {"timing", timing},
             {"names_and_reference", names_and_reference},
             {"manual_takes_over", manual_takes_over},
+            {"loudness_box", loudness_box},
+            {"loudness_box_ticked", loudness_box_ticked},
+            {"saved_loudness", saved_loudness},
             {"bytes", bytes},
         },
         argc, argv);

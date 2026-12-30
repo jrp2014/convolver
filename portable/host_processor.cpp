@@ -16,6 +16,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -33,6 +34,7 @@
 namespace convolver {
 using detail::clamp_gain_db;
 using detail::clamp_mix;
+using detail::clamp_width;
 using detail::gain_from_db;
 // PLUG-17: HostProcessor's transitions last the same time at every sample
 // rate. Gain, mix, bypass and mute ramp linearly for 64 frames' worth at
@@ -321,6 +323,11 @@ struct HostProcessor::Impl {
         bool replaces = false;
         bool at_once; // HostPlayback::at_once.
         bool apart;   // HostPlayback::apart.
+        // EDGE-14: what Match loudness multiplies Gain by in Manual mode.
+        std::atomic<float> match_loudness{1};
+        // EDGE-26: whether Width acts on it: two inputs, two outputs and a dry
+        // signal, so that each output is its own input's.
+        bool widens;
         // PLUG-23: the engine has the filter's inputs; when the host has
         // more, process() gives it only the filter's (PERF-56: no widened
         // copy of the configuration).
@@ -331,7 +338,9 @@ struct HostProcessor::Impl {
                  std::uint64_t instance)
             : dry(p.dry), unfiltered(p.unfiltered), wait(0), tail(0),
               catch_up(c ? catch_up_of(*c) : 2), plain(p.plain), settings(p.settings),
-              unknown_settings(p.unknown_settings), at_once(p.at_once), apart(p.apart) {
+              unknown_settings(p.unknown_settings), at_once(p.at_once), apart(p.apart),
+              widens(c && p.dry && !p.unfiltered && !p.plain && c->input_channels == 2 &&
+                     c->output_channels == 2) {
             if (c) {
                 engine.emplace(*c, block);
                 tail = engine->tail_frames();
@@ -361,6 +370,7 @@ struct HostProcessor::Impl {
             };
             store(GainMode::estimate, gains.estimate_db);
             store(GainMode::no_clipping, gains.no_clipping_db);
+            match_loudness.store(gain_from_db(match_loudness_db(gains)), std::memory_order_relaxed);
         }
     };
     static_assert(std::atomic<float>::is_always_lock_free);
@@ -371,6 +381,11 @@ struct HostProcessor::Impl {
     const std::size_t inputs, outputs;
     std::atomic<std::size_t> maximum{0};
     const std::size_t chunk, block;
+    // EDGE-13: HostProcessor::filter_delay_frames(), and how late the dry
+    // signal is with the Latency. `latest_delay`, on the control side, is what
+    // the newest playback has to report (reports_delay).
+    std::size_t latest_delay;
+    const std::size_t own_delay, dry_line = block + own_delay;
     const Instance instance; // PERF-55.
     // PLUG-17: the ramps' and the crossfade's lengths at this rate.
     const std::size_t setting_ramp = frames_at(rate, setting_ramp_at_reference);
@@ -430,6 +445,8 @@ struct HostProcessor::Impl {
         const auto guarded = offers >> places;
         return offers & ~(withholds ? guarded : 0U) & ((1U << places) - 1);
     }
+    // HostProcessor::set_match_levels(). Here to keep the padding low.
+    std::atomic<bool> matching{false};
     static std::size_t slot_in(std::uint32_t map, std::size_t place) noexcept {
         return map >> 3 * place & 7;
     }
@@ -465,8 +482,6 @@ struct HostProcessor::Impl {
     // Odd while the control side holds what it took back from `pending`
     // (take_back()), until the rest of it is pending again.
     std::atomic<std::uint64_t> handing{0};
-    // HostProcessor::set_match_levels().
-    std::atomic<bool> matching{false};
     // Control side: the filter each place was given last. Only the control
     // side publishes and removes, and a filter is retired only after one of
     // the two, so these are alive for update_gains().
@@ -649,7 +664,7 @@ struct HostProcessor::Impl {
     // PERF-7: one run of `chunk` frames for each channel, so the engines
     // read and write them in place (detail::EngineAccess::process_checked): the host's
     // input, checked and as float, the new and old filters' output, and the
-    // dry signal's delay line (`block` frames for each output).
+    // dry signal's delay line (`dry_line` frames for each output).
     std::vector<float> input, wet, old_wet, dry;
     std::vector<float> unheard_wet; // EDGE-4: of the pair's filter that does not play.
     // Where each channel's run starts; an input is null while the host
@@ -661,6 +676,7 @@ struct HostProcessor::Impl {
     std::uint64_t silent = 0;
     // PERF-24: each frame's shares of wet, old_wet and the dry signal.
     std::vector<double> wet_share, old_share, dry_share;
+    std::vector<double> width_at, old_width_at; // EDGE-26: and each filter's width.
     std::size_t dry_position = 0, fade = 0;
     // EDGE-4: which publication the audio thread took last, how long it still
     // waits, and the last one heard, for waiting_frames(); and how much less
@@ -703,23 +719,37 @@ struct HostProcessor::Impl {
         float gain = 1;
         GainMode mode = GainMode::set;
         float mix = 1;
+        bool match_loudness = false; // EDGE-14
+        float width = 1;             // EDGE-26
         bool operator==(const Played&) const = default;
     };
     static Played played(const HostSettings& s) noexcept {
         return {gain_from_db(clamp_gain_db(s.gain_db)), s.gain_mode,
-                static_cast<float>(clamp_mix(s.mix))};
+                static_cast<float>(clamp_mix(s.mix)), s.match_loudness,
+                static_cast<float>(clamp_width(s.width))};
     }
-    // Field by field: gain, mode, mix. Hosts hand back values they keep as a
-    // share of the range in single precision, so a little beside is the same.
-    static std::array<bool, 3> same_fields(const Played& a, const Played& b) noexcept {
+    // Field by field. Hosts hand back values they keep as a share of the
+    // range in single precision, so a little beside is the same.
+    using Fields = std::array<bool, 5>;
+    static Fields same_fields(const Played& a, const Played& b) noexcept {
         return {std::abs(a.gain - b.gain) <= 1e-4f * b.gain, a.mode == b.mode,
-                std::abs(a.mix - b.mix) <= 1e-5f};
+                std::abs(a.mix - b.mix) <= 1e-5f, a.match_loudness == b.match_loudness,
+                std::abs(a.width - b.width) <= 1e-5f};
+    }
+    static bool all_of(const Fields& fields) noexcept {
+        return std::ranges::all_of(fields, std::identity{});
+    }
+    // Whether each field is the same in at least one of several comparisons.
+    template <class... Rest> static bool each_in_one(Fields first, const Rest&... rest) noexcept {
+        for (std::size_t i = 0; i < first.size(); ++i)
+            first[i] = (first[i] || ... || rest[i]);
+        return all_of(first);
     }
     static bool same_settings(const Played& a, const Played& b) noexcept {
-        return same_fields(a, b) == std::array{true, true, true};
+        return all_of(same_fields(a, b));
     }
     // `given`, for the control side (new_settings()), with `given_mode`.
-    std::atomic<float> given_gain{1}, given_mix{1};
+    std::atomic<float> given_gain{1}, given_mix{1}, given_width{1};
     // The settings the adapter gave last, those that play, what the outgoing
     // filter plays, and those `current` arrived to and brought. While
     // `previous_holds` (below) the outgoing filter stays as it was: the
@@ -741,6 +771,11 @@ struct HostProcessor::Impl {
     float kept_gain = 1, kept_at = 1;
     // The mix of the outgoing filter, which ramps as `mix` does.
     float previous_mix = 1, previous_mix_target = 1, previous_mix_step = 0;
+    // EDGE-26: the width playing, and the outgoing filter's, ramp as the mixes
+    // do.
+    float width = 1, width_target = 1, width_step = 0;
+    float previous_width = 1, previous_width_target = 1, previous_width_step = 0;
+    std::size_t width_ramp = 0, previous_width_ramp = 0;
     // PLUG-119: whether a publication still to be taken brings a new mode
     // (bring_gain_mode()); it may still wait for a crossfade to end.
     bool mode_waits() const noexcept {
@@ -754,9 +789,9 @@ struct HostProcessor::Impl {
     float target_gain(const Prepared& p) const noexcept {
         if (is_held(p)) {
             const auto with = held_settings();
-            return own_gain(p, with.mode, with.gain) * held_level.load(std::memory_order_relaxed);
+            return own_gain(p, with) * held_level.load(std::memory_order_relaxed);
         }
-        return target_gain(p, applied.mode, applied.gain) * matched(p);
+        return target_gain(p, applied) * matched(p);
     }
     // EDGE-4: how far level matching turns `p` down: to the quietest filter
     // held, each at its own gain. One without a loudness, or silent in this
@@ -765,7 +800,7 @@ struct HostProcessor::Impl {
         if (!matching.load(std::memory_order_relaxed))
             return 1;
         const auto level = [this](const Prepared& of) {
-            return target_gain(of, applied.mode, applied.gain) *
+            return target_gain(of, applied) *
                    of.loudness.load(std::memory_order_acquire); // Before any new hold.
         };
         const float own = level(p);
@@ -783,14 +818,15 @@ struct HostProcessor::Impl {
     std::uint64_t hold_ended = 0, hold_seen = 0;
     std::size_t held_frames = 0;
     std::atomic<std::uint64_t> held_number{0}; // Prepared::number
-    std::atomic<float> held_level{1}, held_gain{1}, held_mix{1};
+    std::atomic<float> held_level{1}, held_gain{1}, held_mix{1}, held_width{1};
     // What the filter left alone plays at.
     Played held_settings() const noexcept {
         if (!held_brings.load(std::memory_order_relaxed))
             return applied;
         return {held_gain.load(std::memory_order_relaxed),
-                held_mode.load(std::memory_order_relaxed),
-                held_mix.load(std::memory_order_relaxed)};
+                held_mode.load(std::memory_order_relaxed), held_mix.load(std::memory_order_relaxed),
+                held_match_loudness.load(std::memory_order_relaxed),
+                held_width.load(std::memory_order_relaxed)};
     }
     // Audio thread, after settings_held().
     bool holding() const noexcept {
@@ -815,9 +851,7 @@ struct HostProcessor::Impl {
         const bool brings = held_brings.load(std::memory_order_relaxed);
         const auto with = held_settings();
         const bool alone_now = is_held(*current) && alone_held();
-        const auto old = same_fields(given, applied), come = same_fields(given, with);
-        const bool others = !std::ranges::all_of(std::array{0U, 1U, 2U},
-                                                 [&](std::size_t i) { return old[i] || come[i]; });
+        const bool others = !each_in_one(same_fields(given, applied), same_fields(given, with));
         const auto longest = static_cast<std::size_t>(others ? rate / 20 : rate);
         const bool ends = asked <= hold_dropped.load(std::memory_order_acquire) ||
                           (alone_now && same_settings(given, with)) ||
@@ -853,14 +887,16 @@ struct HostProcessor::Impl {
     }
     // Before level matching: the Gain setting, or the filter's own figure (0,
     // silence, when there is none), with the filter's own offset.
-    static float target_gain(const Prepared& p, GainMode at, float manual) noexcept {
-        return own_gain(p, at, manual) * p.offset.load(std::memory_order_acquire);
+    static float target_gain(const Prepared& p, const Played& with) noexcept {
+        return own_gain(p, with) * p.offset.load(std::memory_order_acquire);
     }
-    static float own_gain(const Prepared& p, GainMode at, float manual) noexcept {
-        return p.plain ? 1.f
-               : at == GainMode::set
-                   ? manual
-                   : p.figure[static_cast<std::size_t>(at)].load(std::memory_order_relaxed);
+    static float own_gain(const Prepared& p, const Played& with) noexcept {
+        if (p.plain)
+            return 1.f;
+        if (with.mode != GainMode::set)
+            return p.figure[static_cast<std::size_t>(with.mode)].load(std::memory_order_relaxed);
+        return with.match_loudness ? with.gain * p.match_loudness.load(std::memory_order_relaxed)
+                                   : with.gain;
     }
     // Mix ramps as set; each filter applies it only if it has a dry signal
     // (process()), so a replacement that changes that never jumps.
@@ -896,6 +932,7 @@ struct HostProcessor::Impl {
     // none: the mode has been chosen since (drop_brought_gain_mode()).
     std::atomic<GainMode> brought_mode{GainMode::set};
     std::atomic<GainMode> given_mode{GainMode::set}; // Beside `given_gain`.
+    std::atomic<bool> given_match_loudness{false}, held_match_loudness{false}; // EDGE-14
     // Publications below this number were made before mute(), and are silent.
     // Only a filter published after it ends the silence.
     std::uint64_t muted_below = 0;
@@ -928,6 +965,9 @@ struct HostProcessor::Impl {
     // EDGE-23: an offline render's call came (offline_call()), with the
     // timing figures above; here, beside `playing`, to keep the padding low.
     std::atomic<bool> offline_seen{false};
+    // EDGE-13: whether the settings ask for the filter's delay to be reported.
+    // Control side.
+    bool reports_delay;
     // PERF-50: counted among the living processors from here until the
     // destructor's first line; declared last, so a constructor that throws
     // leaves too.
@@ -960,9 +1000,11 @@ struct HostProcessor::Impl {
          const HostSettings& settings, std::size_t inputs_)
         : rate(c.sample_rate), inputs(std::max(inputs_, c.input_channels)),
           outputs(c.output_channels), chunk(std::min(maximum_, process_chunk)), block(block_),
+          latest_delay(p.own_delay_frames),
+          own_delay(settings.report_filter_delay ? latest_delay : 0),
           chosen(request_word(0, p.slot % places, no_place)), choice(chosen),
           filled(1U << p.slot % places), playable(filled.load()), followed(chosen),
-          playing_place(p.slot % places) {
+          playing_place(p.slot % places), reports_delay(settings.report_filter_delay) {
         if (!c.input_channels || !outputs || inputs > max_channel_count ||
             outputs > max_channel_count || !set_max_frames(maximum_) ||
             (inputs_ && inputs_ < c.input_channels) || (p.dry && outputs > inputs))
@@ -984,8 +1026,10 @@ struct HostProcessor::Impl {
         wet_share.resize(chunk);
         old_share.resize(chunk);
         dry_share.resize(chunk);
+        width_at.resize(chunk);
+        old_width_at.resize(chunk);
         pause_share.resize(chunk);
-        dry.resize(outputs * block);
+        dry.resize(outputs * dry_line);
         meters = std::make_unique<OutputMeter[]>(outputs);
         input_meters = std::make_unique<InputMeter[]>(inputs);
         chunk_input.resize(inputs);
@@ -1004,8 +1048,11 @@ struct HostProcessor::Impl {
         given_gain.store(given.gain, std::memory_order_relaxed);
         given_mix.store(given.mix, std::memory_order_relaxed);
         given_mode.store(given.mode, std::memory_order_relaxed);
+        given_match_loudness.store(given.match_loudness, std::memory_order_relaxed);
+        given_width.store(given.width, std::memory_order_relaxed);
         gain = gain_target = target_gain(*current);
         mix = mix_target = applied.mix;
+        width = width_target = applied.width;
         silent_input = all_silent;
         saving.store(silent_input, std::memory_order_relaxed);
     }
@@ -1048,15 +1095,15 @@ struct HostProcessor::Impl {
     // EDGE-4, audio thread: what the outgoing filter plays at.
     void settle_previous(const Played& before) noexcept {
         if (previous_holds) {
-            const auto old = same_fields(applied, previous_played),
-                       arrived = same_fields(applied, at_adoption),
-                       with = same_fields(applied, brought);
-            if (std::ranges::all_of(std::array{0U, 1U, 2U},
-                                    [&](std::size_t i) { return old[i] || arrived[i] || with[i]; }))
+            if (each_in_one(same_fields(applied, previous_played),
+                            same_fields(applied, at_adoption), same_fields(applied, brought)))
                 return;
             previous_holds = false;
         }
-        if (applied.mode != previous_played.mode || applied.mode != before.mode)
+        // Neither may a match given up, as the loud reverb it held down plays.
+        if (applied.mode != previous_played.mode || applied.mode != before.mode ||
+            applied.match_loudness != previous_played.match_loudness ||
+            applied.match_loudness != before.match_loudness)
             previous_ceiling = std::min(previous_ceiling, previous_gain_target);
         previous_played = applied;
     }
@@ -1073,9 +1120,8 @@ struct HostProcessor::Impl {
         // One going from beside a filter left alone keeps its matching, as what
         // it is matched to changes first.
         const auto aim = [this] {
-            return !holding() || is_held(*current)
-                       ? target_gain(*current)
-                       : target_gain(*current, applied.mode, applied.gain) * match;
+            return !holding() || is_held(*current) ? target_gain(*current)
+                                                   : target_gain(*current, applied) * match;
         };
         auto wanted = aim();
         // A filter left alone since this call began has its new offset already.
@@ -1108,21 +1154,32 @@ struct HostProcessor::Impl {
                 previous_match = matched_or(previous_match, *previous);
             else if (!holding() && !matching.load(std::memory_order_relaxed))
                 previous_match = 1;
-            const auto t = is_held(*previous)
-                               ? target_gain(*previous)
-                               : std::min(previous_ceiling,
-                                          target_gain(*previous, p.mode, p.gain) * previous_match);
+            const auto t =
+                is_held(*previous)
+                    ? target_gain(*previous)
+                    : std::min(previous_ceiling, target_gain(*previous, p) * previous_match);
             ramp_previous_gain(t);
             if (p.mix != previous_mix_target && !previous_mix_holds) {
                 previous_mix_target = p.mix;
                 previous_mix_step = (p.mix - previous_mix) / static_cast<float>(setting_ramp);
                 previous_mix_ramp = setting_ramp;
             }
+            if (p.width != previous_width_target && !previous_mix_holds) {
+                previous_width_target = p.width;
+                previous_width_step = (p.width - previous_width) / static_cast<float>(setting_ramp);
+                previous_width_ramp = setting_ramp;
+            }
         }
         if (const auto t = is_held(*current) ? held_settings().mix : applied.mix; t != mix_target) {
             mix_target = t;
             mix_step = (t - mix) / static_cast<float>(setting_ramp);
             mix_ramp = setting_ramp;
+        }
+        if (const auto t = is_held(*current) ? held_settings().width : applied.width;
+            t != width_target) {
+            width_target = t;
+            width_step = (t - width) / static_cast<float>(setting_ramp);
+            width_ramp = setting_ramp;
         }
     }
     ~Impl() {
@@ -1152,6 +1209,18 @@ struct HostProcessor::Impl {
             delete item;
             item = next;
         }
+    }
+    // EDGE-13: whether the delay reported stays as it is with this playback,
+    // and once it does, what later ones are compared with.
+    bool same_filter_delay(const HostPlayback& p) const noexcept {
+        return own_delay == (reports_with(p.settings) ? p.own_delay_frames : 0);
+    }
+    bool reports_with(const std::optional<HostSettings>& s) const noexcept {
+        return s ? s->report_filter_delay : reports_delay;
+    }
+    void took_delay(std::size_t frames, const std::optional<HostSettings>& s) noexcept {
+        latest_delay = frames;
+        reports_delay = reports_with(s);
     }
     // PERF-55 and EDGE-4: the places are an eighth of the schedule's period
     // apart, the first two half of it (72 times the golden ratio is 0.4984 past
@@ -1258,6 +1327,8 @@ struct HostProcessor::Impl {
         held_gain.store(with.gain, std::memory_order_relaxed);
         held_mode.store(with.mode, std::memory_order_relaxed);
         held_mix.store(with.mix, std::memory_order_relaxed);
+        held_match_loudness.store(with.match_loudness, std::memory_order_relaxed);
+        held_width.store(with.width, std::memory_order_relaxed);
         hold_asked.store(hold_asked.load(std::memory_order_relaxed) + 1, std::memory_order_release);
     }
     // Control side: something else decides the levels from here on.
@@ -1268,10 +1339,12 @@ struct HostProcessor::Impl {
     // gave last, or may.
     bool new_settings(const HostPlayback& p) const noexcept {
         return p.unknown_settings ||
-               (p.settings &&
-                !same_settings(played(*p.settings), {given_gain.load(std::memory_order_relaxed),
-                                                     given_mode.load(std::memory_order_relaxed),
-                                                     given_mix.load(std::memory_order_relaxed)}));
+               (p.settings && !same_settings(played(*p.settings),
+                                             {given_gain.load(std::memory_order_relaxed),
+                                              given_mode.load(std::memory_order_relaxed),
+                                              given_mix.load(std::memory_order_relaxed),
+                                              given_match_loudness.load(std::memory_order_relaxed),
+                                              given_width.load(std::memory_order_relaxed)}));
     }
     // Control side: the figures of the filter `place` holds.
     void update(const HostPlayback& p, std::size_t place, bool match_levels = true) noexcept {
@@ -1525,7 +1598,8 @@ struct HostProcessor::Impl {
         take_settings();
         gain = gain_target = target_gain(*current);
         mix = mix_target = applied.mix;
-        gain_ramp = mix_ramp = 0;
+        width = width_target = applied.width;
+        gain_ramp = mix_ramp = width_ramp = 0;
         silent_input = all_silent;
         saving.store(silent_input, std::memory_order_relaxed);
         note_transition();
@@ -1680,6 +1754,10 @@ struct HostProcessor::Impl {
             mix_target = previous_mix_target;
             mix_step = previous_mix_step;
             mix_ramp = previous_mix_ramp;
+            width = previous_width;
+            width_target = previous_width_target;
+            width_step = previous_width_step;
+            width_ramp = previous_width_ramp;
             apart = false;
             leave_previous();
             return;
@@ -1698,6 +1776,10 @@ struct HostProcessor::Impl {
             previous_mix_target = mix_target;
             previous_mix_step = mix_step;
             previous_mix_ramp = mix_ramp;
+            previous_width = width;
+            previous_width_target = width_target;
+            previous_width_step = width_step;
+            previous_width_ramp = width_ramp;
             previous_played = was;
             previous_match = match;
             previous_ceiling = std::numeric_limits<float>::infinity();
@@ -1734,7 +1816,8 @@ struct HostProcessor::Impl {
             gain_ramp = 0;
             if (is_held(*next)) {
                 mix = mix_target = held_settings().mix;
-                mix_ramp = 0;
+                width = width_target = held_settings().width;
+                mix_ramp = width_ramp = 0;
             }
         }
     }
@@ -1860,7 +1943,8 @@ struct HostProcessor::Impl {
                 brought = played(*with);
                 previous_holds = true;
             } else if (brings_mode) {
-                brought = {previous_played.gain, applied.mode, previous_played.mix};
+                brought = previous_played;
+                brought.mode = applied.mode;
                 previous_holds = true;
             } else if (brings->unknown_settings) {
                 previous_ceiling = std::min(previous_ceiling, previous_gain_target);
@@ -1873,6 +1957,37 @@ struct HostProcessor::Impl {
                 retire(p);
         if (!previous)
             alone = taken;
+    }
+    // EDGE-26, audio thread: `n` frames of a filter's two outputs at the width
+    // `at` gives each (all of them the first one's when `steady`): the middle
+    // (L + R) / 2 and the side (L - R) / 2, the side turned down below 1 and
+    // the middle above it. An output's two shares never add up to more than 1,
+    // so neither can its peak. At 1 the samples stay as they are.
+    static void widen(const std::vector<float*>& outputs_at, const std::vector<double>& at,
+                      std::size_t n, bool steady) noexcept {
+        if (steady && at[0] == 1)
+            return;
+        float *const left = outputs_at[0], *const right = outputs_at[1];
+        const auto one = [&](std::size_t t, double own, double other) {
+            const double l = left[t], r = right[t];
+            left[t] = static_cast<float>(own * l + other * r);
+            right[t] = static_cast<float>(other * l + own * r);
+        };
+        const auto shares = [](double w) {
+            const double middle = w > 1 ? 1 / w : 1, side = w > 1 ? 1 : w;
+            return std::pair{(middle + side) / 2, (middle - side) / 2};
+        };
+        if (steady) {
+            const auto [own, other] = shares(at[0]);
+            for (std::size_t t = 0; t < n; ++t)
+                one(t, own, other);
+            return;
+        }
+        for (std::size_t t = 0; t < n; ++t)
+            if (at[t] != 1) {
+                const auto [own, other] = shares(at[t]);
+                one(t, own, other);
+            }
     }
     // Audio thread. Before any audio since construction or reset there is
     // nothing to ramp from, so the silence starts at once: the first frame
@@ -2007,7 +2122,8 @@ struct HostProcessor::Impl {
             unfiltered_frames = allowed_after > alone ? 0 : setting_ramp;
             gain = gain_target;
             mix = mix_target;
-            gain_ramp = mix_ramp = 0;
+            width = width_target;
+            gain_ramp = mix_ramp = width_ramp = 0;
         }
         started = true;
         if (holding() && !same_settings(given, held_settings()))
@@ -2116,7 +2232,7 @@ struct HostProcessor::Impl {
             // mix reads the wet and dry ones as constants. The outgoing
             // filter's gain may still be ramping, but nothing reads it until
             // a replacement sets it afresh.
-            const bool steady = !previous && !gain_ramp && !mix_ramp &&
+            const bool steady = !previous && !gain_ramp && !mix_ramp && !width_ramp &&
                                 dry_frames == (bypass ? setting_ramp : 0) &&
                                 unfiltered_frames == (filtered_only ? 0 : setting_ramp) && !apart &&
                                 (!muted || !level_frames);
@@ -2155,6 +2271,14 @@ struct HostProcessor::Impl {
                     previous_mix += previous_mix_step;
                 else
                     previous_mix = previous_mix_target;
+                if (width_ramp && --width_ramp)
+                    width += width_step;
+                else
+                    width = width_target;
+                if (previous_width_ramp && --previous_width_ramp)
+                    previous_width += previous_width_step;
+                else
+                    previous_width = previous_width_target;
                 if (muted && level_frames)
                     --level_frames;
                 else if (!muted && apart && !previous && !rest)
@@ -2175,6 +2299,10 @@ struct HostProcessor::Impl {
                 // as one without a dry signal does, and an empty instance's
                 // input not at all: `allowed` is its share, 1 for a filter.
                 const double unfiltered = share(unfiltered_frames);
+                // EDGE-26: with none allowed, one speaker's sound may not reach
+                // another's either.
+                width_at[t] = 1 + (double(width) - 1) * unfiltered;
+                old_width_at[t] = 1 + (double(previous_width) - 1) * unfiltered;
                 const auto mix_of = [&](const Prepared* p, bool has_dry, float at) {
                     if (!has_dry || p->plain)
                         return 1.;
@@ -2203,11 +2331,18 @@ struct HostProcessor::Impl {
                               before * (1.0 - mix_before) * previous_level * allowed_before) +
                     bypassed * passed * unfiltered;
             }
+            if (current->widens && !unheard)
+                widen(wet_at, width_at, n, steady);
+            if (previous && previous->widens)
+                widen(old_at, old_width_at, n, false);
             // Bypass passes input c to output c when the filter has a dry
             // signal (dry_signal_rule()); otherwise it plays silence on every
             // output, as a crossover must not send full-range audio to a
             // driver. With a dry signal, outputs <= inputs.
-            const bool any_dry = current->dry || (previous && previous->dry);
+            // EDGE-13: a line as long as a filter's own delay is filled whatever
+            // plays, for the filter that follows.
+            const bool any_dry =
+                current->dry || (previous && previous->dry) || (own_delay && outputs <= inputs);
             // The old filter's output only while it plays: what it last wrote
             // may be infinite, and 0 times that is not 0.
             const bool fading = previous != nullptr;
@@ -2222,7 +2357,7 @@ struct HostProcessor::Impl {
                     const float* const old = old_at[c];
                     // Only with a dry signal, which needs this output's input.
                     const float* const host_input = any_dry ? input.data() + c * chunk : nullptr;
-                    float* const line = dry.data() + c * block;
+                    float* const line = dry.data() + c * dry_line;
                     std::size_t position = dry_position;
                     bool zero = true;
                     float peak = 0; // PLUG-10: what this channel played in this chunk.
@@ -2231,10 +2366,10 @@ struct HostProcessor::Impl {
                         const float dry_input = any_dry ? host_input[t] : 0.f;
                         float dry_value =
                             dry_input; // At zero latency the dry signal is not delayed.
-                        if (block) {
+                        if (dry_line) {
                             dry_value = line[position];
                             line[position] = dry_input;
-                            if (++position == block)
+                            if (++position == dry_line)
                                 position = 0;
                         }
                         // With the defaults (gain 1, mix 1, no transition) the wet
@@ -2270,8 +2405,8 @@ struct HostProcessor::Impl {
             else
                 mix_outputs([&](std::size_t t) { return wet_share[t]; },
                             [&](std::size_t t) { return dry_share[t]; });
-            if (block)
-                dry_position = (dry_position + n) % block;
+            if (dry_line)
+                dry_position = (dry_position + n) % dry_line;
             // EDGE-20: each output's own settings, and what the host then
             // receives, for the meters and the silence flag.
             for (std::size_t c = 0; c < outputs; ++c) {
@@ -2411,7 +2546,8 @@ struct HostProcessor::Replacement::Data {
     unsigned filled = 0, offers = 0;
     bool withholds = false;
     std::size_t plays = 0, beside = Impl::no_place;
-    std::optional<std::uint64_t> asked{}; // HostPlayback::asked.
+    std::optional<std::uint64_t> asked{};   // HostPlayback::asked.
+    std::optional<std::size_t> own_delay{}; // HostPlayback::own_delay_frames.
     std::optional<HostSettings> settings{};
     double offset_db = 0;
     bool alone = false, left_alone = false, match_levels = false, unknown_settings = false;
@@ -2571,6 +2707,9 @@ HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
     data->unknown_settings = p.unknown_settings;
     data->offset_db = p.offset_db;
     data->match_levels = p.match_levels;
+    if (!same_filter_delay(p)) // After what does not suit this processor at all.
+        throw std::invalid_argument("a replacement must keep the filter delay reported");
+    data->own_delay = p.own_delay_frames;
     return Replacement(std::move(data));
 }
 void HostProcessor::bring_gain_mode(GainMode mode) noexcept {
@@ -2593,6 +2732,8 @@ void HostProcessor::publish(Replacement&& r) noexcept {
         if (data.alone && data.left_alone)
             impl_->hold(impl_->published.load(std::memory_order_relaxed) + 1, data.offset_db,
                         data.settings);
+        if (data.own_delay)
+            impl_->took_delay(*data.own_delay, data.settings);
         impl_->publish(std::move(data.history));
         std::uint64_t chooses = 0;
         if (data.whole) {
@@ -2700,6 +2841,14 @@ void HostProcessor::set_gain_mode(GainMode mode) noexcept {
     impl_->given.mode = mode;
     impl_->given_mode.store(mode, std::memory_order_relaxed);
 }
+void HostProcessor::set_match_loudness(bool on) noexcept {
+    impl_->given.match_loudness = on;
+    impl_->given_match_loudness.store(on, std::memory_order_relaxed);
+}
+void HostProcessor::set_width(double width) noexcept {
+    impl_->given.width = static_cast<float>(clamp_width(width));
+    impl_->given_width.store(impl_->given.width, std::memory_order_relaxed);
+}
 std::size_t HostProcessor::max_output_delay_frames(int rate) noexcept {
     return rate > 0 ? static_cast<std::size_t>(std::llround(rate * max_output_delay_ms / 1000)) : 0;
 }
@@ -2764,7 +2913,7 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
                (other != *place ? 1U : 0U);
         return true;
     });
-    if (!all)
+    if (!all || !same_filter_delay(p))
         return false;
     const auto kept = std::span<const Impl::Kept>(found).first(count);
     const auto place = kept[0].place;
@@ -2804,6 +2953,7 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
     if (switches || word != word_before || (!since && pairs)) // See Impl::select().
         impl_->request(plays, since ? Impl::no_place : beside, 0);
     impl_->remove(~filled, plays); // The filter left takes over if it did not play.
+    impl_->took_delay(p.own_delay_frames, p.settings);
     return true;
 }
 void HostProcessor::play(const HostPlayback& playback) {
@@ -2858,6 +3008,18 @@ void HostProcessor::silence(std::uint64_t through) noexcept {
 }
 std::size_t HostProcessor::latency_frames() const noexcept {
     return impl_->block;
+}
+std::size_t HostProcessor::filter_delay_frames() const noexcept {
+    return impl_->own_delay;
+}
+bool HostProcessor::same_filter_delay(const HostPlayback& p) const noexcept {
+    return impl_->same_filter_delay(p);
+}
+bool HostProcessor::set_report_filter_delay(bool on) noexcept {
+    if (impl_->own_delay != (on ? impl_->latest_delay : 0))
+        return false;
+    impl_->reports_delay = on;
+    return true;
 }
 std::size_t HostProcessor::tail_frames() const noexcept {
     return impl_->tail.load() + impl_->stage->tail();

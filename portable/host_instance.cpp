@@ -175,11 +175,11 @@ HostInstance::Installed HostInstance::install(HostState next, const HostRequest&
     bool chosen_now = loud && loud->settings && loud->to_estimated &&
                       request.kind == HostRequestKind::chosen_file && !request.reloaded &&
                       !beside && !next.settings;
-    const auto turn_down = [&](const std::optional<double>& estimate_db,
+    const auto turn_down = [&](const FilterGains& gains,
                                HostProcessor* publishing = nullptr) noexcept {
         if (!chosen_now || installed.too_loud_db)
             return;
-        installed.too_loud_db = too_loud_db(loud->settings(), estimate_db);
+        installed.too_loud_db = too_loud_db(loud->settings(), gains);
         if (!installed.too_loud_db)
             return;
         if (publishing)
@@ -205,6 +205,12 @@ HostInstance::Installed HostInstance::install(HostState next, const HostRequest&
     const bool for_latency = restart && built && playing_now && settings && started &&
                              installed.known && *installed.known == *started &&
                              settings->latency != playing_now->latency_frames();
+    // EDGE-13: so is a filter that changes the filter delay reported, which
+    // the processor playing has no room for.
+    const auto for_delay = [&](const HostPlayback& c) {
+        return restart && built && started && !playing_now->same_filter_delay(c) &&
+               suits_host(*c.filter, *started);
+    };
     // PLUG-38: state or a preset holding the filter that plays keeps it and
     // its history, and the settings ramp to theirs; a project the host says
     // it is opening starts clean (HostFilter::load() decides both).
@@ -214,14 +220,19 @@ HostInstance::Installed HostInstance::install(HostState next, const HostRequest&
             auto* p = host();
             if (!p)
                 return;
-            if (for_latency) {
+            if (const bool delay = for_delay(c); for_latency || delay) {
                 try {
                     if (restart->prepare)
                         restart->prepare();
-                    *built = std::make_unique<HostProcessor>(c, restart->max_frames, *settings,
+                    auto with = c.settings.value_or(restart->settings);
+                    if (!for_latency) // One that could not be built is not tried again here.
+                        with.latency = p->latency_frames();
+                    *built = std::make_unique<HostProcessor>(c, restart->max_frames, with,
                                                              started->inputs);
                     return;
                 } catch (...) {
+                    if (delay)
+                        throw;
                     // Prepared below for the Latency playing; the adapter's
                     // Latency change says why the new one is not in use.
                     built->reset();
@@ -234,17 +245,17 @@ HostInstance::Installed HostInstance::install(HostState next, const HostRequest&
             // As HostProcessor::play(), with the mode in place before the
             // audio side can take the filter.
             if (p->keep(c)) {
-                turn_down(c.gains.estimate_db);
+                turn_down(c.gains);
                 return;
             }
             auto prepared = p->prepare(c);
-            turn_down(c.gains.estimate_db, p);
+            turn_down(c.gains, p);
             p->publish(std::move(prepared));
         },
         from, host(), installed.check);
     // With no processor, or one kept silent as the filter does not suit it.
     if (filter.filter() && !filter.accepted().aligned)
-        turn_down(filter.gains().estimate_db);
+        turn_down(filter.gains());
     turned_down_db_ = installed.too_loud_db;
     ask_for_what_plays(built && *built ? built->get() : host());
     if (built && *built) {
@@ -252,7 +263,9 @@ HostInstance::Installed HostInstance::install(HostState next, const HostRequest&
         // starts a processor, and the fault count starts again for it.
         auto& p = **built;
         filter.give_outputs(p);
-        const auto before = playing_now->latency_frames();
+        if (installed.too_loud_db) // It was built for the mode before.
+            p.set_gain_mode(GainMode::estimate);
+        const auto before = timing_of(*playing_now), after = timing_of(p);
         p.set_bypass(restart->host_bypass ? restart->bypassed
                                           : installed.change.bypass.value_or(restart->bypassed));
         p.reset();
@@ -263,7 +276,7 @@ HostInstance::Installed HostInstance::install(HostState next, const HostRequest&
         filter.restarted();
         p.hold_fault_signal(filter.failure_shown());
         installed.restarted = true;
-        lines.add([&] { return latency_changed_line(before, settings->latency); }, false);
+        lines.add([&] { return latency_changed_line(before, after); }, false);
     }
     return installed;
 }
@@ -366,7 +379,8 @@ OutputEdited HostInstance::edit_outputs(const OutputEdit& edit) {
 
 HostInstance::Compared HostInstance::edit_comparison(const ComparisonEdit& edit,
                                                      const HostSettings& chosen, bool bypassed,
-                                                     const HostLayout& now) {
+                                                     const HostLayout& now, const Restart* restart,
+                                                     std::unique_ptr<HostProcessor>* built) {
     const auto known = settling.known(now);
     const auto channels = known             ? known->inputs
                           : filter.filter() ? filter.filter()->input_channels
@@ -375,9 +389,11 @@ HostInstance::Compared HostInstance::edit_comparison(const ComparisonEdit& edit,
     Compared done;
     done.refused = std::move(next.refused);
     // Before anything is published, which then waits for the silence.
-    if (next.pause)
-        if (auto* p = host())
+    const auto pause = [&](HostProcessor* p) {
+        if (next.pause && p)
             p->pause(static_cast<std::size_t>(p->sample_rate()) / 2);
+    };
+    pause(host());
     // Nothing below names a filter while the user is not to know it.
     const bool hides = filter.blind() && !next.revealed;
     const auto blind = [&] {
@@ -394,7 +410,9 @@ HostInstance::Compared HostInstance::edit_comparison(const ComparisonEdit& edit,
     request.kind = HostRequestKind::edited;
     request.before = chosen;
     try {
-        done.installed = install(std::move(*next.state), request, now);
+        done.installed = install(std::move(*next.state), request, now, restart, built, nullptr);
+        if (built) // One built for another delay (EDGE-13) starts in the silence.
+            pause(built->get());
     } catch (const std::exception& e) {
         refuse(bypassed);
         done.refused = hides ? blind_trouble(filter) : detail::advice_of(e);
@@ -416,6 +434,12 @@ void HostInstance::change_gain_mode(const HostSettings& chosen) noexcept {
         p->drop_brought_gain_mode();
     auto change = convolver::change_gain_mode(filter, chosen);
     lines.add(std::move(change.line), change.problem); // Empty (out of memory): nothing.
+}
+
+void HostInstance::change_match_loudness(const HostSettings& chosen) noexcept {
+    lines.add(
+        [&] { return match_loudness_line(chosen, filter.gains(), filter.filter() != nullptr); },
+        false);
 }
 
 } // namespace convolver

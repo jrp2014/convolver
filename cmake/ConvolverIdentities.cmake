@@ -59,6 +59,9 @@ convolver_identity(convolver_vst3_gain_mode_parameter vst3 gain_mode_parameter_i
 convolver_identity(convolver_vst3_mix_parameter vst3 mix_parameter_id)
 convolver_identity(convolver_vst3_latency_parameter vst3 latency_parameter_id)
 convolver_identity(convolver_vst3_filter_slot_parameter vst3 filter_slot_parameter_id)
+convolver_identity(convolver_vst3_match_loudness_parameter vst3 match_loudness_parameter_id)
+convolver_identity(convolver_vst3_width_parameter vst3 width_parameter_id)
+convolver_identity(convolver_vst3_report_filter_delay_parameter vst3 report_filter_delay_parameter_id)
 convolver_identity(convolver_vst3_filter_bank_program_list vst3 filter_bank_program_list_id)
 convolver_identity(convolver_au_status_parameter au status_parameter_id)
 convolver_identity(convolver_au_gain_parameter au gain_parameter_id)
@@ -66,12 +69,17 @@ convolver_identity(convolver_au_gain_mode_parameter au gain_mode_parameter_id)
 convolver_identity(convolver_au_mix_parameter au mix_parameter_id)
 convolver_identity(convolver_au_latency_parameter au latency_parameter_id)
 convolver_identity(convolver_au_filter_slot_parameter au filter_slot_parameter_id)
+convolver_identity(convolver_au_match_loudness_parameter au match_loudness_parameter_id)
+convolver_identity(convolver_au_width_parameter au width_parameter_id)
+convolver_identity(convolver_au_report_filter_delay_parameter au report_filter_delay_parameter_id)
 foreach(id IN ITEMS "${convolver_vst3_bypass_parameter}" "${convolver_vst3_status_parameter}"
         "${convolver_vst3_gain_parameter}" "${convolver_vst3_gain_mode_parameter}" "${convolver_vst3_mix_parameter}" "${convolver_vst3_latency_parameter}"
         "${convolver_vst3_filter_slot_parameter}" "${convolver_vst3_filter_bank_program_list}"
+        "${convolver_vst3_match_loudness_parameter}" "${convolver_vst3_width_parameter}" "${convolver_vst3_report_filter_delay_parameter}"
         "${convolver_au_status_parameter}"
         "${convolver_au_gain_parameter}" "${convolver_au_gain_mode_parameter}" "${convolver_au_mix_parameter}" "${convolver_au_latency_parameter}"
-        "${convolver_au_filter_slot_parameter}")
+        "${convolver_au_filter_slot_parameter}"
+        "${convolver_au_match_loudness_parameter}" "${convolver_au_width_parameter}" "${convolver_au_report_filter_delay_parameter}")
     if(NOT id MATCHES "^[0-9]+$")
         message(FATAL_ERROR "plugins/identities.json: parameter ID '${id}' is not a whole number")
     endif()

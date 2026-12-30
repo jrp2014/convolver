@@ -168,19 +168,37 @@ void hidden() {
                    require(w->filter().versions(), "Before and Now");
                    return w;
                }},
-              {"No filter", [](HostSettings s) {
+              {"No filter",
+               [](HostSettings s) {
                    auto w = two(s);
                    w->does(Do::remove, B);
                    w->does(Do::no_filter);
                    return w;
+               }},
+              // EDGE-13: neither has one delay, each for a reason of its own.
+              {"delays not to report", [&](HostSettings s) {
+                   auto uneven = level(.5f, 48000, 300);
+                   for (std::size_t t = 0; t < 300; ++t)
+                       uneven.paths[0].impulse[t] = uneven.paths[1].impulse[t] =
+                           t % 7 ? .001f * static_cast<float>(300 - t) : -.2f;
+                   auto apart = level(.5f, 48000, 300);
+                   apart.paths[0].impulse[200] = 1;
+                   return two(state(uneven), state(apart), s);
                }}};
     for (const auto& [name, make] : pairs)
         for (const auto mode : {GainMode::set, GainMode::estimate, GainMode::no_clipping})
             for (const double mix : {1., .5, 0.}) {
                 auto s = with_gain(-3, mode);
                 s.mix = mix;
-                require_hidden(*make(s), name + ", mode " + std::to_string(static_cast<int>(mode)) +
-                                             ", mix " + std::to_string(mix));
+                // EDGE-14, EDGE-26, EDGE-13: what they say of a filter too.
+                for (const bool reverb : {false, true}) {
+                    s.match_loudness = s.report_filter_delay = reverb;
+                    s.width = reverb ? 1.4 : 1;
+                    require_hidden(*make(s), name + ", mode " +
+                                                 std::to_string(static_cast<int>(mode)) + ", mix " +
+                                                 std::to_string(mix) +
+                                                 (reverb ? ", the settings of Reverb" : ""));
+                }
             }
 }
 

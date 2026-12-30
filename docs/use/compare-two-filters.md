@@ -104,7 +104,8 @@ and the strip stay the same as you switch: only the solid line changes hands.
 Knowing which filter plays changes what you hear. On macOS and Windows,
 **Start Blind Test**, at the end of the line that asks which you prefer, calls
 the two filters **1** and **2** at random and hides everything that would tell
-you which is which: names, the levels in **Speakers** and the Response plot.
+you which is which: names, the levels in **Speakers**, the Response plot and what
+**Match loudness** does.
 
 1. Click **Start Blind Test**. If Match levels is off, choose **Match** in the
    question that comes first, because a level difference is the easiest tell.
@@ -147,8 +148,8 @@ If Match timing held that filter back, its sound skips once as the delay ends.
 If you keep **No filter**, Convolver is left with no filter loaded and passes
 your sound on at the level of the comparison, with **Mix** at 100%.
 
-Removed the wrong one? **Put Back** in the same menu restores it, with Gain and
-Gain mode, until you next load or change a filter.
+Removed the wrong one? **Put Back** in the same menu restores it, with Gain,
+Gain mode and Match loudness, until you next load or change a filter.
 
 ## Compare more than two
 

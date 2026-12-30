@@ -844,7 +844,7 @@ class OwnHost:
 
     def views(self):
         """Each view of the Show bar."""
-        for view in ('Speakers', 'Details', 'Response'):
+        for view in ('Speakers', 'Reverb', 'Details', 'Response'):
             names = (view, 'Outputs') if view == 'Speakers' else (view,)
             if self.act(f'show.{view}', 'choose', 'Show', *names):
                 time.sleep(0.5)

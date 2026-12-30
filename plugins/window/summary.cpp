@@ -78,6 +78,17 @@ std::string middle_cut(const std::string& text, std::size_t most) {
     cut += text.substr(starts[starts.size() - half]);
     return cut;
 }
+// A slider that goes evenly between its ends: Mix or Width.
+void even_slider(Slider& to, const SettingNow& now, const char* name, const char* unit) {
+    to.name = name;
+    to.unit = unit;
+    to.slider_help = view::slider_help(name, "Ctrl-click");
+    to.box_help = view::value_box_help;
+    const double span = now.maximum - now.minimum;
+    to.position = along(span > 0 ? (now.value - now.minimum) / span : 0);
+    to.text = setting_text(now.value, now.minimum, now.maximum);
+    to.spoken = view::spoken_setting(to.text, unit);
+}
 // EDGE-4: the comparison's rows. A play's `filters` and letter are in its act.
 Compared compared(const view::ComparisonContent& c) {
     using Kind = ComparisonEdit::Kind;
@@ -225,21 +236,35 @@ Summary summary_of(const HostReport* report, const SettingsNow& settings, bool b
     s.gain_mode.note_room = longest(view::gain_note_texts());
     s.mix.note_room = longest(view::mix_note_texts());
     s.latency.note_room = longest(view::latency_note_texts());
+    s.width.note_room = longest(view::width_note_texts());
+    s.match_loudness.note_room = longest(view::match_brief_texts());
+    s.report_filter_delay.note_room = longest(view::filter_delay_note_texts());
 
-    s.mix.name = words::mix;
-    s.mix.unit = words::mix_unit;
+    even_slider(s.mix, settings.mix, words::mix, words::mix_unit);
     s.mix.low = words::dry;
     s.mix.high = words::wet;
-    s.mix.slider_help = view::slider_help(words::mix, "Ctrl-click");
-    s.mix.box_help = view::value_box_help;
-    const double span = settings.mix.maximum - settings.mix.minimum;
-    s.mix.position = along(span > 0 ? (settings.mix.value - settings.mix.minimum) / span : 0);
-    s.mix.text = setting_text(settings.mix.value, settings.mix.minimum, settings.mix.maximum);
-    s.mix.spoken = view::spoken_setting(s.mix.text, words::mix_unit);
     // Without a dry signal Mix has no effect: its controls take no
     // changes and the note says why.
     s.mix.takes = content.mix_note.empty();
     s.mix.note = content.mix_note;
+
+    // EDGE-26: the same for Width, on a filter that it does nothing to.
+    even_slider(s.width, settings.width, words::width, words::width_unit);
+    s.width.low = words::mono;
+    s.width.middle = words::as_recorded;
+    s.width.high = words::wide;
+    s.width.takes = content.reverb.width_note.empty();
+    s.width.note = content.reverb.width_note;
+
+    // EDGE-14: beside the box, in a few words, what it does to the filter
+    // that plays; the whole of it is the box's tooltip.
+    s.match_loudness.name = words::match_loudness;
+    s.match_loudness.help = view::match_loudness_help;
+    for (const auto* more : {&content.reverb.match, &content.reverb.match_advice})
+        if (!more->empty())
+            s.match_loudness.help += (more == &content.reverb.match ? "\n" : " ") + *more;
+    s.match_loudness.ticked = settings.match_loudness.value >= 0.5;
+    s.match_loudness.note = content.reverb.match_brief;
 
     s.latency.name = words::latency;
     s.latency.help = view::choice_help(words::latency);
@@ -247,7 +272,13 @@ Summary summary_of(const HostReport* report, const SettingsNow& settings, bool b
     s.latency.chosen = entry_of(settings.latency);
     s.latency.note = view::latency_choice_note(static_cast<std::ptrdiff_t>(s.latency.chosen),
                                                content.sample_rate, content.latency_waits,
-                                               content.latency_next_start);
+                                               content.latency_next_start, content.reverb.delay_ms);
+    // EDGE-13: beside the menu's note, what the host is told; and why it is
+    // not told the filter's own delay, under them.
+    s.report_filter_delay.name = words::report_filter_delay;
+    s.report_filter_delay.help = view::report_filter_delay_help;
+    s.report_filter_delay.ticked = settings.report_filter_delay.value >= 0.5;
+    s.report_filter_delay.note = content.reverb.delay_note;
 
     // The speakers' name and words. (No solo: it is never saved, and this
     // window sets none.)

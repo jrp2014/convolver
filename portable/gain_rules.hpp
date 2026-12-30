@@ -21,11 +21,30 @@ namespace convolver {
 inline constexpr double loud_file_db = 12;
 // How far above the level Auto (Estimated) plays it at a chosen file would
 // play under `s`, in decibels, when Convolver turns Gain mode to Estimated
-// for it: Gain mode is Manual, Gain is 0 dB and `estimate_db`, the filter's
-// FilterGains::estimate_db, is below -loud_file_db. Otherwise nothing.
-std::optional<double> too_loud_db(const HostSettings& s,
-                                  const std::optional<double>& estimate_db) noexcept;
-// The note under Gain once it has: "Set to Auto: this filter would play about
+// for it: Gain mode is Manual, Gain is 0 dB and the filter's
+// FilterGains::estimate_db is below -loud_file_db. Otherwise nothing, as for a
+// file that Match loudness turns down already (EDGE-14).
+std::optional<double> too_loud_db(const HostSettings& s, const FilterGains&) noexcept;
+// EDGE-14: what ticking or clearing Match loudness in the window does to Gain,
+// for what plays and what is compared with it (match_gain()).
+struct MatchGain {
+    // Ticked, the filter that plays is as loud as its input: Gain mode is
+    // Manual and Gain 0 dB. False for a filter it does not match, such as a
+    // crossover that Auto turns down, which keeps its gain.
+    bool sets = false;
+    // Ticked, a Manual Gain above 0 dB becomes 0 dB: another filter held, or one
+    // of a blind comparison, is matched, and must not play that much louder.
+    bool lowers = false;
+    // Cleared in Manual, this goes into Gain, within its range.
+    double keeps_db = 0;
+    // The level heard then stays. False for two filters of a blind comparison
+    // whose levels are not matched: neither gets louder.
+    bool same_level = true;
+    bool operator==(const MatchGain&) const = default;
+};
+// `s` as ticking or clearing the box leaves it.
+HostSettings with_match_loudness(HostSettings s, const MatchGain& match, bool on) noexcept;
+// The note under Gain once PLUG-119 has: "Set to Auto: this filter would play about
 // 36 dB too loud at 0 dB."
 std::string too_loud_note(double db);
 // The Convolver log's line for the same.
@@ -52,19 +71,24 @@ std::vector<std::string> gain_rule_texts();
 
 // The note a window shows under Gain after Manual was chosen in it, or after
 // a comparison that ended there set Gain. It goes
-// when Gain, Gain mode or the filter changes, and with the window; it is
+// when Gain, Gain mode, Match loudness or the filter changes, and with the window; it is
 // never saved.
 class ManualGainNote {
   public:
     // What the window has just read: the filter's request
     // (HostWindowFacts::filter_request), the mode that gained
-    // `played_db` (HostWindowFacts::manual_gain_db), and the host's Gain mode and Gain parameters
-    // (NaN when they cannot be read).
+    // `played_db` (HostWindowFacts::manual_gain_db), and the host's Gain mode, Gain
+    // (NaN when they cannot be read) and Match loudness parameters.
     void read(std::uint64_t filter, GainMode reported, const std::optional<double>& played_db,
-              double mode, double gain_db);
+              double mode, double gain_db, bool match_loudness);
     // The user chose Manual: what to do, from the values read last. The
     // note shows from now on, for the mode and Gain that result.
     ManualGain choose();
+    // EDGE-14: the user ticked or cleared Match loudness: with_match_loudness()
+    // of what was read last. The note, where Gain or its mode changes, says
+    // what they were. A Gain to set goes with the mode and the box at once, as
+    // Manual chosen does; with none, the box alone changes. Never refused.
+    ManualGain match_loudness(const MatchGain& match, bool on);
     // EDGE-4: the user is about to end a comparison, or its matching, after
     // which the window reads again at once: kept_gain_note() if that shows
     // another Gain or Gain mode.
@@ -79,6 +103,7 @@ class ManualGainNote {
     struct Shown {
         std::uint64_t filter = 0;
         double mode = 0, gain_db = 0;
+        bool match_loudness = false;
     };
     Shown now_{};
     Shown for_{};                 // What the note is about.

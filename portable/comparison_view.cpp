@@ -440,7 +440,8 @@ std::vector<ComparisonItem> comparison_items(const HostWindowFacts& facts, bool 
             clear.does = ComparisonItem::Does::ask_first;
     }
     if (!c.put_back.empty())
-        add("Put Back " + c.put_back, "Restores the filter you removed, with Gain and Gain mode.",
+        add("Put Back " + c.put_back,
+            "Restores the filter you removed, with Gain, Gain mode and Match loudness.",
             {.kind = Kind::put_back});
     return items;
 }

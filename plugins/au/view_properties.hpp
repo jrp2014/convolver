@@ -110,4 +110,12 @@ inline constexpr std::optional<FileLoad> loads_file(AudioUnitPropertyID id) noex
             return how;
     return std::nullopt;
 }
+// EDGE-14: write-only, global. A ManualLevel: Gain mode Manual with this Gain
+// and Match loudness, which the next render plays together, so no render plays
+// one without the other. Listeners hear of the three parameters.
+inline constexpr AudioUnitPropertyID manual_level_property = 64018;
+struct ManualLevel {
+    Float64 gain_db = 0;
+    UInt32 match_loudness = 0;
+};
 } // namespace convolver::au

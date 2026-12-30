@@ -143,6 +143,7 @@ struct Instance {
         playing().set_gain_db(s.gain_db);
         playing().set_mix(s.mix);
         playing().set_gain_mode(s.gain_mode);
+        playing().set_match_loudness(s.match_loudness);
     }
     float settled() {
         for (int i = 0; i < 12; ++i)

@@ -1027,7 +1027,7 @@ void window(const std::filesystem::path& picture) {
     // PLUG-110: showing the reference lines (in Details) never changes the
     // view's size or asks the host for another; the workspace scrolls, with
     // a scroll bar in sight (PLUG-109), and nothing outside it moves.
-    [shown showWorkspace:2];
+    [shown showWorkspace:3];
     frame.asked.clear();
     const NSRect before_reference = shown.frame;
     const NSRect gain_before = [shown convertRect:shown.settingSliders[0].bounds
@@ -1765,6 +1765,28 @@ void mix_note() {
                 "Mix not dimmed with a note, refresh " + std::to_string(i) + ": " +
                     text(shown.mixNoteField.stringValue));
     }
+    // EDGE-26, EDGE-13: nor does Width do anything here, and Reverb says why;
+    // and an impulse has no delay to report.
+    [shown showWorkspace:2];
+    CONVOLVER_SETTING_ROWS* reverb = shown.settingRows;
+    require(!shown.reverbWorkspace.hidden && !reverb.widthSlider.enabled &&
+                !reverb.widthField.enabled &&
+                text(shown.reverbWorkspace.widthNoteField.stringValue)
+                    .starts_with("Width is off for this filter") &&
+                [reverb.matchNoteField.stringValue hasSuffix:@"so it plays as it was designed."],
+            "Reverb for a crossover: " + text(shown.reverbWorkspace.widthNoteField.stringValue) +
+                " | " + text(reverb.matchNoteField.stringValue));
+    [reverb.reportDelayButton performClick:nil];
+    [shown refresh];
+    require(text(reverb.filterDelayNoteField.stringValue) ==
+                    "This filter has no delay of its own to report." &&
+                NSMaxY([shown convertRect:reverb.filterDelayNoteField.bounds
+                                 fromView:reverb.filterDelayNoteField]) <=
+                    NSMinY([shown convertRect:shown.settingMenus[1].bounds
+                                     fromView:shown.settingMenus[1]]) +
+                        1,
+            "the line over Latency: " + text(reverb.filterDelayNoteField.stringValue));
+    [reverb.reportDelayButton performClick:nil];
     bool ignored = false;
     for (NSTextField* value in shown.audioValues)
         ignored = ignored ||
@@ -2190,7 +2212,7 @@ void outputs_panel(const std::filesystem::path& picture) {
             "outputs: Solo: " + line());
     keep("-outputs");
     // Every other view says so in the problems area, with its button.
-    [shown showWorkspace:2];
+    [shown showWorkspace:3];
     require(!shown.problemsArea.hidden &&
                 contains(text(shown.problemHeadlineField.stringValue), "Out 6 is soloed") &&
                 text(shown.problemFixButton.title) == "Clear Solo",
@@ -2473,7 +2495,7 @@ void speakers_beside(const std::filesystem::path& picture) {
     [shown showWorkspace:0];
     resize(560, 760);
     analysed();
-    require(shown.besideButton.hidden && labels() == "Response* Outputs Details ",
+    require(shown.besideButton.hidden && labels() == "Response* Outputs Reverb Details ",
             "beside: offered at 560 points: " + labels());
     resize(1200, 760);
     require(!shown.besideButton.hidden && !on(shown.besideButton) && !r.hidden && s.hidden,
@@ -2487,7 +2509,7 @@ void speakers_beside(const std::filesystem::path& picture) {
     // Ticked: both, each in its own column; the bar without Speakers; the box
     // where it was.
     [shown.besideButton performClick:nil];
-    require(on(shown.besideButton) && both() && labels() == "Response* Details " &&
+    require(on(shown.besideButton) && both() && labels() == "Response* Reverb Details " &&
                 NSEqualRects(at(shown.besideButton), box),
             "beside: ticked: " + labels() + text(NSStringFromRect(at(shown.besideButton))));
     play(session.p, .25f, 3, 6);
@@ -2594,11 +2616,11 @@ void speakers_beside(const std::filesystem::path& picture) {
     require([host makeFirstResponder:s.trimField], "beside: Trim took no focus");
     resize(700, 760);
     require(!r.hidden && s.hidden && shown.besideButton.hidden &&
-                labels() == "Response* Outputs Details " && !focused(s.trimField),
+                labels() == "Response* Outputs Reverb Details " && !focused(s.trimField),
             "beside: too narrow for both: " + labels());
     require(focused(shown.workspaceBar), "beside: the focus did not wait on the bar");
     resize(1200, 760);
-    require(both() && labels() == "Response* Details " && focused(s.trimField) &&
+    require(both() && labels() == "Response* Reverb Details " && focused(s.trimField) &&
                 NSEqualRects(at(shown.besideButton), box) &&
                 text(s.adjustField.stringValue) == "Adjust Out 3",
             "beside: wide again: " + labels());
@@ -2628,15 +2650,21 @@ void speakers_beside(const std::filesystem::path& picture) {
             "beside: the end out of reach");
     resize(1200, 760);
 
-    // Details has the workspace to itself, and the bar stays as it was; the
-    // sign Speakers' segment carries is on Response's meanwhile.
-    [shown showWorkspace:2];
+    // Reverb and Details have the workspace to themselves, and the bar stays as
+    // it was; the sign Speakers' segment carries is on Response's meanwhile.
+    shown.workspaceBar.selectedSegment = 1;
+    [shown.workspaceBar sendAction:shown.workspaceBar.action to:shown.workspaceBar.target];
+    require(r.hidden && s.hidden && !shown.reverbWorkspace.hidden &&
+                NSEqualRects(at(shown.besideButton), box) &&
+                labels() == "Response Reverb* Details ",
+            "beside: Reverb: " + labels());
+    [shown showWorkspace:3];
     require(r.hidden && s.hidden && NSEqualRects(at(shown.besideButton), box) &&
-                labels() == "Response Details* ",
+                labels() == "Response Reverb Details* ",
             "beside: Details: " + labels());
     play(session.p, 4.f, 3, 6);
     [shown refresh];
-    require(labels() == "\u26a0\ufe0e Response Details* " &&
+    require(labels() == "\u26a0\ufe0e Response Reverb Details* " &&
                 [[shown.workspaceBar toolTipForSegment:0] containsString:@"over full scale"],
             "beside: the sign: " + labels());
     shown.workspaceBar.selectedSegment = 0;
@@ -2669,7 +2697,7 @@ void speakers_beside(const std::filesystem::path& picture) {
     [shown.besideButton performClick:nil];
     require(!on(shown.besideButton) && !r.hidden && s.hidden &&
                 std::abs(NSMaxX(at(r.plot)) - NSMaxX(alone)) <= 1 &&
-                labels() == "Response* Outputs Details ",
+                labels() == "Response* Outputs Reverb Details ",
             "beside: cleared: " + labels());
     // A plot this wide marks the other speakers too, and says their settings.
     convolver::OutputEdit trim;
@@ -2688,9 +2716,9 @@ void speakers_beside(const std::filesystem::path& picture) {
     keep("-wide");
     [shown showWorkspace:1];
     [shown.besideButton performClick:nil];
-    require(both() && labels() == "Response* Details ", "beside: ticked from Speakers");
+    require(both() && labels() == "Response* Reverb Details ", "beside: ticked from Speakers");
     resize(700, 760);
-    require(r.hidden && !s.hidden && labels() == "Response Outputs* Details ",
+    require(r.hidden && !s.hidden && labels() == "Response Outputs* Reverb Details ",
             "beside: Speakers, chosen, in a narrow window: " + labels());
 
     // The next window opens so.
@@ -2761,6 +2789,26 @@ void comparison(const std::filesystem::path& picture) {
         play(session.p, .25f, 40, 2);
         [shown refresh];
     };
+    // EDGE-14: Match loudness goes to the host with Gain and its mode, as one
+    // edit; and back, at the level heard.
+    [shown showWorkspace:2];
+    CONVOLVER_SETTING_ROWS* reverb = shown.settingRows;
+    session.handler.edits.clear();
+    [reverb.matchButton performClick:nil];
+    settle();
+    require(session.p.settings().match_loudness && session.p.settings().gain_db == 0 &&
+                session.handler.kinds(match_loudness_id) == "bpe",
+            "Reverb: Match loudness: " + session.handler.kinds(match_loudness_id));
+    keep("-reverb");
+    [reverb.matchButton performClick:nil];
+    settle();
+    require(!session.p.settings().match_loudness &&
+                std::abs(session.p.settings().gain_db - c.report()->reverb.match_gain.keeps_db) <
+                    1e-3,
+            "Reverb: cleared at " + std::to_string(session.p.settings().gain_db) + " dB");
+    c.edit_from_window(gain_id, normalized_gain(0));
+    [shown showWorkspace:0];
+    settle();
     const NSSize opened = shown.frame.size;
     require(row.hidden && listed(@"Compare With Another Filter…").enabled &&
                 listed(@"Compare With No Filter").enabled && !listed(@"Remove A · one.wav") &&
@@ -3430,7 +3478,7 @@ void blind_comparison(const std::filesystem::path& picture) {
 
     // Nothing in any workspace names a filter, or its file, length or level.
     const auto hidden = [&](const std::string& when) {
-        for (NSInteger workspace : {1, 2, 0}) {
+        for (NSInteger workspace : {1, 2, 3, 0}) {
             [shown showWorkspace:workspace];
             settle();
             NSMutableArray<NSView*>* views = [NSMutableArray arrayWithObject:shown];
@@ -3826,7 +3874,7 @@ void bringing_filters_in(const std::filesystem::path& picture) {
                 text([steps toolTipForSegment:1]).starts_with("This folder plays as one filter") &&
                 [menu itemWithTitle:@"Living room — vst3-window-imports"] != nil,
             says("a folder of rates"));
-    [shown showWorkspace:2];
+    [shown showWorkspace:3];
     keep("-rates");
     NSTableView* list = shown.listTable;
     const auto cell = [&](NSInteger row, NSInteger column) {
@@ -4096,7 +4144,7 @@ void small_window(const std::filesystem::path& picture) {
         return parts;
     };
     heard(0, r.content.finding.more_title);
-    heard(2, convolver::view::words::technical_details);
+    heard(3, convolver::view::words::technical_details);
     [shown showWorkspace:0];
 
     // The reload line.

@@ -213,12 +213,15 @@ struct ResponseSource {
     ResponseAnalysis::State state = ResponseAnalysis::State::none;
     const FilterResponse* response = nullptr; // When ready.
     std::string failure;
-    std::string filter_name;               // As the window's heading gives it.
-    std::vector<HostOutput> outputs;       // The report's, for speakers' names.
-    HostOutputs speakers;                  // What the instance does with each output (EDGE-20).
-    double gain_db = 0;                    // The gain the filter plays at.
-    bool gain_known = true;                // False while a Gain mode's figure is pending.
-    double matched_db = 0, matched_ms = 0; // EDGE-4: what a comparison adds to both.
+    std::string filter_name;         // As the window's heading gives it.
+    std::vector<HostOutput> outputs; // The report's, for speakers' names.
+    HostOutputs speakers;            // What the instance does with each output (EDGE-20).
+    double gain_db = 0;              // The gain the filter plays at.
+    bool gain_known = true;          // False while a Gain mode's figure is pending.
+    // What a comparison adds to both (EDGE-4), and Match loudness to Gain
+    // (EDGE-14).
+    double matched_db = 0, matched_ms = 0;
+    double width = 1; // EDGE-26: said in words, as Mix is: it mixes the outputs.
     // EDGE-4: of two filters compared, the one that plays and the other, with
     // the other's analysis (null until it is ready, or when it failed for
     // `other_failure`).

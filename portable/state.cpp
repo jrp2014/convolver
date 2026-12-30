@@ -50,11 +50,18 @@ namespace {
 // their names, the output settings, and last the filters, so a reader of the
 // names never reads samples. A filter record gains its loudness and, for each
 // impulse, how its samples are packed.
+// Version 8 (EDGE-14, EDGE-26, EDGE-13; jrp, 28 December 2026) is written only
+// when Match loudness, Width or Report filter delay is not at its default. It
+// is what version 5, 6 or 7 would be for the state, always with a name length
+// and settings, with flag 512: after the Gain mode come a word (bit 0 Match
+// loudness, bit 1 Report filter delay) and the width as a double. The filter
+// is stored as before, so a change of these settings never makes a state that
+// could be saved too large.
 constexpr std::uint32_t magic = 0x53564e43;
-constexpr std::size_t settings_words = 5;
+constexpr std::size_t settings_words = 5, wet_words = 3; // wet_words: version 8's.
 // DIAG-29: what a reader says, after "the saved project or preset could not
 // be read: " (state_read_message()), in the user's words.
-constexpr auto damaged_settings = "its Gain, Mix, Latency or Gain mode setting is damaged";
+constexpr auto damaged_settings = "one of its settings, such as Gain, Mix or Latency, is damaged";
 constexpr auto more_than_needed = "it holds more data than its filter takes";
 std::string too_large() {
     return "it is larger than Convolver's limit of " +
@@ -68,6 +75,7 @@ constexpr std::uint32_t outputs_flag = 64;
 constexpr std::uint32_t never_unfiltered_recorded = 128, never_unfiltered_ticked = 256;
 constexpr std::uint32_t version_7_flags = 2 | 4 | settings_flag | slots_flag | outputs_flag |
                                           never_unfiltered_recorded | never_unfiltered_ticked;
+constexpr std::uint32_t wet_flag = 512; // Version 8.
 constexpr std::uint32_t no_partner = max_bank_slots;
 constexpr auto damaged_bank = "its record of its filters' names and matching is damaged";
 constexpr auto damaged_outputs = "its output settings are damaged";
@@ -77,7 +85,9 @@ constexpr auto damaged_filter = "its filter's samples are damaged";
 void check_settings(const HostSettings& settings) {
     if (!std::isfinite(settings.gain_db) || settings.gain_db < min_gain_db ||
         settings.gain_db > max_gain_db || !std::isfinite(settings.mix) || settings.mix < 0 ||
-        settings.mix > 1 || static_cast<std::size_t>(settings.gain_mode) >= gain_mode_count ||
+        settings.mix > 1 || !std::isfinite(settings.width) || settings.width < 0 ||
+        settings.width > max_width ||
+        static_cast<std::size_t>(settings.gain_mode) >= gain_mode_count ||
         std::ranges::find(host_latencies, settings.latency) == host_latencies.end())
         throw std::invalid_argument(damaged_settings);
 }
@@ -87,14 +97,14 @@ constexpr std::size_t name_words(std::size_t bytes) noexcept {
 }
 // A preset name and the settings fit in the room kept for them, so naming a
 // filter never makes it too large to save.
-static_assert((name_words(max_preset_name_bytes) + settings_words + 1) * 4 <=
+static_assert((name_words(max_preset_name_bytes) + settings_words + 1 + wet_words) * 4 <=
               host_settings_room_bytes);
 // PLUG-58: everything before the filter fits in host_state_header_bytes.
-static_assert((3 + name_words(max_preset_name_bytes) + settings_words + 1) * 4 <=
+static_assert((3 + name_words(max_preset_name_bytes) + settings_words + 1 + wet_words) * 4 <=
               host_state_header_bytes);
 // PLUG-58: so does everything before version 7's output settings: the bank's
 // four words, and for each slot four words, two doubles and two names.
-static_assert((3 + name_words(max_preset_name_bytes) + settings_words + 1 + 4 +
+static_assert((3 + name_words(max_preset_name_bytes) + settings_words + 1 + wet_words + 4 +
                max_bank_slots * (4 + 4 + name_words(max_preset_name_bytes) +
                                  name_words(max_slot_source_bytes))) *
                   4 <=
@@ -166,7 +176,13 @@ const HostSlotHead& plain_slot(bool list) noexcept {
 bool says_version_7(const HostStateView& state) noexcept {
     return state.bank || state.outputs || state.never_unfiltered;
 }
-// The version for this state, its size aside (state_version()).
+// Whether the state holds what only version 8 can say.
+bool says_version_8(const HostStateView& state) noexcept {
+    const auto& s = state.settings;
+    return s && (s->match_loudness || s->width != 1 || s->report_filter_delay);
+}
+// The version whose layout this state takes, version 8's part and its size
+// aside (state_layout()).
 std::uint32_t version_for_contents(const HostStateView& state) noexcept {
     if (says_version_7(state))
         return 7;
@@ -596,19 +612,21 @@ std::size_t word_bytes(std::size_t words) noexcept {
                ? std::numeric_limits<std::size_t>::max()
                : words * 4;
 }
-// The bytes encode_host_state() writes for this state in this version.
+// The bytes encode_host_state() writes for this state in this version's
+// layout, with version 8's part when it has one.
 std::size_t encoded_size(const HostStateView& state, std::uint32_t format) noexcept {
     auto words = payload_words(state, format);
-    if (format >= 5)
+    const bool wet = says_version_8(state);
+    if (format >= 5 || wet)
         words = add(words, name_words(state.preset_name.size()));
     if (state.settings)
-        words = add(words, settings_words + (format >= 4 ? 1U : 0U));
+        words = add(words, settings_words + (format >= 4 || wet ? 1U : 0U) + (wet ? wet_words : 0));
     return word_bytes(words);
 }
-// The version encode_host_state() writes for this state: the one its contents
-// need, or version 7 for a filter or list that fits only packed (EDGE-12). So
+// The layout encode_host_state() writes for this state: the one its contents
+// need, or version 7's for a filter or list that fits only packed (EDGE-12). So
 // a filter a bank held can still be saved once nothing else is left of it.
-std::uint32_t state_version(const HostStateView& state) noexcept {
+std::uint32_t state_layout(const HostStateView& state) noexcept {
     const auto format = version_for_contents(state);
     return format < 7 && encoded_size(state, format) > max_host_state_bytes &&
                    encoded_size(state, 7) <= max_host_state_bytes
@@ -617,7 +635,7 @@ std::uint32_t state_version(const HostStateView& state) noexcept {
 }
 } // namespace
 std::size_t encoded_host_state_size(const HostStateView& state) noexcept {
-    return encoded_size(state, state_version(state));
+    return encoded_size(state, state_layout(state));
 }
 std::size_t largest_host_state_size(const HostStateView& state) noexcept {
     // Magic, version, flags; the room kept for a preset name and the settings
@@ -758,25 +776,31 @@ void encode_host_state(const HostStateView& state, const HostStateWrite& write) 
     if (size > max_host_state_bytes)
         throw std::length_error("host state exceeds limit");
     Writer w{write};
-    const auto format = state_version(state);
+    const auto format = state_layout(state);
+    const bool wet = says_version_8(state);
     w.word(magic);
-    w.word(format);
+    w.word(wet ? 8 : format);
     const bool slots = state.bank || state.configuration || state.list;
     w.word((state.bypass ? 2U : 0U) | (state.failed ? 4U : 0U) |
-           (format >= 5 && state.settings ? settings_flag : 0U) |
+           ((format >= 5 || wet) && state.settings ? settings_flag : 0U) | (wet ? wet_flag : 0U) |
            (format < 7
                 ? (state.configuration ? 1U : 0U) | (state.list ? list_flag : 0U)
                 : (slots ? slots_flag : 0U) | (state.outputs ? outputs_flag : 0U) |
                       (state.never_unfiltered ? never_unfiltered_recorded : 0U) |
                       (state.never_unfiltered.value_or(false) ? never_unfiltered_ticked : 0U)));
-    if (format >= 5)
+    if (format >= 5 || wet)
         w.text(state.preset_name);
     if (state.settings) {
         w.number(state.settings->gain_db);
         w.number(state.settings->mix);
         w.word(state.settings->latency);
-        if (format >= 4)
+        if (format >= 4 || wet)
             w.word(static_cast<std::size_t>(state.settings->gain_mode));
+        if (wet) {
+            w.word((state.settings->match_loudness ? 1U : 0U) |
+                   (state.settings->report_filter_delay ? 2U : 0U));
+            w.number(state.settings->width);
+        }
     }
     const auto list = [&](const HostList& entries, const std::vector<HostLoudness>* loudness) {
         w.word(entries.size());
@@ -946,9 +970,17 @@ HostStateHeader read_header(Reader& r) {
     // and 6 have flag 8 (the settings follow). Version 6 always has flag 16
     // (a list follows), never with a filter or a failed load. Version 7 has
     // neither 1 nor 16, always one of its own, and ticks only what it records.
-    if (format == 7) {
-        if ((flags & ~version_7_flags) != 0 ||
-            (flags & (slots_flag | outputs_flag | never_unfiltered_recorded)) == 0 ||
+    // Version 8 always has flags 8 and 512, with those of a version 7 state or
+    // of an earlier one.
+    constexpr auto version_7_own = slots_flag | outputs_flag | never_unfiltered_recorded;
+    const bool wet = format == 8;
+    if (wet) {
+        if ((flags & (settings_flag | wet_flag)) != (settings_flag | wet_flag))
+            throw std::invalid_argument("its record of what it holds is damaged");
+        flags &= ~wet_flag;
+    }
+    if (format == 7 || (wet && (flags & version_7_own))) {
+        if ((flags & ~version_7_flags) != 0 || (flags & version_7_own) == 0 ||
             ((flags & slots_flag) && (flags & 4)) ||
             ((flags & never_unfiltered_ticked) && !(flags & never_unfiltered_recorded)))
             throw std::invalid_argument("its record of what it holds is damaged");
@@ -957,7 +989,8 @@ HostStateHeader read_header(Reader& r) {
                         : format < 6 ? 15U
                                      : 31U) ||
                (flags & 5) == 5 || (format == 2 && !(flags & 4)) ||
-               (format == 6 && ((flags & list_flag) == 0 || (flags & 5) != 0)))
+               ((flags & list_flag) && (flags & 5) != 0) ||
+               (format == 6 && (flags & list_flag) == 0))
         throw std::invalid_argument("its record of what it holds is damaged");
     HostStateHeader header;
     header.filter = (flags & 1) != 0;
@@ -967,7 +1000,7 @@ HostStateHeader read_header(Reader& r) {
     if (format >= 5) {
         auto name = r.text(max_preset_name_bytes, "its preset name is damaged");
         // Version 5 is written only for a name, and only a storable one;
-        // versions 6 and 7 for what else they hold, named or not.
+        // versions 6 to 8 for what else they hold, named or not.
         if ((format == 5 || !name.empty()) && !storable_preset_name(name))
             throw std::invalid_argument("its preset name is damaged");
         header.preset_name = std::move(name);
@@ -984,6 +1017,15 @@ HostStateHeader read_header(Reader& r) {
             if ((format == 4 && mode == 0) || mode >= gain_mode_count)
                 throw std::invalid_argument(damaged_settings);
             settings.gain_mode = static_cast<GainMode>(mode);
+        }
+        if (wet) {
+            const auto ticked = r.word();
+            settings.match_loudness = (ticked & 1) != 0;
+            settings.report_filter_delay = (ticked & 2) != 0;
+            settings.width = r.number();
+            // Version 8 is written only for one not at its default.
+            if (ticked > 3 || (ticked == 0 && settings.width == 1))
+                throw std::invalid_argument(damaged_settings);
         }
         check_settings(settings);
         header.settings = settings;
@@ -1015,11 +1057,12 @@ HostStateHeader decode_host_state_header(std::span<const std::byte> start, std::
 namespace {
 HostLoudness read_loudness(Reader& r) {
     const auto state = r.word();
-    const HostLoudness l{static_cast<HostLoudness::State>(std::min(state, 3U)), r.number()};
+    HostLoudness l{static_cast<HostLoudness::State>(std::min(state, 3U)), r.number()};
     // Zero, and not negative zero, unless it was measured.
     if (state > 2 || (state == 1 ? !(l.db >= min_loudness_db && l.db <= max_loudness_db)
                                  : std::bit_cast<std::uint64_t>(l.db) != 0))
         throw std::invalid_argument(damaged_bank);
+    l.saved = true;
     return l;
 }
 // An impulse as version 7 stores it: its length, its packing, its samples.

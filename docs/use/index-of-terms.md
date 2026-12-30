@@ -75,6 +75,7 @@ of their own.
 | Linux, the plug-in window on | [On Linux](plugin-window.md#on-linux), [what it needs](install.md#linux) |
 | LV2 | [The LV2 plug-in](plugin-lv2.md) |
 | Match levels, Match timing | [Switch between two filters](compare-two-filters.md#2-switch-between-them) |
+| Match loudness | [Match loudness](plugin-settings.md#match-loudness), [in the window](plugin-window.md#what-the-window-shows) |
 | Memory, what a filter takes | [What one plug-in can handle](supported-workloads.md) |
 | Mid and side | [Mid and side](configuration-examples.md#mid-and-side) |
 | Mix | [Settings](plugin-settings.md#settings) |
@@ -104,6 +105,7 @@ of their own.
 | Projects from earlier versions | [Projects from earlier versions](plugins.md#projects-from-earlier-versions) |
 | Raw filter (`.pcm`, `.raw`), `raw-filter-format` | [IR file formats](configuration.md#ir-file-formats) |
 | `raw-input`, `raw-format` | [RAW streams](command-line.md#raw-streams) |
+| Report filter delay | [Report filter delay](plugin-settings.md#report-filter-delay) |
 | `response`, Response tab | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations), [Convolver's window](plugin-window.md) |
 | Reverb | [Free impulse responses to try](free-impulse-responses.md), [settings](plugin-settings.md#settings) |
 | Route numbers | [Route numbers](configuration.md#route-numbers-combine-a-channel-and-a-gain) |
@@ -129,6 +131,7 @@ of their own.
 | `validate` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
 | VST® 3 | [Formats](plugins.md#formats), [install](install.md) |
 | `warnings-as-errors` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
+| Width | [Width](plugin-settings.md#width) |
 | Window | [Convolver's window](plugin-window.md) |
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->

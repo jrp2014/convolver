@@ -664,8 +664,13 @@ void list_import(const fs::path& dir) {
                 "at " + std::to_string(host.sample_rate) + " Hz, " + std::to_string(host.inputs) +
                     " in, " + std::to_string(host.outputs) + " out: not " + label);
         filter.activate(std::move(start));
+        // EDGE-14: only an entry that is a sound file has a loudness to match,
+        // whatever a .cfg's routes look like.
+        auto own = filter_gains(*filter.filter());
+        if (!filter.list_entry()->sound_file)
+            own.level_db.reset();
         require(filter.list_entry()->label == label && filter.entry_true_stereo() == true_stereo &&
-                    filter.gains() == filter_gains(*filter.filter()),
+                    filter.gains() == own,
                 label + ": not playing with its own figures");
     };
     plays(HostLayout{48000, 2, 2}, "imp-s48.cfg", false);

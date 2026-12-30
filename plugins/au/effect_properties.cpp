@@ -40,8 +40,8 @@ std::optional<std::uint32_t> slot_at(AudioUnitParameterValue value) noexcept {
         std::clamp<AudioUnitParameterValue>(std::round(value), 0, last));
 }
 
-// AU-7: a Gain, Mix, Latency or Gain mode value within its range, as store()
-// keeps it; none for any other parameter.
+// AU-7: a setting's value within its range, as store() keeps it; none for any
+// other parameter.
 std::optional<AudioUnitParameterValue> clamped(AudioUnitParameterID id,
                                                AudioUnitParameterValue value) noexcept {
     if (id == gain_parameter)
@@ -55,6 +55,11 @@ std::optional<AudioUnitParameterValue> clamped(AudioUnitParameterID id,
         return static_cast<AudioUnitParameterValue>(latency_index(value));
     if (id == gain_mode_parameter)
         return static_cast<AudioUnitParameterValue>(gain_mode_at(value));
+    if (id == match_loudness_parameter || id == report_filter_delay_parameter)
+        return ticked(value) ? 1.f : 0.f;
+    if (id == width_parameter)
+        return std::isnan(value) ? 100.f
+                                 : std::clamp<AudioUnitParameterValue>(value, 0, max_width_percent);
     return std::nullopt;
 }
 
@@ -122,6 +127,9 @@ HostSettings Effect::settings() {
     s.mix = Globals()->GetParameterRT(mix_parameter) / 100.0;
     s.latency = host_latencies[latency_index(Globals()->GetParameterRT(latency_parameter))];
     s.gain_mode = gain_mode_at(Globals()->GetParameterRT(gain_mode_parameter));
+    s.match_loudness = ticked(Globals()->GetParameterRT(match_loudness_parameter));
+    s.width = Globals()->GetParameterRT(width_parameter) / 100.0;
+    s.report_filter_delay = ticked(Globals()->GetParameterRT(report_filter_delay_parameter));
     return s; // Within range: store() clamps every value.
 }
 
@@ -130,13 +138,32 @@ void Effect::store(AudioUnitParameterID id, AudioUnitParameterValue value) noexc
         static_cast<void>(Globals()->SetParameterOrError(id, *v));
 }
 
+void Effect::store_level(double gain_db, bool match_loudness, GainMode mode) noexcept {
+    std::lock_guard writing(level_lock_); // Never held by Render, nor over another lock.
+    const auto writes = level_writes_.load(std::memory_order_relaxed);
+    level_writes_.store(writes + 1, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+    store(gain_parameter, static_cast<AudioUnitParameterValue>(gain_db));
+    store(match_loudness_parameter, match_loudness ? 1 : 0);
+    store(gain_mode_parameter, static_cast<AudioUnitParameterValue>(mode));
+    level_writes_.store(writes + 2, std::memory_order_release);
+}
+
+void Effect::choose_manual(const ManualLevel& level) noexcept {
+    store_level(level.gain_db, level.match_loudness != 0, GainMode::set);
+    request_level();
+    for (const auto id : {gain_parameter, match_loudness_parameter, gain_mode_parameter})
+        tell_parameter(id);
+}
+
 void Effect::store(const HostSettings& s) noexcept {
-    store(gain_parameter, static_cast<AudioUnitParameterValue>(s.gain_db));
+    store_level(s.gain_db, s.match_loudness, s.gain_mode);
+    store(width_parameter, static_cast<AudioUnitParameterValue>(s.width * 100));
+    store(report_filter_delay_parameter, s.report_filter_delay ? 1 : 0);
     store(mix_parameter, static_cast<AudioUnitParameterValue>(s.mix * 100));
     // read_vst3_preset() has checked that a preset's Latency is one of them.
     if (const auto at = std::ranges::find(host_latencies, s.latency); at != host_latencies.end())
         store(latency_parameter, static_cast<AudioUnitParameterValue>(at - host_latencies.begin()));
-    store(gain_mode_parameter, static_cast<AudioUnitParameterValue>(s.gain_mode));
 }
 
 std::optional<HostSettings> Effect::saved_settings(const SavedSettings& saved) {
@@ -145,14 +172,27 @@ std::optional<HostSettings> Effect::saved_settings(const SavedSettings& saved) {
         const auto v = clamped(id, value);
         if (!v) // Status and unknown IDs are ignored.
             continue;
-        if (!s)
+        if (!s) {
+            // Settings saved before these three existed played as at their
+            // defaults (jrp, 28 December 2026).
+            const HostSettings defaults;
             s = settings();
+            s->match_loudness = defaults.match_loudness;
+            s->width = defaults.width;
+            s->report_filter_delay = defaults.report_filter_delay;
+        }
         if (id == gain_parameter)
             s->gain_db = *v;
         else if (id == mix_parameter)
             s->mix = *v / 100.0; // As settings() reads it, so storing it back changes nothing.
         else if (id == latency_parameter)
             s->latency = host_latencies[static_cast<std::size_t>(*v)];
+        else if (id == match_loudness_parameter)
+            s->match_loudness = ticked(*v);
+        else if (id == width_parameter)
+            s->width = *v / 100.0;
+        else if (id == report_filter_delay_parameter)
+            s->report_filter_delay = ticked(*v);
         else
             s->gain_mode = gain_mode_at(*v);
     }
@@ -459,13 +499,28 @@ bool Effect::edit_comparison(const ComparisonEdit& edit) {
         const Locked lock(*this);
         slot = shown_slot();
         observe_faults(); // As install().
-        done = core_.edit_comparison(edit, settings(), bypass_.load(), layout_);
+        // EDGE-13: a filter with another delay to report plays in a processor of
+        // its own.
+        done = core_.edit_comparison(
+            edit, settings(), bypass_.load(), layout_,
+            {.max_frames = GetMaxFramesPerSlice(),
+             .bypassed = bypass_.load(),
+             .host_bypass = true,
+             .prepare = latency_preparation_for_tests},
+            [this, &latency](std::unique_ptr<HostProcessor> built,
+                             const HostInstance::Installed& accepted) noexcept {
+                if (const auto& applied = accepted.change.settings)
+                    store(*applied);
+                core_.playing.offer(std::move(built));
+                latency = publish_timing();
+            });
         if (done.installed)
             if (const auto& applied = done.installed->change.settings) {
-                store(*applied);
-                applied_gain_mode_ = applied->gain_mode; // Logged with the edit.
+                if (!done.installed->restarted) // Restarted: stored before the offer.
+                    store(*applied);
+                note_applied(*applied); // Logged with the edit.
             }
-        latency = publish_timing();
+        latency = publish_timing() || latency;
         update_status();
     }
     tell_listeners(latency ? notice_tail | notice_latency : notice_tail);
@@ -551,6 +606,27 @@ OSStatus Effect::GetParameterInfo(AudioUnitScope scope, AudioUnitParameterID id,
         info.defaultValue = default_latency_index;
         info.flags = settable | kAudioUnitParameterFlag_ValuesHaveStrings |
                      kAudioUnitParameterFlag_NonRealTime;
+        return noErr;
+    case match_loudness_parameter:
+    case report_filter_delay_parameter: {
+        // Tick boxes, not automated, as Gain mode and Latency.
+        const bool match = id == match_loudness_parameter;
+        FillInParameterName(info, match ? CFSTR("Match loudness") : CFSTR("Report filter delay"),
+                            false);
+        info.unit = kAudioUnitParameterUnit_Boolean;
+        info.minValue = 0;
+        info.maxValue = 1;
+        info.defaultValue = 0;
+        info.flags = settable | kAudioUnitParameterFlag_NonRealTime;
+        return noErr;
+    }
+    case width_parameter:
+        FillInParameterName(info, CFSTR("Width"), false);
+        info.unit = kAudioUnitParameterUnit_Percent;
+        info.minValue = 0;
+        info.maxValue = max_width_percent;
+        info.defaultValue = 100;
+        info.flags = settable;
         return noErr;
     case filter_slot_parameter:
         // Automated: a switch takes effect from the next render, crossfaded.
@@ -646,8 +722,7 @@ OSStatus Effect::SetParameter(AudioUnitParameterID id, AudioUnitScope scope,
         AUSDK_RT_UNSAFE_END
         return noErr;
     }
-    if (id != gain_parameter && id != mix_parameter && id != latency_parameter &&
-        id != gain_mode_parameter)
+    if (std::ranges::find(parameter_order, id) == parameter_order.end())
         return kAudioUnitErr_InvalidParameter;
     // DIAG-40: Mix at 0% (dry only), between and 100% (wet only) each affect
     // the Status value and text, so crossing either boundary wakes the queue.
@@ -661,10 +736,10 @@ OSStatus Effect::SetParameter(AudioUnitParameterID id, AudioUnitScope scope,
     AUSDK_RT_UNSAFE_END
     // Whatever thread this is (an audio thread, a render callback), the
     // unit's Latency queue applies it (request_latency()).
-    if (id == latency_parameter)
+    if (id == latency_parameter || id == report_filter_delay_parameter)
         request_latency();
-    else if (id == gain_mode_parameter)
-        request_gain_mode();
+    else if (id == gain_mode_parameter || id == match_loudness_parameter)
+        request_level();
     else if (id == mix_parameter &&
              before_mix != mix_band(Globals()->GetParameterRT(mix_parameter)))
         request_status();
@@ -698,6 +773,11 @@ OSStatus Effect::GetPropertyInfo(AudioUnitPropertyID id, AudioUnitScope scope,
         id == other_response_property) {
         size = sizeof(CFTypeRef);
         writable = false;
+        return noErr;
+    }
+    if (id == manual_level_property) {
+        size = sizeof(ManualLevel);
+        writable = true;
         return noErr;
     }
     if (id == edit_outputs_property || id == edit_comparison_property) {
@@ -976,6 +1056,14 @@ OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         if (!data || size < sizeof(UInt32))
             return kAudioUnitErr_InvalidPropertyValue;
         return reset_meters() ? noErr : OSStatus{kAudioUnitErr_CannotDoInCurrentContext};
+    }
+    if (id == manual_level_property) {
+        ManualLevel level;
+        if (!data || size < sizeof level)
+            return kAudioUnitErr_InvalidPropertyValue;
+        std::memcpy(&level, data, sizeof level);
+        choose_manual(level);
+        return noErr;
     }
     if (id == stop_response_property) {
         if (!data || size < sizeof(UInt32))

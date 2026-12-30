@@ -224,6 +224,10 @@ void effective_and_caption() {
                                 "\u221210.5 dB."),
             c.caption);
     require(c.heard.starts_with("At Mix 70%, you hear this at "), c.heard);
+    s.width = 1.4;
+    require(response_content(s, ch).heard == c.heard + " The plot leaves out Width, now 140%.",
+            "Width in the first view: " + response_content(s, ch).heard);
+    s.width = 1;
     s.mix_applies = false;
     require(response_content(s, ch).caption.find("Mix") == std::string::npos,
             "no dry signal, no Mix words");
@@ -407,6 +411,16 @@ void source_from_report() {
     require(!s.gain_known, "a mode whose figure has not come yet");
     report.mix_note = "No dry signal.";
     report.status.status = HostStatus::bypassed;
+    // EDGE-14, EDGE-26: Match loudness adds to Gain in Manual, and the words
+    // say what the plot cannot show of Width.
+    report.reverb.adds_db = -27.9;
+    report.reverb.width = 1.4;
+    s = response_source(a, &report, -4.5, 0, 100);
+    require(s.gain_db == -4.5 && s.matched_db == -27.9 && s.width == 1.4,
+            "Match loudness and Width as they play");
+    require(response_source(a, &report, -4.5, 1, 100).matched_db == 0,
+            "Match loudness while a Gain mode sets the gain");
+    report.reverb = {};
     s = response_source(a, &report, 0, 0, 30);
     require(!s.mix_applies && s.bypass && s.filter_name == "room.cfg" &&
                 s.outputs.at(0).speaker == "Front left" && s.response == r.get(),
@@ -427,6 +441,24 @@ void source_from_report() {
     report.comparison.sides[1].delay_ms = 5;
     s = response_source(a, &report, -2, 0, 100);
     require(s.gain_db == -2 && s.matched_db == -10 && s.matched_ms == 5, "the comparison's part");
+    require(s.playing.level_db == -12 && s.other.level_db == -3, "each filter's level");
+    {
+        // EDGE-14: in Manual each filter has its own from Match loudness.
+        auto matching = report;
+        matching.reverb.adds_db = -7;
+        matching.comparison.sides[0].loudness_match_db = -20;
+        matching.comparison.sides[1].loudness_match_db = -7;
+        const auto each = response_source(a, &matching, -2, 0, 100);
+        require(each.matched_db == -17 && each.playing.level_db == -19 &&
+                    each.other.level_db == -23,
+                "each filter's level with Match loudness");
+        matching.reported_gain_mode = GainMode::no_clipping;
+        matching.comparison.sides[0].total_db = -8;
+        const auto automatic =
+            response_source(a, &matching, -2, static_cast<double>(GainMode::no_clipping), 100);
+        require(automatic.matched_db == -10 && automatic.other.level_db == -8,
+                "Match loudness while a Gain mode sets the gain of two filters");
+    }
     auto aligned = s;
     aligned.matched_db = aligned.matched_ms = 0;
     aligned.speakers.settings = std::vector<HostOutputSettings>{{.trim_db = -10, .delay_ms = 5}};

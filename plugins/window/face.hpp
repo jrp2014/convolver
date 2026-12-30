@@ -46,10 +46,11 @@ struct Shown {
     bool bypass = false;
     std::string bypass_help; // Bypass's tooltip: what bypass plays.
     // The playback settings as the plug-in gives them (messages.hpp); a
-    // slider the user holds has the user's position, and a menu the user's
-    // choice until the plug-in says what it has.
-    Slider gain, mix;
+    // slider the user holds has the user's position, and a menu or a tick
+    // box the user's choice until the plug-in says what it has.
+    Slider gain, mix, width;
     Menu gain_mode, latency;
+    TickBox match_loudness, report_filter_delay;
     // EDGE-20: the speakers' rows and the buttons beside the message as the
     // plug-in gives them; the box has the user's tick until the plug-in
     // says what it has.
@@ -119,6 +120,7 @@ class Session {
     void slider_reset(Setting setting);                     // Its default again.
     void entered(Setting setting, const std::string& text); // In its box.
     void chosen(Setting setting, std::uint32_t entry);      // In its menu.
+    void ticked(Setting setting, bool on);                  // Its box.
     // The user pressed a button of the speakers' rows or beside the
     // message, or changed the box. (Not beside a name asked for: named().)
     void pressed(Press::What what);

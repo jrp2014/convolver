@@ -303,6 +303,14 @@ void latency_tests() {
     require(latency_note(256, 48000, false, true) ==
                 "Adds 5.3 ms; applies when the host next starts the plug-in",
             latency_note(256, 48000, false, true));
+    // EDGE-13: the filter's own delay, reported with it.
+    require(latency_note(0, 48000, false, false, 682.7) ==
+                    "Reports 682.7 ms: the filter's own delay" &&
+                latency_note(512, 48000, false, false, 682.7) ==
+                    "Reports 693.4 ms with the filter's delay" &&
+                latency_note(512, 48000, false, true, 682.7) ==
+                    "Reports 693.4 ms; applies when the host next starts the plug-in",
+            latency_note(512, 48000, false, false, 682.7));
     require(latency_note(256, 0, false, true) == "Applies when the host next starts the plug-in",
             "stopped without a rate");
 }
@@ -916,12 +924,12 @@ void frame_tests() {
 
     // The notes' slots hold every text they can show.
     const auto gains = gain_note_texts();
-    require(gains.size() == 9 && std::ranges::any_of(gains,
-                                                     [](const std::string& t) {
-                                                         return t.find("Plays far quieter") == 0 &&
-                                                                t.find("199.9 dB.") !=
-                                                                    std::string::npos;
-                                                     }),
+    require(gains.size() == 15 && std::ranges::any_of(gains,
+                                                      [](const std::string& t) {
+                                                          return t.find("Plays far quieter") == 0 &&
+                                                                 t.find("199.9 dB.") !=
+                                                                     std::string::npos;
+                                                      }),
             "the Gain note's texts");
     // PLUG-119: none of the window's own is longer than the gain note's
     // longest, "No filtered sound…". On the Mac one more line under Gain, for
@@ -939,7 +947,7 @@ void frame_tests() {
                                       }) == 6,
             "the Mix note's texts");
     const auto latencies = latency_note_texts();
-    require(latencies.size() == 9 &&
+    require(latencies.size() == 15 &&
                 std::ranges::any_of(latencies,
                                     [](const std::string& t) {
                                         return t == "Adds 512.0 ms; pending: the previous latency "
@@ -1116,28 +1124,28 @@ void manual_gain_tests() {
     ManualGainNote note;
     const auto choose = [&](std::optional<double> played) {
         note = {};
-        note.read(7, safe, played, 2, -6);
+        note.read(7, safe, played, 2, -6, false);
         return note.choose();
     };
     require(choose(-35.5).gain_db == -35.5 && !note.text().empty(), "Manual taken");
-    note.read(7, GainMode::set, std::nullopt, 0, -35.4999);
+    note.read(7, GainMode::set, std::nullopt, 0, -35.4999, false);
     require(!note.text().empty(), "the same Gain, as a host hands it back");
-    note.read(7, GainMode::set, std::nullopt, 0, -35.4);
+    note.read(7, GainMode::set, std::nullopt, 0, -35.4, false);
     require(note.text().empty(), "Gain changed");
     choose(-35.5);
-    note.read(8, GainMode::set, std::nullopt, 0, -35.5);
+    note.read(8, GainMode::set, std::nullopt, 0, -35.5, false);
     require(note.text().empty(), "the filter changed");
     choose(-35.5);
-    note.read(7, safe, -35.5, 2, -35.5);
+    note.read(7, safe, -35.5, 2, -35.5, false);
     require(note.text().empty(), "the mode changed");
     require(choose(-106).refused, "Manual refused");
-    note.read(7, safe, -106.0, 2, -6);
+    note.read(7, safe, -106.0, 2, -6, false);
     require(note.text().find("Still Clip-safe") == 0, "the refusal's note stays with the mode");
-    note.read(7, estimate, -30.0, 1, -6);
+    note.read(7, estimate, -30.0, 1, -6, false);
     require(note.text().empty(), "the refusal's note goes with the mode");
     // A report that still gives another mode's figure is not the gain that
     // plays.
-    note.read(7, safe, -35.5, 1, -6);
+    note.read(7, safe, -35.5, 1, -6, false);
     require(kept(note.choose()) && note.text().empty(), "a figure not of the mode shown");
 }
 
@@ -1796,6 +1804,10 @@ void top_tests() {
                 std::string(workspace_name(Workspace::response, true)) == "Response" &&
                 std::string(workspace_name(Workspace::details, true)) == "Details",
             "the bar: Response, Speakers, then Details (decision 24)");
+    require(workspaces.size() == 4 && workspaces[2] == Workspace::reverb &&
+                workspaces.back() == Workspace::details &&
+                std::string(workspace_name(Workspace::reverb, true)) == "Reverb",
+            "Reverb before Details (EDGE-14)");
     // Outputs while no output names a speaker (jrp's review of #675).
     require(std::string(workspace_name(Workspace::speakers, false)) == "Outputs" &&
                 std::string(workspace_name(Workspace::speakers, true)) == "Speakers",
@@ -1862,10 +1874,12 @@ void beside_tests() {
                     !s.shows(Workspace::details),
                 "both, whichever was chosen");
     }
-    const auto details = shown_workspaces(Workspace::details, true, true);
-    require(details.workspace == Workspace::details && !details.beside &&
-                !details.speakers_offered && !details.shows(Workspace::speakers),
-            "Details alone, the bar as it was");
+    for (const auto chosen : {Workspace::reverb, Workspace::details}) {
+        const auto s = shown_workspaces(chosen, true, true);
+        require(s.workspace == chosen && !s.beside && !s.speakers_offered &&
+                    !s.shows(Workspace::speakers) && !s.shows(Workspace::response),
+                "Reverb or Details alone, the bar as it was");
+    }
 
     // Response keeps at least the width the narrowest window gives it.
     require(!speakers_fit_beside(layout::inner + layout::column_gap + 399.5, 400) &&

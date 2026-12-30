@@ -60,7 +60,7 @@ using Clock = std::chrono::steady_clock;
 // scale of 100% (a program that needs more says so, and the host is asked
 // once).
 constexpr int32 opening_width = static_cast<int32>(view::layout::width);
-constexpr int32 opening_height = 540;
+constexpr int32 opening_height = 620;
 // A program that has not shown its window by then is stopped.
 constexpr auto most_start = std::chrono::seconds(10);
 // A program that has not read for this long is said so in the log, once.
@@ -69,9 +69,16 @@ constexpr auto slow_reader = std::chrono::seconds(10);
 // handles.
 constexpr int most_messages = 16;
 // The playback settings' parameters, in window::Setting's order.
-constexpr std::array<ParamID, 4> setting_ids{gain_id, gain_mode_id, mix_id, latency_id};
-constexpr std::array<const char*, 4> setting_names{view::words::gain, view::words::gain_mode,
-                                                   view::words::mix, view::words::latency};
+constexpr std::array<ParamID, window::setting_count> setting_ids{
+    gain_id, gain_mode_id, mix_id, latency_id, width_id, match_loudness_id, report_filter_delay_id};
+constexpr std::array<const char*, window::setting_count> setting_names{
+    view::words::gain,
+    view::words::gain_mode,
+    view::words::mix,
+    view::words::latency,
+    view::words::width,
+    view::words::match_loudness,
+    view::words::report_filter_delay};
 
 // The host process's facts.
 void anchor() {}
@@ -219,9 +226,10 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
         bool gone = false;
         std::optional<Clock::time_point> no_room_since;
         bool slow_logged = false;
-        // Whether the program was last told that Gain and Mix take
-        // changes, and how many texts typed in a box were refused.
-        bool gain_takes = true, mix_takes = true;
+        // Which settings the program was last told take no changes (in
+        // window::Setting's order), and how many texts typed in a box were
+        // refused.
+        std::array<bool, window::setting_count> fixed{};
         std::uint32_t refused = 0;
         // What the window has a screen reader say, and the outcome of a
         // load asked for in the window that the next summary is to say.
@@ -296,6 +304,8 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
     view::SettingEdits::Host host_edits();
     // What the user did to a setting in the window.
     void change(std::uint64_t number, const window::Edit& edit);
+    // And to a tick box, by one edit, so that the host records one change.
+    void tick(window::Setting setting, bool on);
     // EDGE-20: what the user pressed in the speakers' rows or beside the
     // message.
     void press(std::uint64_t number, const window::Press& press);
@@ -670,13 +680,11 @@ void Editor::note_restore() {
 
 window::SettingsNow Editor::settings_now() {
     window::SettingsNow now;
-    const std::array<window::SettingNow*, 4> each{&now.gain, &now.gain_mode, &now.mix,
-                                                  &now.latency};
-    for (std::size_t i = 0; i < each.size(); ++i) {
+    for (std::size_t i = 0; i < setting_ids.size(); ++i) {
         Parameter* p = controller_.getParameterObject(setting_ids[i]);
         if (!p)
             continue;
-        window::SettingNow& one = *each[i];
+        window::SettingNow& one = now.*window::each_setting[i];
         one.value = p->toPlain(controller_.getParamNormalized(setting_ids[i]));
         one.minimum = p->toPlain(0);
         one.maximum = p->toPlain(1);
@@ -729,16 +737,12 @@ void Editor::change(std::uint64_t number, const window::Edit& edit) {
     }
     // The window was told that the setting takes no changes: one made
     // before it showed that is dropped, and an open edit of it ends.
-    if ((edit.setting == window::Setting::gain && !opening_->gain_takes) ||
-        (edit.setting == window::Setting::mix && !opening_->mix_takes)) {
+    if (opening_->fixed[i]) {
         edits_.hold(i);
         return;
     }
     const window::SettingsNow now = settings_now();
-    const window::SettingNow& setting = i == 0   ? now.gain
-                                        : i == 1 ? now.gain_mode
-                                        : i == 2 ? now.mix
-                                                 : now.latency;
+    const window::SettingNow& setting = now.*window::each_setting[i];
     switch (edit.action) {
     case Action::begin:
         return edits_.begin(i);
@@ -774,7 +778,35 @@ void Editor::change(std::uint64_t number, const window::Edit& edit) {
             ++opening_->refused;
         return;
     }
+    case Action::tick:
+    case Action::untick:
+        return tick(edit.setting, edit.action == Action::tick);
     }
+}
+
+void Editor::tick(window::Setting setting, bool on) {
+    edits_.close(); // Ends an open edit, which tells the host.
+    if (!opening_)
+        return;
+    if (setting == window::Setting::match_loudness) {
+        // EDGE-14: it takes Gain and its mode with it, from the gain that
+        // plays now, as in the other windows
+        // (ManualGainNote::match_loudness()).
+        const auto report = controller_.report();
+        if (!opening_)
+            return;
+        read_manual(report ? &*report : nullptr, settings_now());
+        const auto chosen = opening_->manual_note.match_loudness(
+            report ? report->reverb.match_gain : MatchGain{}, on);
+        if (chosen.gain_db) {
+            controller_.manual_from_window(*chosen.gain_db, on);
+            return;
+        }
+    }
+    const ParamID id = setting_ids[static_cast<std::size_t>(setting)];
+    controller_.beginEdit(id);
+    controller_.edit_from_window(id, on ? 1.0 : 0.0);
+    controller_.endEdit(id);
 }
 
 void Editor::press(std::uint64_t number, const window::Press& press) {
@@ -852,9 +884,10 @@ void Editor::send_comparison(const ComparisonEdit& edit) {
 }
 
 void Editor::read_manual(const HostReport* report, const window::SettingsNow& now) {
-    opening_->manual_note.read(
-        report ? report->filter_request : 0, report ? report->reported_gain_mode : GainMode::set,
-        report ? report->manual_gain_db : std::nullopt, now.gain_mode.value, now.gain.value);
+    opening_->manual_note.read(report ? report->filter_request : 0,
+                               report ? report->reported_gain_mode : GainMode::set,
+                               report ? report->manual_gain_db : std::nullopt, now.gain_mode.value,
+                               now.gain.value, now.match_loudness.value >= 0.5);
 }
 
 bool Editor::choose_manual() {
@@ -928,19 +961,21 @@ void Editor::send_summary() {
     o.reader.next(report ? &*report : nullptr, loaded, o.loaded_beside);
     summary.said = o.reader.words();
     summary.said_count = o.reader.count();
-    o.gain_takes = summary.gain.takes;
-    o.mix_takes = summary.mix.takes;
     // A setting that takes no changes takes no more of an edit that was
     // open: Gain once a Gain mode sets it, Mix once there is no dry
-    // signal. The window program lets go of the slider when it reads this
-    // and sends no end of its own. (Ending an edit tells the host, which
-    // may close the window.)
-    if (!o.gain_takes)
-        edits_.hold(static_cast<std::size_t>(window::Setting::gain));
-    if (opening_ && opening_->program && !opening_->mix_takes)
-        edits_.hold(static_cast<std::size_t>(window::Setting::mix));
-    if (!opening_ || !opening_->program)
-        return;
+    // signal, Width once it does nothing to the filter. The window program
+    // lets go of the slider when it reads this and sends no end of its own.
+    // (Ending an edit tells the host, which may close the window.)
+    for (const auto& [setting, slider] : {std::pair{window::Setting::gain, &summary.gain},
+                                          {window::Setting::mix, &summary.mix},
+                                          {window::Setting::width, &summary.width}}) {
+        const auto i = static_cast<std::size_t>(setting);
+        o.fixed[i] = !slider->takes;
+        if (o.fixed[i])
+            edits_.hold(i);
+        if (!opening_ || !opening_->program)
+            return;
+    }
     std::string bytes = window::summary(summary);
     if (o.sent == bytes)
         return;

@@ -509,6 +509,7 @@ FUZZED = (
     'include/convolver/io.hpp',
     'portable/utf8.hpp',
     # The state decoder (host_state):
+    'portable/gain_rules.hpp',
     'portable/state.cpp',
     'portable/bytes.hpp',
     'include/convolver/host.hpp',
@@ -541,6 +542,7 @@ FUZZED = (
     'portable/figure_cache.cpp',
     'portable/figure_cache.hpp',
     'portable/file.hpp',
+    'portable/filter_delay.cpp',  # The one delay of a linear-phase filter (EDGE-13).
     'portable/host.cpp',
     'portable/host_common.hpp',
     'portable/host_log.cpp',

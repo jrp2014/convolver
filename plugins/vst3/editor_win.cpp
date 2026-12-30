@@ -144,8 +144,9 @@ constexpr double button_height = 23;
 constexpr double box_height = 21; // A typed value's box.
 constexpr double check_height = 17;
 constexpr double trackbar_height = 26;
-constexpr double dot = 10;  // The status's dot.
-constexpr double icon = 20; // The problems area's symbol.
+constexpr double ticked_trackbar_height = 32; // With room for a mark under it.
+constexpr double dot = 10;                    // The status's dot.
+constexpr double icon = 20;                   // The problems area's symbol.
 // PLUG-119: Latency's menu: its words' inset and its arrow's width.
 constexpr double quiet_inset = 4, quiet_arrow = 8;
 // PLUG-111: Plot options' button, its arrow saying it drops a menu (U+25BC,
@@ -344,14 +345,15 @@ ResponsePreferences remembered_preferences() {
 
 struct Setting {
     ParamID tag = 0;
-    std::wstring name, unit, low, high;
+    std::wstring name, unit, low, middle, high;
     bool list = false;  // Gain mode, Latency: a list whose value is the item's index.
     bool taper = false; // PLUG-52: Gain's trackbar follows gain_position(), in thousandths.
     double minimum = 0, maximum = 1, initial = 0;
     std::vector<std::wstring> choices;
     HWND label = nullptr, control = nullptr, value = nullptr, unit_label = nullptr;
     HWND low_label = nullptr, high_label = nullptr;
-    std::wstring spoken; // VST3-33: the trackbar's value as screen readers last got it.
+    HWND middle_label = nullptr; // EDGE-26: under the tick at Width's middle.
+    std::wstring spoken;         // VST3-33: the trackbar's value as screen readers last got it.
 };
 
 // One Audio fact's row.
@@ -425,6 +427,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
               DWORD extended = 0);
     HWND making_ = nullptr; // Where make() puts a control (PLUG-110): the window if none.
     void make_outputs();    // EDGE-20.
+    void make_reverb();     // EDGE-14, EDGE-26.
+    void make_setting(std::size_t i);
     void value_for_screen_readers(Setting& s, const std::string& text);
     void scale_to(double scale, std::optional<MonitorMetrics> monitor = std::nullopt);
     void make_fonts();
@@ -464,8 +468,11 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     int lay_body_top(Pass& p, const Measures& m);
     int lay_response(Pass& p, const Measures& m, int y);
     int lay_speakers(Pass& p, const Measures& m, int y);
+    int lay_reverb(Pass& p, const Measures& m, int y);
     int lay_details(Pass& p, const Measures& m, int y);
     int lay_playback(Pass& p, const Measures& m);
+    int lay_slider(Pass& p, const Measures& m, const Setting& s, int from, int across, int y,
+                   int row_h, bool shown);
     int button_wide(const std::wstring& text) const;
     int quiet_menu_wide(const Setting& s) const;
     int check_wide(const std::wstring& text) const;
@@ -595,6 +602,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     SettingEdits::Host host_edits();
     void reset_setting(std::size_t i);
     bool choose_manual();
+    void choose_match_loudness(bool on); // EDGE-14.
+    void tick(ParamID tag, bool on);     // A box's setting.
     void apply_typed(std::size_t i);
     bool load(const std::string& path, FileLoad how = FileLoad::chosen);
     // EDGE-19: the next filter in its folder, or the one before; the first
@@ -885,6 +894,10 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     int measured_wide_ = -1, measured_height_ = 0;
     int box_text_height(const std::wstring& text, int wide);
     HWND mix_note_ = nullptr;
+    // EDGE-14, EDGE-26: Reverb, whose Width is a setting like Mix; EDGE-13:
+    // the box at the end of Latency's row and the line over it.
+    HWND match_ = nullptr, match_note_ = nullptr, match_advice_ = nullptr, width_note_ = nullptr;
+    HWND report_delay_ = nullptr, delay_note_ = nullptr;
     OutputMeterReader meter_reader_;
     // The meters as last read; before the first read (and before the view
     // is attached), what they say before the host starts.
@@ -909,6 +922,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     std::size_t mix_ = SIZE_MAX;
     std::size_t gain_mode_ = SIZE_MAX; // PLUG-50: in the Gain row (the setting before it).
     std::size_t latency_ = SIZE_MAX;
+    std::size_t stereo_width_ = SIZE_MAX; // EDGE-26: in Reverb.
     std::vector<AudioRow> audio_;
     // Owned by the HWND's UI thread from attachment through WM_DESTROY or removal.
     win::ScreenReaders screen_readers_;
@@ -928,10 +942,11 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     bool reference_shown_ = false;
     bool setting_text_ = false; // The window is writing a box's text, not the user.
     // Where the window paints: the status's dot, the problems area's box
-    // and its symbol, and the separator above the settings.
+    // and its symbol, the separator above the settings and the one in Reverb.
     RECT dot_{}, box_{}, icon_rect_{};
     StatusPen status_pen_;
     std::vector<int> separators_;
+    std::optional<int> reverb_separator_;
     HWND tips_ = nullptr; // The tooltips, made with the controls.
 
     // PLUG-93: the open edit and the typed box, as the macOS window keeps them.
@@ -1004,6 +1019,7 @@ Editor::Editor(Controller& owner) : EditorView(&owner) {
     add_setting(gain_mode_id, words::gain_mode, "");
     add_setting(mix_id, words::mix, words::mix_unit);
     add_setting(latency_id, words::latency, "");
+    add_setting(width_id, words::width, words::width_unit);
     for (std::size_t i = 0; i < settings_.size(); ++i) {
         if (settings_[i].tag == gain_id)
             settings_[i].taper = true;
@@ -1011,6 +1027,12 @@ Editor::Editor(Controller& owner) : EditorView(&owner) {
             mix_ = i;
             settings_[i].low = wide(words::dry); // As reverbs label a wet/dry slider.
             settings_[i].high = wide(words::wet);
+        }
+        if (settings_[i].tag == width_id) {
+            stereo_width_ = i;
+            settings_[i].low = wide(words::mono);
+            settings_[i].middle = wide(words::as_recorded);
+            settings_[i].high = wide(words::wide);
         }
         if (settings_[i].tag == gain_mode_id && i > 0 && !settings_[i - 1].list)
             gain_mode_ = i;
@@ -1200,6 +1222,7 @@ void Editor::forget_controls() {
     audio_.clear();
     colours_.clear();
     separators_.clear();
+    reverb_separator_.reset();
     dot_ = {};
     box_ = {};
     icon_rect_ = {};
@@ -1269,14 +1292,16 @@ void Editor::forget_controls() {
     reference_toggle_ = diagnostics_ = diagnostics_copied_ = log_ = reference_ = measure_box_ =
         nullptr;
     measured_wide_ = -1;
-    mix_note_ = nullptr;
+    mix_note_ = match_ = match_note_ = match_advice_ = width_note_ = nullptr;
+    report_delay_ = delay_note_ = nullptr;
     plot_.detach();
     r_ = {};
     response_shown_.reset();
     swatches_.clear();
     for (std::size_t i = 0; i < settings_.size(); ++i) {
         auto& s = settings_[i];
-        s.label = s.control = s.value = s.unit_label = s.low_label = s.high_label = nullptr;
+        s.label = s.control = s.value = s.unit_label = nullptr;
+        s.low_label = s.middle_label = s.high_label = nullptr;
         edits_.drop_typing(i);
     }
 }
@@ -1457,8 +1482,8 @@ LRESULT Editor::pane(HWND view, UINT message, WPARAM w, LPARAM l) {
 
 // What a sheet paints, where it lies in what the sheet holds: in the
 // body's, the problems area's box and symbol and the separators under it and
-// above the settings; in the workspace's, the legend's swatches and the
-// Adjust box's outline.
+// above the settings; in the workspace's, the legend's swatches, the Adjust
+// box's outline and Reverb's separator.
 void Editor::paint_sheet(HWND view, HDC dc) {
     const auto old_pen = SelectObject(dc, GetStockObject(DC_PEN));
     const auto old_pen_colour = SetDCPenColor(dc, GetSysColor(COLOR_3DSHADOW));
@@ -1508,6 +1533,11 @@ void Editor::paint_sheet(HWND view, HDC dc) {
             const RECT& box = adjust_box_;
             RoundRect(dc, box.left, box.top, box.right, box.bottom, px(8), px(8));
             SelectObject(dc, old_brush);
+        }
+        if (reverb_separator_) {
+            SetDCPenColor(dc, GetSysColor(COLOR_3DSHADOW));
+            MoveToEx(dc, px(margin), *reverb_separator_, nullptr);
+            LineTo(dc, px(margin) + workspace_width(), *reverb_separator_);
         }
     }
     SelectObject(dc, old_pen);
@@ -2142,6 +2172,7 @@ void Editor::create_controls() {
     r_.decay = make(L"STATIC", L"", label | SS_NOTIFY, win::response_decay);
 
     make_outputs();
+    make_reverb();
     // Details: which instance this is, Host and signal (rebuild_audio()
     // makes its rows), and the file, software and log lines, folded away,
     // with Copy Diagnostics and Show Log on their row.
@@ -2177,63 +2208,19 @@ void Editor::create_controls() {
         order.push_back(i);
     if (gain_mode_ != SIZE_MAX)
         std::swap(order[gain_mode_ - 1], order[gain_mode_]);
-    for (const std::size_t i : order) {
-        Setting& s = settings_[i];
-        const int id = win::settings + win::setting_stride * static_cast<int>(i);
-        s.label = make(L"STATIC", s.name + L":",
-                       (i == gain_mode_ ? 0 : shown) | SS_RIGHT | SS_NOPREFIX, id + win::label);
-        if (s.list) {
-            s.control = make(WC_COMBOBOXW, L"", shown | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
-                             id + win::control);
-            for (const auto& item : s.choices)
-                SendMessageW(s.control, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item.c_str()));
-            // Latency's time; the note under the Gain row comes after
-            // Gain's controls (below), in reading order.
-            if (i != gain_mode_) {
-                s.value = make(L"STATIC", L"", shown | label, id + win::value);
-                colours_[s.value] = colours_[s.label] = grey_;
-            }
-        } else {
-            s.control = make(TRACKBAR_CLASSW, L"", shown | WS_TABSTOP | TBS_HORZ | TBS_NOTICKS,
-                             id + win::control);
-            const int steps = position(s, s.maximum);
-            SendMessageW(s.control, TBM_SETRANGEMIN, FALSE, 0);
-            SendMessageW(s.control, TBM_SETRANGEMAX, FALSE, steps);
-            // Mix: 1% and 10%. Gain: 1% and 10% of its travel (PLUG-52).
-            SendMessageW(s.control, TBM_SETLINESIZE, 0, 10);
-            SendMessageW(s.control, TBM_SETPAGESIZE, 0, 100);
-            s.value = make(L"EDIT", L"", shown | WS_TABSTOP | WS_BORDER | ES_RIGHT | ES_AUTOHSCROLL,
-                           id + win::value);
-            // DIAG-30: not the trackbar's name alone, and with the unit
-            // the box leaves to the label after it ("Gain (dB)").
-            screen_readers_.name(s.value,
-                                 s.unit.empty() ? s.name : s.name + L" (" + trimmed(s.unit) + L")");
-            s.unit_label = make(L"STATIC", s.unit, shown | label, id + win::unit);
-            colours_[s.unit_label] = grey_;
-            if (!s.low.empty()) {
-                s.low_label = make(L"STATIC", s.low, shown | label, id + win::low);
-                s.high_label =
-                    make(L"STATIC", s.high, shown | SS_RIGHT | SS_NOPREFIX, id + win::high);
-                colours_[s.low_label] = colours_[s.high_label] = grey_;
-            }
-        }
-        // VST3-33: a trackbar is a slider with its setting as its value for
-        // Narrator, which reads UI Automation; a list is named.
-        if (s.list)
-            screen_readers_.name(s.control, s.name);
-        else
-            screen_readers_.slider(s.control, s.name);
-        if (i + 1 == gain_mode_) { // The note under the Gain row, after the row.
-            Setting& m = settings_[gain_mode_];
-            m.value = make(L"STATIC", L"", shown | label,
-                           win::settings + win::setting_stride * static_cast<int>(gain_mode_) +
-                               win::value);
-            colours_[m.value] = grey_;
-        }
-    }
+    for (const std::size_t i : order)
+        if (i != stereo_width_) // Reverb's.
+            make_setting(i);
     if (mix_ != SIZE_MAX) {
         mix_note_ = make(L"STATIC", L"", shown | label, win::mix_note);
         colours_[mix_note_] = grey_;
+    }
+    if (parameter(report_filter_delay_id)) {
+        delay_note_ = make(L"STATIC", L"", shown | label, win::filter_delay_note);
+        colours_[delay_note_] = grey_;
+        report_delay_ = make(L"BUTTON", wide(words::report_filter_delay),
+                             shown | WS_TABSTOP | BS_AUTOCHECKBOX, win::report_filter_delay);
+        screen_readers_.describe(report_delay_, wide(report_filter_delay_help));
     }
     making_ = nullptr;
     showing_ = this->shown();
@@ -2261,6 +2248,8 @@ void Editor::create_controls() {
                                         {o_.polarity, polarity_help}})
         add_tip(control, wide(help));
     add_tip(log_, wide(log_help("File Explorer")));
+    add_tip(match_, wide(match_loudness_help));
+    add_tip(report_delay_, wide(report_filter_delay_help));
     for (const auto& s : settings_) {
         if (s.list) { // PLUG-65: Gain mode's and Latency's, shared with macOS.
             add_tip(s.control, wide(choice_help(utf8(s.name))));
@@ -2311,6 +2300,95 @@ void Editor::create_controls() {
     }
     for (HWND control : {r_.cursor, r_.caption, r_.headline, r_.try_line, r_.more, r_.decay})
         add_tip(control, L"");
+}
+
+// A setting's row: its label, its slider or list, and its box or note. In the
+// order made, which is Tab's.
+void Editor::make_setting(std::size_t i) {
+    const DWORD label = SS_LEFT | SS_NOPREFIX;
+    // A workspace's are shown with it (arrange()).
+    const DWORD shown = i == stereo_width_ ? 0 : WS_VISIBLE;
+    Setting& s = settings_[i];
+    const int id = win::settings + win::setting_stride * static_cast<int>(i);
+    s.label = make(L"STATIC", s.name + L":",
+                   (i == gain_mode_ ? 0 : shown) | SS_NOPREFIX |
+                       (i == stereo_width_ ? SS_LEFT : SS_RIGHT),
+                   id + win::label);
+    if (s.list) {
+        s.control = make(WC_COMBOBOXW, L"", shown | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
+                         id + win::control);
+        for (const auto& item : s.choices)
+            SendMessageW(s.control, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item.c_str()));
+        // Latency's time; the note under the Gain row comes after
+        // Gain's controls (below), in reading order.
+        if (i != gain_mode_) {
+            s.value = make(L"STATIC", L"", shown | label, id + win::value);
+            colours_[s.value] = colours_[s.label] = grey_;
+        }
+    } else {
+        s.control =
+            make(TRACKBAR_CLASSW, L"",
+                 shown | WS_TABSTOP | TBS_HORZ | (s.middle.empty() ? TBS_NOTICKS : TBS_BOTTOM),
+                 id + win::control);
+        const int steps = position(s, s.maximum);
+        SendMessageW(s.control, TBM_SETRANGEMIN, FALSE, 0);
+        SendMessageW(s.control, TBM_SETRANGEMAX, FALSE, steps);
+        if (!s.middle.empty()) // Windows marks the ends itself.
+            SendMessageW(s.control, TBM_SETTIC, 0, steps / 2);
+        // Mix: 1% and 10%. Gain: 1% and 10% of its travel (PLUG-52).
+        SendMessageW(s.control, TBM_SETLINESIZE, 0, 10);
+        SendMessageW(s.control, TBM_SETPAGESIZE, 0, 100);
+        s.value = make(L"EDIT", L"", shown | WS_TABSTOP | WS_BORDER | ES_RIGHT | ES_AUTOHSCROLL,
+                       id + win::value);
+        // DIAG-30: not the trackbar's name alone, and with the unit
+        // the box leaves to the label after it ("Gain (dB)").
+        screen_readers_.name(s.value,
+                             s.unit.empty() ? s.name : s.name + L" (" + trimmed(s.unit) + L")");
+        s.unit_label = make(L"STATIC", s.unit, shown | label, id + win::unit);
+        colours_[s.unit_label] = grey_;
+        if (!s.low.empty()) {
+            s.low_label = make(L"STATIC", s.low, shown | label, id + win::low);
+            if (!s.middle.empty()) {
+                s.middle_label =
+                    make(L"STATIC", s.middle, shown | SS_CENTER | SS_NOPREFIX, id + win::middle);
+                colours_[s.middle_label] = grey_;
+            }
+            s.high_label = make(L"STATIC", s.high, shown | SS_RIGHT | SS_NOPREFIX, id + win::high);
+            colours_[s.low_label] = colours_[s.high_label] = grey_;
+        }
+    }
+    // VST3-33: a trackbar is a slider with its setting as its value for
+    // Narrator, which reads UI Automation; a list is named.
+    if (s.list)
+        screen_readers_.name(s.control, s.name);
+    else
+        screen_readers_.slider(s.control, s.name);
+    if (i + 1 == gain_mode_) { // The note under the Gain row, after the row.
+        Setting& m = settings_[gain_mode_];
+        m.value =
+            make(L"STATIC", L"", shown | label,
+                 win::settings + win::setting_stride * static_cast<int>(gain_mode_) + win::value);
+        colours_[m.value] = grey_;
+    }
+}
+
+// Reverb: Match loudness with what it does to the filter that plays, then
+// Width.
+void Editor::make_reverb() {
+    const DWORD label = SS_LEFT | SS_NOPREFIX;
+    if (parameter(match_loudness_id)) {
+        match_ = make(L"BUTTON", wide(words::match_loudness), WS_TABSTOP | BS_AUTOCHECKBOX,
+                      win::match_loudness);
+        screen_readers_.describe(match_, wide(match_loudness_help));
+        match_note_ = make(L"STATIC", L"", label, win::match_note);
+        match_advice_ = make(L"STATIC", L"", label, win::match_advice);
+        colours_[match_advice_] = grey_;
+    }
+    if (stereo_width_ == SIZE_MAX)
+        return;
+    make_setting(stereo_width_);
+    width_note_ = make(L"STATIC", L"", label, win::width_note);
+    colours_[width_note_] = grey_;
 }
 
 // Speakers (PLUG-10, EDGE-20), in reading order: the summary with Clear
@@ -2555,7 +2633,8 @@ void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
         font(beside_, body_);
         for (HWND control :
              {watch_note_, o_.input, o_.delay_other, o_.line, title_, list_line_, mix_note_,
-              reference_, measure_box_, problem_fix_copied_, diagnostics_copied_})
+              reference_, measure_box_, problem_fix_copied_, diagnostics_copied_, match_advice_,
+              width_note_, report_delay_, delay_note_})
             font(control, small_);
         measured_wide_ = -1;
         // EDGE-2 step 7: Response's controls; its figures and secondary
@@ -2572,11 +2651,15 @@ void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
         for (auto& s : settings_) {
             for (HWND control : {s.label, s.control, s.value, s.unit_label})
                 font(control, body_);
-            font(s.low_label, small_);
-            font(s.high_label, small_);
+            for (HWND control : {s.low_label, s.middle_label, s.high_label})
+                font(control, small_);
             if (s.list && s.control)
                 SendMessageW(s.control, CB_SETMINVISIBLE, s.choices.size(), 0);
         }
+        font(match_, strong_);
+        font(match_note_, body_);
+        if (stereo_width_ != SIZE_MAX)
+            font(settings_[stereo_width_].label, strong_);
         // PLUG-119: Latency's line in the small type. Its menu keeps the
         // body font, which makes it as tall as the others and its open list
         // as easy to read; paint_quiet_menu() writes the choice small.
@@ -2724,7 +2807,7 @@ struct Editor::Measures {
     // Playback's rows: the label, the gap and the controls after them.
     int form = 0, gap = 0, content_left = 0, content_wide = 0;
     int bar_high = 0; // A sideways scroll bar's height.
-    bool on_speakers = false, on_details = false, on_response = false;
+    bool on_speakers = false, on_reverb = false, on_details = false, on_response = false;
     // The problems area: what it says, and its box's parts.
     std::optional<TopMessage> top;
     int inset = 0, symbol = 0, fix_wide = 0, words_left = 0, words_wide = 0;
@@ -2741,8 +2824,10 @@ struct Editor::Measures {
     int rows_h = 0, slot = 0;
     bool details_shown = false;
     int details_h = 0;
-    int gain_slot = 0, mix_slot = 0; // Playback's notes' slots.
-    int caption_h = 0;               // Response's words on what is heard, with their room.
+    int gain_slot = 0, mix_slot = 0, delay_slot = 0; // Playback's notes' slots.
+    // Reverb's: the notes under Match loudness, from under its title.
+    int under_title = 0, match_h = 0, match_slot = 0, width_slot = 0;
+    int caption_h = 0; // Response's words on what is heard, with their room.
 };
 
 // One pass of the layout (PLUG-121): the heights frame_layout() set, where
@@ -2839,7 +2924,7 @@ int Editor::tallest(HFONT font, const std::vector<std::string>& texts, int at) c
 // Without `place` it only measures. The top line keeps the top edge, in
 // the window; everything under it is in the body pane, playback (the
 // settings) keeping its bottom edge; between them the workspace pane
-// shows Response, Speakers or Details, scrolling as one when taller than
+// shows Response, Speakers, Reverb or Details, scrolling as one when taller than
 // its room. frame_layout() shares the height out: the problem's
 // explanation gives up height down to what it keeps (what still plays,
 // why, the Fix), then the plot down to its least, then the workspace
@@ -3030,6 +3115,7 @@ int Editor::arrange(bool place_controls, bool defer) {
 void Editor::lay(Pass& p, const Measures& m) {
     if (p.placing) {
         separators_.clear();
+        reverb_separator_.reset();
         dot_ = box_ = icon_rect_ = playing_box_ = RECT{};
     }
     p.top_line_end = lay_top_line(p, m);
@@ -3040,6 +3126,7 @@ void Editor::lay(Pass& p, const Measures& m) {
         p.column_end = end;
     else
         y = end;
+    y = lay_reverb(p, m, y);
     p.main_end = lay_details(p, m, y);
     p.content_end = std::max(p.main_end, p.column_end);
     p.playback_end = lay_playback(p, m);
@@ -3093,6 +3180,7 @@ Editor::Measures Editor::measure_layout() {
     m.bar_high = GetSystemMetricsForDpi(SM_CYHSCROLL, dpi);
     const ShownWorkspaces now = shown();
     m.on_speakers = now.shows(Workspace::speakers);
+    m.on_reverb = now.shows(Workspace::reverb);
     m.on_details = now.shows(Workspace::details);
     m.on_response = now.shows(Workspace::response);
     m.beside = now.beside;
@@ -3151,6 +3239,20 @@ Editor::Measures Editor::measure_layout() {
     // of Gain mode, of the dry signal or of Latency moves no control.
     m.gain_slot = tallest(small_, gain_note_texts(), m.content_wide);
     m.mix_slot = tallest(small_, mix_note_texts(), m.content_wide);
+    m.delay_slot = delay_note_ ? tallest(small_, filter_delay_note_texts(), m.content_wide) : 0;
+    if (m.on_reverb) {
+        // The slot has room for what shows now too: a file's name can be
+        // longer than most.
+        const auto& reverb = content_.reverb;
+        m.under_title = px(18);
+        const int wide_notes = prose - m.under_title;
+        m.match_h = wrapped_height(body_, crlf(wide(reverb.match)), wide_notes);
+        m.match_slot =
+            std::max(tallest(body_, match_note_texts(), wide_notes) + px(4) +
+                         tallest(small_, match_advice_texts(), wide_notes),
+                     m.match_h + px(4) + tallest(small_, {reverb.match_advice}, wide_notes));
+        m.width_slot = tallest(small_, width_note_texts(), prose - m.form - m.gap);
+    }
     // PLUG-119: while they show, they keep the room their longest words
     // need, so that moving Mix moves nothing.
     if (m.on_response && !response_.heard.empty())
@@ -3698,6 +3800,36 @@ int Editor::lay_speakers(Pass& p, const Measures& m, int y) {
     return on ? y + m.slot : y;
 }
 
+// Reverb, in the workspace's sheet from `y`.
+int Editor::lay_reverb(Pass& p, const Measures& m, int y) {
+    const int left = m.left;
+    const bool on = m.on_reverb;
+    const auto& reverb = content_.reverb;
+    const int under = left + m.under_title, notes_wide = m.prose - m.under_title;
+    p.put(match_, left, y, extent(strong_, wide(words::match_loudness)).cx + px(24),
+          px(check_height), on);
+    const int note = y + px(check_height) + px(4), advice = note + m.match_h + px(4);
+    const int end = note + m.match_slot;
+    p.put(match_note_, under, note, notes_wide, m.match_h, on && !reverb.match.empty());
+    p.put(match_advice_, under, advice, notes_wide, end - advice,
+          on && !reverb.match_advice.empty());
+    if (on && match_ && stereo_width_ != SIZE_MAX) {
+        y = end + px(10);
+        if (p.placing)
+            reverb_separator_ = y;
+        y += px(13);
+    }
+    if (stereo_width_ == SIZE_MAX)
+        return on && match_ ? end : y;
+    const Setting& s = settings_[stereo_width_];
+    const int row_h = std::max(px(trackbar_height), px(box_height));
+    const int from = left + m.form + m.gap, across = m.prose - m.form - m.gap;
+    p.put(s.label, left, y + (row_h - m.line) / 2, m.form, m.line, on);
+    const int row_end = lay_slider(p, m, s, from, across, y, row_h, on);
+    p.put(width_note_, from, row_end + px(4), across, m.width_slot, on);
+    return on ? row_end + px(4) + m.width_slot : y;
+}
+
 // Details, in the workspace's sheet from `y`: which instance this is,
 // Host and signal, and Technical details.
 int Editor::lay_details(Pass& p, const Measures& m, int y) {
@@ -3784,6 +3916,27 @@ int Editor::lay_details(Pass& p, const Measures& m, int y) {
     return y;
 }
 
+// A slider with its box and unit, `across` pixels from `from` in a row `row_h`
+// tall, and the words under its ends. Returns where it ends.
+int Editor::lay_slider(Pass& p, const Measures& m, const Setting& s, int from, int across, int y,
+                       int row_h, bool shown) {
+    const int track = across - px(value_box) - px(unit_width) - px(16);
+    p.put(s.control, from, y + (row_h - px(trackbar_height)) / 2, track,
+          px(s.middle_label ? ticked_trackbar_height : trackbar_height), shown);
+    p.put(s.value, from + track + px(8), y + (row_h - px(box_height)) / 2, px(value_box),
+          px(box_height), shown);
+    p.put(s.unit_label, from + track + px(8) + px(value_box) + px(8), y + (row_h - m.line) / 2,
+          px(unit_width), m.line, shown);
+    y += row_h + (s.middle_label ? px(ticked_trackbar_height - trackbar_height) : 0);
+    if (!s.low_label)
+        return y;
+    const int end = extent(small_, s.high).cx + px(2);
+    p.put(s.low_label, from + px(4), y, track / (s.middle_label ? 3 : 2), m.small_line, shown);
+    p.put(s.middle_label, from + track / 3, y, track - 2 * (track / 3), m.small_line, shown);
+    p.put(s.high_label, from + track - end - px(4), y, end, m.small_line, shown);
+    return y + m.small_line;
+}
+
 // Playback, in the body under the workspace: the separator, then the
 // settings, to 12 under the last setting, as on macOS.
 int Editor::lay_playback(Pass& p, const Measures& m) {
@@ -3810,9 +3963,16 @@ int Editor::lay_playback(Pass& p, const Measures& m) {
     };
     for (std::size_t i = 0; i < settings_.size(); ++i) {
         const Setting& s = settings_[i];
-        if (i == gain_mode_)
-            continue; // In the Gain row, below.
+        if (i == gain_mode_ || i == stereo_width_)
+            continue; // In the Gain row, below, and in Reverb.
         if (s.list) {
+            // EDGE-13: why the filter's delay is not reported, in a slot that
+            // takes the place of the gap over Latency.
+            if (delay_note_) {
+                y -= px(10);
+                p.put(delay_note_, content_left, y, content_wide, m.delay_slot);
+                y += m.delay_slot + px(2);
+            }
             // PLUG-119: Latency, one small quiet line at the foot. Its menu
             // stays as tall to click as the others; its words stand where
             // the sliders start.
@@ -3826,7 +3986,11 @@ int Editor::lay_playback(Pass& p, const Measures& m) {
             // starts the plug-in") wraps rather than being cut. PLUG-110:
             // in a slot as tall as its longest text.
             const int note_left = menu_left + menu + px(10);
-            const int note_wide = content_left + content_wide - note_left;
+            const int box_wide = extent(small_, wide(words::report_filter_delay)).cx + px(24);
+            const int right = content_left + content_wide;
+            const int note_wide = right - note_left - (report_delay_ ? box_wide + px(12) : 0);
+            p.put(report_delay_, right - box_wide, y + (button - px(check_height)) / 2, box_wide,
+                  px(check_height));
             const int note_h =
                 std::max(small_line, tallest(small_, latency_note_texts(), note_wide));
             p.put(s.value, note_left, y + (button - small_line) / 2, note_wide, note_h);
@@ -3837,32 +4001,18 @@ int Editor::lay_playback(Pass& p, const Measures& m) {
         const Setting* mode = i + 1 == gain_mode_ ? &settings_[gain_mode_] : nullptr;
         const int lead = mode ? menu_wide(*mode) + px(8) : 0;
         const int row_h = std::max({px(trackbar_height), px(box_height), mode ? button : 0});
-        const int track = content_wide - lead - px(value_box) - px(unit_width) - px(16);
-        const int track_left = content_left + lead;
         p.put(s.label, left, y + (row_h - line) / 2, form, line);
         if (mode) {
             p.put(mode->label, 0, 0, 0, 0, false);
             p.put(mode->control, content_left, y + (row_h - button) / 2, lead - px(8),
                   button + line * static_cast<int>(mode->choices.size() + 1));
         }
-        p.put(s.control, track_left, y + (row_h - px(trackbar_height)) / 2, track,
-              px(trackbar_height));
-        p.put(s.value, track_left + track + px(8), y + (row_h - px(box_height)) / 2, px(value_box),
-              px(box_height));
-        p.put(s.unit_label, track_left + track + px(8) + px(value_box) + px(8),
-              y + (row_h - line) / 2, px(unit_width), line);
-        y += row_h;
+        y = lay_slider(p, m, s, content_left + lead, content_wide - lead, y, row_h, true);
         if (mode) {
             // What the box cannot say in Estimated or Clip-safe, none
             // while the mode is pending, in its slot.
             p.put(mode->value, content_left, y + px(4), content_wide, gain_slot);
             y += gain_slot + px(4);
-        }
-        if (s.low_label) {
-            const int end = extent(small_, s.high).cx + px(2);
-            p.put(s.low_label, track_left + px(4), y, track / 2, small_line);
-            p.put(s.high_label, track_left + track - end - px(4), y, end, small_line);
-            y += small_line;
         }
         if (i == mix_) {
             p.put(mix_note_, content_left, y + px(4), content_wide, mix_slot);
@@ -5563,6 +5713,21 @@ void Editor::show(const WindowContent& c) {
         else
             colours_[mix.label] = grey_;
     }
+    // EDGE-26: Width likewise, which says why under it.
+    if (stereo_width_ != SIZE_MAX) {
+        Setting& s = settings_[stereo_width_];
+        const bool applies = c.reverb.width_note.empty();
+        set_text(width_note_, wide(applies ? words::dry_unchanged : c.reverb.width_note));
+        for (HWND control : {s.control, s.value})
+            EnableWindow(control, applies);
+        if (applies)
+            colours_.erase(s.label);
+        else
+            colours_[s.label] = grey_;
+    }
+    set_text(match_note_, crlf(wide(c.reverb.match)));
+    set_text(match_advice_, wide(c.reverb.match_advice));
+    set_text(delay_note_, wide(c.reverb.delay_note));
     set_text(reference_, details_text());
     show_list();
     rebuild_audio(c.audio);
@@ -5850,7 +6015,8 @@ void Editor::read_settings() {
     const bool pending = display == GainDisplay::pending;
     if (gain_mode_ != SIZE_MAX && gain_mode_ > 0)
         manual_note_.read(content_.filter_request, content_.reported_gain_mode,
-                          content_.manual_gain_db, choice, plain(settings_[gain_mode_ - 1].tag));
+                          content_.manual_gain_db, choice, plain(settings_[gain_mode_ - 1].tag),
+                          plain(match_loudness_id) >= 0.5);
     for (std::size_t i = 0; i < settings_.size(); ++i) {
         Setting& s = settings_[i];
         const double value = i == gain_mode_ ? choice : plain(s.tag);
@@ -5890,15 +6056,19 @@ void Editor::read_settings() {
             const auto index = static_cast<LRESULT>(std::lround(value));
             if (SendMessageW(s.control, CB_GETCURSEL, 0, 0) != index)
                 SendMessageW(s.control, CB_SETCURSEL, static_cast<WPARAM>(index), 0);
-            // Show the Gain note only when the report matches the automatic mode.
+            // Show the Gain note only when the report matches the mode.
             if (i == gain_mode_)
-                set_text(s.value, !manual_note_.text().empty()        ? wide(manual_note_.text())
-                                  : display == GainDisplay::automatic ? wide(content_.gain_note)
-                                                                      : L"");
+                // EDGE-14: in Manual it says what Match loudness adds first.
+                set_text(s.value, !manual_note_.text().empty() ? wide(manual_note_.text())
+                                  : display == GainDisplay::automatic ||
+                                          (display == GainDisplay::manual &&
+                                           content_.reported_gain_mode == GainMode::set)
+                                      ? wide(content_.gain_note)
+                                      : L"");
             else
-                set_text(s.value, wide(latency_choice_note(index, content_.sample_rate,
-                                                           content_.latency_waits,
-                                                           content_.latency_next_start)));
+                set_text(s.value, wide(latency_choice_note(
+                                      index, content_.sample_rate, content_.latency_waits,
+                                      content_.latency_next_start, content_.reverb.delay_ms)));
             continue;
         }
         if (!edits_.open(i))
@@ -5912,6 +6082,10 @@ void Editor::read_settings() {
         }
         value_for_screen_readers(s, spoken_setting(number, utf8(s.unit)));
     }
+    for (const auto& [box, tag] :
+         {std::pair{match_, match_loudness_id}, {report_delay_, report_filter_delay_id}})
+        if (box)
+            SendMessageW(box, BM_SETCHECK, plain(tag) >= 0.5 ? BST_CHECKED : BST_UNCHECKED, 0);
     // PLUG-110: a note the host's change of mode or Latency showed or hid
     // stays in its slot: nothing moves, nothing is laid out.
 }
@@ -5940,6 +6114,28 @@ bool Editor::choose_manual() {
         owner().manual_from_window(*chosen.gain_db);
     }
     return chosen.refused || chosen.gain_db;
+}
+
+// One click on a box is one edit, so the host records it as one change.
+void Editor::tick(ParamID tag, bool on) {
+    controller->beginEdit(tag);
+    owner().edit_from_window(tag, on ? 1.0 : 0.0);
+    controller->endEdit(tag);
+}
+
+// EDGE-14: Match loudness takes Gain and its mode with it
+// (ManualGainNote::match_loudness()).
+void Editor::choose_match_loudness(bool on) {
+    edits_.close();
+    refresh(); // The gain that plays now; the box shows the old setting until the edit.
+    if (const auto chosen = manual_note_.match_loudness(content_.reverb.match_gain, on);
+        chosen.gain_db) {
+        if (gain_mode_ != SIZE_MAX && gain_mode_ > 0)
+            edits_.drop_typing(gain_mode_ - 1); // Older than this Gain.
+        owner().manual_from_window(*chosen.gain_db, on);
+    } else {
+        tick(match_loudness_id, on);
+    }
 }
 
 // PLUG-52: Ctrl-click on a slider puts its default back, as Option-click
@@ -6039,13 +6235,19 @@ void Editor::command(int id, int code, HWND control) {
         return;
     switch (id) {
     case win::bypass:
-        if (parameter(bypass_id)) {
-            // One click is one edit, so the host records it as one change.
-            const bool on = SendMessageW(bypass_, BM_GETCHECK, 0, 0) == BST_CHECKED;
-            controller->beginEdit(bypass_id);
-            owner().edit_from_window(bypass_id, on ? 1.0 : 0.0);
-            controller->endEdit(bypass_id);
-        }
+        if (parameter(bypass_id))
+            tick(bypass_id, SendMessageW(bypass_, BM_GETCHECK, 0, 0) == BST_CHECKED);
+        refresh();
+        break;
+    case win::match_loudness:
+        if (parameter(match_loudness_id))
+            choose_match_loudness(SendMessageW(match_, BM_GETCHECK, 0, 0) == BST_CHECKED);
+        refresh();
+        break;
+    case win::report_filter_delay:
+        if (parameter(report_filter_delay_id))
+            tick(report_filter_delay_id,
+                 SendMessageW(report_delay_, BM_GETCHECK, 0, 0) == BST_CHECKED);
         refresh();
         break;
     case win::choose:

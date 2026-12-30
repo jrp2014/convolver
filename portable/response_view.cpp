@@ -712,8 +712,11 @@ ResponseSource response_source(const ResponseAnalysis::Answer& answer, const Hos
     s.hidden = compared.blind;
     if (s.hidden)
         return s;
+    const bool in_manual =
+        gain_display(gain_mode, report->reported_gain_mode) == GainDisplay::manual;
     if (!compared.active)
-        s.matched_db = compared.own_offset_db.value_or(0);
+        s.matched_db = compared.own_offset_db.value_or(0) +
+                       (in_manual ? report->reverb.adds_db.value_or(0) : 0);
     s.compared = compared.active;
     s.other_response = answer.other.response.get();
     s.other_failure = answer.other.failure;
@@ -724,10 +727,10 @@ ResponseSource response_source(const ResponseAnalysis::Answer& answer, const Hos
                                     : slot_letter(static_cast<std::uint32_t>(side.slot));
         to.title = compared.versions ? side.title : to.name + ", " + side.title;
         // Manual's setting as the window's control holds it, as above.
-        const bool manual = !side.none && gain_display(gain_mode, report->reported_gain_mode) ==
-                                              GainDisplay::manual;
+        const bool manual = !side.none && in_manual;
         const auto total = manual && std::isfinite(gain_db)
-                               ? std::optional(gain_db + side.reduction_db.value_or(0))
+                               ? std::optional(gain_db + side.reduction_db.value_or(0) +
+                                               side.loudness_match_db.value_or(0))
                                : side.total_db;
         to.level_known = total.has_value();
         to.level_db = total.value_or(0);
@@ -740,7 +743,8 @@ ResponseSource response_source(const ResponseAnalysis::Answer& answer, const Hos
         if (side.plays)
             s.about_playing = about;
         if (side.plays) {
-            s.matched_db = side.reduction_db.value_or(0);
+            s.matched_db =
+                side.reduction_db.value_or(0) + (manual ? side.loudness_match_db.value_or(0) : 0);
             s.matched_ms = side.delay_ms.value_or(0);
             if (side.none) { // Gain, its mode and Mix leave it alone.
                 s.gain_known = true;
@@ -748,6 +752,7 @@ ResponseSource response_source(const ResponseAnalysis::Answer& answer, const Hos
             }
         }
     }
+    s.width = report->reverb.width.value_or(1);
     s.mix = std::isfinite(mix_percent) ? std::clamp(mix_percent / 100, 0.0, 1.0) : 1;
     s.mix_applies = report->mix_note.empty();
     s.bypass = report->status.status == HostStatus::bypassed;
@@ -924,6 +929,13 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
                             level(20 * std::log10(source.mix)) + " plus the dry signal at " +
                             level(20 * std::log10(1 - source.mix)) + ".";
     }
+    // EDGE-26: what Width does depends on both inputs, and the plot has one.
+    const auto width_left_out = [](double width) {
+        return "The plot leaves out Width, now " + number(width * 100, 0) + "%.";
+    };
+    const bool wider = source.width != 1 && !source.bypass;
+    if (wider)
+        differs += (differs.empty() ? "" : " ") + width_left_out(source.width);
     // Routing is the routes as designed whichever Plot shows.
     if (prefs.filter_only && c.view != ResponseView::routing)
         c.heard = c.caption;
@@ -933,7 +945,8 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         // nothing.
         c.heard_room = c.heard + (c.heard.empty() ? "" : " ") +
                        "At Mix 100%, you hear this at \u221240.0 dB plus the dry signal at "
-                       "\u221240.0 dB.";
+                       "\u221240.0 dB." +
+                       (wider ? " " + width_left_out(2) : "");
         c.heard += (c.heard.empty() ? "" : " ") + differs;
     } else {
         c.heard_room = c.heard;

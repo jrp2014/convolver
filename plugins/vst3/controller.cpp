@@ -45,12 +45,10 @@ class GainParameter final : public RangeParameter {
 
 // A one-step SDK parameter keeps the published normalized/plain conversion
 // and Off/On display. Hosts can also enter those words or the digits 0 and 1.
-class BypassParameter final : public Parameter {
+class SwitchParameter final : public Parameter {
   public:
-    BypassParameter()
-        : Parameter(STR16("Bypass"), bypass_id, nullptr, 0, 1,
-                    ParameterInfo::kCanAutomate | ParameterInfo::kIsBypass, kRootUnitId,
-                    STR16("Bypass")) {}
+    SwitchParameter(const TChar* title, ParamID id, int32 flags, const TChar* short_title)
+        : Parameter(title, id, nullptr, 0, 1, flags, kRootUnitId, short_title) {}
     bool fromString(const TChar* string, ParamValue& value) const override {
         if (!string)
             return false;
@@ -80,7 +78,62 @@ class BypassParameter final : public Parameter {
     }
 };
 
+// The settings (HostSettings) in the order the host is told them.
+constexpr std::array settings_ids{gain_id,  gain_mode_id,           mix_id,    match_loudness_id,
+                                  width_id, report_filter_delay_id, latency_id};
+ParamValue normalized(ParamID id, const HostSettings& s) noexcept {
+    switch (id) {
+    case gain_id:
+        return normalized_gain(s.gain_db);
+    case gain_mode_id:
+        return normalized_gain_mode(s.gain_mode);
+    case mix_id:
+        return std::clamp(s.mix, 0.0, 1.0);
+    case latency_id:
+        return normalized_latency(s.latency);
+    case match_loudness_id:
+        return s.match_loudness ? 1 : 0;
+    case width_id:
+        return normalized_width(s.width);
+    default:
+        return s.report_filter_delay ? 1 : 0;
+    }
+}
+// Whether two values of one of Controller::chosen_ids are the same entry: a
+// host may hold a value with less precision (Ardour, as float) and pass it back.
+bool same_entry(ParamID id, ParamValue a, ParamValue b) noexcept {
+    return id == latency_id     ? latency_frames(a) == latency_frames(b)
+           : id == gain_mode_id ? gain_mode(a) == gain_mode(b)
+                                : switched_on(a) == switched_on(b);
+}
+void choose(ProcessorLink& p, ParamID id, ParamValue value) {
+    if (id == latency_id)
+        p.chosen_latency(latency_frames(value));
+    else if (id == gain_mode_id)
+        p.chosen_gain_mode(gain_mode(value));
+    else if (id == match_loudness_id)
+        p.chosen_match_loudness(switched_on(value));
+    else
+        p.chosen_report_filter_delay(switched_on(value));
+}
+
 } // namespace
+Controller::Made* Controller::Edits::of(ParamID id) noexcept {
+    switch (id) {
+    case gain_id:
+        return &gain;
+    case mix_id:
+        return &mix;
+    case width_id:
+        return &width;
+    case bypass_id:
+        return &bypass;
+    case slot_id:
+        return &slot;
+    default:
+        return nullptr;
+    }
+}
 // ROBUST-21: no exception (memory running out) leaves a call the host makes
 // on the controller, as it would end the host: each such call that can
 // throw returns kInternalError instead (nullptr for a view, the kept value
@@ -196,7 +249,21 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context) try {
             slots->appendString(text);
         }
         parameters.addParameter(slots);
-        parameters.addParameter(new BypassParameter);
+        // EDGE-14, EDGE-26 and EDGE-13: Match loudness is not automatable, as
+        // Gain mode, nor Report filter delay, as Latency.
+        parameters.addParameter(new SwitchParameter(STR16("Match loudness"), match_loudness_id,
+                                                    ParameterInfo::kNoFlags, STR16("MatchLd")));
+        auto* width =
+            new RangeParameter(STR16("Width"), width_id, STR16("%"), 0, 100 * max_width, 100, 0,
+                               ParameterInfo::kCanAutomate, kRootUnitId, STR16("Width"));
+        width->setPrecision(0);
+        parameters.addParameter(width);
+        parameters.addParameter(new SwitchParameter(STR16("Report filter delay"),
+                                                    report_filter_delay_id, ParameterInfo::kNoFlags,
+                                                    STR16("RepDelay")));
+        parameters.addParameter(new SwitchParameter(
+            STR16("Bypass"), bypass_id, ParameterInfo::kCanAutomate | ParameterInfo::kIsBypass,
+            STR16("Bypass")));
         auto* status = new StringListParameter(STR16("Status"), status_id, nullptr,
                                                ParameterInfo::kIsReadOnly | ParameterInfo::kIsList,
                                                kRootUnitId, STR16("Status"));
@@ -397,17 +464,15 @@ void Controller::finish_pairing(Announce announce) {
         // never answered, so may be another one) is dropped; one made
         // while connected to nothing (before the first connection, or
         // between two) belongs to this one.
-        const auto latency = std::exchange(unsent_latency_, std::nullopt);
-        const auto mode = std::exchange(unsent_gain_mode_, std::nullopt);
-        if (!(latency && latency->made.ours(on)) && !(mode && mode->made.ours(on)))
+        const auto unsent = std::exchange(unsent_, {});
+        if (std::ranges::none_of(unsent, [&](const auto& u) { return u && u->made.ours(on); }))
             return;
         // A restore the processor accepted after a choice wins over it.
         const auto view = p.view();
         paired_.latency_told = view.latency;
-        if (latency && latency->made.counts(view.restored_at, on))
-            p.chosen_latency(latency->value);
-        if (mode && mode->made.counts(view.restored_at, on))
-            p.chosen_gain_mode(mode->value);
+        for (std::size_t i = 0; i < unsent.size(); ++i)
+            if (const auto& u = unsent[i]; u && u->made.counts(view.restored_at, on))
+                choose(p, chosen_ids[i], u->value);
     });
     // DIAG-40 (outside review of #656): Mix and Bypass the host set while
     // unpaired, after the processor's last restore, are kept below; the
@@ -415,12 +480,12 @@ void Controller::finish_pairing(Announce announce) {
     // (show_mix(), show_bypass()), so that the Status does not read Silent
     // while Mix lets the dry signal through, nor miss a bypass, until the
     // processor's next block.
-    if (mix_edit_.at != 0 || bypass_edit_.at != 0)
+    if (edits_.mix.at != 0 || edits_.bypass.at != 0)
         with_processor([&](ProcessorLink& p) {
             const auto restored_at = p.view().restored_at;
-            if (mix_edit_.counts(restored_at, on))
+            if (edits_.mix.counts(restored_at, on))
                 p.show_mix(EditController::getParamNormalized(mix_id));
-            if (bypass_edit_.counts(restored_at, on))
+            if (edits_.bypass.counts(restored_at, on))
                 p.show_bypass(EditController::getParamNormalized(bypass_id) >= .5);
         });
     // From now on the parameters show the processor's, Gain, Mix and
@@ -515,12 +580,10 @@ void Controller::apply_view(PairView view, bool adopt_all, Announce announce) {
         EditController::setParamNormalized(id, value);
         changed = true;
     };
-    // Compared by the entry, not the value: a host may hold a value with
-    // less precision (Ardour, as float) and pass it back.
-    if (latency_frames(EditController::getParamNormalized(latency_id)) != view.settings.latency)
-        set(latency_id, normalized_latency(view.settings.latency));
-    if (gain_mode(EditController::getParamNormalized(gain_mode_id)) != view.settings.gain_mode)
-        set(gain_mode_id, normalized_gain_mode(view.settings.gain_mode));
+    for (const auto id : chosen_ids)
+        if (const auto value = normalized(id, view.settings);
+            !same_entry(id, EditController::getParamNormalized(id), value))
+            set(id, value);
     if (adopt_all || view.generation != paired_.generation) {
         ++control_restores_;
         // Automation the host set while unpaired, after the processor's last
@@ -529,21 +592,23 @@ void Controller::apply_view(PairView view, bool adopt_all, Announce announce) {
         // pending Latency): one set while connected to another processor
         // whose answer never came was that one's.
         const auto on = current_connection();
-        if (!gain_edit_.counts(view.restored_at, on))
-            set(gain_id, normalized_gain(view.settings.gain_db));
-        if (!mix_edit_.counts(view.restored_at, on))
-            set(mix_id, std::clamp(view.settings.mix, 0.0, 1.0));
-        if (!bypass_edit_.counts(view.restored_at, on))
+        if (!edits_.gain.counts(view.restored_at, on))
+            set(gain_id, normalized(gain_id, view.settings));
+        if (!edits_.mix.counts(view.restored_at, on))
+            set(mix_id, normalized(mix_id, view.settings));
+        if (!edits_.width.counts(view.restored_at, on))
+            set(width_id, normalized(width_id, view.settings));
+        if (!edits_.bypass.counts(view.restored_at, on))
             set(bypass_id, view.bypass ? 1 : 0);
     }
     // EDGE-4: compared by the slot, as Latency by its entry.
     if ((adopt_all || view.slot_moves != paired_.slot_moves) &&
-        !slot_edit_.counts(view.restored_at, current_connection()) &&
+        !edits_.slot.counts(view.restored_at, current_connection()) &&
         filter_slot(EditController::getParamNormalized(slot_id)) != view.slot)
         set(slot_id, normalized_slot(view.slot));
     paired_.generation = view.generation;
     paired_.slot_moves = view.slot_moves;
-    gain_edit_ = mix_edit_ = bypass_edit_ = slot_edit_ = {}; // Only the first read after pairing.
+    edits_ = {}; // Only the first read after pairing.
     // Ask the host to read the parameters again (the status is not edited
     // by the user, so performEdit does not apply). Hosts may ignore this.
     // A read (Announce::nothing) leaves it to the next refresh on the UI
@@ -624,17 +689,12 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID id, ParamValue value) 
     return kInternalError;
 }
 tresult Controller::set_after_refresh(ParamID id, ParamValue value) {
-    if (const auto bridge = this->bridge();
-        (id == gain_id || id == mix_id || id == bypass_id || id == slot_id) &&
-        !(bridge && bridge->attached())) {
+    if (const auto bridge = this->bridge(); !(bridge && bridge->attached())) {
         // Unpaired, or the processor has gone (its terminate reached only a
         // proxy): when, so that the first read after pairing keeps it if it
         // is newer than the processor's last restore.
-        auto& made = id == gain_id   ? gain_edit_
-                     : id == mix_id  ? mix_edit_
-                     : id == slot_id ? slot_edit_
-                                     : bypass_edit_;
-        made = {Bridges::stamp(), current_connection()};
+        if (auto* made = edits_.of(id))
+            *made = {Bridges::stamp(), current_connection()};
     }
     if (id == bypass_id) {
         // PLUG-22: the processor shows Bypassed at once, and so does the
@@ -660,31 +720,19 @@ tresult Controller::set_after_refresh(ParamID id, ParamValue value) {
             refresh(false);
         return result;
     }
-    if (id == gain_mode_id || id == latency_id) {
+    if (const auto at = std::ranges::find(chosen_ids, id); at != chosen_ids.end()) {
         const auto before = EditController::getParamNormalized(id);
         const auto result = EditController::setParamNormalized(id, value);
         const auto chosen = EditController::getParamNormalized(id);
         // The same entry is no choice: Ardour passes back, as float, the
         // value the controller gave it when it reads the parameters.
-        const bool same = id == latency_id ? latency_frames(chosen) == latency_frames(before)
-                                           : gain_mode(chosen) == gain_mode(before);
-        if (result != kResultOk || same)
+        if (result != kResultOk || same_entry(id, before, chosen))
             return result;
-        const bool sent = with_processor([&](ProcessorLink& p) {
-            if (id == latency_id)
-                p.chosen_latency(latency_frames(chosen));
-            else
-                p.chosen_gain_mode(gain_mode(chosen));
-        });
-        if (!sent) {
-            const Made made{Bridges::stamp(), current_connection()};
-            if (id == latency_id)
-                unsent_latency_ = Unsent<std::size_t>{latency_frames(chosen), made};
-            else
-                unsent_gain_mode_ = Unsent<GainMode>{gain_mode(chosen), made};
-        }
+        if (!with_processor([&](ProcessorLink& p) { choose(p, id, chosen); }))
+            unsent_[static_cast<std::size_t>(at - chosen_ids.begin())] = {
+                chosen, {Bridges::stamp(), current_connection()}};
         if (on_ui_thread())
-            refresh(false); // A new Latency asks the host to restart.
+            refresh(false); // A new latency to report asks the host to restart.
         return result;
     }
     const auto result = EditController::setParamNormalized(id, value);
@@ -886,14 +934,10 @@ tresult Controller::adopt_restore(const RestoredSettings& restored) {
     // A choice or an edit made before pairing is older than this restore,
     // whose values the parameters now take; once paired, the processor's
     // replace them unless it refused the restore.
-    unsent_latency_.reset();
-    unsent_gain_mode_.reset();
-    gain_edit_ = mix_edit_ = bypass_edit_ = slot_edit_ = {};
-    const auto& saved = restored.settings;
-    EditController::setParamNormalized(gain_id, normalized_gain(saved.gain_db));
-    EditController::setParamNormalized(mix_id, std::clamp(saved.mix, 0.0, 1.0));
-    EditController::setParamNormalized(gain_mode_id, normalized_gain_mode(saved.gain_mode));
-    EditController::setParamNormalized(latency_id, normalized_latency(saved.latency));
+    unsent_ = {};
+    edits_ = {};
+    for (const auto id : settings_ids)
+        EditController::setParamNormalized(id, normalized(id, restored.settings));
     EditController::setParamNormalized(slot_id, normalized_slot(restored.slot));
     return EditController::setParamNormalized(bypass_id, restored.bypass ? 1 : 0);
 }
@@ -931,11 +975,12 @@ tresult Controller::edit_from_window(ParamID id, ParamValue value) try {
     if (set != kResultOk)
         return set;
     const auto result = performEdit(id, value);
-    // These three reach audio through the host. If its queue was full,
+    // These four reach audio through the host. If its queue was full,
     // restore the previous control (itself possibly queued). Keep a newer
     // value supplied by the host during the call. Latency and Gain mode
     // already apply directly, as do the settings from a loaded preset.
-    if (result != kResultOk && (id == bypass_id || id == mix_id || id == gain_id)) {
+    if (result != kResultOk &&
+        (id == bypass_id || id == mix_id || id == gain_id || id == width_id)) {
         refresh_if_changed();
         if (control_restores_ == restores && EditController::getParamNormalized(id) == value)
             set_after_refresh(id, before);
@@ -1040,7 +1085,7 @@ void Controller::stop_response() {
 // PLUG-119: the host is told of Gain, then of the mode, as one step where it
 // groups edits. The processor gets both together between the two: until then
 // its mode sets the gain, so the Gain on its way to it is not heard.
-tresult Controller::manual_from_window(double gain) try {
+tresult Controller::manual_from_window(double gain, std::optional<bool> match_loudness) try {
     if (!std::isfinite(gain))
         return kInvalidArgument;
     refresh_if_changed();
@@ -1049,7 +1094,10 @@ tresult Controller::manual_from_window(double gain) try {
     std::optional<TakenGain> taken;
     with_processor([&](ProcessorLink& p) {
         const auto view = p.view(shown);
-        taken = {gain, view.settings.gain_db, view.restored_at};
+        taken = {.gain_db = gain,
+                 .earlier_db = view.settings.gain_db,
+                 .match_loudness = match_loudness.value_or(view.settings.match_loudness),
+                 .restored_at = view.restored_at};
     });
     startGroupEdit(); // kNotImplemented where the host has no groups.
     const auto tell = [&](ParamID id, ParamValue value) {
@@ -1071,6 +1119,10 @@ tresult Controller::manual_from_window(double gain) try {
             with_processor(
                 [&](ProcessorLink& p) { still = taken && p.chosen_manual_gain(*taken); });
         result = still ? tell(gain_mode_id, normalized_gain_mode(GainMode::set)) : kResultFalse;
+        if (still && match_loudness) {
+            const auto told = tell(match_loudness_id, *match_loudness ? 1 : 0);
+            result = result == kResultOk ? told : result;
+        }
     }
     finishGroupEdit();
     if (on_ui_thread())
@@ -1122,12 +1174,9 @@ void Controller::accepted_file(const LoadAnswer& answer) {
     };
     if (answer.turned_down) // PLUG-119: the same for the Gain mode it turned to.
         report_edit(gain_mode_id, normalized_gain_mode(GainMode::estimate));
-    if (const auto& settings = answer.settings) {
-        report_edit(gain_id, normalized_gain(settings->gain_db));
-        report_edit(gain_mode_id, normalized_gain_mode(settings->gain_mode));
-        report_edit(mix_id, std::clamp(settings->mix, 0.0, 1.0));
-        report_edit(latency_id, normalized_latency(settings->latency));
-    }
+    if (const auto& settings = answer.settings)
+        for (const auto id : settings_ids)
+            report_edit(id, normalized(id, *settings));
     // EDGE-4: what plays now may be in another slot than Filter Slot says.
     report_edit(slot_id, normalized_slot(answer.slot));
     // The component state now holds the file's filter: the host saves it

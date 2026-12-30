@@ -40,6 +40,7 @@ struct FilterFigures {
     bool silent = false;     // plays_silence
     bool dry = false;        // own_dry
     FilterGains gains;       // filter_gains()
+    FilterDelay delay;       // filter_delay()
 };
 // The figures cached for `key`, if any. Does not throw.
 std::optional<FilterFigures> cached_figures(const FilterKey& key) noexcept;

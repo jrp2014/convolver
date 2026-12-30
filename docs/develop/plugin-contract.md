@@ -947,6 +947,8 @@ Processing time figures (EDGE-23).
   The host is told the new latency when the new processor is handed over.
   Not automatable. Processing time figures beside it are shown in Details
   (EDGE-23).
+- **Match loudness, Width and Report filter delay** have
+  [their own section](#match-loudness-width-and-report-filter-delay).
 - **Saved form:** each format's own way. The Audio Unit's parameters are
   saved by `AUBase::SaveState` in `ClassInfo` ("data"); VST3 saves them in
   host state versions 3 to 7, defaults included since PLUG-35 (VST3-4,
@@ -1113,7 +1115,8 @@ Processing time figures (EDGE-23).
   (`gain_reduction_db()`). It is 0 for a boost, while the plug-in is
   inactive (`setActive(false)`; a transport stop still reports it) or
   bypassed, without an accepted filter that suits the host, when the mode
-  has no figure for the filter, and while unpaired. It is 0 too at Mix 0
+  has no figure for the filter, and while unpaired. It is 0 during a blind
+  comparison, whose filters it would tell apart. It is 0 too at Mix 0
   where there is a dry signal (`dry_signal_rule()`), since only that plays,
   as under bypass; any other Mix keeps the cut, which applies to the
   filtered share. Mix is read as the Status reads it (`show_mix()`).
@@ -1123,6 +1126,103 @@ Processing time figures (EDGE-23).
   from its own thread and a load preparing a filter must not hold it up;
   while another call holds the lock, it returns the value it last read
   ([calls that do not wait](#calls-that-do-not-wait-for-the-control-lock)).
+
+### Match loudness, Width and Report filter delay
+
+EDGE-14, EDGE-26 and EDGE-13 (jrp, 28 December 2026;
+[design](../project/plans/2026-12-28-loudness-width-and-delay.md)). Off, 100%
+and off are the defaults, at which every output sample is as it was before they
+existed. `native.reverb_settings` checks what follows on the shared code.
+
+**Match loudness** adds the filter's own figure to Gain in Manual:
+`match_loudness_db()`, which plays pink noise through the filter as loud as
+the same inputs unfiltered (`FilterGains::level_db`, from `pink_level_db()`),
+turning a filter up by 24 dB at most. The other Gain modes are left alone. It
+has a figure only for a sound file used directly: `plays_a_sound_file()` tells
+one by its routes, as a saved filter does not say where it came from, and a
+list's entry by its kind. A `.cfg` plays as it was designed. The figure is
+found once for an accepted filter and kept with its others. The gain that plays
+(`applied_gain_db()`) includes it, and so do the log, the report, the predicted
+peak and the gain reduction a host is given; the settings, and a level kept
+from a comparison (`into_gain()`), hold Gain without it. A file is not
+[turned to Auto](#gain-from-the-window) for being too loud when it is matched.
+
+**Width** acts on the filtered signal after Gain and before Mix. With the middle
+M = (L + R) / 2 and the side S = (L − R) / 2, below 100% S is multiplied by the
+width, and above it M is divided by it, so that no width raises an output's
+bound and Clip-safe holds. It needs two inputs, two outputs and a
+[dry signal](#bypass), which is how Convolver tells a stereo filter from a
+crossover, and is 100% for any other filter, for No filter and while **Never
+play unfiltered sound** is on (`no_width_reason()`). It ramps as Gain does.
+
+#### Report filter delay
+
+`filter_delay()` looks for one delay that every route of the filter has at every
+frequency: each response, with its channels' delays, mirrors about its middle,
+and all the middles come at the same time. What does not mirror may hold −40 dB
+of a route's energy, which a dithered 16-bit file meets and a minimum-phase
+filter does not by far. The middle is the one about which the response mirrors
+best, wherever in it such quiet taps are. Half a sample is left out, and a delay beyond 2 seconds
+is not reported. Where several filters are held, to compare or for the host to
+choose among, all that suit the host must have the same delay once **Match
+timing** has delayed them (`HostFilter::delay()`), as switching among them gives
+the host no new latency. A silent one plays nothing that could be late, so it is
+left out. While the one chosen does not suit the host, the others still decide,
+as the host may switch to one of them.
+`no_filter_delay_reason()` says why there is none.
+
+During a [blind comparison](#comparing-from-the-window) the three go on acting,
+and the report says of them only what is the same whichever filter plays
+(`blind_notes()`): the delay the two share, and neither what Match loudness adds
+nor why Width does nothing or there is no delay.
+
+What the window's box does to Gain is worked out from every filter held
+(`match_gain()`), as choosing Manual is: cleared, all are heard as before, or in
+a blind comparison without Match levels neither gets louder. Ticked during a
+blind comparison, or while a filter it does not match plays beside one it does,
+it only lowers a Manual Gain above 0 dB to 0 dB (`MatchGain::lowers`): so no
+filter gets up to 24 dB louder than its input, and the change is the same
+whichever plays.
+
+While it is on, `HostProcessor` delays the dry signal by that much beside the
+Latency, for Mix and Bypass, and an adapter tells its host
+`reported_latency_frames()`, the two together. `latency_frames()` stays the
+Latency chosen. As the length of the dry signal's delay cannot change while a
+processor plays, a filter with another delay, or the setting itself when there is
+a delay to add or take away, needs a new processor, with the same pause as a new
+Latency: `HostProcessor::same_filter_delay()` says when,
+`HostInstance::install()` and `edit_comparison()` build it with the filter they
+accept, and `HostInstance::change_latency()` builds it for the setting. A filter
+with the same delay crossfades in as any other. The speakers' delays
+([output settings](#output-settings)) are not reported.
+
+#### Their controls in each format
+
+**VST3** has Match loudness (1006), Width (1007) and Report filter delay (1008)
+after Filter Slot. Width is automatable and arrives in `process()` as Mix does.
+The other two are not, and go from the controller to the processor at once, as
+Gain mode and Latency do (`Controller::chosen_ids`). `getLatencySamples()`
+includes the filter's delay while the setting is on; before the first start, and
+after a stop, that is the accepted filter's own (`HostFilter::delay()`). The
+window ticks and clears Match loudness with `manual_from_window()`, one step for
+the host, as [choosing Manual](#gain-from-the-window) is.
+
+**LV2** has them as its last three control inputs, `match_loudness`, `width` (in
+percent) and `report_filter_delay`, all optional to connect. `run()` plays Match
+loudness and Width as it plays Gain; the worker logs a new Match loudness with
+the Gain mode (`apply_level()`) and builds a processor for a new Report filter
+delay as for a new Latency (`apply_timing()`). The `latency` port adds the delay
+of the processor that plays. A file, a session or a preset with another delay is
+prepared in a processor of its own (`built_for_delay()`), which is offered once
+the load is accepted; a refused or overtaken one leaves what plays alone.
+
+The **Audio Unit** has them under VST3's IDs, Match loudness and Report filter
+delay as Boolean parameters flagged `kAudioUnitParameterFlag_NonRealTime`. Its
+Latency queue logs a new Match loudness with the Gain mode and applies a new
+Report filter delay as a new Latency. `kAudioUnitProperty_Latency` includes the
+delay (`publish_timing()`), uninitialized too. A project saved without the three
+restores their defaults. The window changes Gain, Match loudness and Gain mode
+together through `manual_level_property`.
 
 ### Gain from the window
 
@@ -1167,9 +1267,9 @@ and words its notes alike.
   reaches a VST3 processor through the host's parameter queue, a block or more
   after the mode, which the controller hands over directly. So the controller
   gives the host the Gain edit, then calls
-  `ProcessorLink::chosen_manual_gain()`, which stores Gain and then the mode,
-  while the audio thread reads the mode and then Gain. Then the host gets the
-  mode edit, in one group with Gain's, and the queue brings the same Gain
+  `ProcessorLink::chosen_manual_gain()`, which stores Gain, the mode and Match
+  loudness as one change (`change_level()`): a block that reads them while they
+  change plays on as the one before. Then the host gets the mode edit, in one group with Gain's, and the queue brings the same Gain
   later. A host's redo of that group is the host's own change: its mode can
   arrive a block before its Gain. The Audio Unit sets its Gain parameter, then
   its mode parameter, and `Render` reads them the other way round.
@@ -1718,7 +1818,7 @@ draws it.
 - **A filter removed from a bank that keeps two or more** leaves Gain as it
   is. If it was the quietest that the others were matched to, each of them
   takes the difference into its own offset, so none gets louder.
-- **Put Back** restores the filters, Gain and Gain mode from before the last
+- **Put Back** restores the filters, Gain, Gain mode and Match loudness from before the last
   removal, until any other filter is accepted. It is never saved.
 - **A blind comparison** (`portable/blind_comparison.cpp`) is kept with the
   filters held (`HostFilter::blind()`) and is in no saved state. The two slots
@@ -2077,7 +2177,7 @@ How each adapter meets the contract where its format differs:
   controls, laid out once for what they show; scrolling moves the sheet,
   as an `NSScrollView` moves its document, and lays nothing out.
   `Editor::arrange()` is the frame: `measure_layout()` measures, then each
-  pass lays out the top line, the top of the body, the three workspaces
+  pass lays out the top line, the top of the body, the four workspaces
   and playback, each from its top (PLUG-121). A control that takes the focus from the
   keyboard is scrolled into view, never one clicked (nothing moves under
   the pointer); in Technical details and Speakers' rows the pane follows

@@ -75,11 +75,13 @@ struct PairView {
     // the controller made while unpaired is sent only if it is newer.
     std::uint64_t restored_at = 0;
 };
-// PLUG-119: Manual chosen in the window, with the gain it takes over, and
+// PLUG-119: Manual chosen in the window, with the gain it takes over (and
+// EDGE-14: Match loudness, ticked or cleared there, with its gain), and
 // what the processor had before the host was told: its Gain and its last
 // restore (PairView::restored_at).
 struct TakenGain {
     double gain_db = 0, earlier_db = 0;
+    bool match_loudness = false;
     std::uint64_t restored_at = 0;
 };
 // A file the window loads.
@@ -133,6 +135,8 @@ class ProcessorLink {
     virtual PairView view(std::uint64_t report_shown = 0) = 0;
     virtual void chosen_latency(std::size_t frames) = 0;
     virtual void chosen_gain_mode(GainMode) = 0;
+    virtual void chosen_match_loudness(bool) = 0;      // EDGE-14.
+    virtual void chosen_report_filter_delay(bool) = 0; // EDGE-13.
     // PLUG-119: Gain otherwise reaches the processor in process() alone,
     // after the mode, which would play the old Gain until then. A Gain the
     // host has set since stays; after a restore nothing changes, and the

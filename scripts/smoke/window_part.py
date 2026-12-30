@@ -80,7 +80,7 @@ AU_BUNDLE = Path.home() / 'Library/Audio/Plug-Ins/Components/Convolver.component
 RATE = 48000
 # Seconds of the clip and its tail that are rendered, as REAPER's renders are.
 SECONDS = 21
-VIEWS = ('Response', 'Speakers', 'Details')
+VIEWS = ('Response', 'Speakers', 'Reverb', 'Details')
 APPEARANCES = ('light', 'dark')
 # The large one is as large as the screen allows, so only the small one must be exact.
 SIZES = (('small', 560, 420, True), ('large', 1400, 900, False))

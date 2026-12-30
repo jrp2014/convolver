@@ -53,13 +53,22 @@ import xml.etree.ElementTree as ET
 sys.dont_write_bytecode = True
 REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPOSITORY / 'tests' / 'plugins'))
-from fixtures import TOLERANCE, fixtures, read_float_wav, render, tail, worst_error  # noqa: E402
+from fixtures import (  # noqa: E402
+    RATE,
+    TOLERANCE,
+    fixtures,
+    float_wav_bytes,
+    read_float_wav,
+    render,
+    sparse_ir,
+    tail,
+    worst_error,
+)
 
 EXAMPLES = REPOSITORY / 'examples' / 'first-use'
 SCRIPT = pathlib.Path(__file__).with_name('ardour_session.lua')
 REOPEN = pathlib.Path(__file__).with_name('ardour_reopen.lua')
 REGISTRY = json.loads((REPOSITORY / 'plugins' / 'identities.json').read_text(encoding='utf-8'))
-RATE = 48000
 MAJOR = 9  # Ardour's major version, which names its tools.
 VST3_CLASS = 'Convolver'  # The name the VST3 factory gives the processor class.
 VST3_CLASS_ID = REGISTRY['vst3']['processor_class_id']  # Ardour finds the plug-in by it.
@@ -95,14 +104,39 @@ CASES = {
         ('crossover', 0),
         ('stereo', 1024),
         ('crossover', 256),
+        ('late', 1024, 'delay'),
     ],
     'VST3': [
         ('stereo', 0, 'strict'),
         ('stereo', 1024),
         ('mono', 0, 'strict'),
         ('mono', 0),
+        ('late', 1024, 'delay'),
     ],
 }
+
+
+def late_fixture():
+    """EDGE-13: a stereo linear-phase filter, a sound file used directly, whose own delay is one second.
+
+    With Report filter delay on, Ardour compensates that second as well as Latency, so the export has the
+    filter's middle in time with the take and its first half before it.
+    """
+    middle, length = RATE, 2 * RATE + 1
+    channels = [
+        sparse_ir(length, [(0, 0.125), (middle, 0.5), (length - 1, 0.125)]),
+        sparse_ir(length, [(middle - 1000, -0.25), (middle, 0.375), (middle + 1000, -0.25)]),
+    ]
+    return {
+        'filter': 'late.wav',
+        'inputs': 2,
+        'outputs': 2,
+        'files': {'late.wav': float_wav_bytes(RATE, channels)},
+        'paths': [{'ir': ir, 'inputs': [(n, 1.0)], 'outputs': [(n, 1.0)]} for n, ir in enumerate(channels)],
+        'input_delays': [0, 0],
+        'output_delays': [0, 0],
+        'own_delay': middle,
+    }
 
 
 def tool(name):
@@ -368,12 +402,21 @@ def check(tools, environment, directory, plugin_tool, format_name, fixture_name,
     preset = preset_path(directory, format_name, fixture_name, label)
     if not preset.exists():
         preset.parent.mkdir(parents=True, exist_ok=True)
-        run([plugin_tool, '--name', label, EXAMPLES / fixture_name / fixture['filter'], preset], environment)
+        source = EXAMPLES / fixture_name / fixture['filter']
+        if not source.exists():  # A filter of this test's own, not one of the documented examples.
+            source = directory / fixture['filter']
+            source.write_bytes(fixture['files'][fixture['filter']])
+        run([plugin_tool, '--name', label, source, preset], environment)
 
     name = f'{fixture_name}-{latency}' + (f'-{mode}' if mode else '')
     session = directory / 'sessions' / name
     new_session(tools['new_session'], environment, session, name, outputs)
-    filter_tail = tail(fixture['paths'], fixture['input_delays'], fixture['output_delays'])
+    # The filter's own delay, which Ardour takes out of the export where the plug-in reports it.
+    own_delay = fixture['own_delay'] if mode == 'delay' else 0
+    reported = latency + own_delay
+    # What the filter plays before the take must start after Ardour's gain stages have settled.
+    lead = LEAD + own_delay
+    filter_tail = tail(fixture['paths'], fixture['input_delays'], fixture['output_delays']) - own_delay
     settings = {
         'CONVOLVER_SESSION_DIR': str(session),
         'CONVOLVER_SESSION_NAME': name,
@@ -383,12 +426,13 @@ def check(tools, environment, directory, plugin_tool, format_name, fixture_name,
         else REGISTRY['vst3']['processor_class_id'],
         'CONVOLVER_PRESET': label,
         'CONVOLVER_LATENCY': str(latency),
+        'CONVOLVER_FILTER_DELAY': str(own_delay) if own_delay else '',
         'CONVOLVER_LATENCIES': ','.join(str(frames) for frames in LATENCIES),
         'CONVOLVER_INPUTS': str(inputs),
         'CONVOLVER_OUTPUTS': str(outputs),
         'CONVOLVER_FRAMES': str(RECORD),
         'CONVOLVER_TAIL': str(filter_tail + MARGIN),
-        'CONVOLVER_LEAD': str(LEAD),
+        'CONVOLVER_LEAD': str(lead),
         'CONVOLVER_STRICT_IO': '1' if mode == 'strict' else '',
     }
     log_start = log_size(directory)
@@ -416,7 +460,7 @@ def check(tools, environment, directory, plugin_tool, format_name, fixture_name,
     log = run([tools['lua'], REOPEN], {**environment, **settings}).stdout
     reopened = re.search(r'^Reopened: Ardour reports latency (\d+)', log, re.MULTILINE)
     assert reopened, f'{name}: the reopening script did not report the latency'
-    assert int(reopened[1]) == latency, f'{name}: reopened with latency {reopened[1]}, saved with {latency}'
+    assert int(reopened[1]) == reported, f'{name}: reopened with latency {reopened[1]}, saved with {reported}'
 
     exported = directory / f'{name}.wav'
     log_start = log_size(directory)
@@ -433,7 +477,7 @@ def check(tools, environment, directory, plugin_tool, format_name, fixture_name,
     # The export covers the session range, give or take a few frames at its
     # end; the margin keeps the filter's whole tail inside it.
     frames = len(rendered[0])
-    wanted = LEAD + length + filter_tail + MARGIN
+    wanted = lead + length + filter_tail + MARGIN
     assert abs(frames - wanted) <= 64, f'{name}: exported {frames} frames, expected about {wanted}'
     expected = [[0.0] * LEAD + channel + [0.0] * (frames - LEAD - len(channel)) for channel in expected]
     worst = worst_error(rendered, expected)
@@ -519,7 +563,7 @@ def main():
             scan = scanner(tools['lua'])
             library = {'LD_LIBRARY_PATH': ':'.join(filter(None, [str(scan.parent), os.environ.get('LD_LIBRARY_PATH')]))}
             run([scan, '--force', installed], {**environment, **library})
-        all_fixtures = fixtures()
+        all_fixtures = {**fixtures(), 'late': late_fixture()}
         for fixture_name, latency, *mode in CASES[format_name]:
             worst = max(
                 worst,

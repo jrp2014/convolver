@@ -17,6 +17,9 @@
 --   CONVOLVER_PRESET  the preset's label
 --   CONVOLVER_LATENCY    the Latency to choose, in frames
 --   CONVOLVER_LATENCIES  the Latency menu's choices, in frames, in order
+--   CONVOLVER_FILTER_DELAY  optional: turns Report filter delay on (EDGE-13),
+--                     and is the filter's own delay in frames, which Ardour
+--                     must then report on top of Latency
 --   CONVOLVER_INPUTS, CONVOLVER_OUTPUTS  the track's channels
 --   CONVOLVER_FRAMES  how much to record
 --   CONVOLVER_TAIL    frames to add after the recording
@@ -134,10 +137,13 @@ end
 -- Ardour lists the LV2 port as Latency, in frames. Ardour (9.0 to 9.11) names every
 -- VST3 parameter that cannot be automated "hidden", so the VST3 one is found
 -- by its shape instead: the one input whose steps are the menu's entries
--- (Gain mode has three). Its value is the entry's index.
+-- (Gain mode has three; Filter Slot has as many, but can be automated and so
+-- has its name). Its value is the entry's index. Report filter delay (EDGE-13)
+-- is likewise the second of the two unnamed switches, after Match loudness.
 step("choose Latency " .. latency)
 local which, value
 local matches = 0
+local unnamed_switches, delay_switch = {}, nil
 for n = 0, plugin:parameter_count() - 1 do
 	local id, found = plugin:nth_parameter(n, true)
 	if found[2] and plugin:parameter_is_input(id) then
@@ -146,7 +152,12 @@ for n = 0, plugin:parameter_count() - 1 do
 		if descriptor.label == "Latency" and descriptor.upper == latencies[#latencies] then
 			matches = matches + 1
 			which, value = n, latency
-		elseif descriptor.integer_step and descriptor.lower == 0 and descriptor.upper == #latencies - 1 then
+		elseif descriptor.label == "Report filter delay" then
+			delay_switch = n
+		elseif descriptor.label == "hidden" and descriptor.toggled then
+			unnamed_switches[#unnamed_switches + 1] = n
+		elseif descriptor.label == "hidden" and descriptor.integer_step and descriptor.lower == 0
+			and descriptor.upper == #latencies - 1 then
 			matches = matches + 1
 			for index, choice in ipairs(latencies) do
 				if choice == latency then
@@ -163,6 +174,18 @@ assert(which and value, "the Latency parameter does not offer " .. latency .. " 
 assert(ARDOUR.LuaAPI.set_processor_param(processor, which, value), "Ardour refused Latency " .. latency)
 assert(ARDOUR.LuaAPI.get_processor_param(processor, which) == value, "Latency did not keep its new value")
 print("Latency set to " .. latency .. " frames (parameter " .. which .. ", value " .. value .. ")")
+local filter_delay = tonumber(os.getenv("CONVOLVER_FILTER_DELAY") or "")
+if filter_delay then
+	step("turn on Report filter delay")
+	if not delay_switch then
+		assert(#unnamed_switches == 2, #unnamed_switches .. " switches without a name; expected two")
+		delay_switch = unnamed_switches[2]
+	end
+	assert(ARDOUR.LuaAPI.set_processor_param(processor, delay_switch, 1), "Ardour refused Report filter delay")
+	-- Reading a parameter back is also when Ardour tells the VST3 controller of its new value.
+	assert(ARDOUR.LuaAPI.get_processor_param(processor, delay_switch) == 1, "Report filter delay did not stay on")
+	latency = latency + filter_delay
+end
 -- The plug-in prepares the new Latency on a worker and then tells the host,
 -- which must learn it without the session being reopened.
 local waited = 0

@@ -199,11 +199,15 @@ std::wstring tip_text(HWND view, HWND control) {
     }
     return {};
 }
-// PLUG-102: shows a workspace, as a click on its button in the bar does.
-void show_workspace(HWND view, convolver::view::Workspace workspace) {
+// PLUG-102: a workspace's button in the bar.
+HWND workspace_button(HWND view, convolver::view::Workspace workspace) {
     const auto at = std::ranges::find(convolver::view::workspaces, workspace) -
                     convolver::view::workspaces.begin();
-    click(item(view, win::workspace_first + static_cast<int>(at)));
+    return item(view, win::workspace_first + static_cast<int>(at));
+}
+// Shows a workspace, as a click on its button does.
+void show_workspace(HWND view, convolver::view::Workspace workspace) {
+    click(workspace_button(view, workspace));
 }
 // The analysis runs on a worker. Refresh until its headline appears.
 void show_and_wait_for_response(HWND shown) {
@@ -1257,7 +1261,8 @@ void window(const fs::path& picture) {
         const auto summary = text(item(shown, win::output_summary));
         require(checked(item(shown, win::workspace_first + 1)) &&
                     text(item(shown, win::workspace_first + 1)) == speakers_word(shown) &&
-                    text(item(shown, win::workspace_first + 2)) == L"Details" &&
+                    text(item(shown, win::workspace_first + 2)) == L"Reverb" &&
+                    text(item(shown, win::workspace_first + 3)) == L"Details" &&
                     !IsWindowVisible(item(shown, win::reference_toggle)) &&
                     IsWindowVisible(item(shown, win::clear_peaks)) &&
                     IsWindowEnabled(item(shown, win::clear_peaks)) &&
@@ -2159,10 +2164,7 @@ void window(const fs::path& picture) {
     pump();
     {
         const auto press = [&](convolver::view::Workspace w) {
-            const auto& all = convolver::view::workspaces;
-            HWND button =
-                item(shown, win::workspace_first +
-                                static_cast<int>(std::ranges::find(all, w) - all.begin()));
+            HWND button = workspace_button(shown, w);
             RECT r{};
             GetClientRect(button, &r);
             const LPARAM middle = MAKELPARAM(r.right / 2, r.bottom / 2);
@@ -2432,7 +2434,7 @@ void window(const fs::path& picture) {
     // PLUG-102: on the workspace it showed last (Details).
     HWND first_fact = item(shown, win::audio_rows + 1);
     require(first_fact != nullptr && IsWindowVisible(first_fact) && !text(first_fact).empty() &&
-                checked(item(shown, win::workspace_first + 2)),
+                checked(workspace_button(shown, convolver::view::Workspace::details)),
             "no Audio rows, or not Details, when attached again");
     // VST3-33: the new trackbars read their settings too, though the values
     // are those the closed window last gave screen readers.
@@ -2777,6 +2779,152 @@ void gain_from_the_window() {
     p.terminate();
 }
 
+// EDGE-14, EDGE-26, EDGE-13: the Reverb view and the box beside Latency.
+// Ticking Match loudness makes Gain Manual at 0 dB and clearing it keeps the
+// level heard, while the host's own control changes nothing else; Width is a
+// slider like Mix; and nothing moves under the pointer.
+void reverb_from_the_window(const fs::path& picture) {
+    HostApplication context;
+    Handler handler; // Outlive the controller and the view, which hold them.
+    Frame frame;
+    Processor p;
+    Controller c;
+    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
+                c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
+                c.connect(&p) == kResultOk,
+            "Reverb: initialize");
+    SpeakerArrangement stereo = SpeakerArr::kStereo;
+    require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk, "Reverb: buses");
+    p.activateBus(kAudio, kInput, 0, true);
+    p.activateBus(kAudio, kOutput, 0, true);
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
+            "Reverb: activate");
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue && view->setFrame(&frame) == kResultTrue,
+            "Reverb: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "Reverb: attach");
+    pump();
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "Reverb: no window");
+    const auto folder = fs::temp_directory_path() /
+                        ("convolver-vst3-reverb-" + std::to_string(std::random_device{}()));
+    fs::create_directories(folder);
+    const auto loud = folder / "loud.wav";
+    write_impulse_wav(loud, 48000, 2, 400, 400); // Centred between frames 199 and 200.
+    show_workspace(shown, convolver::view::Workspace::reverb);
+    drop(shown, loud);
+    HWND match = item(shown, win::match_loudness), said = item(shown, win::match_note),
+         note = setting(shown, 1, win::value), width = setting(shown, 4, win::control),
+         width_box = setting(shown, 4, win::value), gain_box = setting(shown, 0, win::value),
+         reports = item(shown, win::report_filter_delay),
+         latency_note = setting(shown, 3, win::value),
+         delay_note = item(shown, win::filter_delay_note);
+    const auto gain = [&] { return gain_db(c.getParamNormalized(gain_id)); };
+    c.setParamNormalized(gain_id, normalized_gain(-6));
+    c.setParamNormalized(gain_mode_id, 1.0); // Clip-safe.
+    tick(shown, win::refresh_timer);
+    const auto level = std::optional(c.report()->reverb.match_gain.keeps_db);
+    require(*level < -12 && IsWindowVisible(match) && !checked(match) &&
+                !IsWindowVisible(item(shown, win::reference_toggle)) &&
+                !IsWindowVisible(item(shown, win::output_summary)),
+            "Reverb: no level to match, or the box is ticked");
+    const RECT width_then = own_rect(width), gain_then = own_rect(gain_box),
+               box_then = own_rect(reports);
+
+    handler.edits.clear();
+    click(match);
+    tick(shown, win::refresh_timer);
+    require(checked(match) && c.getParamNormalized(match_loudness_id) == 1 &&
+                std::abs(gain()) < 1e-6 && c.getParamNormalized(gain_mode_id) == 0 &&
+                p.settings().match_loudness && handler.kinds(match_loudness_id) == "bpe" &&
+                handler.kinds(gain_id) == "bpe" && handler.kinds(gain_mode_id) == "bpe",
+            "Reverb: ticking the box did not make Gain Manual at 0 dB");
+    require(text(note) == L"Match loudness set Gain to 0 dB. It was set to Clip-safe." &&
+                fits(note) && IsWindowVisible(said) && fits(said) &&
+                text(said).find(L"to play as loud as the sound going in") != std::wstring::npos &&
+                fits(item(shown, win::match_advice)),
+            "Reverb: ticked: " + utf8(text(note)) + " | " + utf8(text(said)));
+    require(same_rect(own_rect(width), width_then) && same_rect(own_rect(gain_box), gain_then),
+            "Reverb: ticking the box moved what is under it");
+    if (!picture.empty()) {
+        auto file = picture;
+        file.replace_filename(picture.stem().string() + "-reverb-view" +
+                              picture.extension().string());
+        keep_picture(host, file);
+    }
+    click(match);
+    tick(shown, win::refresh_timer);
+    require(!checked(match) && std::abs(gain() - *level) < 1e-3 &&
+                c.getParamNormalized(match_loudness_id) == 0 &&
+                text(note).starts_with(L"Gain is \u2212"),
+            "Reverb: clearing the box did not keep the level: " + utf8(text(note)));
+    // The host's own control leaves Gain alone.
+    c.setParamNormalized(match_loudness_id, 1);
+    tick(shown, win::refresh_timer);
+    require(checked(match) && std::abs(gain() - *level) < 1e-3 &&
+                text(note).find(L"Match loudness takes off") != std::wstring::npos && fits(note),
+            "Reverb: the host's Match loudness: " + utf8(text(note)));
+    c.setParamNormalized(match_loudness_id, 0);
+    tick(shown, win::refresh_timer);
+
+    require(IsWindowEnabled(width) && SendMessageW(width, TBM_GETPOS, 0, 0) == 1000 &&
+                SendMessageW(width, TBM_GETRANGEMAX, 0, 0) == 2000 &&
+                SendMessageW(width, TBM_GETTIC, 0, 0) == 1000 && text(width_box) == L"100" &&
+                text(setting(shown, 4, win::middle)) == L"As recorded" &&
+                fits(setting(shown, 4, win::low)) && fits(setting(shown, 4, win::middle)) &&
+                fits(setting(shown, 4, win::high)) &&
+                text(item(shown, win::width_note)) == L"The dry sound does not change.",
+            "Reverb: Width at its default: " + utf8(text(width_box)));
+    handler.edits.clear();
+    SetFocus(width_box);
+    type(width_box, L"140 %");
+    SendMessageW(width_box, WM_KEYDOWN, VK_RETURN, 1);
+    pump();
+    require(std::abs(c.getParamNormalized(width_id) - 0.7) < 1e-9 &&
+                handler.kinds(width_id) == "bpe" && text(width_box) == L"140" &&
+                SendMessageW(width, TBM_GETPOS, 0, 0) == 1400,
+            "Reverb: Width typed: " + utf8(text(width_box)));
+    SendMessageW(width, WM_LBUTTONDOWN, MK_LBUTTON | MK_CONTROL, MAKELPARAM(4, 4));
+    SendMessageW(width, WM_LBUTTONUP, MK_CONTROL, MAKELPARAM(4, 4));
+    pump();
+    require(c.getParamNormalized(width_id) == 0.5 && text(width_box) == L"100",
+            "Reverb: Ctrl-click on Width: " + utf8(text(width_box)));
+
+    // The filter's delay, in its place whatever Latency says.
+    require(IsWindowVisible(reports) && !checked(reports) && fits(latency_note) &&
+                own_rect(latency_note).right <= box_then.left && text(delay_note).empty(),
+            "Reverb: the box beside Latency");
+    click(reports);
+    for (int i = 0; i < 50 && !c.report()->reverb.delay_ms; ++i) {
+        Sleep(20);
+        tick(shown, win::refresh_timer);
+    }
+    tick(shown, win::refresh_timer);
+    require(checked(reports) && c.getParamNormalized(report_filter_delay_id) == 1 &&
+                text(latency_note).starts_with(L"Reports 4.1 ms") && fits(latency_note) &&
+                text(delay_note).empty() && same_rect(own_rect(reports), box_then) &&
+                same_rect(own_rect(gain_box), gain_then),
+            "Reverb: the filter's delay beside Latency: " + utf8(text(latency_note)) + " | " +
+                utf8(text(delay_note)));
+
+    require(view->removed() == kResultOk, "Reverb: remove");
+    view->release();
+    DestroyWindow(host);
+    std::error_code ignored;
+    fs::remove_all(folder, ignored);
+    convolver::forget_recent_files();
+    p.setActive(false);
+    p.disconnect(&c);
+    c.disconnect(&p);
+    c.terminate();
+    p.terminate();
+    // The next test's window opens on Response.
+    convolver::view::chosen_workspace() = convolver::view::Workspace::response;
+}
+
 // PLUG-119: Response's first view of a hall reverb in the smallest window:
 // the words on what is heard only while it differs from the plot, the cues
 // where the workspace has more, a disclosure's first lines scrolled into
@@ -3077,6 +3225,17 @@ void mix_note() {
         if (HWND fact = find_item(shown, id))
             ignored = ignored || text(fact).find(L"inputs 3\u20136 ignored") != std::wstring::npos;
     require(ignored, "Host channels does not name the ignored inputs");
+    // EDGE-14, EDGE-26: neither of Reverb's settings acts on a crossover, and
+    // the view says so.
+    show_workspace(shown, convolver::view::Workspace::reverb);
+    HWND width = item(shown, win::width_note);
+    require(IsWindowVisible(width) && text(width).starts_with(L"Width is off for this filter:") &&
+                fits(width) && !IsWindowEnabled(setting(shown, 4, win::control)) &&
+                !IsWindowEnabled(setting(shown, 4, win::value)) &&
+                IsWindowEnabled(item(shown, win::match_loudness)) &&
+                text(item(shown, win::match_note)).ends_with(L"so it plays as it was designed."),
+            "Reverb for a crossover: " + utf8(text(width)) + " | " +
+                utf8(text(item(shown, win::match_note))));
     // PLUG-76: bypassing a crossover with no dry signal shows the visible
     // silence explanation in the window.
     c.setParamNormalized(bypass_id, 1.0);
@@ -3335,8 +3494,8 @@ void usable_everywhere() {
     drop(shown, hyphenated);
     usable("a refusal naming a long hyphenated file");
     for (const auto workspace :
-         {convolver::view::Workspace::speakers, convolver::view::Workspace::details,
-          convolver::view::Workspace::response}) {
+         {convolver::view::Workspace::speakers, convolver::view::Workspace::reverb,
+          convolver::view::Workspace::details, convolver::view::Workspace::response}) {
         show_workspace(shown, workspace);
         usable("workspace " + std::to_string(static_cast<int>(workspace)));
     }
@@ -3353,8 +3512,8 @@ void usable_everywhere() {
         usable("Bypass" + at);
         c.setParamNormalized(bypass_id, 0.0);
         for (const auto workspace :
-             {convolver::view::Workspace::speakers, convolver::view::Workspace::details,
-              convolver::view::Workspace::response}) {
+             {convolver::view::Workspace::speakers, convolver::view::Workspace::reverb,
+              convolver::view::Workspace::details, convolver::view::Workspace::response}) {
             show_workspace(shown, workspace);
             usable("workspace " + std::to_string(static_cast<int>(workspace)) + at);
         }
@@ -4363,7 +4522,8 @@ void speakers_beside(const fs::path& picture) {
     };
     const auto at = [&](int id) { return own_rect(item(shown, id)); };
     const auto visible = [&](int id) { return IsWindowVisible(item(shown, id)) != FALSE; };
-    const int response = win::workspace_first, speakers = response + 1, details = speakers + 1;
+    const int response = win::workspace_first, speakers = response + 1, reverb = speakers + 1,
+              details = reverb + 1;
     const auto both = [&] { return visible(win::response_plot) && visible(win::outputs_list); };
     const auto pane = [&] { return item(shown, win::workspace_pane); };
     HWND box = item(shown, win::speakers_beside);
@@ -4543,7 +4703,13 @@ void speakers_beside(const fs::path& picture) {
     require(in_view(item(shown, win::output_line), pane()), "beside: the end out of reach");
     resize(1200, 760);
 
-    // Details has the workspace to itself, and the bar stays as it was.
+    // Reverb and Details have the workspace to themselves, and the bar stays as
+    // it was.
+    click(item(shown, reverb));
+    require(!visible(win::response_plot) && !visible(win::outputs_list) && !visible(speakers) &&
+                visible(win::match_loudness) && checked(item(shown, reverb)) &&
+                same_rect(at(win::speakers_beside), box_then),
+            "beside: Reverb");
     click(item(shown, details));
     require(!visible(win::response_plot) && !visible(win::outputs_list) && !visible(speakers) &&
                 visible(win::title) && same_rect(at(win::speakers_beside), box_then),
@@ -5659,8 +5825,8 @@ void blind_comparison(const fs::path& picture) {
     const auto hidden = [&](const std::string& when) {
         static std::vector<std::wstring> words;
         for (const auto workspace :
-             {convolver::view::Workspace::speakers, convolver::view::Workspace::details,
-              convolver::view::Workspace::response}) {
+             {convolver::view::Workspace::speakers, convolver::view::Workspace::reverb,
+              convolver::view::Workspace::details, convolver::view::Workspace::response}) {
             show_workspace(shown, workspace);
             settle();
             words.clear();
@@ -6676,6 +6842,7 @@ int main(int argc, char** argv) {
         step("bringing_filters_in", [&] { bringing_filters_in(picture); });
         step("gain_note_in_opening_size", gain_note_in_opening_size);
         step("gain_from_the_window", gain_from_the_window);
+        step("reverb_from_the_window", [&] { reverb_from_the_window(picture); });
         step("window_resizing", window_resizing);
         step("small_window", [&] { small_window(picture); });
         std::cout << "VST3 window checks passed\n";

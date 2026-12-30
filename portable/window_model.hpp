@@ -158,10 +158,14 @@ WindowContent window_content(const HostReport* report, bool can_load, Examples e
 // ms"), and "pending: the previous latency still plays" while `waits`, or
 // "applies when the host next starts the plug-in" while `next_start` (the host has the plug-in
 // stopped, AU-19); "No added delay" for none (PLUG-52); empty when there is nothing to say (no rate
-// yet and neither).
-std::string latency_note(double frames, int sample_rate, bool waits, bool next_start);
+// yet and neither). EDGE-13: with `filter_ms`, the filter's own delay the host
+// is told too (HostReverb::delay_ms), the sum it is told instead: "Reports
+// 682.7 ms: the filter's own delay".
+std::string latency_note(double frames, int sample_rate, bool waits, bool next_start,
+                         const std::optional<double>& filter_ms = {});
 // The note for a window menu item, in the host's published latency order.
-std::string latency_choice_note(std::ptrdiff_t index, int sample_rate, bool waits, bool next_start);
+std::string latency_choice_note(std::ptrdiff_t index, int sample_rate, bool waits, bool next_start,
+                                const std::optional<double>& filter_ms = {});
 
 // PLUG-52: the window's Gain slider has a taper, so most of its travel is
 // between -30 and +12 dB where Gain is set, and the rest of min_gain_db to
@@ -414,14 +418,25 @@ bool host_keeps_window_size(std::string_view program);
 std::vector<std::string> gain_note_texts();
 std::vector<std::string> mix_note_texts();
 std::vector<std::string> latency_note_texts();
+// The same for the line over Latency (HostReverb::delay_note), and in Reverb
+// for the notes under Match loudness and Width. A filter's own name can be
+// longer than the one these have.
+std::vector<std::string> filter_delay_note_texts();
+std::vector<std::string> match_note_texts();
+std::vector<std::string> match_advice_texts();
+std::vector<std::string> match_brief_texts();
+std::vector<std::string> width_note_texts();
 
-// PLUG-52: tooltips both windows give. slider_help() is for the Gain or Mix
-// slider (`name`), with the click that puts its default back
+// PLUG-52: tooltips both windows give. slider_help() is for the Gain, Mix or
+// Width slider (`name`), with the click that puts its default back
 // ("Option-click", "Ctrl-click"); empty for another name.
 std::string slider_help(std::string_view name, std::string_view reset_click);
 // PLUG-65: the tooltip of the Gain mode or Latency menu (`name`), the same in
 // every window; empty for another name.
 std::string choice_help(std::string_view name);
+// EDGE-14, EDGE-13: the two tick boxes.
+extern const char* const match_loudness_help;
+extern const char* const report_filter_delay_help;
 // A setting's typed value box.
 extern const char* const value_box_help;
 
@@ -636,6 +651,17 @@ inline constexpr const char* gain_unit = " dB";
 inline constexpr const char* mix_unit = "% wet";
 inline constexpr const char* dry = "Dry"; // Under Mix's ends, as reverbs label them.
 inline constexpr const char* wet = "Wet";
+// EDGE-14, EDGE-26 and EDGE-13: the Reverb workspace, and the box beside
+// Latency.
+inline constexpr const char* reverb = "Reverb";
+inline constexpr const char* match_loudness = "Match loudness";
+inline constexpr const char* width = "Width";
+inline constexpr const char* width_unit = "%";
+inline constexpr const char* mono = "Mono"; // Under Width's slider: 0, 100 and 200%.
+inline constexpr const char* as_recorded = "As recorded";
+inline constexpr const char* wide = "Wide";
+inline constexpr const char* dry_unchanged = "The dry sound does not change."; // Where Width acts.
+inline constexpr const char* report_filter_delay = "Report filter's delay";
 inline constexpr const char* speakers = "Speakers";
 inline constexpr const char* outputs = "Outputs";
 inline constexpr const char* choose_filter = "Choose Filter";
@@ -897,16 +923,19 @@ class OutputMeterReader {
 
 // PLUG-102: today's window in the Option E layout (step 1 of the filter
 // banks plan): the top line; the problems area; the filter described; the
-// bar, "Show: Response · Speakers · Details"; the workspace it shows;
+// bar, "Show: Response · Speakers · Reverb · Details"; the workspace it shows;
 // playback.
 //
 // The bar's workspaces, in order. EDGE-2 step 7 (decision 24): Response,
 // the plot and what it shows (response_view.hpp), joined them first, and
 // the window opens on it: listening is the default activity, and the
 // response is what the filter does to what is heard.
-enum class Workspace { response, speakers, details };
-inline constexpr std::array<Workspace, 3> workspaces{Workspace::response, Workspace::speakers,
-                                                     Workspace::details};
+//
+// EDGE-14, EDGE-26: Reverb, for what suits a reverb rather than a speaker's
+// filter, stands before Details.
+enum class Workspace { response, speakers, reverb, details };
+inline constexpr std::array<Workspace, 4> workspaces{Workspace::response, Workspace::speakers,
+                                                     Workspace::reverb, Workspace::details};
 // The Speakers workspace is named "Outputs" while no output has a
 // speaker's name, from the filter or the host (jrp's review of #675).
 const char* workspace_name(Workspace workspace, bool speakers_named);
@@ -916,7 +945,7 @@ Workspace& chosen_workspace();
 
 // EDGE-2 (decision 21): Speakers in a column of its own beside Response, where
 // the user asks for it (ResponsePreferences::beside) and both fit. The bar
-// then offers Response and Details. In a window too narrow for both, Speakers
+// then offers Response, Reverb and Details. In a window too narrow for both, Speakers
 // is a workspace again, and the user stays in the one they chose.
 struct ShownWorkspaces {
     Workspace workspace = Workspace::response; // The bar's button that is on.

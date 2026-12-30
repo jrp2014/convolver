@@ -317,8 +317,10 @@ class HostInstance {
         bool bypassed; // EDGE-20: for an aligned copy (HostRequest::bypassed).
     };
     // PERF-72: what install() needs to build a new processor when the
-    // request's settings bring another Latency than the processor playing:
-    // the host's largest block, the adapter's bypass, used when the request
+    // request's settings bring another Latency than the processor playing, or
+    // the filter's own delay is reported and becomes another (EDGE-13):
+    // the host's largest block, the settings in use, for a request that brings
+    // none, the adapter's bypass, used when the request
     // brings none or the host owns bypass (host_bypass: the Audio Unit, which
     // ignores a state's bypass, HostChange::bypass), and the adapter's test
     // hook for a preparation that fails (prepare).
@@ -327,6 +329,7 @@ class HostInstance {
         bool bypassed = false;
         bool host_bypass = false;
         void (*prepare)() = nullptr;
+        HostSettings settings{};
     };
     // PERF-72: as install(), but a request whose settings bring another
     // Latency while a processor plays, for the configuration of its last
@@ -341,7 +344,9 @@ class HostInstance {
     // (Installed::restarted). If that processor cannot be built, the
     // processor playing prepares the filter as install() does,
     // and the adapter's Latency change then tries the new Latency again and
-    // says why it cannot be applied. `loud`: see LoudFile.
+    // says why it cannot be applied. A filter with another delay to report
+    // cannot play in that one, so then the request is refused. `loud`: see
+    // LoudFile.
     template <class Offer>
     Installed install(HostState next, const HostRequest& request, const HostLayout& now,
                       const Restart& restart, const Offer& offer, const LoudFile& loud = {}) {
@@ -377,9 +382,28 @@ class HostInstance {
         if (!host() || !started)
             return false;
         auto change = convolver::change_latency(filter, *started, max_frames, chosen, bypassed,
-                                                host()->latency_frames(), prepare, offer);
+                                                *host(), prepare, offer);
         lines.add(std::move(change.line), change.problem);
         return change.changed;
+    }
+    // Whether the processor playing has the Latency of `chosen`, and reports
+    // the filter's delay or not as it asks (EDGE-13), from now on if that
+    // needs no other processor. False means change_latency(), or, where the
+    // plug-in has not started, nothing.
+    bool keeps_timing(const HostSettings& chosen) noexcept {
+        return host() && host()->latency_frames() == chosen.latency &&
+               host()->set_report_filter_delay(chosen.report_filter_delay);
+    }
+    // EDGE-13: what the host is told beside the Latency: what the processor
+    // reports or, with none, the accepted filter's own delay while `on`.
+    std::size_t filter_delay(bool on) const noexcept {
+        if (const auto* p = host())
+            return p->filter_delay_frames();
+        try {
+            return on ? filter.delay().reported() : 0;
+        } catch (...) { // Out of memory: the next start tells the host.
+            return 0;
+        }
     }
     // EDGE-20: HostFilter's calls of the same names, for the processor that
     // plays; each change is logged, one line for all its outputs.
@@ -397,10 +421,27 @@ class HostInstance {
         Advice refused{};
         std::optional<Installed> installed{};
     };
-    Compared edit_comparison(const ComparisonEdit&, const HostSettings& chosen, bool bypassed,
-                             const HostLayout& now);
+    Compared edit_comparison(const ComparisonEdit& edit, const HostSettings& chosen, bool bypassed,
+                             const HostLayout& now) {
+        return edit_comparison(edit, chosen, bypassed, now, nullptr, nullptr);
+    }
+    // EDGE-13: the same for an adapter that reports a filter's own delay, which
+    // an edit may change: as install() with a Restart, whose settings are
+    // `chosen`.
+    template <class Offer>
+    Compared edit_comparison(const ComparisonEdit& edit, const HostSettings& chosen, bool bypassed,
+                             const HostLayout& now, Restart restart, const Offer& offer) {
+        restart.settings = chosen;
+        std::unique_ptr<HostProcessor> built;
+        auto done = edit_comparison(edit, chosen, bypassed, now, &restart, &built);
+        if (built)
+            offer(std::move(built), std::as_const(*done.installed));
+        return done;
+    }
     // PLUG-64: a new Gain mode, logged (change_gain_mode()).
     void change_gain_mode(const HostSettings& chosen) noexcept;
+    // EDGE-14: Match loudness turned on or off, logged.
+    void change_match_loudness(const HostSettings& chosen) noexcept;
     // PLUG-119: too_loud_db() of the accepted file, while the Gain mode it
     // changed still stands, for the report's note (HostReportFacts).
     std::optional<double> turned_down_db() const noexcept {
@@ -413,6 +454,9 @@ class HostInstance {
     Installed install(HostState next, const HostRequest&, const HostLayout& now,
                       const Restart* restart, std::unique_ptr<HostProcessor>* built,
                       const LoudFile* loud);
+    Compared edit_comparison(const ComparisonEdit&, const HostSettings& chosen, bool bypassed,
+                             const HostLayout& now, const Restart* restart,
+                             std::unique_ptr<HostProcessor>* built);
 
     // Under the control lock: HostFilter::follow(), and its line for the log.
     void follow_host() noexcept {

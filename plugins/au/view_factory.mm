@@ -169,6 +169,24 @@ CONVOLVER_SETTING* choice(AudioUnit unit, AudioUnitParameterID parameter_id,
     if (CONVOLVER_SETTING* latency = choice(unit, convolver::identity::au_latency_parameter_id,
                                             ConvolverSettingKind::latency))
         [settings addObject:latency];
+    // EDGE-14, EDGE-26, EDGE-13: Reverb's, and the box beside Latency.
+    if (CONVOLVER_SETTING* match =
+            setting(unit, convolver::identity::au_match_loudness_parameter_id,
+                    ConvolverSettingKind::matchLoudness)) {
+        match.takeMatchedGain = ^(double gain, BOOL on) {
+          const convolver::au::ManualLevel level{gain, on ? 1U : 0U};
+          AudioUnitSetProperty(unit, convolver::au::manual_level_property, kAudioUnitScope_Global,
+                               0, &level, sizeof level);
+        };
+        [settings addObject:match];
+    }
+    if (CONVOLVER_SETTING* width =
+            setting(unit, convolver::identity::au_width_parameter_id, ConvolverSettingKind::width))
+        [settings addObject:width];
+    if (CONVOLVER_SETTING* reports =
+            setting(unit, convolver::identity::au_report_filter_delay_parameter_id,
+                    ConvolverSettingKind::reportFilterDelay))
+        [settings addObject:reports];
     // A chosen or dropped file goes to the unit by path, as a property: the
     // unit reads it, so this also works when the host runs it in another process.
     ConvolverFileLoader loader = ^BOOL(NSString* path, convolver::FileLoad how) {
