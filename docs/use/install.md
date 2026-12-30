@@ -24,7 +24,8 @@ Requires macOS 15 or later. The installer includes the Audio Unit and VST3.
 1. Download the installer for your Mac's processor from the release page:
    the file ending `macos-arm64.pkg` for Apple silicon, `macos-x86_64.pkg`
    for Intel (`…-unsigned.pkg` for an unsigned download), and
-   [check the download](#check-the-download) if you wish. **Apple menu > About This Mac** shows **Chip** (such as Apple
+   [check the download](#check-the-download). **Apple menu > About This Mac**
+   shows **Chip** (such as Apple
    M1) on Apple silicon and **Processor** on Intel.
 2. Open it. A signed and notarized installer opens normally; the release
    notes say whether yours is. For an unsigned one, see
@@ -98,11 +99,10 @@ On Windows 11, choose the package for your host, usually x64.
    other library.
 2. Download the file ending `windows-x86_64-unsigned-setup.exe` from the
    release page, or `windows-x86-unsigned-setup.exe` for a
-   [32-bit host](#32-bit-windows-hosts), and
-   [check the download](#check-the-download) if you wish.
-3. Open it. Windows may say "Windows protected your PC": choose **More
-   info**, check that the publisher is "Unknown publisher" and that the file
-   name matches, then **Run anyway**.
+   [32-bit host](#32-bit-windows-hosts).
+3. [Check the download](#check-the-download), then open it. If Windows
+   says "Windows protected your PC", follow the steps for
+   [unsigned downloads](#unsigned-downloads).
 4. Choose the folder for the tools, examples and guides. Windows installs
    the plug-in separately, in the shared VST3 folder for your host.
 5. Open your host and add **Convolver** as a VST3 effect. See the
@@ -249,9 +249,12 @@ name of a 32-bit program.
 ## Linux
 
 Linux has the ZIP archive only, for x86-64 with glibc 2.35 or later
-(Ubuntu 22.04 or later) ([check the download](#check-the-download)
-if you wish). Extract it into a new folder and copy the
-bundles for your account:
+(Ubuntu 22.04 or later). [Check the download](#check-the-download).
+If you are upgrading, close the host and [remove the previous
+bundles](#replace-or-remove) first so old files cannot remain inside them.
+
+Extract the archive to a new folder and copy the bundles for your account.
+Replace `VERSION` with the version in the downloaded file name.
 
 ```sh
 unzip Convolver-VERSION-linux-x86_64.zip -d Convolver
@@ -261,9 +264,7 @@ cp -R VST3/Convolver.vst3 ~/.vst3/
 cp -R LV2/convolver.lv2 ~/.lv2/
 ```
 
-Remove an older copy first (`rm -rf ~/.vst3/Convolver.vst3 ~/.lv2/convolver.lv2`)
-rather than copying over it, so no files from the old version stay inside
-the bundle. Then open your host and let it rescan. `lv2ls` (in Debian's
+Open your host and let it rescan. `lv2ls` (in Debian's
 and Ubuntu's `lilv-utils`) lists the LV2 plug-ins a host will see;
 Convolver appears once per channel layout
 ([LV2 layouts](plugin-lv2.md#lv2-channel-layouts)). To filter one program or
@@ -348,11 +349,16 @@ clip to play through Convolver in `examples/host-audio/`, the files of the
 
 ### Check the download
 
-Check the package's
-SHA-256 checksum against the one published with it before installing:
-`shasum -a 256 FILE` on macOS, `sha256sum FILE` on Linux, or
-`Get-FileHash FILE` in PowerShell on Windows. The 64-character checksum it
-prints must equal the published one (case does not matter); if it does not,
+Compare the package's SHA-256 checksum with the one on the release page
+before installing. Replace `FILE` with the path to the download.
+
+| System | Command |
+| --- | --- |
+| macOS | `shasum -a 256 FILE` |
+| Windows (PowerShell) | `Get-FileHash FILE` |
+| Linux | `sha256sum FILE` |
+
+All 64 characters must match, ignoring case. If they differ, stop and
 download the package again.
 
 ## Licences
@@ -435,9 +441,8 @@ If the release notes identify your download as unsigned,
 ### Windows
 
 If the installer shows "Windows protected your PC", choose **More info**.
-Check the file name and compare the checksum with the release notes
-before choosing **Run anyway**. An unsigned installer shows "Unknown
-publisher". You can also [copy the bundle from the ZIP](#copy-a-plug-in-by-hand).
+An unsigned installer shows "Unknown publisher". Choose **Run anyway**
+only if you have verified the file name and checksum. You can also [copy the bundle from the ZIP](#copy-a-plug-in-by-hand).
 
 ### Linux
 

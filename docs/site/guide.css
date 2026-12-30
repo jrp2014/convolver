@@ -8,9 +8,16 @@
   line-height: 1.45;
   min-width: 6em;
 }
-.rst-content .wy-table-responsive table.docutils code {
+/* Paths and command names are ordinary instructions, including in log tables. */
+.rst-content :not(pre) > code {
+  color: #273f56;
+  background: #f3f6f9;
+  font-size: 0.875em;
   overflow-wrap: anywhere;
   white-space: normal;
+}
+.rst-content a:link:not(.btn, .headerlink) {
+  color: #17689c;
 }
 @media (max-width: 40em) {
   .rst-content .wy-table-responsive table.docutils :is(th, td) {
