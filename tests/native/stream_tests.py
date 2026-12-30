@@ -1098,4 +1098,5 @@ class Stream(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    unittest.main()
+    # Names each test before it runs: a hang in a cleanup shows only its own.
+    unittest.main(verbosity=2)
