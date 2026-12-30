@@ -448,7 +448,10 @@ has also been through once on what the tag will hold: the newest
 a commit of `main` that has every change to the smoke test, its scripts
 and the plug-in's window, or the candidates workflow is started by hand
 on `main` with `rehearse_smoke` and passes; the pull request names the
-run. Then
+run. The night's rehearsal runs without REAPER, so when the parts a
+script plays in REAPER, or the scripts in `scripts/reaper/`, changed
+since the last release, that run is one started by hand with
+`rehearse_smoke` set to `reaper`. Then
 [`packaging/release-notes.md`](../../packaging/release-notes.md), which
 [`prepare_release.py`](../../scripts/release/prepare_release.py) reads for
 the words that change between releases, names the preview published before

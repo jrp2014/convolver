@@ -108,6 +108,11 @@ Ardour, Jalv and Carla. The [compatibility tables](../project/host-compatibility
 distinguish their results from checks with windows, devices and saved
 projects in a user's session.
 
+REAPER runs in CI too, by script: on a Mac in the
+[rehearsal of the release smoke test](#rehearsal-on-a-ci-mac), and on
+Linux and Windows for [each package's upgrade](#the-linux-and-windows-packages-in-reaper)
+when that is started by hand.
+
 The Win32 VST3 job also checks that x86 VSTHost loads the current module
 and starts it in stereo, skipping the check with a warning when no verified
 copy of VSTHost can be had ([VST3 tests](plugin-testing.md#vst3-tests)).
@@ -774,13 +779,20 @@ To rehearse a branch that changes the smoke test or its scripts, start
 
 | rehearse_smoke | What runs |
 | --- | --- |
-| `window` | The installers of parts B, C and H, with their version, architecture and signature checks and `auval` under Rosetta; the window by script (part W) with its findings and pictures; the look list fetched; every question asked and skipped; the restoration and the end of the session |
-| `reaper` (also each night) | The same with REAPER installed on the runner, so also part D's renders and what a script answers in REAPER in parts B, E and H |
+| `window` (also each night) | The installers of parts B, C and H, with their version, architecture and signature checks and `auval` under Rosetta; the window by script (part W) with its findings and pictures; the look list fetched; every question asked and skipped; the restoration and the end of the session |
+| `reaper` (by hand only, and not together with **overnight**) | The same with REAPER installed on the runner, so also part D's renders and what a script answers in REAPER in parts B, E and H; and [the Linux and Windows packages in REAPER](#the-linux-and-windows-packages-in-reaper) |
 
-The night installs REAPER, as jrp decided on 29 December 2026
-([decisions](../project/decisions.md#licences-and-dependencies)), so each
-night rehearses every part a script works. `window` is the quicker choice
-for a branch that touches nothing REAPER runs.
+The night's rehearsal is the one without REAPER. REAPER's evaluation
+copy is installed only in a run started by hand, on the Mac as on the
+Linux and Windows machines: jrp first chose REAPER every night for the
+Mac and then, the same day, kept the night to the window alone
+(29 December 2026,
+[decisions](../project/decisions.md#licences-and-dependencies)). So the
+night does not rehearse what a script plays in REAPER: start a rehearsal
+by hand with `reaper` for a branch that changes those parts or the
+scripts in `scripts/reaper/`. A run that sets **overnight** as well
+never installs REAPER: it rehearses the window alone and says so in a
+warning.
 
 What stands in for what a runner lacks, each made in the run's own folder:
 
@@ -801,7 +813,7 @@ release until a merge moves the version on; the rehearsal gives it the
 newest published release older than the packages, which also suits a
 branch that is behind `main`. The job
 first takes away the runner's permission to control other programs, so
-each night also shows that the smoke test needs none.
+each rehearsal also shows that the smoke test needs none.
 
 The verdict is the rehearsal's own: the results must be readable by
 [`evidence.py`](../../scripts/release/evidence.py), the session must have
@@ -819,12 +831,12 @@ window in REAPER and GarageBand, GarageBand itself, which a runner lacks,
 the installer's own window, and signed packages.
 
 The rehearsal leans on downloads the project does not serve: Rosetta
-from Apple, which the runner's image lacks, REAPER through Homebrew, the
-previous release's installer, and the smoke test's scripts and look list
-from GitHub. One
-that fails is a failed step of the project's, so the night reports it
-like any failure ([overnight full CI](ci.md#overnight-full-ci)); start
-the job again before looking further.
+from Apple, which the runner's image lacks, REAPER through Homebrew when
+it is started by hand with `reaper`, the previous release's installer,
+and the smoke test's scripts and look list from GitHub. One that fails
+is a failed step of the project's, so the night reports its own like any
+failure ([overnight full CI](ci.md#overnight-full-ci)); start the job
+again before looking further.
 
 The job keeps `smoke-results.tsv`, `smoke-log.txt`, the script's own
 `output.txt`, the Convolver log, `window-look.zip` and the note that
@@ -838,6 +850,98 @@ review will find. The script refuses to run outside GitHub Actions, since
 it installs Convolver, answers for the person and stops REAPER; on your
 own Mac, run the smoke test itself. `tests/smoke_trial_tests.py` runs it
 against a stand-in smoke test.
+
+### The Linux and Windows packages in REAPER
+
+**Summary:** no person smoke-tests the Linux and Windows packages, so a
+script plays in REAPER what the Mac smoke test's tester and scripts do
+for an upgrade
+([`scripts/smoke/package_upgrade.py`](../../scripts/smoke/package_upgrade.py),
+HOST-31). The candidates workflow runs it on that run's own Linux x86-64
+and Windows x64 packages only when the workflow is started by hand with
+**rehearse_smoke** set to `reaper`, which also runs the
+[rehearsal](#rehearsal-on-a-ci-mac) on a Mac: not at night, and not on a
+release tag. jrp chose by hand only for REAPER on these machines, and
+then for the Mac too (29 December 2026), to be looked at again once the
+runs have shown themselves reliable and REAPER's licence for them is
+settled. It is a
+check by script and not a test in a named host as
+[status](../project/status.md) counts one, which a person runs, so what
+the release notes list as not verified for Linux and Windows stays as it
+is.
+
+The script does what the [install guide](../use/install.md) tells a user
+of each system to do, and has REAPER play each step with the scenarios
+the Mac smoke test uses
+([`scripts/smoke/reaper_part.py`](../../scripts/smoke/reaper_part.py)):
+
+1. The newest published release older than the package is installed. On
+   Linux its ZIP is unpacked and its `Convolver.vst3` copied into
+   `~/.vst3`, in a home folder of the script's own; on Windows its x64
+   installer is run without questions (`/S`), which puts the plug-in in
+   `C:\Program Files\Common Files\VST3`. REAPER loads the echo preset,
+   takes Gain at -3 dB, renders and saves a project.
+2. The package takes its place: on Linux the bundle is removed and the
+   package's own copied in, on Windows the package's installer is run
+   over the published one. REAPER opens the project; the version, the
+   sound and Gain must be the saved ones. It then plays the plug-in's own
+   estimate of the gain, plays bypassed, and keeps a preset of two
+   filters through a save and a reopening.
+3. On Linux, REAPER shows Convolver's window. A program inside the
+   bundle draws it there, so that program must run from the installed
+   bundle and end when the window is closed. A picture of the screen is
+   kept for a person to look at. On Windows the plug-in draws its window
+   itself and the build's own window test covers what it shows, so
+   there is no such step.
+
+| Finding | Passes when |
+| --- | --- |
+| `B1`, `B1.window`, `script.previous-version` | The published release plays the echo as the command-line tool renders it, Gain reads -3 dB, the project is saved, and the plug-in's own log gives that release's version from the installed bundle |
+| `E1.version`, `E1`, `E1.window` | The package's plug-in gives its own version from the installed bundle, plays the reopened project as the command-line tool renders it, and Gain still reads -3 dB |
+| `E2` | Auto (Estimated) plays as the command-line tool's `--gain-db auto`, and bypassed the clip comes back as it went in |
+| `N.pair` | A preset of two filters to compare loads, plays, and plays the same after a save and a reopening, with both filters named in the log each time |
+| `script.window.shown`, `script.window.closed` (Linux) | REAPER says the window is shown, one `convolver-window-` program runs from the installed bundle under that REAPER and is still there two seconds later, and it ends within 20 seconds of the window closing |
+
+Sound is compared with the render of the package's own command-line
+tool. A finding that fails, a needed one that is skipped or missing, and
+a part that ends with a status of its own all fail the run; when the
+published release's own part does not pass, the package is not played.
+Each system's job writes the findings into its summary and keeps
+`results.tsv`, each part's output, the Convolver log, the saved project,
+REAPER's own logs and, on Linux, `window/window.png` as its
+`linux-in-reaper` or `windows-in-reaper` artifact for 14 days.
+
+What it cannot show stays untested here: sound heard, what the window
+shows beyond the picture, the window on GTK 4 (the runner has Qt 6, the
+first the plug-in looks for) and on Wayland, and the LV2 plug-in in
+REAPER, which Jalv, Carla and Ardour play in CI
+([plug-in tests](plugin-testing.md#plug-in-format-tests)); on Windows,
+the window in REAPER, the Win32 package, Windows on Arm, and the
+choices the installer offers when a person runs it (the candidates'
+[own checks of each Windows package](releasing.md#what-a-package-holds)
+install and remove it). It leans on two downloads the project does not serve:
+the newest REAPER for each system from REAPER's own download page, as an
+evaluation copy, and the published release from GitHub. REAPER is
+unpacked into the run's folder and not installed, and is given settings
+of its own with no sound device.
+
+To run it on a Linux desktop, give it the package's ZIP, a folder that
+does not exist yet and the REAPER program. It installs nothing in your
+account: the plug-in, the Convolver log and REAPER's settings are all in
+that folder, and REAPER runs without a sound device. The picture it
+keeps is of the whole screen, with whatever else is on it. It needs
+`unzip`, `curl` and, to choose the published release itself, `gh`;
+`--previous` names the release instead. On Windows the script runs only in GitHub
+Actions, because there it installs Convolver for every user of the
+machine, over whatever version is installed.
+
+```sh
+python3 scripts/smoke/package_upgrade.py Convolver-VERSION-linux-x86_64.zip ~/convolver-upgrade --reaper ~/reaper_linux_x86_64/REAPER/reaper --previous PREVIOUS
+```
+
+`tests/smoke_trial_tests.py` runs the script against a stand-in for the
+part REAPER plays, and the window's finding against a stand-in REAPER
+that starts a program as the plug-in does.
 
 ### The same smoke test by hand
 

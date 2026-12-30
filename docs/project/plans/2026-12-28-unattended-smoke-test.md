@@ -453,8 +453,9 @@ yet.
   `mac_smoke.sh` itself, unchanged, on a CI run's unsigned Mac packages
   with stand-ins for the tester and for signing, and judges what it
   recorded. The candidates workflow runs it every night that tests
-  `main`, with REAPER installed on the runner as jrp decided, and when
-  started by hand with `rehearse_smoke`
+  `main`, without REAPER since step 6 (jrp first chose REAPER every
+  night, then kept the night to the window alone), and when started by
+  hand with `rehearse_smoke`, where `reaper` installs REAPER
   ([rehearsal on a CI Mac](../../develop/host-testing.md#rehearsal-on-a-ci-mac)).
   A release-notes pull request names the rehearsal that passed on what
   the tag will hold.
@@ -477,6 +478,89 @@ On macOS 26 runners, 29 December 2026:
   differed in eight states, each time by what that pull request means to
   change: the status pictures no longer in the accessibility text, and
   names on the three disclosure triangles.
+
+## What step 6 adds
+
+The Mac packages have a tester; the Linux and Windows packages have
+none, so there the scripts stand alone and nothing is asked of anyone.
+
+- **The Linux package's upgrade in REAPER.**
+  `scripts/smoke/package_upgrade.py` does what the install guide tells a
+  Linux user to do, in a home folder of its own, and has REAPER play each
+  step with the scenarios of step 2: the published release copied into
+  `~/.vst3` saves a project, the package's bundle takes its place and
+  opens it, and the version, the sound against the command-line tool's
+  render, Gain, the estimated gain, bypass and a preset of two filters
+  are checked as on a Mac.
+- **The Windows x64 package's upgrade in REAPER.** The same script and
+  scenarios, with the installers a Windows user runs: the published
+  release's installer, run without questions, then the package's own
+  over it. It installs for the whole machine, so it runs only in GitHub
+  Actions. Three things had to change for REAPER on Windows: its
+  settings name the "Dummy Audio" device (without a device it asks for
+  one and runs no script), its own two VST3 folders are switched off so
+  that only the bundle under test is found, and the scripts' answer
+  files are replaced in two moves, since Windows does not rename onto a
+  file that exists.
+- **The window from the installed bundle.** On Linux a program inside
+  the bundle draws the window. A new part of `reaper_part.py` has REAPER
+  show the window and checks that one such program runs from the
+  installed bundle under that REAPER, stays, and ends when the window is
+  closed; a picture of the screen is kept for a person.
+- **Where it runs.** The candidates workflow plays it on a run's own
+  Linux and Windows packages, one job for each, only when a rehearsal
+  with REAPER is started by hand, as jrp chose; not at night
+  ([the Linux and Windows packages in REAPER](../../develop/host-testing.md#the-linux-and-windows-packages-in-reaper)).
+  It is a check by script, not a test in a named host by a person, so
+  what the release notes say of Linux and Windows is unchanged.
+- **Left out.** The Win32 package and Windows on Arm, REAPER's window on
+  Windows (the build's window test covers what it shows), and LV2 in
+  REAPER.
+
+### What the runs of step 6 showed
+
+- **In a cloud session, 29 December 2026**, REAPER 7.86 for Linux under
+  Xvfb on Ubuntu 24.04 with Qt 6.4.2, from the published 1.4.99 package
+  to the published 1.5.0 package: every finding passed (the echo at
+  -3 dB against the command-line tool, the version of each from the
+  installed bundle, Gain kept, the estimated gain and bypass,
+  `convolver-window-qt6` running from the installed bundle and ending
+  with the window), except the preset of two filters, which 1.5.0's
+  preset tool cannot write and the run rightly counted as a needed
+  finding that was skipped. The three REAPER sessions took 20 seconds.
+  The picture showed Convolver's window with the echo's name, Active and
+  its settings, beside REAPER's own notice of its evaluation licence,
+  which stops no script.
+- **The Windows script under Wine 9.0 in the same session**, with Python
+  3.12 for Windows, REAPER 7.86 for Windows unpacked from its installer,
+  and the published 1.4.99 and 1.5.0 Windows x64 plug-ins and tools:
+  the same findings passed, each plug-in giving its version from
+  `C:\Program Files\Common Files\VST3\Convolver.vst3`, and the preset of
+  two filters was skipped for the same reason. Convolver's installers
+  were not run there (Wine in that session could not run them), so
+  stand-ins copied each published bundle into place; the installers'
+  own step first runs on a Windows runner. Wine made no link either, so
+  REAPER was shown the folder the bundle is installed in; REAPER finding
+  the plug-in through a link, as on a Mac and on Linux, is also first
+  tried on a Windows runner.
+- **On GitHub's runners, 29 December 2026** (candidates run
+  52617887357, started by hand on the step's branch with REAPER; Ubuntu
+  24.04 and Windows Server 2025 images, the newest REAPER from its
+  download page): both packages went from the published 1.5.0 to the
+  run's own 1.6.19 with every finding passing, the preset of two
+  filters included, in 12 seconds on Linux and 18 on Windows. On
+  Windows Convolver's own installers ran without questions, 1.5.0 and
+  then 1.6.19 over it, REAPER unpacked by 7-Zip ran with no sound
+  device, and it found the plug-in through the link in its own
+  settings folder, each version read from the plug-in's log. On Linux
+  `convolver-window-qt6` ran from the installed bundle and ended with
+  the window; the picture showed Convolver's window with the echo's
+  name, Active, 2 in and 2 out at 48000 Hz and its settings, beside
+  REAPER's notice of its evaluation licence. Seen in the picture and
+  not judged here: an empty band between the window's top line and its
+  Gain row. The Mac rehearsal with REAPER passed in the same run with
+  the scripts as this step changed them (17 findings by script in
+  REAPER, the window's 89).
 
 ## Steps
 
@@ -502,7 +586,12 @@ when the script that replaces them has passed on jrp's Mac.
 5. The production gate, host-testing guide and `evidence.py` brought into
    line; the rehearsal on a nightly candidate (built and rehearsed on Mac
    runners, 29 December 2026). No question leaves the smoke test for it.
-6. The same scenarios for the Linux and Windows packages.
+6. The same scenarios for the Linux and Windows packages. The upgrade
+   of the Linux x86-64 and the Windows x64 package in REAPER, on Linux
+   with Convolver's window from the installed bundle, is built
+   (29 December 2026) and is a job of the candidates workflow that runs
+   when a rehearsal with REAPER is started by hand; no tester is
+   involved, so nothing leaves a smoke test for it.
 
 ## Decisions
 
@@ -514,3 +603,15 @@ when the script that replaces them has passed on jrp's Mac.
   asked for a way that reduces the need to override system protections
   for Terminal: the trial and the unattended run use no permission to
   control other programs.
+- **29 December 2026.** Asked whether REAPER's evaluation copy may run
+  on the Linux and Windows CI machines by hand only, every night as on
+  the Mac, or not at all, jrp chose by hand only: "Start with manual
+  rehearsals on Linux and Windows", which avoids "nightly
+  evaluation-copy downloads and potential licensing concerns", and
+  "Revisit nightly runs once reliability and licensing are
+  established." Asked then whether the Mac's rehearsal, which uses the
+  same evaluation copy, should be by hand too, he answered "retain
+  nightly window-only rehearsals on the Mac": the night's rehearsal
+  stays and plays the window alone, and REAPER runs on the Mac, as on
+  the other machines, only in a rehearsal started by hand. This
+  replaces his "REAPER every night" of earlier that day.
