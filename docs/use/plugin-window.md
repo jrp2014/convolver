@@ -888,7 +888,7 @@ as the VST3 window above, except:
 ## On Linux
 
 The VST3 plug-in's window on Linux is a smaller one: the top line, the
-filter's description, any problem, two filters to compare, the settings
+filter's description, any problem, up to eight filters to compare, the settings
 and what is set for each speaker, in words. It has no **Show** bar, so it lacks Response,
 Details and the controls of Speakers, and also Recent Filters, Reload,
 Previous and Next, Try an Example and Copy Diagnostics. It loads one file at a
