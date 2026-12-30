@@ -452,9 +452,9 @@ int main() {
             // Without a preset name, the slot's own name stays the user's.
             last.name = "Night";
             saved.preset_name.clear();
-            const auto named = presets::comparison_slot(
+            const auto users_own = presets::comparison_slot(
                 presets::read_vst3_preset(presets::vst3_preset(saved)), {});
-            require(named && named->name == last.name && !named->preset_name,
+            require(users_own && users_own->name == last.name && !users_own->preset_name,
                     "the one remaining filter lost the name the user gave it");
             // EDGE-4: "No filter" that plays, compared with a filter.
             const auto beside_none = [](const HostState& with) {
