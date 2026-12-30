@@ -982,6 +982,40 @@ class ProductionTests(Fixture):
             sentence,
         )
 
+    def test_notes_say_how_each_host_test_was_made(self):
+        # HOST-31, step 7 (jrp, 29 December 2026): once the smoke test's
+        # script answers in REAPER in the person's place, the notes no longer
+        # call every host test one made by hand; each says how it was made.
+        evidence = self.full_evidence()
+        methods = {'macos-arm64': 'script-and-hand', 'macos-x86_64': 'script', 'windows-x86_64': 'hand'}
+        for entry in evidence['evidence']:
+            for platform, method in methods.items():
+                if entry['kind'] == 'host' and any(f'-{platform}.' in name for name in entry['files']):
+                    entry['method'] = method
+        sentence, _ = self.lines(evidence)
+        self.assertNotIn('Tested by hand', sentence)
+        self.assertIn('Tested in a host with the files below: ', sentence)
+        self.assertIn(
+            'on macOS (build macos-arm64, arm64) for VST3 and the Audio Unit, by script and by hand, at ', sentence
+        )
+        self.assertIn(
+            'on macOS (build macos-x86_64, x86_64 under Rosetta on Apple silicon) for VST3 and the Audio Unit, '
+            'by script, at ',
+            sentence,
+        )
+        self.assertIn('on Windows (build windows-x86_64, x86_64) for VST3, by hand, at ', sentence)
+        # A test whose evidence does not say is not given a method.
+        self.assertRegex(sentence, r'on Linux \(build linux-x86_64, x86_64\) for VST3 and LV2, (with|at) ')
+        # Evidence from before the method was recorded reads as it always did.
+        sentence, _ = self.lines(self.full_evidence())
+        self.assertIn('Tested by hand in a host with the files below: ', sentence)
+        self.assertNotIn(', by ', sentence)
+        # A method the gate does not know never reaches the notes.
+        evidence = self.full_evidence()
+        next(e for e in evidence['evidence'] if e['kind'] == 'host')['method'] = 'by ear'
+        with self.assertRaisesRegex(ValueError, "gives method as 'by ear'"):
+            self.lines(evidence)
+
     @staticmethod
     def hostless(limitations):
         """The facts the named-host limitation carries: what lacks an

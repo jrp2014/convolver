@@ -482,6 +482,107 @@ class EvidenceTests(Fixture):
         with self.assertRaisesRegex(ValueError, "script_answers as 'perhaps'"):
             evidence.smoke_facts(self.smoke_log)
 
+    def short_walk(self):
+        """The session as the short walk leaves it (HOST-31, step 7): the
+        script answered in REAPER wherever it can, the version and the rates
+        came from the Convolver log, and the lists at other rates were not
+        asked."""
+        self.session.update(mode='short', script_answers='stand', omitted='the deeper checks: list-rates')
+        answers, checks = self.session['answers'], self.session['automatic']
+        by_script = 'B1 B1.window E1.version E1 E1.window H.intel H2.version H2 H2.rate H1.version H1 H1.rate H1.window'
+        for key in by_script.split():
+            del answers[key]
+            checks[key] = {'label': f'REAPER by script: {key}', 'result': 'pass', 'note': f'found for {key}'}
+        for key, host in (('F1.rate', 'REAPER'), ('G1.version', 'GarageBand'), ('G2.rate', 'GarageBand')):
+            del answers[key]
+            checks[key] = {'label': f'{host} runs it (the Convolver log)', 'result': 'pass', 'note': ''}
+        for key in ('F2', 'F2.rate', 'F2.window'):
+            del answers[key]
+
+    def methods(self, drafted):
+        return {
+            (e['host'], e['architecture'], *e['formats']): e.get('method')
+            for e in drafted['evidence']
+            if e['kind'] == 'host'
+        }
+
+    def test_each_host_test_says_how_it_was_made(self):
+        # A person answered everything: the walk beside the script, or an older one.
+        drafted, _ = self.draft()
+        self.assertEqual(set(self.methods(drafted).values()), {'hand'})
+        self.short_walk()
+        drafted, notes = self.draft()
+        self.assertEqual(notes['missing'], [])
+        self.assertEqual(
+            self.methods(drafted),
+            {
+                # The upgrade by script, the echo list by hand.
+                ('REAPER', 'arm64', 'vst3'): 'script-and-hand',
+                # What the log gave belongs to the step the person worked.
+                ('GarageBand', 'arm64', 'au'): 'hand',
+                ('REAPER', 'x86_64', 'vst3'): 'script',
+                ('REAPER', 'x86_64', 'au'): 'script',
+            },
+        )
+        # The gate reads the file it drafted, and refuses a method it does not know.
+        evidence.with_evidence(self.candidate, drafted, self.policy)
+        host = next(e for e in drafted['evidence'] if e['kind'] == 'host')
+        for wrong in ('by magic', ['script'], ''):
+            host['method'] = wrong
+            with self.assertRaisesRegex(ValueError, 'gives method as .* not as one of script, hand, script-and-hand'):
+                evidence.with_evidence(self.candidate, drafted, self.policy)
+
+    def test_what_the_short_walk_did_not_ask_is_not_missing(self):
+        self.short_walk()
+        drafted, notes = self.draft()
+        native = next(e for e in drafted['evidence'] if e.get('host') == 'REAPER' and e['architecture'] == 'arm64')
+        self.assertEqual(native['sample_rates'], [48000])
+        self.assertEqual(notes['missing'], [])
+        # Once an entry of the look list sends the walk to the lists at other rates, they count.
+        answers, checks = self.session['answers'], self.session['automatic']
+        for key in ('F2', 'F2.window'):
+            answers[key] = {'label': key, 'result': 'ok', 'note': ''}
+        checks['F2.rate'] = {'label': 'REAPER at 96000 Hz (the Convolver log)', 'result': 'pass', 'note': ''}
+        drafted, notes = self.draft()
+        native = next(e for e in drafted['evidence'] if e.get('host') == 'REAPER' and e['architecture'] == 'arm64')
+        self.assertEqual(native['sample_rates'], [48000, 96000])
+        checks['F2.rate'].update(result='skip', note='F2 was not answered ok')
+        answers['F2']['result'] = 'skip'
+        _, notes = self.draft()
+        self.assertTrue(any('F2, F2.rate unconfirmed, leaving out 96000 Hz' in gap for gap in notes['missing']))
+
+    def test_what_the_log_gave_counts_whoever_answered_the_rest(self):
+        self.short_walk()
+        for answers in ('stand', 'beside'):
+            self.session['script_answers'] = answers
+            smoke = evidence.smoke_facts(self.smoke_log)
+            for key in ('F1.rate', 'G1.version', 'G2.rate'):
+                self.assertTrue(evidence.confirmed(smoke, key), (answers, key))
+                self.assertFalse(evidence.scripted(smoke, key))
+        self.session['script_answers'] = 'stand'
+        # Read only for a step answered ok: skipped with the step, it confirms nothing.
+        self.session['automatic']['G2.rate'].update(result='skip', note='G2 was not answered ok')
+        self.session['answers']['G2'].update(
+            result='skip',
+            note='not observed: answered ok, but the Convolver log has no line from Convolver 1.0.1 in GarageBand',
+        )
+        drafted, notes = self.draft()
+        self.assertNotIn(('GarageBand', 'arm64', 'au'), self.methods(drafted))
+        self.assertTrue(any('G2 was not confirmed (skip)' in gap for gap in notes['missing']), notes['missing'])
+        text = self.report(notes)
+        self.assertIn('Read from the Convolver log for a step answered ok, and not asked:', text)
+        self.assertIn('- F1.rate: REAPER runs it (the Convolver log)', text)
+        self.assertNotIn('- G2.rate: GarageBand runs it (the Convolver log)\n', text)
+        self.assertIn('- G2.rate: GarageBand runs it (the Convolver log) (G2 was not answered ok)', text)
+        self.assertIn('Answered ok and not taken, because the Convolver log shows no such host at work', text)
+        self.assertIn(
+            '- G2. Did the echo fade three times? (answered ok, but the Convolver log has no line from Convolver '
+            '1.0.1 in GarageBand)',
+            text,
+        )
+        self.assertIn('Walkthrough: short (finished).', text)
+        self.assertIn('### Gain and Escape (Q4)', text)
+
     def test_a_failed_finding_of_the_script_against_the_persons_ok(self):
         # While the script only runs beside the person, the person's answer
         # decides and the failed finding is listed; once its answers stand,

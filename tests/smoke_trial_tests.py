@@ -1655,7 +1655,7 @@ class ReaperPart(unittest.TestCase):
         folder = folder or self.base / part
         arguments = [part, '--package', str(self.package), '--folder', str(folder), '--version', version]
         arguments += ['--reaper', str(self.reaper), *extra]
-        if part in ('previous', 'upgrade'):
+        if part in ('previous', 'upgrade', 'ready'):
             arguments += ['--project', str(self.project)]
         with mock.patch('sys.stdout'), mock.patch.dict(os.environ, environment):
             status = reaper_part.main(arguments)
@@ -1687,6 +1687,26 @@ class ReaperPart(unittest.TestCase):
         self.assertIn('in 1 load(s) before the save and 1 after the reopening', results['N.pair'][1])
         # The project the published release saved is left as it was.
         self.assertEqual(json.loads(self.project.read_text(encoding='utf-8'))['mode'], 0)
+
+    def test_the_ready_part_leaves_a_project_with_the_plug_in_and_no_filter(self):
+        status, results = self.run_part('ready')
+        self.assertEqual(status, 0)
+        self.assertEqual(self.found(results, 'pass'), ['script.project', 'script.ready-version'])
+        self.assertEqual(self.found(results, 'fail') + self.found(results, 'skip'), [])
+        self.assertTrue(self.project.is_file())
+        # The person chooses the filter: the script chose none, and did not wait for one.
+        self.assertIn('Status: No filter', results['script.project'][1])
+        self.assertIn(f'{self.project.name} saved: yes', results['script.project'][1])
+        self.assertIn('Convolver 1.3.0 (expected 1.3.0)', results['script.ready-version'][1])
+        # An installed plug-in of another version is not the one the steps by hand would try.
+        _, results = self.run_part('ready', folder=self.base / 'old', FAKE_PART_VERSION='1.2.9')
+        self.assertEqual(self.found(results, 'fail'), ['script.ready-version'])
+
+    def test_the_ready_part_needs_a_project_to_save(self):
+        arguments = ['ready', '--package', str(self.package), '--folder', str(self.base / 'none'), '--version', '1.3.0']
+        with mock.patch('sys.stderr'), self.assertRaises(SystemExit):
+            reaper_part.main(arguments)
+        self.assertFalse((self.base / 'none').exists())
 
     def test_the_version_is_the_one_the_plug_in_wrote_for_this_reaper(self):
         self.run_part('previous')
@@ -2828,7 +2848,7 @@ read -r answer
 tab=$(printf '\t')
 row() { local IFS="$tab"; printf '%s\n' "$*" >>"$DIR/smoke-results.tsv"; }
 row fact format 1
-for fact in mode:window version:"$version" source_commit:abc previous:"${3:-latest}" os_build:25A1 macos:26.1 \
+for fact in mode:short version:"$version" source_commit:abc previous:"${3:-latest}" os_build:25A1 macos:26.1 \
   architecture:arm64 cpu:M REAPER:"${FAKE_SMOKE_REAPER:-none}" GarageBand:none look_list:0; do
   row fact "${fact%%:*}" "${fact#*:}"
 done
@@ -2836,9 +2856,11 @@ row check A.arm "$([ "$signed" = True ] && echo pass || echo fail)" "receipt" ""
 row check A.intel pass "receipt" ""
 row check "A.gatekeeper.$(basename "$pkg")" fail "Gatekeeper" ""
 for key in C.vst3 C.au H.vst3 H.au J.log; do row check "$key" pass "$key" ""; done
+# What the smoke test reads in the Convolver log only for a step answered ok.
+row check F1.rate skip "REAPER runs it at 48000 Hz (the Convolver log)" "F1 was not answered ok"
 if [ -n "${FAKE_SMOKE_REAPER:-}" ]; then
   row check D.render1 pass "Native REAPER render" ""
-  for key in B1 E1 H2; do row check "$key" pass "REAPER by script: $key" "read"; done
+  for key in B1 E1 script.ready.project H2; do row check "$key" pass "REAPER by script: $key" "read"; done
 else
   row check D.render1 skip "Native REAPER render" "Checker or REAPER unavailable"
 fi
@@ -2892,7 +2914,7 @@ class Rehearsal(unittest.TestCase):
 
     def results(self, *rows, facts=(), finished=True):
         lines = [('fact', 'format', '1')]
-        given = {'mode': 'window', 'version': '1.6.0', 'source_commit': 'a', 'previous': '1.5.0', 'look_list': '0'}
+        given = {'mode': 'short', 'version': '1.6.0', 'source_commit': 'a', 'previous': '1.5.0', 'look_list': '0'}
         given.update(os_build='25A1', macos='26.1', architecture='arm64', cpu='M', REAPER='none', GarageBand='none')
         given.update(facts)
         lines += [('fact', key, value) for key, value in given.items()]
@@ -2957,10 +2979,22 @@ class Rehearsal(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertEqual(len([note for note in notes if note.startswith('allowed on this runner, ')]), 2)
         self.assertIn('1 questions were asked and skipped', notes[-1])
+        # What is read from the Convolver log for a step answered ok is skipped with the step.
+        for key in ('F1.rate', 'F2.rate', 'G1.version', 'G2.rate'):
+            unread = ('check', key, 'skip', f'{key} (the Convolver log)', 'its step was not answered ok')
+            problems, notes = rehearsal.judge(self.results(gatekeeper, render, unread), unsigned=True, reaper=False)
+            self.assertEqual(problems, [], key)
+            self.assertIn('every answer here is a skip', ' '.join(notes))
+            failed = ('check', key, 'fail', f'{key} (the Convolver log)', '')
+            problems, _ = rehearsal.judge(self.results(gatekeeper, render, failed), unsigned=True, reaper=False)
+            self.assertEqual(problems, [f'{key} ({key} (the Convolver log)): fail'])
         # Signed candidates must pass Gatekeeper, and a runner with REAPER must render.
         problems, _ = rehearsal.judge(self.results(gatekeeper, render), unsigned=False, reaper=False)
         self.assertEqual(problems, ['A.gatekeeper.Convolver-1.6.0-macos-arm64.pkg (Gatekeeper accepts it): fail'])
-        by_script = tuple(('check', key, 'pass', f'REAPER by script: {key}', 'read') for key in ('B1', 'E1', 'H2'))
+        by_script = tuple(
+            ('check', key, 'pass', f'REAPER by script: {key}', 'read')
+            for key in ('B1', 'E1', 'H2', 'script.ready.project')
+        )
         problems, _ = rehearsal.judge(self.results(render, *by_script), unsigned=True, reaper=True)
         self.assertEqual(problems, ['D.render1 (Native REAPER render): skip, Checker or REAPER unavailable'])
         problems, notes = rehearsal.judge(
@@ -2969,11 +3003,16 @@ class Rehearsal(unittest.TestCase):
             reaper=True,
         )
         self.assertEqual(problems, [])
-        self.assertIn('3 findings by script in REAPER', notes[-1])
+        self.assertIn('4 findings by script in REAPER', notes[-1])
         # With REAPER, a part of the script that recorded nothing did not run.
         problems, _ = rehearsal.judge(self.results(*by_script[:2]), unsigned=True, reaper=True)
         self.assertEqual(
-            problems, ['D.render1 was not checked: its part did not run', 'H2 was not checked: its part did not run']
+            problems,
+            [
+                'D.render1 was not checked: its part did not run',
+                'script.ready.project was not checked: its part did not run',
+                'H2 was not checked: its part did not run',
+            ],
         )
         # Any other failure or skip, by whichever part, is a problem.
         for row, said in (
@@ -3117,14 +3156,14 @@ class Rehearsal(unittest.TestCase):
         done = self.rehearse('--reaper', FAKE_SMOKE_REAPER='7.86')
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn('over 1.5.0, with REAPER.', done.stdout)
-        self.assertIn('3 findings by script in REAPER', done.stdout)
+        self.assertIn('4 findings by script in REAPER', done.stdout)
         self.assertNotIn('REAPER is not installed', done.stdout)
         # REAPER was to be there and its parts recorded nothing, or a skip.
         shutil.rmtree(self.folder)
         done = self.rehearse('--reaper')
         self.assertEqual(done.returncode, 1)
         self.assertIn('::error::Smoke rehearsal: D.render1 (Native REAPER render): skip', done.stdout)
-        for key in ('B1', 'E1', 'H2'):
+        for key in ('B1', 'E1', 'script.ready.project', 'H2'):
             self.assertIn(f'::error::Smoke rehearsal: {key} was not checked: its part did not run', done.stdout)
 
     def test_a_rehearsal_that_finds_a_problem_fails_and_shows_the_transcript(self):

@@ -73,18 +73,24 @@ exit 0
 # Checks that a runner cannot pass, as (pattern of the key, result, when, reason).
 # `when` names the condition under which the allowance holds: "unsigned" for
 # candidates without a Developer ID signature, "no-reaper" for a runner
-# without REAPER.
+# without REAPER, "no-person" for every rehearsal.
 ALLOWED = (
     (r'A\.gatekeeper\..+', 'fail', 'unsigned', 'Gatekeeper accepts only a signed and notarized package'),
     (r'D\.render\d+', 'skip', 'no-reaper', 'REAPER is not installed'),
     (r'H\.render', 'skip', 'no-reaper', 'REAPER is not installed'),
+    (
+        r'(F[12]\.rate|G1\.version|G2\.rate)',
+        'skip',
+        'no-person',
+        'it reads the Convolver log for a step by hand that was answered ok, and every answer here is a skip',
+    ),
     (r'J\.log', 'fail', 'no-reaper', 'no host ran the installed plug-ins, so the Convolver log has no line of one'),
 )
 # Checks that must be there and have passed, or the part they belong to did
 # not run: the installers, the window by script and the end of the session.
 NEEDED = ('A.arm', 'A.intel', 'C.vst3', 'C.au', 'window.look', 'H.vst3', 'H.au', 'J.log')
-# With REAPER, one finding of the script in each of its three parts.
-NEEDED_WITH_REAPER = ('D.render1', 'B1', 'E1', 'H2')
+# With REAPER, one finding of the script in each of its four parts.
+NEEDED_WITH_REAPER = ('D.render1', 'B1', 'E1', 'script.ready.project', 'H2')
 
 
 def find_receipt(candidates, name):
@@ -177,7 +183,7 @@ def judge(text, *, unsigned, reaper):
         smoke = evidence.smoke_results(text)
     except ValueError as error:
         return [f'scripts/release/evidence.py cannot read the results: {error}'], []
-    conditions = {name for name, holds in (('unsigned', unsigned), ('no-reaper', not reaper)) if holds}
+    conditions = {'no-person'} | {name for name, holds in (('unsigned', unsigned), ('no-reaper', not reaper)) if holds}
     problems, notes = [], []
     if not smoke['finished']:
         problems.append('the smoke test did not reach its end')

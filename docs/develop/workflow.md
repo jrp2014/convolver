@@ -344,7 +344,12 @@ checklist says so:
   window, the host's own controls, a project or preset reopened) and that
   no script or test shows in a real host has a **Host look** entry in its
   fragment: one journey, ending with the question the tester answers
-  ([the form](../../changes/README.md#the-form)).
+  ([the form](../../changes/README.md#the-form)). Where the change alters
+  what one of the smoke test's
+  [deeper checks](host-testing.md#the-deeper-checks) covers (VoiceOver's
+  names, the keyboard's path, the window's layout and sizes, the Speakers
+  panel, lists and their rates, the crossover, Reservoir), the entry
+  names that check, and the next release's smoke test works it.
 - **TODO:** a finished item's ticked line is in the fragment's **Done**
   section, or the pull request says what the item's **Remains** should now
   read; `TODO.md` itself is not edited, but for a new open item

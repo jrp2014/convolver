@@ -34,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from contract import load_policy, platform_policy, sha256
 from helpers import git
 from promotion_gate import (
+    HOST_METHODS,
     check,
     counted_host_tests,
     evidence_holds,
@@ -270,7 +271,7 @@ def verification_facts(policy, candidate):
                 dict(
                     {
                         key: tests[f][key]
-                        for key in ('host', 'host_version', 'os_build', 'record', 'host_execution')
+                        for key in ('host', 'host_version', 'os_build', 'record', 'host_execution', 'method')
                         if key in tests[f]
                     },
                     format=f,
@@ -384,7 +385,7 @@ def production_lines(policy, candidate, docs, base, tag):
             'program from the ZIP archive, first runs.'
         )
     facts = verification_facts(policy, candidate)
-    tested = []
+    tested, methods = [], set()
     for fact in facts:
         # Each distinct host test, with the files it holds for in each
         # format; formats are named together only when they hold for the
@@ -409,13 +410,19 @@ def production_lines(policy, candidate, docs, base, tag):
                 mode = {'rosetta': ' under Rosetta on Apple silicon', 'native-intel': ' on Intel hardware'}.get(
                     host.get('host_execution'), ''
                 )
+                # How the test was made, where its evidence says: the smoke test's
+                # script worked the host, a person did, or each did part.
+                how = f', {HOST_METHODS[host["method"]]}' if 'method' in host else ''
+                methods.add(host.get('method'))
                 tested.append(
                     f'[{host["host"]} {host["host_version"]}]({host["record"]}) on {fact["system"]} '
                     f'({host["os_build"]}, {fact["architecture"]}{mode}) for {systems(FORMATS[f] for f in same)}'
-                    f'{which}, {coverage(host["sample_rates"], host["channels"])}'
+                    f'{how}{which}, {coverage(host["sample_rates"], host["channels"])}'
                 )
     if tested:
-        sentence.append('Tested by hand in a host with the files below: ' + '; '.join(tested) + '.')
+        # Evidence from before the method was recorded names none: every test then was a person's.
+        by_hand = 'Tested by hand in a host' if methods == {None} else 'Tested in a host'
+        sentence.append(f'{by_hand} with the files below: ' + '; '.join(tested) + '.')
     status = f'[status]({base}/blob/{tag}/docs/project/status.md)'
     # REL-17: what lacks a host test, by plug-in format, with the formats
     # each system (or architecture, or file) lacks named together.

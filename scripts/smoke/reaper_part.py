@@ -12,6 +12,9 @@ docs/project/plans/2026-12-28-unattended-smoke-test.md):
             and plays its own estimate of the gain, and bypassed (E2);
             then a preset of two filters to compare, through a save and a
             reopening (N.pair)
+  ready     the new release on a track with the clip and no filter chosen,
+            saved as the project the person opens for the steps by hand
+            (script.project), so that those start at choosing a filter
   intel     REAPER under Rosetta with the Intel plug-ins: the VST3
             (H.intel, H2.version, H2.rate, H2) and the Audio Unit
             (H1.version, H1.rate, H1, H1.window)
@@ -355,6 +358,23 @@ class Part:
         )
         self.version_check('script.previous-version', 'VST3', self.bundle)
 
+    # -- part F: a project left ready for the steps by hand --------------
+
+    def ready(self):
+        """The clip on a track with the installed Convolver on it and no
+        filter chosen, saved for the person to open: the steps by hand start
+        at choosing a filter, not at building a project."""
+        results, session = self.results, self.session
+        track = self.new_track(VST3_NAMES, 'ready')
+        status = session.call('status', track)[0]
+        saved = session.call('save', self.project)[0]
+        results.check(
+            'script.project',
+            saved == 'yes' and self.project.is_file(),
+            f'{self.project.name} saved: {saved}; the clip on one track with Convolver (VST3); Status: {status}',
+        )
+        self.version_check('script.ready-version', 'VST3', self.bundle)
+
     # -- part E: the new release opens that project ----------------------
 
     def upgrade(self):
@@ -671,7 +691,7 @@ class Part:
         return 0
 
 
-PARTS = ('previous', 'upgrade', 'intel', 'window')
+PARTS = ('previous', 'upgrade', 'ready', 'intel', 'window')
 
 
 def main(argv=None):
@@ -680,7 +700,7 @@ def main(argv=None):
     parser.add_argument('--package', required=True, help='the unzipped package folder, holding bin/ and examples/')
     parser.add_argument('--folder', required=True, help='the folder for what this writes; it must not exist yet')
     parser.add_argument('--version', required=True, help='the version the installed plug-in should give itself')
-    parser.add_argument('--project', help='the project the previous part saves and the upgrade part opens')
+    parser.add_argument('--project', help='the project the previous and ready parts save and the upgrade part opens')
     parser.add_argument('--reaper', help='the REAPER program (default: /Applications/REAPER.app)')
     parser.add_argument('--window-tool', help='the compiled scripts/smoke/window_tool.swift (a Mac)')
     parser.add_argument(
@@ -697,7 +717,7 @@ def main(argv=None):
     if missing:
         print(f'reaper_part: {package} is not an unzipped package folder; missing: {", ".join(missing)}')
         return 2
-    if args.part in ('previous', 'upgrade') and not args.project:
+    if args.part in ('previous', 'upgrade', 'ready') and not args.project:
         parser.error(f'--project is needed for the {args.part} part')
     if args.part == 'upgrade' and not Path(args.project).is_file():
         print(f'reaper_part: there is no project {args.project}')

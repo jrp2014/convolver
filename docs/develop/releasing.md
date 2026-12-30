@@ -793,8 +793,9 @@ final file hashes:
   silicon, with the Intel package under Rosetta, including a project saved
   by the previous release reopened (parts B and E of the smoke test, which
   [`scripts/mac_smoke.sh`](../../scripts/mac_smoke.sh) guides; a script
-  also works those parts in REAPER, [beside the person's answers until
-  its own stand](host-testing.md#smoke-test-for-a-release)). The nightly
+  works those parts in REAPER, and
+  [its findings stand for a person's answers](host-testing.md#smoke-test-for-a-release);
+  jrp, 29 December 2026). The nightly
   [rehearsal of the smoke test](host-testing.md#rehearsal-on-a-ci-mac)
   on unsigned packages, with every question skipped, is no host test
   and gives no evidence. The fuller
@@ -802,18 +803,24 @@ final file hashes:
   is not yet required.
 - A final dependency and licence review, and jrp's explicit authorization.
 
-Choose the [Mac walkthrough](host-testing.md#choose-the-run) for each candidate.
+The [Mac walkthrough](host-testing.md#choose-the-run) is the same for each
+candidate: the **short** walk (jrp, 29 December 2026), which holds the
+upgrade from the previous published release, eight steps by hand in the
+installer, REAPER and GarageBand, and [the look list](#the-look-list). Run
+it once.
 
-- Always run **core**, including the upgrade from the previous published
-  release. Use `CONVOLVER_SMOKE=core bash mac_smoke.sh . RUN_ID` for that alone.
-- When the plug-in windows change, or
-  [the look list](#the-look-list) has an entry, run **window** (the
-  default): only window and extended ask the list. With window changes,
-  also do the
+- What takes longer in a host (VoiceOver, keyboard-only use, the window
+  dragged and resized, the Speakers panel, lists at other rates, the
+  crossover, Reservoir, Manual after Estimated) is a
+  [deeper check](host-testing.md#the-deeper-checks), worked only in a
+  release whose look list names it. Read the list before the tag, as
+  [the look list](#the-look-list) says.
+- With window changes, also do the
   [Windows host checks](host-testing.md#the-windows-window-in-a-host).
-  Window includes core. Run it once.
-- For changes to lists, routing, saved projects or window preferences,
-  use **extended** to include those cases as well as window and core.
+- Use **extended** for every deeper check whether or not the list names
+  it, or for a suspect reopened render. It asks what no script or log
+  answers; add `CONVOLVER_SMOKE_SCRIPT_STANDS=no` to be asked what the
+  script answers as well.
 - After significant design changes, also arrange a
   [newcomer's walkthrough](host-testing.md#a-newcomers-walkthrough-of-the-window)
   with someone who has never used Convolver. The next one follows PLUG-119.
@@ -872,7 +879,15 @@ the gate refuses anything else as it reads the file, REL-20), `architecture`,
 `sample_rates` and `channels`, the rates and channel counts it covered, at
 least one of each, every item a whole number (rates in Hz); the notes name
 them with the test (REL-1's gate for 1.0, which replaced REL-15's 44.1, 48
-and 96 kHz, mono and stereo, until jrp decides otherwise). The
+and 96 kHz, mono and stereo, until jrp decides otherwise). A host entry
+may also say how the test was made, its `method`: `script` where the smoke
+test's script worked the host in the person's place, `hand` where a person
+did, `script-and-hand` for some of each. `evidence.py` writes it from the
+smoke results, the gate refuses any other value, and the notes then say
+"by script", "by hand" or "by script and by hand" after each test in
+place of calling every test one made by hand; evidence without it, as
+releases up to 1.6.19 have, reads as before. Give a host entry written
+by hand, as those for Windows and Linux are, `"method": "hand"`. The
 release notes name only host tests the gate accepted. Where a platform's host tests are
 required, each format its files ship needs its own passing test (REL-17):
 a macOS file needs a VST3 test and an Audio Unit test, which are usually
@@ -967,10 +982,16 @@ It supplies the machine, host versions, installer hashes, automatic results,
 omitted steps, the answers and what the smoke test's script found in
 REAPER. The version, commit and both installer SHA-256s must match the
 candidate. The installed binary must match the expected version and the
-version shown by the host must be confirmed: by the tester, or, once the
-script's answers stand for a person's (the results' `script_answers` says
-`stand`), by its reading of the Convolver log for that host where the
-tester was not asked. Each row also needs a verified package receipt and
+version the host loaded must be confirmed: by the script in REAPER, which
+reads it from the Convolver log and whose answers stand for a person's
+where the tester was not asked (the results' `script_answers` says
+`stand`); by the smoke test's own reading of the log once the tester has
+answered the step ok (G1.version, and the sample rates F1.rate and
+G2.rate); or, where the script left a version question to the tester
+(E1.version, H1.version, H2.version), by the tester's ok. An ok that the
+smoke test did not take, because the log showed no such host at work, is
+a skip in the results and confirms nothing. Each row records how it was
+made, its `method`. Each row also needs a verified package receipt and
 a binary with the right architecture and a valid signature. A missing,
 failed or skipped requirement leaves out the affected rows; while the
 script only runs beside the tester (`beside`), the tester's answer
@@ -978,16 +999,21 @@ decides a row and a finding of the script that failed is listed.
 **Missing evidence** lists every failed check and answer, even one that
 no row requires.
 
-Beside the rows, the report has three sections for what the smoke test's
+Beside the rows, the report has these sections for what the smoke test's
 scripts did:
 
-- **The script beside the tester.** Every question that has both a finding
-  of the script in REAPER and the tester's answer is listed with both,
-  whichever row it belongs to, followed by how many agree and, for each
-  that differs, the question with what each said. A skip on either side
-  compares nothing and is counted apart. This list is what jrp reads
-  before the script's answers may stand for a person's
-  ([`SCRIPT_STANDS`](host-testing.md#smoke-test-for-a-release)).
+- **Answered by the script, read from the log, not taken.** Three lists
+  before the rest: the questions the script answered in REAPER and the
+  tester was not asked, what the smoke test read from the Convolver log
+  for a step answered ok, and every ok it did not take, with what the log
+  lacked.
+- **The script beside the tester.** Only for a run made with
+  [`CONVOLVER_SMOKE_SCRIPT_STANDS=no`](host-testing.md#smoke-test-for-a-release).
+  Every question that has both a finding of the script in REAPER and the
+  tester's answer is listed with both, whichever row it belongs to,
+  followed by how many agree and, for each that differs, the question
+  with what each said. A skip on either side compares nothing and is
+  counted apart.
 - **The window by script.** What part W recorded (`window.look`, and each
   finding that failed or could not be tried), with a **To write** for
   [the review of its pictures](#the-window-by-script). A part W that was
@@ -995,21 +1021,22 @@ scripts did:
   there is then no complete set of pictures to review.
 - **The look list.** Each entry part L asked, with its answer, then which
   entries were answered ok and [leave the page](#the-look-list) once the
-  release is published, and which stay. A list that could not be read, an
-  entry without an answer, and a finished window or extended run whose
-  results say nothing of the list, as a smoke test older than part L
-  writes them, are listed under **Missing evidence**; a core run leaves
-  the list out and says so.
+  release is published, and which stay. An entry that names a
+  [deeper check](host-testing.md#the-deeper-checks) has the answers of
+  that check's questions as its note. A list that could not be read, an
+  entry without an answer, and a finished run whose results say nothing
+  of the list, as a smoke test older than part L writes them, are listed
+  under **Missing evidence**.
 
 | Installed format | Automatic checks | Required host observations |
 | --- | --- | --- |
-| Apple silicon VST3 in REAPER | Previous and candidate VST3 versions, each requested REAPER render | B1 save with echo and −3 dB, E1 version and restored sound and gain, F1 echo at 48 kHz with its channels and list entry. Only F2 confirmed whole (double hit, rate, badge and list entry) adds 96 kHz. |
+| Apple silicon VST3 in REAPER | Previous and candidate VST3 versions, each requested REAPER render | B1 save with echo and −3 dB, E1 version and restored sound and gain, F1 echo at 48 kHz with its channels and list entry. Only F2 confirmed whole (double hit, rate, badge and list entry) adds 96 kHz; a walk that did not ask it, as the short walk does not unless the look list names `list-rates`, lacks nothing. |
 | Apple silicon Audio Unit in GarageBand | Candidate Audio Unit version | G1 version, G2 echo at 44.1 kHz and bypass |
 | Intel VST3 in REAPER | Intel VST3 version and Rosetta render | Intel process, H2 version and echo at 48 kHz |
 | Intel Audio Unit in REAPER | Intel Audio Unit version and Rosetta `auval` | Intel process, H1 version, echo at 48 kHz and bypass |
 
-The report lists the questions and answers in that file. In window and
-extended runs it also shows Q4 by host and action, with second Escape
+The report lists the questions and answers in that file. It also shows
+Q4 by host and action, with second Escape
 and Undo for REAPER only. Record Undo against a fresh parameter edit
 with the chain open. A skipped Undo leaves the close and reopen result
 intact. An earlier combined Q4 stays combined. A failed window check
@@ -1096,7 +1123,11 @@ and the smoke test's part L asks each one of the tester
    or a later change has made unnecessary, saying which in the pull
    request. Ten entries at most go to the tester: the fold says when
    there are more. Each entry still starts with its TODO IDs and ends
-   with its question, in plain text.
+   with its question, in plain text. An entry that names a
+   [deeper check](host-testing.md#the-deeper-checks)
+   (`ID: Deeper check NAME: what changed. Question?`) has the smoke test
+   work that check's own steps: keep its first words as they are, and
+   count the time its questions take when choosing the ten.
 2. **After the smoke test,** each answer is in `smoke-results.tsv` under
    L1, L2 and so on with the entry's words, and the record
    `evidence.py` drafts lists them under **The look list**, with the
@@ -1107,8 +1138,11 @@ and the smoke test's part L asks each one of the tester
    version takes out of the page every entry the tester answered ok (the
    tag's list is `git show vX.Y.Z:docs/project/host-look.md`, and its
    entries are L1 onwards in that order), so that the next release asks
-   only what is left and what merged since. An entry that was not asked,
-   because the run was core or part L was skipped, stays. So does one
+   only what is left and what merged since. It also writes the release
+   into the last column of
+   [the deeper checks](host-testing.md#the-deeper-checks) for each check
+   whose questions were all answered ok. An entry that was not asked,
+   because part L was skipped, stays. So does one
    answered skip or fail, unless it goes to `TODO.md` as an open item
    because it should not wait for the next release.
 
