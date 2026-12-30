@@ -189,7 +189,7 @@ class PolicyTests(unittest.TestCase):
             rules['macos-x86_64'],
             {'signed': True, 'unverified': ['uninstall'], 'host_execution': ['native-intel', 'rosetta']},
         )
-        for unsigned in ('windows-x86_64', 'windows-x86', 'linux-x86_64', 'linux-arm64'):
+        for unsigned in ('windows-x86_64', 'windows-x86', 'linux-x86_64', 'linux-aarch64'):
             self.assertEqual(rules[unsigned], {'signed': False, 'unverified': ['host', 'upgrade', 'uninstall']})
         # A tag's policy from before these rules has none, and still loads.
         policy = copy.deepcopy(self.policy)

@@ -4,7 +4,7 @@
 ## Added
 
 - Packages (REL-68): a Linux package for 64-bit Arm computers,
-  `linux-arm64`, beside the x86-64 one. It holds the same VST3 and LV2
+  `linux-aarch64`, beside the x86-64 one. It holds the same VST3 and LV2
   plug-ins, plug-in window, tools, examples and guides, and needs glibc
   2.35 or later. See [Linux](../docs/use/install.md#linux).
 

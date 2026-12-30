@@ -218,13 +218,14 @@ installer neither replaces nor removes those files. So after installing:
 
 ## Linux
 
-Linux has the ZIP archive only, for x86-64 with glibc 2.35 or later
-(Ubuntu 22.04 or later) ([check the download](#check-the-download)
-if you wish). Extract it into a new folder and copy the
-bundles for your account:
+Linux has ZIP archives only, for systems with glibc 2.35 or later (Ubuntu
+22.04 or later). Take `linux-x86_64` for an Intel or AMD processor, or
+`linux-aarch64` for 64-bit Arm: `uname -m` prints which you have
+([check the download](#check-the-download) if you wish). Extract it into a
+new folder and copy the bundles for your account:
 
 ```sh
-unzip Convolver-VERSION-linux-x86_64.zip -d Convolver
+unzip "Convolver-VERSION-linux-$(uname -m).zip" -d Convolver
 cd Convolver
 mkdir -p ~/.vst3 ~/.lv2
 cp -R VST3/Convolver.vst3 ~/.vst3/

@@ -962,7 +962,7 @@ python3 scripts/release/sources.py --lock source-manifest.json --fetch \
 Each SDK entry in the policy lists the plug-in `formats` that use it.
 `build_dependencies.py --formats vst3 lv2 au` unpacks those formats' SDKs and
 ships their notices; the default is `vst3`, the format every preview
-package holds (the Mac packages add `au`, the Linux package `lv2`). An artifact manifest lists only the dependencies its build used,
+package holds (the Mac packages add `au`, the Linux packages `lv2`). An artifact manifest lists only the dependencies its build used,
 while the corresponding source bundle carries every dependency's archive (about
 0.4 MB more for lv2 and AudioUnitSDK), so one bundle serves every format.
 
@@ -1170,7 +1170,7 @@ clean-machine jobs a third:
 
 | Job | Runs on | Why not newer |
 | --- | --- | --- |
-| Linux | `ubuntu-22.04`, newest GCC on it (GCC 12) | A newer Ubuntu's glibc would stop the package loading on Ubuntu 22.04 and other glibc 2.35 systems (`max_glibc` in the release policy); GCC 12 also needs no newer libstdc++ than Ubuntu 22.04 and Debian 12 ship (GLIBCXX_3.4.30 and CXXABI_1.3.13, `max_glibcxx` and `max_cxxabi`), so a newer GCC on the image fails the candidate's check instead of shipping |
+| Linux | `ubuntu-22.04` and `ubuntu-22.04-arm`, newest GCC on each (GCC 12) | A newer Ubuntu's glibc would stop the package loading on Ubuntu 22.04 and other glibc 2.35 systems (`max_glibc` in the release policy); GCC 12 also needs no newer libstdc++ than Ubuntu 22.04 and Debian 12 ship (GLIBCXX_3.4.30 and CXXABI_1.3.13, `max_glibcxx` and `max_cxxabi`), so a newer GCC on the image fails the candidate's check instead of shipping |
 | Windows | `windows-2022`, Visual Studio 2022 | The packages use the Microsoft C++ runtime installed on the user's machine (`MultiThreadedDLL`); a Visual Studio 2026 build would need that runtime's 2026 version there. jrp kept Visual Studio 2022 for the packages when he chose the CI-43 changes (19 November 2026) |
 | Clean machines (macOS) | `macos-15` and `macos-15-intel` | Both run the minimum system for their package ([candidates](releasing.md#candidates)). Revisit the minimum and its evidence when GitHub retires either image |
 

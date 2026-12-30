@@ -53,7 +53,7 @@ from promotion_gate import (
 # added the 64-bit Arm Linux package.
 # DIAG-51: how the files to attach name Convolver Doctor in place of a platform.
 DOCTOR = 'windows-doctor'
-PUBLISHED_PLATFORMS = ('macos-arm64', 'macos-x86_64', 'windows-x86_64', 'windows-x86', 'linux-x86_64', 'linux-arm64')
+PUBLISHED_PLATFORMS = ('macos-arm64', 'macos-x86_64', 'windows-x86_64', 'windows-x86', 'linux-x86_64', 'linux-aarch64')
 AUDIENCE = '{macos} or later, {windows} and Linux ({linux}, glibc 2.35 or later)'
 CANDIDATE_WORKFLOW = '.github/workflows/release.yml'
 TAG = re.compile(r'v(\d+\.\d+\.\d+)')
@@ -84,7 +84,7 @@ CHOOSERS = {
     'windows-x86_64': 'Windows',
     'windows-x86': 'Windows, for a host that is itself a 32-bit program',
     'linux-x86_64': 'Linux (copy the plug-ins by hand; there is no installer)',
-    'linux-arm64': 'Linux on 64-bit Arm (`uname -m` prints `aarch64`)',
+    'linux-aarch64': 'Linux on 64-bit Arm (`uname -m` prints `aarch64`)',
 }
 # REL-33: the notes' optional section of checks and notes on earlier
 # versions, folded away below the known limitations.
@@ -96,7 +96,7 @@ DESCRIPTIONS = {
     'windows-x86_64': 'Windows 11, x86-64',
     'windows-x86': 'Windows 11, 32-bit (x86) hosts',
     'linux-x86_64': 'Linux x86-64, glibc 2.35 or later',
-    'linux-arm64': 'Linux on 64-bit Arm, glibc 2.35 or later',
+    'linux-aarch64': 'Linux on 64-bit Arm, glibc 2.35 or later',
     # DIAG-51: Convolver Doctor, attached on its own, is the 32-bit build,
     # which runs on every Windows computer.
     DOCTOR: 'Windows, any processor',
@@ -557,7 +557,7 @@ def notes(
     windows = any(platform and platform.startswith('windows-') for _, platform, _ in files)
     # REL-28: the notes mention the 32-bit package only when it is attached.
     windows_32_bit = any(platform == 'windows-x86' for _, platform, _ in files)
-    linux_arm = any(platform == 'linux-arm64' for _, platform, _ in files)
+    linux_arm = any(platform == 'linux-aarch64' for _, platform, _ in files)
     doctor = next((name for name, platform, _ in files if platform == DOCTOR), None)
     if production:
         signing, generated = production_lines(production, candidate, docs, base, tag)

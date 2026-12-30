@@ -354,7 +354,7 @@ class PrepareReleaseTests(Fixture):
                 f'Convolver-{version}-windows-x86.zip',
                 f'Convolver-{version}-windows-x86-unsigned-setup.exe',
                 f'Convolver-{version}-linux-x86_64.zip',
-                f'Convolver-{version}-linux-arm64.zip',
+                f'Convolver-{version}-linux-aarch64.zip',
                 'Convolver-source.tar.gz',
             ],
         )
@@ -530,7 +530,7 @@ class PrepareReleaseTests(Fixture):
             ('windows-x86_64', f'Convolver-{self.version}-windows-x86_64-unsigned-setup.exe'),
             ('windows-x86', f'Convolver-{self.version}-windows-x86-unsigned-setup.exe'),
             ('linux-x86_64', f'Convolver-{self.version}-linux-x86_64.zip'),
-            ('linux-arm64', f'Convolver-{self.version}-linux-arm64.zip'),
+            ('linux-aarch64', f'Convolver-{self.version}-linux-aarch64.zip'),
         ]:
             # Beside the 32-bit line, the x64 one says it is for nearly every
             # host; beside the Arm line, the other Linux one names its processors.
@@ -1098,7 +1098,7 @@ class ProductionTests(Fixture):
         # plug-in in a desktop host; without one, the generated line names
         # LV2 on Linux (test_policy_decides_which_missing_host_tests_may_ship).
         self.assertNotIn('nobody has used them in a host yet', text)
-        self.assertNotIn('The Linux ZIP was unpacked and run on', text)
+        self.assertNotIn('Each Linux ZIP was unpacked and run on', text)
         self.assertIn('a test in a desktop host, when the release has one, is named above', text)
         self.assertIn('VoiceOver on macOS and a screen reader on Windows', text)
         self.assertIn('It was checked automatically, with lilv', text)
@@ -1106,9 +1106,9 @@ class ProductionTests(Fixture):
     def test_policy_decides_which_missing_host_tests_may_ship(self):
         # Linux without a host test, which the policy allows: outstanding,
         # and the notes name Linux, and only Linux, as not verified in a host.
-        evidence = self.full_evidence({'linux-x86_64': None, 'linux-arm64': None})
+        evidence = self.full_evidence({'linux-x86_64': None, 'linux-aarch64': None})
         facts = self.facts(evidence)
-        for platform in ('linux-x86_64', 'linux-arm64'):
+        for platform in ('linux-x86_64', 'linux-aarch64'):
             for file in facts[platform].values():
                 self.assertEqual(file['hosts'], [])
                 self.assertEqual(file['outstanding'], ['host:vst3', 'host:lv2'])
@@ -1118,7 +1118,7 @@ class ProductionTests(Fixture):
         self.assertIn(f'on Windows (build windows-x86_64, x86_64) for VST3{C};', sentence)
         self.assertEqual(self.hostless(limitations), ('VST3 and LV2 on Linux', True))
         # REL-68: with only the x86-64 package tested, the notes name the other.
-        _, limitations = self.lines(self.full_evidence({'linux-arm64': None}))
+        _, limitations = self.lines(self.full_evidence({'linux-aarch64': None}))
         self.assertEqual(self.hostless(limitations), ('VST3 and LV2 on Linux (aarch64)', True))
         # A failed host test is never ignored, even where one may be missing.
         failed = self.full_evidence()
@@ -1401,7 +1401,7 @@ class VerificationFactsTests(unittest.TestCase):
 class OlderTagTests(Fixture):
     """REL-28: a tag made before a platform was added has no package for it."""
 
-    OLDER_TAG_LACKS = ('windows-x86', 'linux-arm64')
+    OLDER_TAG_LACKS = ('windows-x86', 'linux-aarch64')
     MACOS_BASELINE = 'macOS 14'
 
     def test_publishes_the_platforms_the_tag_built(self):
@@ -1418,8 +1418,8 @@ class OlderTagTests(Fixture):
         self.assertNotIn(prepare_release.DESCRIPTIONS['windows-x86'], notes)
         # REL-68: nor of an Arm Linux package.
         self.assertIn('Windows 11 and Linux (x86-64, glibc 2.35 or later)', notes)
-        self.assertNotIn('linux-arm64', notes)
-        self.assertNotIn(prepare_release.CHOOSERS['linux-arm64'], notes)
+        self.assertNotIn('linux-aarch64', notes)
+        self.assertNotIn(prepare_release.CHOOSERS['linux-aarch64'], notes)
         self.assertIn(f'- {prepare_release.CHOOSERS["linux-x86_64"]}: [`Convolver-{self.version}-linux-x86_64', notes)
         # REL-33: nor does the picker, whose Windows line then says only Windows.
         self.assertNotIn(prepare_release.CHOOSERS['windows-x86'], notes)
