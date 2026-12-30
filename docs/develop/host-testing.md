@@ -584,7 +584,7 @@ them covers names it in its fragment's
 `ID: Deeper check NAME: what changed. Question?`; the smoke test of the
 next release then works that check, and the entry leaves the look list
 once the check is answered ok, as any entry does. `fold_changes.py
---check` refuses an entry that names a check this table does not have.
+--check` refuses an entry that names a check the smoke test does not have.
 One skip does not hold an entry: GarageBand does not let its window be
 resized, so Q6/Q7 there says to skip, and `window-layout` is ok when the
 rest is. The pull request that records a published release brings the

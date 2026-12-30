@@ -1305,6 +1305,28 @@ class WholeSession(StandIns):
         self.assertEqual(gaps[:2], ['F1 was not confirmed (skip)', 'G1.version was not confirmed (skip)'])
         self.assertEqual(gaps[2:], [None, None])
 
+    def test_reaper_opened_by_hand_is_quit_before_the_script_leaves_the_project_ready(self):
+        # reaper_part.py refuses to start beside a REAPER that is open. In
+        # part E a person opens it only for a question the script left: the
+        # Manual-after-Estimated check, when the look list names it.
+        quit_first = "Quit REAPER (don't save) if it is open: a script now leaves the project"
+        findings = {
+            'previous': self.findings(self.PREVIOUS_KEYS),
+            'upgrade': self.findings(self.UPGRADE_KEYS),
+            'ready': 'script.project\tpass\tsaved\n',
+            'intel': self.findings(self.INTEL_KEYS),
+        }
+        page = '# What to look at\n\n## To look at\n\n- PLUG-119: Deeper check manual-undo: Undo changed. Right?\n'
+        result, _ = self.session('short', part=self.scripted(findings), look=self.look(page))
+        self.assertIn('??? E3. ', result.stdout)
+        self.assertEqual(result.stdout.count(quit_first), 1)
+        # Nothing by hand in part E: REAPER was never opened, so nothing to quit.
+        result, _ = self.session('short', part=self.scripted(findings))
+        self.assertNotIn(quit_first, result.stdout)
+        # A script that could not work part E left it to the person, in REAPER.
+        result, _ = self.session('short')
+        self.assertEqual(result.stdout.count(quit_first), 1)
+
     def test_another_hosts_audio_unit_is_not_garagebands(self):
         # auval validates the Audio Unit during the run and REAPER can load it:
         # neither shows that GarageBand was opened.

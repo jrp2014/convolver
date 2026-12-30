@@ -174,7 +174,8 @@ def look_entries(lines):
 
 def deeper_checks():
     """The names of the smoke test's deeper checks, from its DEEPER list."""
-    found = re.search(r'^DEEPER="([a-z -]+)"$', SMOKE_TEST.read_text(encoding='utf-8'), re.MULTILINE)
+    text = SMOKE_TEST.read_text(encoding='utf-8') if SMOKE_TEST.is_file() else ''
+    found = re.search(r'^DEEPER="([a-z -]+)"$', text, re.MULTILINE)
     if not found:
         raise FragmentError(f'{SMOKE_TEST.name} has no DEEPER="…" line naming its deeper checks')
     return found[1].split()

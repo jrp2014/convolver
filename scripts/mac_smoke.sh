@@ -1289,13 +1289,14 @@ if deeper manual-undo; then
     E3 "Did the level stay the same, with that figure still in the Gain box and a note saying your earlier Manual gain was -3.0 dB?"
   observe "In REAPER's Undo history (View menu) undo the newest entries one at a time, only while each is an Edit FX parameter for this Convolver. Your bypass on and off may be entries too: with bypass on you hear the louder unfiltered clicks, which is right. Watch the Gain row after each, and stop at Manual and -3 dB." \
     E3.undo "Did Undo go back to Auto (Estimated) at the same figure, then to Manual at -3 dB, and with bypass off was it never louder than either? Note how many entries that took."
+  E_START=""
 fi
 shot window-reaper-response "Choose Try an Example > Concert hall from Choose Filter, then Show > Response, View > Decay and Plot options > Plot shows > Effective response, and play. Wait for the plot and the sentence under it."
 # The project for the steps by hand: the clip on a track with Convolver on
 # it, saved by the script so that nobody builds it. Without it the step
 # says how to make one.
 READY="$WORK/by-hand.rpp"
-if [ -z "$E_START" ] || [ "$MODE" = extended ]; then
+if { [ -z "$E_START" ] || [ "$MODE" = extended ]; } && [ -n "$SCENARIOS" ] && [ -x "$REAPER_APP" ]; then
   pause "Quit REAPER (don't save) if it is open: a script now leaves the project for the next steps ready."
 fi
 scripted ready "$VERSION" "$ARM" --project "$READY"
