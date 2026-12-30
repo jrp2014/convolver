@@ -215,7 +215,9 @@ void bundle(host::World& world) {
         // which Filter is the only one, and takes a port's index as its place in
         // that list. The default of a control input whose index is Filter's place
         // is stored as Filter's value, and unless it is 0 Jalv crashes when a
-        // filter is chosen (docs/develop/plugin-testing.md#jalv-headless).
+        // filter is chosen. A control output there (output_peak in stereo) is let
+        // through: Jalv 1.8.0 and 1.10.0 do not read those with JACK
+        // (docs/develop/plugin-testing.md#jalv-headless).
         std::uint32_t controls = 0;
         for (std::uint32_t i = 0; i < lv2::port_count(ni, no); ++i)
             controls += lilv_port_is_a(p, port(i), control);
@@ -223,7 +225,7 @@ void bundle(host::World& world) {
             clash && lilv_port_is_a(p, clash, control) && lilv_port_is_a(p, clash, input)) {
             LilvNode* value = nullptr;
             lilv_port_get_range(p, clash, &value, nullptr, nullptr);
-            check(value && lilv_node_as_float(value) == 0,
+            check(!value || lilv_node_as_float(value) == 0,
                   uri + ": Jalv would store the default of " + symbol(controls) + ", port " +
                       std::to_string(controls) +
                       ", as the Filter path, and crash when a filter is chosen: put the new "

@@ -279,9 +279,11 @@ outputs from the same cycle, and the recording was compared with
   (`realloc` of the float's bits as a pointer in `any_value_set`): typing
   `set filter` at its prompt crashed both versions. Its window's Filter
   chooser sets the path through the same function, so it presumably
-  crashes too (not tried). A preset plays. Adding control ports moves the
-  clash: [Jalv, headless](plugin-testing.md#jalv-headless) says where it is
-  now, and that the window crashed too.
+  crashes too (not tried). A preset plays. On 30 December 2026
+  Jalv 1.8.0's window did crash so, in `discrete-2-2` at main's feed762,
+  given a path through the function its chooser calls. Adding control ports
+  moves the clash: [Jalv, headless](plugin-testing.md#jalv-headless) says
+  where it is now.
 - **Carla** saves a project's file paths as links in its own project
   folder, so a `.cfg` restored from a project is opened through a link.
   Before a linked `.cfg` resolved its IR names beside the real file, the

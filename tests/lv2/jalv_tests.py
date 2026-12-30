@@ -42,7 +42,7 @@ Known Jalv bugs are named and accepted only in the form they were seen
   expects (1.6.8 and 1.8.0; 1.10.0 has the same callback).
 
 A third, by which Jalv crashes when a filter is chosen, would fail here;
-lv2.adapter keeps the ports clear of it (TEST-42).
+lv2.adapter checks that no control's default sets it off (TEST-42).
 
 Upstream reports for them are drafted for jrp to file. Each one, fixed,
 passes and says so, so that the documentation can be updated; anything else

@@ -1499,11 +1499,13 @@ one passes and says so, and anything else fails:
   the next filter chosen makes Jalv free a pointer that was never
   allocated, and it crashes. Mix's default, 100, did that in 1 in, 2 out up
   to 1.6.19 and, once Filter Slot was added, in 2 in, 2 out in the
-  overnight run of 30 December 2026. The three ports added next moved the
-  clash to a layout no plug-in has. This test accepts no crash, and
-  `lv2.adapter`, which pull requests run, fails when a port would clash by
-  its default (TEST-42). A preset that sets such a port to another value
-  can still do it, such as Gain in 2 in, 6 out.
+  overnight run of 30 December 2026. With the three ports added next, the
+  clash falls on controls whose default is 0 and, in 2 in, 2 out and 1 in,
+  2 out, on the meters, which are harmless only while Jalv does not read
+  control outputs (above). This test accepts no crash and does not list
+  this bug, and `lv2.adapter`, which pull requests run, fails when a
+  control's default would set it off (TEST-42). A preset that changes such
+  a control still can, such as Gain in 2 in, 6 out.
 - **Latency in JACK:** Jalv sets the plug-in's latency on its inputs'
   capture range and outputs' playback range, the reverse of what JACK
   expects (1.6.8 and 1.8.0; 1.10.0 has the same callback but, never
