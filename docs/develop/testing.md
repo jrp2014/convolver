@@ -1306,8 +1306,8 @@ leaves the allocation check to the other builds.
 
 ## Plug-in candidate checks
 
-The read-only candidate workflow builds native preview archives on Windows x64,
-Linux x64 and both macOS architectures. It checks runtime dependency closure,
+The read-only candidate workflow builds native preview archives for
+[each platform](releasing.md#candidates). It checks runtime dependency closure,
 source inventories, final ZIP relocation, the packaged guide's executable
 examples (`convolver`, `convolver-preset` and `convolver-equalizer-apo` from a
 relocated copy, never replacing existing outputs), a render of each packaged

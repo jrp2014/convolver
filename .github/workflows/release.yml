@@ -97,7 +97,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           # The candidates job's matrix, listed here so that a draft pull
-          # request builds the Linux candidate alone (CI-54). Lines starting
+          # request builds the Linux candidates alone (CI-54). Lines starting
           # with # are comments.
           # Older images on purpose: Ubuntu 22.04 keeps the Linux package
           # loading with glibc 2.35 and libstdc++ 12, and Windows Server
@@ -479,8 +479,9 @@ jobs:
   # AVX2 instructions where Ubuntu 22.04's 6.2, which builds the candidate,
   # ran them (run 46772222100); and its libraries, which the package uses,
   # keep the x86-64 baseline, where ubuntu-latest (26.04) installs amd64v3
-  # libraries that need AVX2 themselves (run 46774467977). Windows and macOS
-  # packages have the release flag check (verify_artifact.py) only.
+  # libraries that need AVX2 themselves (run 46774467977). Windows,
+  # macOS and 64-bit Arm Linux packages have the release flag check
+  # (verify_artifact.py) only.
   without-avx2:
     needs: [scope, candidates]
     if: needs.scope.outputs.package == 'true'

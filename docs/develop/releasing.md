@@ -8,7 +8,7 @@ For jrp and anyone preparing a release: how candidate packages are made, how a
 preview is published, and what a production release still needs.
 
 **In short:** the "Plug-in distribution candidates" workflow builds and tests
-packages for five platforms with their corresponding source, and
+packages for six platforms with their corresponding source, and
 cannot publish anything. Publishing a preview is a manual step owned by jrp:
 run that workflow on a tag, then the "Draft preview release" workflow, which
 checks the files against their checksums and attaches them unchanged to a
@@ -666,7 +666,7 @@ full releases only. Its merge makes the tag.
    release such as 1.0.0, and for a preview only when it changes the saved
    state; every folder already kept stays (jrp, 4 December 2026,
    [decision](../project/decisions.md#releases)). On Linux x86-64,
-   download every published ZIP, unpack the Linux one, build
+   download every published ZIP, unpack the x86-64 Linux one, build
    `convolver_vst3_render` (a VST3 build without sanitizers), and run
    [`tests/upgrade/capture.py`](../../tests/upgrade/capture.py) with the
    tag's version, commit and candidate run, as its docstring shows. It copies

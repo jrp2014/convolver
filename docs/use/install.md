@@ -16,7 +16,8 @@ package or from your own build. Afterwards, follow
 - On macOS 15 or later, take `macos-arm64` for Apple silicon or `macos-x86_64` for Intel.
   On Windows 11, take `windows-x86_64` unless your host is a
   [32-bit program](#32-bit-windows-hosts), and install Microsoft's Visual C++
-  runtime first if you do not have it.
+  runtime first if you do not have it. On Linux, take `linux-x86_64`, or
+  `linux-aarch64` for 64-bit Arm ([which is yours](#linux)).
 - Then open the host, let it rescan its plug-ins and add Convolver to a
   track as an effect ([in each host](add-to-a-track.md)).
 - Every package has the VST® 3 plug-in, on macOS the Audio Unit and on Linux
@@ -220,7 +221,7 @@ installer neither replaces nor removes those files. So after installing:
 
 Linux has ZIP archives only, for systems with glibc 2.35 or later (Ubuntu
 22.04 or later). Take `linux-x86_64` for an Intel or AMD processor, or
-`linux-aarch64` for 64-bit Arm: `uname -m` prints which you have
+`linux-aarch64` for a 64-bit Arm system: `uname -m` prints which you have
 ([check the download](#check-the-download) if you wish). Extract it into a
 new folder and copy the bundles for your account:
 

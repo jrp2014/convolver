@@ -558,8 +558,10 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
     if run_passed:
         entries.append(entry('source_rebuild', every, digests, links['source_rebuild']))
 
-    # The clean machines: every one listed, on its latest attempt, passed,
-    # and each holds only for its own platform's files.
+    # The clean machines: every one listed for a platform this candidate has
+    # (an older tag may lack one), on its latest attempt, passed, and each
+    # holds only for its own platform's files.
+    machines = [machine for machine in machines if machine['platform'] in by_platform]
     clean = {machine['name']: clean_machine_jobs(jobs, machine) for machine in machines}
     absent = [name for name, found in clean.items() if not found]
     unfinished = [n for n, found in clean.items() if found and any(j['status'] != 'completed' for j in found)]

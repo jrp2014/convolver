@@ -84,7 +84,7 @@ CHOOSERS = {
     'windows-x86_64': 'Windows',
     'windows-x86': 'Windows, for a host that is itself a 32-bit program',
     'linux-x86_64': 'Linux (copy the plug-ins by hand; there is no installer)',
-    'linux-aarch64': 'Linux on 64-bit Arm (`uname -m` prints `aarch64`)',
+    'linux-aarch64': 'A 64-bit Arm Linux system (`uname -m` prints `aarch64`)',
 }
 # REL-33: the notes' optional section of checks and notes on earlier
 # versions, folded away below the known limitations.
