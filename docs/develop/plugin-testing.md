@@ -1477,7 +1477,7 @@ Latency (Jalv does not compensate it) and silence after the filter's tail.
 | Layouts | Cases |
 | --- | --- |
 | 1 in, 1 out; 2 in, 2 out; 2 in, 6 out | The mono, stereo and crossover first-use examples, by path, by path and as a preset; the stereo example as a preset at Latency 256 |
-| 1 in, 2 out; 2 in, 4 out; 2 in, 8 out; 4 in, 4 out; 6 in, 6 out; 8 in, 8 out; 9 in, 9 out; 12 in, 12 out; 16 in, 16 out; Ambisonic 4, 9 and 16 | A filter the test writes, every output its own response from its own input plus another input at half gain, and the last output 1 ms late: 1 in, 2 out as a preset (by path, Jalv crashes, below); 2 in, 8 out, 4 in, 4 out and 12 in, 12 out as presets, which must name the case's own plug-in; the others by path, the Ambisonic plug-ins on their own URIs (`convolver-preset` chooses the discrete one), 6 in, 6 out at Gain −6 dB |
+| 1 in, 2 out; 2 in, 4 out; 2 in, 8 out; 4 in, 4 out; 6 in, 6 out; 8 in, 8 out; 9 in, 9 out; 12 in, 12 out; 16 in, 16 out; Ambisonic 4, 9 and 16 | A filter the test writes, every output its own response from its own input plus another input at half gain, and the last output 1 ms late: 1 in, 2 out by path and as a preset; 2 in, 8 out, 4 in, 4 out and 12 in, 12 out as presets, which must name the case's own plug-in; the others by path, the Ambisonic plug-ins on their own URIs (`convolver-preset` chooses the discrete one), 6 in, 6 out at Gain −6 dB |
 
 The job runs it twice, on Jalv's newest release built from its GitLab
 sources with the newest releases of lilv and the libraries under it
@@ -1493,13 +1493,17 @@ one passes and says so, and anything else fails:
 - **Control index:** Jalv looks a control port's value up by its port index
   in its list of controls, which holds only the control ports and then the
   properties (`get_port_control` in its `control.c`), so it shows one
-  control's value as another's (Mix's default, 100, as Samples over full
-  scale in 1 in, 1 out). In 1 in, 2 out it stores Mix's 100 as the Filter
-  path, so the next path it is given makes it free a pointer that was
-  never allocated: `set filter` crashes Jalv (1.8.0 and 1.10.0). The test
-  runs that case under gdb and accepts only a crash in Jalv's own console
-  thread, in `realloc`, so a crash in the plug-in still fails; then it
-  plays that layout from a preset.
+  control's value as another's (1.8.0 and 1.10.0). Filter comes straight
+  after the control ports there, so where a port's index equals their
+  number, Jalv stores that port's value as the Filter path. If it is not 0,
+  the next filter chosen makes Jalv free a pointer that was never
+  allocated, and it crashes. Mix's default, 100, did that in 1 in, 2 out up
+  to 1.6.19 and, once Filter Slot was added, in 2 in, 2 out in the
+  overnight run of 30 December 2026. The three ports added next moved the
+  clash to a layout no plug-in has. This test accepts no crash, and
+  `lv2.adapter`, which pull requests run, fails when a port would clash by
+  its default (TEST-42). A preset that sets such a port to another value
+  can still do it, such as Gain in 2 in, 6 out.
 - **Latency in JACK:** Jalv sets the plug-in's latency on its inputs'
   capture range and outputs' playback range, the reverse of what JACK
   expects (1.6.8 and 1.8.0; 1.10.0 has the same callback but, never
@@ -1515,7 +1519,7 @@ LV2 workflow by hand on the branch. To
 run it locally on Ubuntu's Jalv, after a build with the LV2 plug-in:
 
 ```sh
-sudo apt-get install --no-install-recommends jackd2 jalv gdb
+sudo apt-get install --no-install-recommends jackd2 jalv
 python3 tests/lv2/jalv_tests.py build/lv2/convolver.lv2 build/convolver-preset
 ```
 

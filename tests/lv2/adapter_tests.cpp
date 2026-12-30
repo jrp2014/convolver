@@ -211,6 +211,25 @@ void bundle(host::World& world) {
         const auto symbol = [&](std::uint32_t i) {
             return std::string(lilv_node_as_string(lilv_port_get_symbol(p, port(i))));
         };
+        // TEST-42: Jalv lists a plug-in's control ports, then its properties, of
+        // which Filter is the only one, and takes a port's index as its place in
+        // that list. The default of a control input whose index is Filter's place
+        // is stored as Filter's value, and unless it is 0 Jalv crashes when a
+        // filter is chosen (docs/develop/plugin-testing.md#jalv-headless).
+        std::uint32_t controls = 0;
+        for (std::uint32_t i = 0; i < lv2::port_count(ni, no); ++i)
+            controls += lilv_port_is_a(p, port(i), control);
+        if (const auto* clash = port(controls);
+            clash && lilv_port_is_a(p, clash, control) && lilv_port_is_a(p, clash, input)) {
+            LilvNode* value = nullptr;
+            lilv_port_get_range(p, clash, &value, nullptr, nullptr);
+            check(value && lilv_node_as_float(value) == 0,
+                  uri + ": Jalv would store the default of " + symbol(controls) + ", port " +
+                      std::to_string(controls) +
+                      ", as the Filter path, and crash when a filter is chosen: put the new "
+                      "ports in another order, or give that one the default 0");
+            lilv_node_free(value);
+        }
         check(symbol(lv2::enabled_port) == "enabled" &&
                   lilv_port_is_a(p, port(lv2::enabled_port), control) &&
                   lilv_port_is_a(p, port(lv2::enabled_port), input),

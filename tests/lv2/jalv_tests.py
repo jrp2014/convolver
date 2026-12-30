@@ -37,21 +37,18 @@ Known Jalv bugs are named and accepted only in the form they were seen
 - Jalv's console shows `?` for the plug-in's Status and Reported latency
   (1.8.0 and 1.10.0); 1.10.0's JACK backend never reads control outputs at
   all, so it never learns the plug-in's latency either.
-- Jalv looks up a control port's value by its port index in its list of
-  controls, so it shows one control's value as another's, and in
-  discrete-1-2 it stores Mix's default as the Filter path: `set filter`
-  then crashes Jalv (1.8.0 and 1.10.0). That case runs Jalv under gdb, and
-  only a crash in Jalv's own console thread, in realloc, is accepted, so a
-  crash in the plug-in still fails; the layout also plays from a preset.
 - Jalv's JACK latency callback sets the plug-in's latency on its inputs'
   capture range and its outputs' playback range, the reverse of what JACK
   expects (1.6.8 and 1.8.0; 1.10.0 has the same callback).
+
+A third, by which Jalv crashes when a filter is chosen, would fail here;
+lv2.adapter keeps the ports clear of it (TEST-42).
 
 Upstream reports for them are drafted for jrp to file. Each one, fixed,
 passes and says so, so that the documentation can be updated; anything else
 fails.
 
-Needs jackd and libjack (JACK 2), Jalv with its JACK backend, and gdb. CI runs it
+Needs jackd and libjack (JACK 2), and Jalv with its JACK backend. CI runs it
 twice: on Jalv's newest release, built from source, and on Ubuntu's package,
 which is what Ubuntu users run. Only Python's standard library is used:
 libjack is called through ctypes.
@@ -97,16 +94,14 @@ MARGIN = 2 * BLOCK  # Frames recorded after the filter's tail, which must be sil
 GENERATED_FRAMES = 4096  # The input played for a generated filter.
 WAIT = 30  # Seconds to wait for Jalv, its ports or the filter.
 
-# (layout, filter, how the filter reaches the plug-in, Latency, Gain in dB[,
-# the known Jalv bug that stops it]). A first-use example plays in its own
-# layout; 'generated' writes one.
+# (layout, filter, how the filter reaches the plug-in, Latency, Gain in dB).
+# A first-use example plays in its own layout; 'generated' writes one.
 CASES = [
     ('discrete-1-1', 'mono', 'path', 0, 0),
     ('discrete-2-2', 'stereo', 'path', 0, 0),
     ('discrete-2-6', 'crossover', 'preset', 0, 0),
     ('discrete-2-2', 'stereo', 'preset', 256, 0),
-    # Jalv 1.10.0 crashes here: see KNOWN['index'].
-    ('discrete-1-2', 'generated', 'path', 0, 0, 'index'),
+    ('discrete-1-2', 'generated', 'path', 0, 0),
     ('discrete-1-2', 'generated', 'preset', 0, 0),
     ('discrete-2-4', 'generated', 'path', 0, 0),
     ('discrete-2-8', 'generated', 'preset', 0, 0),
@@ -128,10 +123,6 @@ UNREAD = '?'
 KNOWN = {
     'outputs': "Jalv's console shows ? for Status and Reported latency, the plug-in's control outputs (seen in "
     "1.8.0 and 1.10.0; 1.10.0's JACK backend never reads them, so it does not learn the Latency either)",
-    'index': "Jalv looks up a control port's value by its port index in its list of controls, which holds only the "
-    "control ports and then the properties: it shows one control's value as another's (Mix's default 100 as "
-    "Samples over full scale in discrete-1-1), and in discrete-1-2 it stores Mix's 100 as the Filter path, so "
-    '`set filter` crashes Jalv (seen in 1.8.0 and 1.10.0)',
     'reversed': "Jalv's JACK latency callback sets the plug-in's latency on its inputs' capture range and outputs' "
     'playback range, the reverse of what JACK expects, so a JACK graph does not compensate it (seen in 1.6.8 and '
     '1.8.0; 1.10.0 has the same callback)',
@@ -254,13 +245,6 @@ class Jalv:
             raise AssertionError(f'Jalv did not quit within {WAIT} s') from None
 
 
-def crashed_in_console(transcript):
-    """Whether gdb shows Jalv's main thread, its console, stopped by SIGSEGV in realloc."""
-    signalled = any(re.match(r'Thread 1 "[^"]*" received signal SIGSEGV', line) for line in transcript)
-    in_realloc = any(re.match(r'#0 .*\brealloc\b|#0 .*_realloc ', line) for line in transcript)
-    return signalled and in_realloc
-
-
 def classify_latency(ranges, sources, sinks, latency):
     """'correct', 'reversed' (the known callback bug), 'none' (Jalv never learnt it) or a description.
     ranges: port name -> ((capture min, max), (playback min, max))."""
@@ -279,7 +263,7 @@ def classify_latency(ranges, sources, sinks, latency):
 
 
 def check(case, plugin_tool, server, environment, directory, seen):
-    layout_id, source, delivery, latency, gain, *known = case
+    layout_id, source, delivery, latency, gain = case
     layout = LAYOUTS[layout_id]
     inputs, outputs = layout['inputs'], layout['outputs']
     name = f'{layout_id} {source} by {delivery}' + (f', Latency {latency}' if latency else '')
@@ -318,44 +302,12 @@ def check(case, plugin_tool, server, environment, directory, seen):
     else:
         command.append(BASE_URI + layout_id)
 
-    if known:
-        # Under gdb, a crash names the thread and the function it was in.
-        command = [
-            'gdb',
-            '-q',
-            '-batch',
-            '-iex',
-            'set debuginfod enabled off',
-            '-ex',
-            'run',
-            '-ex',
-            'bt',
-            # Jalv's own status: without a crash, bt fails and gdb would exit 1.
-            '-ex',
-            'quit $_exitcode',
-            '--args',
-            *command,
-        ]
     transcript = []
     jalv = Jalv(command, environment, transcript)
     try:
         jalv.expect(r'^JACK name: ', 'its JACK name')
         if delivery == 'path':
             jalv.send(f'set filter "{filter_path}"')
-        if known:
-            # The known bug's signature: Jalv's own console thread (gdb's
-            # thread 1), not the plug-in's audio or worker thread, crashes in
-            # realloc as it takes the path, before sending it to the plug-in.
-            try:
-                jalv.query('controls', ['filter'])
-            except AssertionError:
-                with contextlib.suppress(subprocess.TimeoutExpired):
-                    jalv.process.wait(timeout=WAIT)
-                if crashed_in_console(transcript):
-                    seen.add(known[0])
-                    print(f'Jalv {name}: Jalv crashed as it took the path (known: {KNOWN[known[0]]})', flush=True)
-                    return None
-                raise
         # The plug-in names the file on its notify port only once the filter
         # plays; Jalv's `controls` shows that name.
         deadline = time.monotonic() + WAIT
@@ -442,12 +394,10 @@ def main():
         sys.exit('Jalv is missing: build it with its JACK backend, or name it with --jalv')
     if not shutil.which('jackd'):
         sys.exit('jackd is missing (Ubuntu: apt-get install jackd2)')
-    if not shutil.which('gdb'):
-        sys.exit('gdb is missing (Ubuntu: apt-get install gdb): the discrete-1-2 case runs Jalv under it')
     version = jalv_version(args.jalv)
     print(f'Jalv version: {version}', flush=True)
     seen = set()
-    worst, played = 0.0, 0
+    worst = 0.0
     with tempfile.TemporaryDirectory() as temporary:
         directory = pathlib.Path(temporary)
         (directory / 'lv2').mkdir()
@@ -464,15 +414,10 @@ def main():
         server = JackServer(server_name, environment)
         try:
             for case in CASES:
-                error = check(case, args.preset_tool.resolve(), server, environment, directory, seen)
-                if error is not None:
-                    worst, played = max(worst, error), played + 1
+                worst = max(worst, check(case, args.preset_tool.resolve(), server, environment, directory, seen))
         finally:
             server.stop()
-    stopped = len(CASES) - played
-    result = f'{played} of {len(CASES)} cases played and matched the oracle (worst error {worst:.3g})' + (
-        f'; {stopped} stopped by a known Jalv bug' if stopped else ''
-    )
+    result = f'all {len(CASES)} cases played and matched the oracle (worst error {worst:.3g})'
     print(f'Jalv {version}: {result}')
     lines = []
     for key, text in KNOWN.items():
