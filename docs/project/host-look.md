@@ -20,9 +20,10 @@ the published version takes out what the tester answered ok
 ## To look at
 
 Each entry starts with its TODO ID and ends with the question the tester
-answers ok, fail or skip. It is plain text, as a terminal shows it. Until a
-change says otherwise, the smoke test's part N holds the steps for what
-merged before this page existed.
+answers ok, fail or skip. It is plain text, as a terminal shows it. An
+entry that begins with its ID and `Deeper check NAME:` has the smoke test
+work the [deeper check](../develop/host-testing.md#the-deeper-checks) of
+that name, with its own steps and questions, in place of asking the entry.
 
 - PLUG-136: In REAPER, with the echo playing, drop a filter for another
   sample rate on Convolver's window, then make the window lower until it

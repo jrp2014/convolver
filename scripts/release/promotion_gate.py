@@ -29,6 +29,9 @@ def text(value):
 
 # What the release notes name for each accepted host test (REL-20).
 HOST_FIELDS = ('host', 'host_version', 'os_build')
+# How a host test was made, as its evidence says in "method", with the release notes'
+# words for it: by the smoke test's script in the host, by a person, or some of each.
+HOST_METHODS = {'script': 'by script', 'hand': 'by hand', 'script-and-hand': 'by script and by hand'}
 
 
 def link(value):
@@ -374,7 +377,8 @@ def with_evidence(candidate, evidence, policy):
     required_production_evidence), its "result", its "record" (an https link
     to where it is written down), any fields that kind needs (a host test's
     formats, the plug-in formats it tested, and its host, host_version,
-    os_build, architecture, sample_rates and channels),
+    os_build, architecture, sample_rates and channels, and how it was made,
+    its method: script, hand or script-and-hand),
     and "files": each file it covers, by name, with the SHA-256 it was given
     for. The gate refuses evidence given for other bytes as stale."""
     if evidence.get('schema') != 1 or evidence.get('version') != candidate.get('version'):
@@ -426,6 +430,14 @@ def with_evidence(candidate, evidence, policy):
     # the file is read, naming the field, once its files and formats hold.
     examples = {'host': 'REAPER', 'host_version': '7.29', 'os_build': '24G84'}
     for entry in evidence.get('evidence', []):
+        # How the test was made, which the release notes repeat: absent in
+        # evidence written before the smoke test recorded it.
+        given = entry.get('method')
+        if entry['kind'] == 'host' and 'method' in entry and not (text(given) and given in HOST_METHODS):
+            raise ValueError(
+                f'host evidence for {", ".join(entry["formats"])} gives method as {entry["method"]!r}, '
+                f'not as one of {", ".join(HOST_METHODS)}'
+            )
         for key in HOST_FIELDS if entry['kind'] == 'host' else ():
             if not text(entry.get(key)):
                 raise ValueError(

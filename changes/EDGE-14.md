@@ -23,6 +23,11 @@
   untick it. While it is ticked, does the reverb play about as loud as the sound
   going in? Does unticking it keep the level you heard and say what Gain is now,
   and does one Undo bring each change back?
+- EDGE-14: Deeper check voiceover: the Show bar has a fourth view, Reverb, with
+  Match loudness and Width in it. Does VoiceOver name both, and say when one
+  cannot be used and why?
+- EDGE-14: Deeper check keyboard: the Reverb view and the box beside Latency are
+  on the keyboard's path. Do Tab and Shift-Tab reach both and leave them?
 
 ## Decisions: Configuration and sound
 

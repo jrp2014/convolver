@@ -562,6 +562,63 @@ none, so there the scripts stand alone and nothing is asked of anyone.
   the scripts as this step changed them (17 findings by script in
   REAPER, the window's 89).
 
+## What step 7 adds
+
+The first run of steps 2 to 5 on jrp's Mac was the smoke test of 1.6.19
+(29 December 2026). The scripts worked there: all 49 automatic checks
+passed, every finding by script in REAPER, and all 89 of the window. The
+questions did not: the run recorded all 78 as ok though most were not
+tried, and its Convolver log showed that REAPER had run only for the
+scripts and that GarageBand had not been opened. The release rested on
+the scripts and five steps worked by hand afterwards
+([its record](../../archive/reviews/2026-12-29-release-evidence-1.6.19.md)).
+Step 7 makes that the form of every release:
+
+- **A short walk.** Eight steps by hand, in the places where the earlier
+  records found faults that no script had: the installer's pages, a list
+  heard and the window seen in REAPER, keys passing through REAPER to
+  the Gain box, the window and the project reopened, and in GarageBand,
+  which hosts the Audio Unit in a process of Apple's, the window's first
+  size, the echo and bypass, the Gain box and the refusal of a file in
+  Downloads. They keep the keys their questions had, so that the release
+  evidence and the gate read them as before. The script leaves a REAPER
+  project ready for the first of them.
+- **The scripts' findings stand** for a person's answers
+  (`SCRIPT_STANDS`), as step 2 planned once they had run on jrp's Mac.
+- **The Convolver log decides whether a step was worked.** An ok for a
+  step in a host is taken only where the log has a line from the release
+  under test in that host since the part began; otherwise it is recorded
+  as a skip that says "not observed". The version GarageBand loaded and
+  the sample rates are read from the log, not asked.
+- **Deeper checks by name.** The questions that take longer (VoiceOver,
+  keyboard-only use, the window dragged and resized, the Speakers panel,
+  lists at other rates, the crossover, Reservoir, Manual after
+  Estimated) and part N's steps for the newest features each have a
+  name, and are worked only where an entry of the look list names one;
+  the extended walk works them all.
+- **How "when changed" is decided.** jrp's choice was that a deeper
+  check is asked only when its code changed. A rule by source file was
+  tried against the last two releases and would have asked everything
+  both times: every file of the Mac window, the Audio Unit's view and
+  the list loader changed in 1.4.99 to 1.5.0 and again in 1.5.0 to
+  1.6.19. So the change itself says it: its fragment's Host look entry
+  names the check, which the workflow guide asks of whoever alters what
+  a check covers, and the independent review can hold a change to that.
+  This is the builder's reading of the choice, not jrp's words, and is
+  his to change.
+- **What has no passing record is asked once.** The fragment of this
+  step puts nine such checks on the look list: the window's layout,
+  keyboard-only use and VoiceOver, which no release has passed whole in
+  a host, and six of the features new in 1.6.19. Each leaves the list
+  when it is answered ok.
+- **The method in the evidence and the notes.** Each host test's
+  evidence says whether a script, a person or both made it, and the
+  release notes say so after each test.
+
+Left out on purpose: measuring the sound from captured system output in
+place of asking what was heard, as jrp's report for 1.6.19 did. It needs
+a trial on his Mac first and would be a later step.
+
 ## Steps
 
 Each is its own pull request, and the questions leave `mac_smoke.sh` only
@@ -592,6 +649,16 @@ when the script that replaces them has passed on jrp's Mac.
    (29 December 2026) and is a job of the candidates workflow that runs
    when a rehearsal with REAPER is started by hand; no tester is
    involved, so nothing leaves a smoke test for it.
+7. The short walk (built 29 December 2026, after the scripts passed on
+   jrp's Mac in the smoke test of 1.6.19): the scripts' findings stand,
+   eight steps by hand and the look list at every release, each ok
+   checked against the Convolver log, and the deeper checks worked only
+   where the look list names one. No step is deleted: the extended
+   walk still works them all, asking what no script or log answers
+   (four questions, the version GarageBand loaded and three sample
+   rates, are now read from the Convolver log in every walk, and
+   `CONVOLVER_SMOKE_SCRIPT_STANDS=no` asks what the script answers as
+   well). Its first run on jrp's Mac is the next release's smoke test.
 
 ## Decisions
 
@@ -615,3 +682,10 @@ when the script that replaces them has passed on jrp's Mac.
   stays and plays the window alone, and REAPER runs on the Mac, as on
   the other machines, only in a rehearsal started by hand. This
   replaces his "REAPER every night" of earlier that day.
+- **29 December 2026.** Shown what the smoke test of 1.6.19 had recorded,
+  jrp chose "Short list, deeper when changed" over the deeper checks at
+  every release and over keeping every question: "Eight steps and the
+  look list at each release. VoiceOver, keyboard use, dragging and the
+  like are asked only when their code changed. The scripts' findings in
+  REAPER count." In every choice the answers are checked against the
+  Convolver log and the release notes say how each host was tested.

@@ -15,6 +15,8 @@
   filter delay beside Latency, and play a second track without Convolver beside
   this one. Does REAPER's Performance Meter show the filter's delay as the
   plug-in's, and do the two tracks play together?
+- EDGE-13: Deeper check window-layout: the Latency row has one more tick box,
+  Report filter's delay. Is the row whole in the smallest window?
 
 ## Done
 
