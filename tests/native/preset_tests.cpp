@@ -456,6 +456,13 @@ int main() {
                 presets::read_vst3_preset(presets::vst3_preset(saved)), {});
             require(users_own && users_own->name == last.name && !users_own->preset_name,
                     "the one remaining filter lost the name the user gave it");
+            // The decoder rejects a lone "No filter", but callers can build one in memory.
+            auto empty_bank = std::make_shared<HostBank>();
+            empty_bank->slots.emplace_back().kind = HostSlot::Kind::no_filter;
+            HostState no_filter;
+            no_filter.bank = empty_bank;
+            require(!presets::comparison_slot(std::move(no_filter), {}),
+                    "a slot without a filter or list started a comparison");
             // EDGE-4: "No filter" that plays, compared with a filter.
             const auto beside_none = [](const HostState& with) {
                 auto bank = std::make_shared<HostBank>();

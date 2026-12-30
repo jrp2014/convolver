@@ -310,6 +310,10 @@ change reaches several hosts or systems, and only the rows it touches. Reuse
 results already recorded for the same build and steps. A row below is a test
 plan, not a result.
 
+Choose the package for the host application's architecture, including
+when the host runs under emulation. If no matching package is available,
+[build the plug-ins from source](build.md#plug-ins).
+
 ### One project to follow
 
 1. **Start from the guide.** At desktop width and at 320 CSS pixels, find
@@ -354,13 +358,13 @@ controls, saved project and render. Record unavailable steps as skipped.
 
 | System and app | What to check there |
 | --- | --- |
-| Apple silicon, REAPER VST3 and AU, GarageBand AU | Run the [short walk](#choose-the-run) and keyboard and VoiceOver checks. A large REAPER window must leave GarageBand at its normal size. In GarageBand try a refused file in Downloads and the same copy in Music. |
+| Mac, REAPER VST3 and AU, GarageBand AU | Follow the [manual steps](#steps-in-each-first-host) for your host or reuse [short walk](#choose-the-run) results where available. Check keyboard navigation and [VoiceOver](#the-macos-window-with-voiceover). A large REAPER window must leave GarageBand at its normal size. In GarageBand try a refused file in Downloads and the same copy in Music. |
 | Mac, Audacity VST3 | [Export](#audacity-vst3) before and after playback. Check the actual rate and exported samples even when Status says Active. |
 | Mac, REAPER under Rosetta | Repeat the echo and bypass with [Intel VST3 and Audio Unit](#intel-mac-host-under-rosetta). Confirm both architectures in the record. |
-| Windows x64, including emulation on Arm | Check both installations with [Convolver Doctor](../use/report-a-problem.md#convolver-doctor). In REAPER at 200% and 250% scaling, check the full Status word, scrolling and Narrator or NVDA. In Audacity repeat the [second-host check](#the-windows-window-in-a-host). |
+| Windows, REAPER and Audacity | Check the installed copies with [Convolver Doctor](../use/report-a-problem.md#convolver-doctor). In REAPER at 200% and 250% scaling, check the full Status word, scrolling and Narrator or NVDA. In Audacity repeat the [second-host check](#the-windows-window-in-a-host). |
 | Windows, foobar2000 and 32-bit VSTHost | In [foobar2000](../use/plugin-hosts.md#foobar2000) export at 44.1, 48 and 96 kHz and measure the 300 ms echo. In [VSTHost 1.58](../use/plugin-hosts.md#vsthost) record Mix at 0% and each bypass separately. |
 | Windows, Equalizer APO | Compare the [export](testing.md#equalizer-apo-export-tests) with the reference in Benchmark before any [device check](#equalizer-apo-on-a-real-device). |
-| Linux x86-64 and Arm64, REAPER and Ardour | On Arm64 use a [source build](build.md#plug-ins), because the packages are x86-64 only. Try VST3 with Qt 6 and GTK 4 separately, then scan without a display. After a file dialog check Space, Escape and focus with Orca. Repeat [Ardour's exports](plugin-testing.md#ardour-headless) in LV2. |
+| Linux, REAPER and Ardour | Try VST3 with Qt 6 and GTK 4 separately, then scan without a display. After a file dialog check Space, Escape and focus with Orca. Repeat [Ardour's exports](plugin-testing.md#ardour-headless) in LV2. |
 | Linux, Qtractor and Carla | Insert VST3, check keys after a click, then save and reopen in each format. Check [Carla's](../use/plugin-hosts.md#carla) actual output count and Latency. Verify the LV2 project still finds the IRs. |
 | Linux, Jalv and PipeWire | Follow the [LV2 host checks](#lv2-hosts). Start Jalv with a preset. Check [version and layout limits](plugin-testing.md#jalv-headless) before using its file chooser or interpreting Status and latency. Switch rates on a virtual PipeWire device and capture the tail before stopping. |
 | Windows and Linux, Pedalboard | [Render in growing blocks](plugin-testing.md#pedalboard) with reset off, keep the tail and reopen the saved state in a fresh process on the other system. |

@@ -490,7 +490,16 @@ run the uninstaller again.
 
 ### Linux
 
-Check both the VST3 and LV2 locations if you copied both bundles.
+Close the host. For each plug-in you installed in your account, run its
+removal command.
+
+| Plug-in | Remove the bundle from your account |
+| --- | --- |
+| VST3 | `rm -r -- ~/.vst3/Convolver.vst3` |
+| LV2 | `rm -r -- ~/.lv2/convolver.lv2` |
+
+For a manual installation for all users, the corresponding bundles are
+`/usr/lib/vst3/Convolver.vst3` and `/usr/lib/lv2/convolver.lv2`.
 Remove any custom search path you added for this build.
 
 ## Check it worked

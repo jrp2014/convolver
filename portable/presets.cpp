@@ -195,8 +195,10 @@ std::optional<HostSlot> comparison_slot(HostState&& state, std::string_view file
     HostSlot slot;
     if (state.bank && state.bank->slots.size() == 1) {
         // Removing all but one filter can leave it in its original slot.
-        // Only the filter and its source belong in the new comparison.
+        // Keep its filter, name and source without the old slot settings.
         const auto& kept = state.bank->slots.front();
+        if (!kept.filter && !kept.list)
+            return std::nullopt;
         slot.filter = kept.filter;
         slot.list = kept.list;
         slot.name = kept.name;
