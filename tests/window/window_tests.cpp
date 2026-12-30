@@ -1063,6 +1063,10 @@ void session_settings() {
     require(sent({Setting::width, Action::move, 250'000, 0, {}}) &&
                 session.shown().width.position == 250'000,
             "Width's slider");
+    // Part of a text could be another number, so one too long to send is none.
+    session.entered(Setting::mix, std::string(127, ' ') + "50");
+    require(sent({Setting::mix, Action::typed, 0, 0, {}}), "part of a long text was sent");
+    tell();
     session.entered(Setting::mix, "25");
     session.slider_reset(Setting::gain);
     require(sent({Setting::mix, Action::typed, 0, 0, "25"}) &&

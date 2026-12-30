@@ -48,7 +48,9 @@ LV2 state trees into a temporary directory on demand:
 
 - `package/`: the release's examples, copied byte for byte from its Linux
   ZIP: `examples/`, or before REL-32 the example presets in `presets/` and
-  the first-use examples in `examples/first-use/`.
+  the first-use examples in `examples/first-use/`. The host's audio clips,
+  the examples to try and the null test's files are left out: no check here
+  uses them.
   The macOS ZIPs hold the same bytes; the Windows ZIP differs only in the
   `.cfg` and `examples.json` files' line endings (CRLF).
 - `inputs/`: the input for each preset rate and channel count, 1,024 frames of
@@ -106,7 +108,7 @@ LV2 state trees into a temporary directory on demand:
   channel counts, and each check with its expected file.
 - `lv2-state/` and `lv2.json`, for a release that shipped the LV2 plug-in
   (0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68,
-  0.22.79, 0.22.87, 0.23.2, 1.0.0, 1.2.7, 1.2.19, 1.3.22, 1.4.14, 1.4.31, 1.4.53, 1.4.71, 1.4.99 and 1.5.0 so far):
+  0.22.79, 0.22.87, 0.23.2, 1.0.0, 1.2.7, 1.2.19, 1.3.22, 1.4.14, 1.4.31, 1.4.53, 1.4.71, 1.4.99, 1.5.0 and 1.6.19 so far):
   one folder per case, each a session the release's own LV2 plug-in saved
   through lilv (`state.ttl` and `manifest.ttl`, as Jalv and other lilv hosts
   save one), with a copy of the case's filter files, which
@@ -122,7 +124,7 @@ LV2 state trees into a temporary directory on demand:
   same samples (every case at the default settings did), otherwise
   `expected/NAME.lv2.wav`.
 - `au-state/` and `au.json` (0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27,
-  0.22.33, 0.22.41, 0.22.68, 0.22.79, 0.22.87, 0.23.2, 1.0.0, 1.2.7, 1.2.19, 1.3.22, 1.4.14, 1.4.31, 1.4.53, 1.4.71, 1.4.99 and 1.5.0 so far): for each LV2 case, the same settings included, the ClassInfo the release's macOS arm64 Audio Unit
+  0.22.33, 0.22.41, 0.22.68, 0.22.79, 0.22.87, 0.23.2, 1.0.0, 1.2.7, 1.2.19, 1.3.22, 1.4.14, 1.4.31, 1.4.53, 1.4.71, 1.4.99, 1.5.0 and 1.6.19 so far): for each LV2 case, the same settings included, the ClassInfo the release's macOS arm64 Audio Unit
   gave once it had restored an `.aupreset` the release's `convolver-preset`
   made from the case's filter and taken the case's settings through its
   parameters, as a host saves a project (`NAME.plist`, an XML property list
@@ -175,8 +177,9 @@ LV2 state trees into a temporary directory on demand:
   commit 314766b4, #774) likewise, matching 1.4.31's, 1.4.71's (run
   51484547727, commit dd1e057b, #796) likewise, matching 1.4.53's,
   1.4.99's (run 52004484690, commit 6ea16a73, #870) likewise, matching
-  1.4.71's, and 1.5.0's (run 52192062622, commit 3fffb149, #917) likewise,
-  matching 1.4.99's.
+  1.4.71's, 1.5.0's (run 52192062622, commit 3fffb149, #917) likewise,
+  matching 1.4.99's, and 1.6.19's (run 52629736992, commit aa79c605, #968) likewise,
+  matching 1.5.0's.
 
 ## The checks
 
@@ -301,6 +304,14 @@ as version 7. A
 GCC 13.3 Release build with Ooura of `main` at 5ef4f399 (1.5.3) passed
 `upgrade.cli`, `vst3.upgrade` and `lv2.upgrade` on them, the largest
 difference again 1.8% of the bound (the same render).
+Every file of 1.6.19's, its Audio Unit state included, matches 1.5.0's byte
+for byte, its records and 1.5.0's REAPER project apart, but for the examples
+that changed: their README describes the null test, and
+`first-use-formats.vstpreset` holds its whole list since PLUG-135. A GCC 13.3
+Release build with PFFFT of `main` at f07de146 (1.6.20) passed
+`upgrade.cli`, `vst3.upgrade` and `lv2.upgrade` on them, the largest
+difference again 1.8% of the bound (0.13.12's first-use stereo CLI render in
+blocks of 256).
 
 ## Rules
 
@@ -324,7 +335,7 @@ difference again 1.8% of the bound (the same render).
   ZIP, then its Audio Unit state with [`capture_au.py`](capture_au.py) on an
   Apple silicon Mac from its macOS arm64 ZIP, with the release's unit
   installed, or on a macOS CI runner as 0.14.0's, 0.18.29's, 0.19.21's,
-  0.22.10's, 0.22.27's, 0.22.33's, 0.22.41's, 0.22.68's, 0.22.79's, 0.22.87's, 0.23.2's, 1.0.0's, 1.2.7's, 1.2.19's, 1.3.22's, 1.4.14's, 1.4.31's, 1.4.53's, 1.4.71's, 1.4.99's and 1.5.0's were
+  0.22.10's, 0.22.27's, 0.22.33's, 0.22.41's, 0.22.68's, 0.22.79's, 0.22.87's, 0.23.2's, 1.0.0's, 1.2.7's, 1.2.19's, 1.3.22's, 1.4.14's, 1.4.31's, 1.4.53's, 1.4.71's, 1.4.99's, 1.5.0's and 1.6.19's were
   ([publication steps](../../docs/develop/releasing.md#publishing-an-unsigned-preview)).
   A REAPER project saved with the release, such as the one the next
   release's smoke test saves in part B, is kept with
@@ -342,9 +353,11 @@ difference again 1.8% of the bound (the same render).
   changed no saved state, so none was kept for it. The project saved with
   the published 1.4.53 in part B of 1.4.71's smoke test
   (`saved-with-1.4.53.rpp`) stayed on jrp's Mac, as did the one saved with
-  the published 1.4.99 in 1.5.0's (`saved-with-1.4.99.rpp`); each can be kept
+  the published 1.4.99 in 1.5.0's (`saved-with-1.4.99.rpp`), and the one a
+  script saved with the published 1.5.0 in 1.6.19's
+  (`script-saved-with-1.5.0.rpp`); each can be kept
   the same way once he sends it.
 - LV2 and Audio Unit state from the releases before 0.14.0 (0.13.2 to
   0.13.24 shipped the Audio Unit, and 0.13.12 to 0.13.24 the LV2 plug-in);
   only those of 0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27, 0.22.33,
-  0.22.41, 0.22.68, 0.22.79, 0.22.87, 0.23.2, 1.0.0, 1.2.7, 1.2.19, 1.3.22, 1.4.14, 1.4.31, 1.4.53, 1.4.71, 1.4.99 and 1.5.0 are kept.
+  0.22.41, 0.22.68, 0.22.79, 0.22.87, 0.23.2, 1.0.0, 1.2.7, 1.2.19, 1.3.22, 1.4.14, 1.4.31, 1.4.53, 1.4.71, 1.4.99, 1.5.0 and 1.6.19 are kept.

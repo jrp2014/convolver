@@ -38,8 +38,8 @@
 
 ## Host look
 
-- EDGE-4: In REAPER, with the echo playing and two filters compared in
-  Convolver's window, the first one playing, choose Add Filter to Compare in
-  the Choose Filter menu and pick a third. Press Compare with, under the
-  filter that does not play, to bring back the second, then Play. Did the filter you heard stay where it was
-  until you pressed Play, and did the sound then change without a gap?
+- EDGE-4: In REAPER, with the echo playing, choose Compare With Another Filter
+  in Convolver's Choose Filter menu and pick a filter, then Add Filter to
+  Compare and pick a third. Below the filter that does not play, press Compare
+  with and choose the one picked first, then press Play. Did the echo play on in
+  its place until you pressed Play, and did the sound then change without a gap?

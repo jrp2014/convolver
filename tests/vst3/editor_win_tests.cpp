@@ -464,6 +464,25 @@ std::wstring spoken_value(HWND control) {
     return spoken;
 }
 
+// The name set for a control, as a screen reader finds it through MSAA.
+std::wstring msaa_name(HWND control) {
+    IAccessible* msaa = nullptr;
+    VARIANT self;
+    VariantInit(&self);
+    self.vt = VT_I4;
+    self.lVal = CHILDID_SELF;
+    BSTR name = nullptr;
+    std::wstring found = L"(none)";
+    if (SUCCEEDED(AccessibleObjectFromWindow(control, static_cast<DWORD>(OBJID_CLIENT),
+                                             IID_IAccessible, reinterpret_cast<void**>(&msaa))) &&
+        msaa && SUCCEEDED(msaa->get_accName(self, &name)) && name)
+        found = name;
+    SysFreeString(name);
+    if (msaa)
+        msaa->Release();
+    return found;
+}
+
 // PLUG-111: what UI Automation gives a screen reader for a button: its
 // name, its kind as Narrator says it, and whether what it opens is open,
 // as "name, kind, open" or "name, kind, closed". `ask`: what a screen
@@ -4381,6 +4400,12 @@ void outputs_panel(const fs::path& picture) {
                 text(part(4, win::output_select)) == L"Left treble \u00B7 Out 5" &&
                 text(item(shown, win::workspace_first + 1)) == L"\u2022 Speakers",
             "outputs: Name: " + utf8(text(heading)));
+    // Renamed with nothing else in its row changed.
+    type(name, L"Right treble");
+    type(name, L"Left treble");
+    require(msaa_name(part(4, win::output_select)) == text(part(4, win::output_select)),
+            "outputs: a renamed speaker is read as " +
+                utf8(msaa_name(part(4, win::output_select))));
     if (!picture.empty())
         keep_picture(host, beside(picture, "-adjusted"));
 

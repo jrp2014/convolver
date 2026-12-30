@@ -365,7 +365,11 @@ void interpret_difference(Finding& f, ResponseView v, const ComparedNames& names
             break;
         const double apart = difference->db[*difference->largest];
         if (std::abs(apart) <= 1) {
-            f.might_mean = "The two are within about 1 dB of each other, so any difference you "
+            // Further apart only where both are quiet, which counts less.
+            const bool elsewhere =
+                std::ranges::any_of(difference->db, [](double db) { return std::abs(db) > 1; });
+            f.might_mean = std::string(elsewhere ? "Where they are loudest the two" : "The two") +
+                           " are within about 1 dB of each other, so any difference you "
                            "hear is more likely in timing or space.";
             break;
         }
@@ -1485,7 +1489,8 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
             const auto times = [&](const PairResponse& p, const std::string& whose) {
                 const auto& curve_b = p.decay[b];
                 if (!curve_b.analysed) {
-                    c.decay_times.push_back(band + ": above the Nyquist frequency.");
+                    c.decay_times.push_back(p.silent ? window_text(band + whose + ": silent.")
+                                                     : band + ": above the Nyquist frequency.");
                     return;
                 }
                 std::string line = band + whose + ":";
@@ -1500,7 +1505,7 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
                 c.decay_times.push_back(window_text(line + "."));
             };
             times(selected, compared ? ", " + source.playing.name : "");
-            if (compared && selected.decay[b].analysed)
+            if (compared && (selected.silent || selected.decay[b].analysed))
                 times(*compared, ", " + source.other.name);
         }
         break;
@@ -1744,7 +1749,10 @@ double cursor_step(const ResponseContent& c, double x, int steps) {
     const auto& xs = c.panels.front().curves.back().x; // The selected speaker's.
     if (xs.empty())
         return x;
+    // A short decay has several points at one frame: right leaves the last.
     auto at = std::ranges::lower_bound(xs, x);
+    if (steps > 0 && at != xs.end() && *at == x)
+        at = std::prev(std::ranges::upper_bound(xs, x));
     auto i = static_cast<std::ptrdiff_t>(at - xs.begin());
     if (at == xs.end())
         i = static_cast<std::ptrdiff_t>(xs.size()) - 1;
