@@ -15,9 +15,10 @@ finished items are listed under [done](#done).
 (29 December 2026) is the newest release, treated as a beta like those
 before it. It compares two filters by ear (EDGE-4), steps through folders
 and pairs files (EDGE-19) and shows Speakers beside Response (EDGE-2,
-EDGE-20). Banks of up to eight filters (EDGE-4, #932 and #945) and Match
-loudness, Width and Report filter delay (#936) are built, not merged, and
-for the release after it. The open items are
+EDGE-20). For the release after it, switching among up to eight filters
+from the host (EDGE-4, #932) is on `main`, and the windows for such banks
+(#945) and Match loudness, Width and Report filter delay (#936) are built,
+not merged. The open items are
 [grouped](#execution-priorities) by what they share and what they wait for:
 groups that can be built unattended, decisions for jrp, checks by a person,
 and what is held. CLAP (#766), resampling (IO-2), Windows signing (REL-42) and
@@ -90,7 +91,7 @@ design is agreed.
 
 | Group | Items | What jrp decided |
 | --- | --- | --- |
-| Banks of three to eight, switched by the host | **EDGE-4**, **VST3-2** | Built now, as designed, before the pair has been heard in a real host. The size limits come from measurements he confirms. For the release after 1.6.19 |
+| Banks of three to eight, switched by the host | **EDGE-4** | Built as designed, before the pair had been heard in a real host: the host's part is on `main` (#932), the windows' part is #945. All the filters of an instance, prepared, take at most 256 MiB, from measurements he confirmed. For the release after 1.6.19 |
 | Reverb controls | **EDGE-14**, **EDGE-26** | Match loudness and stereo width are offered, each designed first. For the release after 1.6.19 |
 | Reverb shaping | **EDGE-6** | Waits for the week of 4 January 2027, with pictures of the window agreed first |
 | A filter's own delay | **EDGE-13** | Reported to the host by one tick box, off by default, for filters whose paths share one linear-phase delay. For the release after 1.6.19 |
@@ -120,7 +121,7 @@ groups that are ready together:
 
 1. The independent newcomer walkthrough (REL-3) and the host checks.
 2. Filter banks: the pair, then blind comparison, then three to eight
-   (EDGE-4, VST3-2).
+   (EDGE-4).
 3. The Response display (EDGE-2).
 4. EDGE-13, EDGE-14, EDGE-6, EDGE-26, EDGE-5 and EDGE-21.
 5. Held platform work (HOST-2).
@@ -224,11 +225,12 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   change fragments; and step 5 has the release evidence read what the
   scripts wrote and
   [rehearses the smoke test](docs/develop/host-testing.md#rehearsal-on-a-ci-mac)
-  on a CI Mac each night.
-  **Remains:** step 6 of the plan (the Linux and Windows packages); the
-  first run of the scripted parts of steps 2 and 3 on jrp's Mac, beside his
-  answers; and, once that first run agrees, the change that lets the
-  script's answers stand (`SCRIPT_STANDS`), which needs jrp's word.
+  on a CI Mac each night, without REAPER; step 6 plays the upgrade of the
+  Linux and Windows packages in REAPER by script when a rehearsal is started
+  by hand.
+  **Remains:** the first run of the scripted parts of steps 2 and 3 on jrp's
+  Mac, beside his answers; and, once that first run agrees, the change that
+  lets the script's answers stand (`SCRIPT_STANDS`), which needs jrp's word.
   **Done when** `scripts/mac_smoke.sh` asks only what a
   script cannot measure, and the production gate and host-testing guide say
   the same.
@@ -257,7 +259,7 @@ and preserves its
   (A–H), Before/Now Auto-Reload comparison, attenuation-only K-weighted level
   matching, Blind mode and an uncorrected-reference slot (also solving
   level-matched comparison against bypass), switched with the crossfade from
-  the window, host automation and program lists (VST3-2). A filter replaced
+  the window, host automation and program lists. A filter replaced
   during playback already waits until it can play without a gap, and the
   engine holds two filters, matched in level and time. Projects and presets
   keep both, `convolver-preset --bank` makes such a preset, and the window on
@@ -265,12 +267,12 @@ and preserves its
   with **No filter**. On macOS and Windows a file saved again is compared
   with the version before, and Response draws both filters and their
   difference. **Start Blind Test** hides which of the two plays until Reveal.
-  **Remains:** banks of three or more, host switching, automation, the blind
+  A project or preset holds up to eight filters, and the host switches among
+  them with **Filter Slot**, which can be automated and is VST3's program
+  list **Filter Bank** and LV2's `filter_slot`.
+  **Remains:** the windows for banks of three or more (#945), the blind
   test in the Linux window, Clip-safe qualification and meeting load limits
   for matched 30 s pairs.
-- [ ] **VST3-2 — Switch filters from the host without an editor.** Program
-  list (`IUnitInfo`, `IProgramListData`) named Filter Bank over the Filter
-  Slot parameter, paired with EDGE-4.
 - [ ] **EDGE-2 — Finish the filter display.** `--inspect --response` and
   both windows' Response views are built, with the overlay of two filters
   compared, Speakers beside Response and the notes a wide plot adds.
@@ -396,13 +398,12 @@ detail; change one only for an explicit need, with compatibility tests.
 | In a host built on JUCE, VST3's Gain can stay at an earlier value when Status changes just as automation ends | Upstream (JUCE) | [Hosts built on JUCE](docs/use/plugin-hosts.md#hosts-built-on-juce) |
 | Bypass, and Mix below 100%, send unfiltered sound through a crossover that sums its inputs into every output, or a filter that feeds each driver from its own input: the filter alone does not show that it protects a driver. **Never play unfiltered sound** stops both, but LV2, which has no window, cannot tick it | LV2-6 | [The tick box](docs/use/crossovers-and-bypass.md#never-play-unfiltered-sound) |
 | On Linux, and in LV2, each speaker's mute, trim, delay and polarity play as a project or preset holds them, but nothing there can change one; the VST3 window on Linux lists them and can clear them all | EDGE-28 (Linux window), LV2-6 | [Line up speakers while listening](docs/use/line-up-speakers.md) |
-| In LV2, which has no window, two filters to compare play as a project or preset holds them, but nothing there switches between them | LV2-6, VST3-2 (host switching) | [Compare two filters by ear](docs/use/compare-two-filters.md) |
 | A host rate that is not a whole number of hertz plays silence or is refused | None | [When a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit) |
 | A WAV with unfilled sizes is read to the end of the file, so one left by an interrupted write reads as complete; one of 4 GiB or more is refused | None | [Input files](docs/use/command-line.md#input-files) |
 | An input from a pipe must be WAV or AIFF and is not checked for a cut-short end; `--inspect` reads a filter from a pipe only when it is a WAV or AIFF IR file needing no default routing; a configuration from a pipe must name its files by full path | None | [Input files](docs/use/command-line.md#input-files) |
 | No IR resampling or automatic channel adaptation | IO-2 | [Configuration](docs/use/configuration.md) |
 | Convolver Doctor checks that the libraries the plug-in needs are present, not that the Visual C++ runtime is new enough for it | None | [Convolver Doctor](docs/use/report-a-problem.md#convolver-doctor) |
-| One VST3 input and output bus of 1–16 channels | VST3-2 | [Loading a filter](docs/use/plugin-filters.md#loading-a-filter) |
+| One VST3 input and output bus of 1–16 channels | None | [Loading a filter](docs/use/plugin-filters.md#loading-a-filter) |
 | On Linux, a key pressed in the first tenth of a second after the window's file dialog closes goes to the host (up to about two and a half seconds while the desktop's own dialog is still closing): the window takes the keyboard back only after the window manager has given it to the host | None | [On Linux](docs/use/plugin-window.md#on-linux) |
 | The VST3 window on Linux is a smaller one (no Response, Speakers or Details), needs Qt 6 or GTK 4 on the computer, and the LV2 plug-in has no window | LV2-6, EDGE-28: steps 4 and 5 of the [Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps) | [On Linux](docs/use/plugin-window.md#on-linux) |
 | No migration of old VST2 project state | VST3-6 | [Identities](docs/use/plugins.md#identities) |
@@ -444,6 +445,16 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **TEST-40 — Tests that can fail.** 29 December 2026
+  ([testing](docs/develop/testing.md)).
+- [x] **REL-67 — Check the Linux window programs' symbols and compile
+  options, and every file of the source bundle.** 29 December 2026
+  ([debugging symbols](docs/develop/releasing.md#debugging-symbols)).
+- [x] **CI-146 — Check the backups of folders whose name starts with a dot
+  before deleting retired ones.** 29 December 2026
+  ([maintenance scripts](scripts/maintenance/README.md)).
+- [x] **VST3-2 — Switch filters from the host without an editor.** 28 December
+  2026 ([the host's Filter Slot](docs/develop/plugin-contract.md#the-hosts-filter-slot)).
 - [x] **ROBUST-69 — The smaller product faults of the 1.6.15 audit.** 29 December
   2026, PR #965
   ([two filters in Response](docs/use/plugin-window.md#two-filters-in-response)).
