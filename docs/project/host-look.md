@@ -28,3 +28,8 @@ merged before this page existed.
   sample rate on Convolver's window, then make the window lower until it
   says to scroll down for the plot. Can you scroll to the whole plot, with
   its title and all its labels clear of the fades at the edges?
+- EDGE-4: In REAPER, with the echo playing, choose Compare With Another Filter
+  in Convolver's Choose Filter menu and pick a second filter. Then press UI in
+  the plug-in's bar for REAPER's own controls, move Filter Slot from A to B and
+  back while listening, and press UI again. Did the sound change each time
+  without a gap, and does Convolver's window show the filter you hear?

@@ -25,6 +25,146 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Added
+
+- Plug-ins (EDGE-4, VST3-2): the host switches between the filters an
+  instance holds, by a new control named **Filter Slot**, which can be
+  automated. In VST3 it is also the program list **Filter Bank**, and in LV2
+  the control `filter_slot`. A letter with no filter, or whose filter does not
+  suit the track, changes nothing, and so does **No filter** while **Never
+  play unfiltered sound** is ticked. Convolver says why. See
+  [switch from the host](docs/use/compare-two-filters.md#switch-from-the-host-or-among-more-than-two).
+- Plug-ins and `convolver-preset` (EDGE-4): a preset or project holds up to
+  eight filters to compare, not two. `convolver-preset --bank` takes two to
+  eight `--slot` options. Convolver's window shows two of them, and Filter
+  Slot reaches them all. Two run at a time, so more take memory but no
+  processor time. Convolver 1.6 and earlier refuse a preset of more than two.
+  See [presets](docs/use/presets.md#two-or-more-filters-in-one-preset).
+
+### Changed
+
+- LV2 (EDGE-4): a new control input, `filter_slot`, follows `overs`. Its
+  first value, **As saved**, leaves saved sessions playing as they did.
+
+### Fixed
+
+- Plug-ins (ROBUST-69): smaller faults that an outside audit of 1.6.15 found.
+  - A left and a right file whose own names hold " + " after a sound file's
+    ending, such as `Old.wav + Hall L.wav`, are read as those two files.
+  - Two filters that differ only where both are quiet are no longer said to
+    be as loud "at every frequency" in the Response view.
+  - The arrow keys move the cursor on through the decay of a very short
+    filter, where the right one stuck.
+  - The decay times of a pair that is silent say so, and not that every band
+    is "above the Nyquist frequency". With two filters compared they name the
+    silent one, and still list the other's.
+  - On Windows a screen reader reads a speaker's new name in the list as soon
+    as you change it.
+  - In the window on Linux a text longer than 128 bytes typed for a
+    setting is refused, where part of it could be taken as another number.
+
+### For contributors
+
+- Tests (TEST-40): checks that could pass whatever the code did now notice
+  the fault they are there for: the comparison of two FFT backends under
+  Python's `-O`, the Linux plug-in's list of libraries when `nm` or
+  `readelf` fails, the frozen identities' own rules, a gain too rough for an
+  aligned `.cfg` copy, another processor's replacement, a filter replaced
+  while it waits (every plug-in format), a negative zero typed as a trim,
+  a wrong refusal of a large filter or pair, samples that are not numbers,
+  Status naming Estimated's gain, LV2 saves made during loads and an
+  estimate read from the cache.
+- Tests (TEST-40): the transition stress test's random samples, taps and
+  gains take both signs; they were all negative. The load benchmark writes
+  to a folder of its own, where it reused and then deleted one with a fixed
+  name.
+- CI (TEST-40): the job for the next Clang no longer says that everything
+  passed when nothing was built, and the acceptance test cannot be left out
+  because the newest pluginval pre-release is a version 1.
+- Releases (REL-67): the two Linux window programs in the VST3 bundle are
+  treated like every other packaged program. Their debugging symbols go to
+  the kept symbols instead of the package, `candidate.py` checks that the two
+  match, and `verify_artifact.py` checks the options they were compiled with
+  ([debugging symbols](docs/develop/releasing.md#debugging-symbols)).
+- Release checks (REL-67): only the source bundle's own
+  `source-manifest.json` is left out of the comparison with its list of
+  files. A file of that name in any other folder used to pass unlisted.
+- Tools (CI-146): `workspace.sh empty-retired` now checks the backup of a
+  clone or folder whose name starts with a dot, such as `.work-kept/`. It
+  passed over them, so it listed a retired folder that held such a backup
+  under those to delete, with nothing counted as kept, and `verify-backup`
+  never said when a file in one was missing
+  ([maintenance scripts](scripts/maintenance/README.md)).
+- Releasing (HOST-31): the upgrade a user of the Linux x86-64 or the
+  Windows x64 package makes can now be played in REAPER by script, on a
+  run's own packages, when the candidates workflow is started by hand
+  with `rehearse_smoke` set to `reaper`.
+  `scripts/smoke/package_upgrade.py` installs the newest published
+  release as the install guide says (on Linux in a home folder of its
+  own, on Windows by its installer), has REAPER save a project with it,
+  puts the package's plug-in in its place and has REAPER open the
+  project: the version, the sound against the command-line tool's
+  render, Gain, the estimated gain, bypass and a preset of two filters
+  are checked with the scenarios of the Mac smoke test. On Linux REAPER
+  then shows Convolver's window, whose program must run from the
+  installed bundle and end with the window, and a picture of the screen
+  is kept. No person smoke-tests these packages, and this is a check by
+  script, not a test in a named host. See
+  [the Linux and Windows packages in REAPER](docs/develop/host-testing.md#the-linux-and-windows-packages-in-reaper).
+- Releasing (HOST-31): the nightly rehearsal of the Mac release smoke
+  test now runs without REAPER, as jrp decided: the installers and
+  Convolver's window by script. The parts a script plays in REAPER are
+  rehearsed when the candidates workflow is started by hand with
+  `rehearse_smoke` set to `reaper`, so do that for a branch that changes
+  them. See
+  [rehearsal on a CI Mac](docs/develop/host-testing.md#rehearsal-on-a-ci-mac).
+- Tests (HOST-31): the smoke scripts no longer report "REAPER had to be
+  stopped" for a REAPER that quit when asked. REAPER answers the quit
+  and is gone, and on a busy machine both could happen between the
+  script's look for the answer and its look at the program, which it
+  then took for a REAPER that left without answering; it now looks for
+  the answer once more. This failed
+  `Run.test_the_whole_run_with_the_mac_tools` in
+  `tests/smoke_trial_tests.py` now and then under load. In the release
+  smoke test it could only have changed the wording of one line that is
+  recorded as information, not a finding.
+- Tests (EDGE-4): `native.bank`, `filter_slot` cases in the three plug-in
+  adapters' tests, and banks of any size in `fuzz_host_transitions`.
+- Benchmarks (EDGE-4): `convolver_banks_benchmark`, and the **banks** choice
+  of the Workload measurements workflow, time opening a bank and switching in
+  it ([measurements](docs/archive/reviews/2026-12-28-banks-of-filters.md)).
+- Examples (ROBUST-69): `examples/try/generate.py` makes the rooms at any
+  `--rate`. At some, such as 11,025 Hz, it stopped with an error. The packaged
+  examples are the same.
+- Releases (REL-3): 1.6.19 was published on 29 December 2026. The changelog
+  has its heading, and the README, the status page, the signing guide, the
+  features page and the
+  [host compatibility](docs/project/host-compatibility.md) page name it.
+  1.5.0's host results stay beside its own, as they cover more by hand;
+  1.5.0's runs moved to the
+  [candidate runs](docs/archive/releases/2026-11-30-candidate-runs.md).
+- Plug-in window on Linux (VST3-56): the published 1.6.19 x86-64 package
+  passed in REAPER 7.86 and Ardour 8.4.0 on a machine with no screen, with the
+  Qt 6 and the GTK 4 window program. In REAPER, choosing Manual while
+  **No filter** played in a comparison left the level where it was
+  ([record](docs/archive/reviews/2026-12-29-release-evidence-1.6.19.md#the-linux-package-in-reaper-and-ardour)).
+- Tests (COMPAT-1): the upgrade tests keep the files of the published
+  1.6.19, its LV2 and Audio Unit state included. They match 1.5.0's byte for
+  byte, but for the examples' README and the first-use preset that now holds
+  its whole list, both changed on purpose
+  ([files from released builds](tests/upgrade/README.md)).
+- Releases (REL-3): 1.6.19's release evidence, drafted by `evidence.py`
+  (REL-47) from the tag's candidate run 52602633449, its full CI and jrp's
+  extended run of the guided Mac smoke test, is in
+  `packaging/evidence/1.6.19.json` and its
+  [record](docs/archive/reviews/2026-12-29-release-evidence-1.6.19.md):
+  49 of 49 automatic checks, with the published 1.5.0 upgraded and its
+  project reopened, all 89 findings of the window by script, and a short check
+  afterwards in REAPER and GarageBand. Most of the run's questions were recorded
+  "ok" without being tried; the record counts none of those.
+- Tests (HOST-31): the window's text and picture sizes kept for the next
+  release's comparison are now those of 1.6.19 on jrp's Mac.
+
 ## [1.6.19] - 2026-12-29
 
 ### Added

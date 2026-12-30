@@ -787,6 +787,13 @@ Contents: [direction](#direction) · [releases](#releases) ·
 
 ## Releases
 
+- **29 December 2026.** For 1.6.19 only, what the smoke test's scripts found
+  in REAPER counts as the host test of the questions they answer, with a
+  ten-minute check by hand beside it. jrp had skipped most of the steps by
+  hand, and chose this over a preview or the whole smoke test again
+  (decision card, 21:37 UTC). `SCRIPT_STANDS` in `scripts/mac_smoke.sh` stays
+  "no": letting the scripts answer in every release is still to be decided.
+  See the [record](../archive/reviews/2026-12-29-release-evidence-1.6.19.md#host-smoke-test).
 - **28 December 2026.** The release smoke test is to run unattended where
   a script can measure what a question asks, with a person looking only
   at what a release changed. jrp chose "Trial on the Mac, then build it":
@@ -2205,6 +2212,19 @@ Contents: [direction](#direction) · [releases](#releases) ·
   of a pair and the other side is missing ("Agree, warn only for one side"),
   not for every mono file. See
   [pairs and folders](../develop/plugin-contract.md#pairs-and-folders).
+- **28 December 2026.** The host may switch the filters of an instance while
+  all of them, prepared, take at most 256 MiB; there is no limit on their
+  length, nor on what a switch resets. This settles the limits left open on 12
+  and 13 December, from
+  [measurements](../archive/reviews/2026-12-28-banks-of-filters.md). A
+  limit on length "penalises the wrong workloads", as dense matrices cost more
+  while playing than long reverbs, and a smaller budget "unnecessarily
+  restricts useful configurations". A filter that does not run keeps catching
+  up at the measured pace, with "no additional complexity"; the dense 8 × 8
+  matrix is investigated apart (PERF-87). The guide says that the budget is
+  for each instance and not for all its memory, how long a switch can wait,
+  and that the 64 MiB limit on saved filters stands. See
+  [switch from the host](../use/compare-two-filters.md#switch-from-the-host-or-among-more-than-two).
 
 ## Identities and file formats
 
@@ -2968,6 +2988,24 @@ were recorded in the repository; this log is their first written record.
   every night" over REAPER only in runs started by hand, no REAPER in CI,
   and asking Cockos first, after being told that REAPER's licence gives
   an unlicensed copy to evaluation. See
+  [rehearsal on a CI Mac](../develop/host-testing.md#rehearsal-on-a-ci-mac).
+- **29 December 2026.** REAPER's unlicensed evaluation copy runs on the
+  Linux and Windows CI machines only in a rehearsal started by hand, to
+  play each package's upgrade in REAPER; it is not fetched there each
+  night. jrp chose "By hand only" over every night, as on the Mac, and
+  over not at all: "Start with manual rehearsals on Linux and Windows",
+  avoiding "nightly evaluation-copy downloads and potential licensing
+  concerns", and "Revisit nightly runs once reliability and licensing
+  are established." See
+  [the Linux and Windows packages in REAPER](../develop/host-testing.md#the-linux-and-windows-packages-in-reaper).
+- **29 December 2026.** The nightly rehearsal of the Mac release smoke
+  test no longer installs REAPER: it plays the installers and
+  Convolver's window alone, and REAPER's evaluation copy runs on the CI
+  Mac only in a rehearsal started by hand. This replaces jrp's "REAPER
+  every night" of earlier the same day: asked whether the Mac's
+  rehearsal should be by hand too, since it uses the same evaluation
+  copy, he answered "retain nightly window-only rehearsals on the Mac".
+  See
   [rehearsal on a CI Mac](../develop/host-testing.md#rehearsal-on-a-ci-mac).
 
 ## Documentation
