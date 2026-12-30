@@ -787,6 +787,22 @@ Contents: [direction](#direction) · [releases](#releases) ·
 
 ## Releases
 
+- **29 December 2026.** The Mac smoke test by hand is a short list at
+  every release, with the deeper checks only when what they cover
+  changed. Shown that the smoke test of 1.6.19 had recorded all 78
+  questions as ok though most were not tried, jrp chose "Short list,
+  deeper when changed" over the deeper checks at every release and over
+  keeping every question: "Eight steps and the look list at each
+  release. VoiceOver, keyboard use, dragging and the like are asked only
+  when their code changed. The scripts' findings in REAPER count." In
+  every choice the answers are checked against the Convolver log and
+  the release notes say how each host was tested. GarageBand and the
+  installer stay in every release, and the whole list of questions
+  stays as the extended walk. How a change says that a deeper check's
+  code changed (its Host look entry names the check) and which checks
+  are asked once first (those no person has yet answered ok in a host)
+  are the builder's reading of that choice, not part of it. See
+  [choose the run](../develop/host-testing.md#choose-the-run).
 - **29 December 2026.** For 1.6.19 only, what the smoke test's scripts found
   in REAPER counts as the host test of the questions they answer, with a
   ten-minute check by hand beside it. jrp had skipped most of the steps by
@@ -2439,6 +2455,11 @@ Contents: [direction](#direction) · [releases](#releases) ·
   sounding as it was saved, and a larger state has not been tried against
   any host. See
   [when a filter does not fit](../use/plugin-filters.md#when-a-filter-does-not-fit).
+- **28 December 2026.** VST3 and Audio Unit parameters 1006 Match loudness,
+  1007 Width and 1008 Report filter delay; LV2 ports `match_loudness`, `width`
+  and `report_filter_delay`, after `filter_slot`; host state version 8, written
+  only when one of the three is not at its default. See the
+  [design](plans/2026-12-28-loudness-width-and-delay.md#saving).
 
 ## Configuration and sound
 
@@ -2635,6 +2656,13 @@ were recorded in the repository; this log is their first written record.
   filters in series and writes a new `.cfg` with one WAV beside it, never
   over an input. A series never enters `.cfg` syntax. See
   [combine filters offline](plans/2026-11-06-edges-over-other-convolvers.md#17-combine-filters-offline).
+- **28 December 2026.** Match loudness, Width and Report filter delay
+  (EDGE-14, EDGE-26, EDGE-13) are built as designed, each off by default ("Agree
+  all three"). Match loudness is a tick box, not a fourth Gain mode, and
+  takes the place of the 12 dB warning proposed on 7 November 2026. Width is
+  0 to 200%, for filters with two inputs, two outputs and a dry signal. The
+  delay is reported for linear-phase filters only, with no typed delay. See
+  the [design](plans/2026-12-28-loudness-width-and-delay.md).
 
 ## Diagnostics
 

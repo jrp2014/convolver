@@ -27,6 +27,29 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Added
 
+- **Width** (EDGE-26) makes a stereo reverb narrower, down to mono at 0%, or wider, up to
+  200%, without touching the dry sound. It acts on filters with two inputs and
+  two outputs whose outputs are each fed by their own input, and can be
+  automated.
+- **Match loudness** (EDGE-14) plays a reverb as loud as the sound going in, whatever
+  level its file was made at, with Gain on top. It acts on sound files used
+  directly; a `.cfg` plays as it was designed. A project or preset saved with
+  it, or with Width or Report filter delay, does not open in the VST3 plug-in
+  of 1.6 or earlier, and in the Audio Unit and LV2 plug-ins of those versions
+  the reverb plays at its full level.
+- **Report filter delay** (EDGE-13) tells the host the delay of a filter that delays
+  every frequency alike, such as a linear-phase crossover, beside Latency, so
+  that the host can line up other tracks. The dry sound in Mix and Bypass is
+  then as late as the filtered sound. For any other filter Convolver says why
+  there is no delay to report.
+- Plug-in window on macOS, Windows and Linux (EDGE-4): compare up to eight
+  filters. **Add Filter to Compare…** adds one beside the filter that plays, and
+  **Compare with…** (on Linux, the Choose Filter menu) chooses which of the
+  others to hear next. **Match levels** makes them all equally loud. See
+  [compare more than two](docs/use/compare-two-filters.md#compare-more-than-two).
+- Plug-in window on macOS and Windows (EDGE-4): **Before** and **Now** work while
+  you compare several filters, under the letter of the file you saved. See
+  [compare a file before and after an edit](docs/use/compare-two-filters.md#compare-a-file-before-and-after-an-edit).
 - Plug-ins (EDGE-4, VST3-2): the host switches between the filters an
   instance holds, by a new control named **Filter Slot**, which can be
   automated. In VST3 it is also the program list **Filter Bank**, and in LV2
@@ -43,11 +66,16 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Changed
 
+- Plug-in window (EDGE-4): with two filters held, a file to compare with is added
+  as a third. Before, it took the place of the one that did not play.
 - LV2 (EDGE-4): a new control input, `filter_slot`, follows `overs`. Its
   first value, **As saved**, leaves saved sessions playing as they did.
 
 ### Fixed
 
+- In the Linux window (EDGE-26), a number selected in the box of **Gain** or **Mix** to
+  type over stays selected when the host changes a setting at that moment.
+  What was typed could be added to the old number.
 - Plug-ins (ROBUST-69): smaller faults that an outside audit of 1.6.15 found.
   - A left and a right file whose own names hold " + " after a sound file's
     ending, such as `Old.wav + Hall L.wav`, are read as those two files.
@@ -65,6 +93,52 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Releasing (HOST-31): the Mac release smoke test is now a short walk:
+  the scripts, eight steps by hand in the installer, REAPER and
+  GarageBand, and the look list. What a script found in REAPER stands
+  for a person's answer, and the script leaves a REAPER project ready
+  for the first step by hand. An ok for a step in a host is taken only
+  where the Convolver log shows that the host ran the release under
+  test; otherwise it is recorded as not observed. The version GarageBand
+  loaded and the sample rates are read from that log and no longer
+  asked. `CONVOLVER_SMOKE=extended` still asks every question that no
+  script or log answers (with `CONVOLVER_SMOKE_SCRIPT_STANDS=no`, those
+  the script answers too), and the core and window walks are gone. See
+  [choose the run](docs/develop/host-testing.md#choose-the-run).
+- Releasing (HOST-31): what takes longer in a host (VoiceOver,
+  keyboard-only use, the window dragged and resized, the Speakers panel,
+  lists at other rates, the crossover, Reservoir, Manual after
+  Estimated, and each feature too new to have passed in a host) is now
+  a named deeper check, worked only in a release whose look list names
+  it. A change that alters what one covers writes its **Host look**
+  entry as `ID: Deeper check NAME: what changed. Question?`. See
+  [the deeper checks](docs/develop/host-testing.md#the-deeper-checks).
+- Releasing (HOST-31): the release evidence records how each host test
+  was made (`method`: `script`, `hand` or `script-and-hand`), and the
+  release notes say "by script", "by hand" or "by script and by hand"
+  after each test in place of calling every one "Tested by hand". The
+  evidence report lists what was read from the Convolver log and every
+  ok that was not taken. See
+  [drafting the release evidence](docs/develop/releasing.md#drafting-the-release-evidence).
+- EDGE-4: `ComparisonEdit::Kind::compare` puts another held filter beside the one
+  that plays, and `HostFilter::plays_second()` keeps each filter on its side. In
+  a bank two versions of a file have one letter for the window and the host
+  (`shown_number()`). The report's encoding is 17. See
+  [comparing from the window](docs/develop/plugin-contract.md#comparing-from-the-window).
+- Tests (EDGE-4): cases of three to eight filters in `native.comparison_edit`,
+  `native.comparison_view` and `native.file_versions`,
+  `comparison_among_eight` in both windows' tests, `compared-among` in the Linux
+  window's, and every edit in `fuzz_host_transitions`.
+- Tests (EDGE-4): `native.comparison_model` does what a user, the host and
+  Auto-Reload may do to the filters compared, in random orders that are the same
+  every time ([tests](docs/develop/testing.md#native-production-tests)).
+- Tests (VST3-13): the Linux window's tests wait until the window manager shows a
+  window. On a machine that had just started, `window.face.qt6.100` and `.150`
+  could fail with "timed out waiting for "Active" to be drawn", because Openbox
+  was still reading its fonts and left the test's window hidden.
+- Tests (EDGE-21): each test of `native.stream` has 45 s before it counts as
+  stuck. All of them had 45 s together, which a busy Mac sometimes needs: two
+  runs on GitHub failed with nothing stuck.
 - Tests (TEST-40): checks that could pass whatever the code did now notice
   the fault they are there for: the comparison of two FFT backends under
   Python's `-O`, the Linux plug-in's list of libraries when `nm` or

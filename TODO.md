@@ -15,10 +15,10 @@ finished items are listed under [done](#done).
 (29 December 2026) is the newest release, treated as a beta like those
 before it. It compares two filters by ear (EDGE-4), steps through folders
 and pairs files (EDGE-19) and shows Speakers beside Response (EDGE-2,
-EDGE-20). For the release after it, switching among up to eight filters
-from the host (EDGE-4, #932) is on `main`, and the windows for such banks
-(#945) and Match loudness, Width and Report filter delay (#936) are built,
-not merged. The open items are
+EDGE-20). For the release after it, `main` has up to eight filters to
+compare, switched from the host and in the window (EDGE-4, #932 and #945),
+and the settings Match loudness, Width and Report filter delay (#936).
+The open items are
 [grouped](#execution-priorities) by what they share and what they wait for:
 groups that can be built unattended, decisions for jrp, checks by a person,
 and what is held. CLAP (#766), resampling (IO-2), Windows signing (REL-42) and
@@ -67,7 +67,8 @@ Friday 1 January, moves to the following week. The week's release came
 early: 1.6.19 was published on 29 December 2026. It leaves out the filter
 banks and the three new settings (Match loudness, Width and Report filter
 delay), which make the next feature release
-([decision](docs/project/decisions.md#releases)).
+([decision](docs/project/decisions.md#releases)) and are all on `main`
+since 30 December 2026.
 
 ### Groups that can be built unattended
 
@@ -91,10 +92,8 @@ design is agreed.
 
 | Group | Items | What jrp decided |
 | --- | --- | --- |
-| Banks of three to eight, switched by the host | **EDGE-4** | Built as designed, before the pair had been heard in a real host: the host's part is on `main` (#932), the windows' part is #945. All the filters of an instance, prepared, take at most 256 MiB, from measurements he confirmed. For the release after 1.6.19 |
-| Reverb controls | **EDGE-14**, **EDGE-26** | Match loudness and stereo width are offered, each designed first. For the release after 1.6.19 |
+| Banks of three to eight, switched by the host | **EDGE-4** | Built as designed, before the pair had been heard in a real host: the host's part (#932) and the windows' part (#945) are on `main`. All the filters of an instance, prepared, take at most 256 MiB, from measurements he confirmed. For the release after 1.6.19 |
 | Reverb shaping | **EDGE-6** | Waits for the week of 4 January 2027, with pictures of the window agreed first |
-| A filter's own delay | **EDGE-13** | Reported to the host by one tick box, off by default, for filters whose paths share one linear-phase delay. For the release after 1.6.19 |
 | Evidence | **EDGE-5** | The guides make two measured claims, and the timings beside other open-source convolvers wait |
 
 ### Checks by a person
@@ -109,7 +108,7 @@ One sitting on each machine clears a row. The steps are in
 | Linux desktop with a sound card | **LV2-4** | The LV2 plug-in's hosts, and the window's comparison |
 | Any computer with FFmpeg and headphones | **EDGE-21** | Music through `convolver-stream` while its page changes settings and switches between two filters ([command](docs/develop/build.md#live-pcm-and-local-control)) |
 | Someone new to Convolver | **REL-3**, then **REL-4** | The newest release with only its guides; then the steps that make it findable |
-| Mac, with REAPER, left alone for a few minutes | **HOST-31** | One run of each step of the unattended smoke test as it is built, which asks nothing, before that step's questions leave the smoke test (the [trial](docs/develop/host-testing.md#trial-of-an-unattended-run) passed on 28 December 2026) |
+| Mac, with REAPER and GarageBand | **HOST-31** | The first run of the [short walk](docs/develop/host-testing.md#choose-the-run), at the next release's smoke test: the scripts, eight steps by hand and the look list |
 
 ### Order after 1.0
 
@@ -123,7 +122,7 @@ groups that are ready together:
 2. Filter banks: the pair, then blind comparison, then three to eight
    (EDGE-4).
 3. The Response display (EDGE-2).
-4. EDGE-13, EDGE-14, EDGE-6, EDGE-26, EDGE-5 and EDGE-21.
+4. EDGE-6, EDGE-5 and EDGE-21.
 5. Held platform work (HOST-2).
 
 Cosmetic deduplication stays frozen (jrp, 26 December 2026).
@@ -227,10 +226,12 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   [rehearses the smoke test](docs/develop/host-testing.md#rehearsal-on-a-ci-mac)
   on a CI Mac each night, without REAPER; step 6 plays the upgrade of the
   Linux and Windows packages in REAPER by script when a rehearsal is started
-  by hand.
-  **Remains:** the first run of the scripted parts of steps 2 and 3 on jrp's
-  Mac, beside his answers; and, once that first run agrees, the change that
-  lets the script's answers stand (`SCRIPT_STANDS`), which needs jrp's word.
+  by hand; and step 7 makes the walk by hand eight steps and the look list,
+  with the scripts' findings standing, each ok checked against the Convolver
+  log, and the deeper checks worked only where the look list names one.
+  **Remains:** the first run of the short walk on jrp's Mac, at the next
+  release's smoke test; the item is finished when that run's evidence passes
+  the gate.
   **Done when** `scripts/mac_smoke.sh` asks only what a
   script cannot measure, and the production gate and host-testing guide say
   the same.
@@ -269,29 +270,20 @@ and preserves its
   difference. **Start Blind Test** hides which of the two plays until Reveal.
   A project or preset holds up to eight filters, and the host switches among
   them with **Filter Slot**, which can be automated and is VST3's program
-  list **Filter Bank** and LV2's `filter_slot`.
-  **Remains:** the windows for banks of three or more (#945), the blind
-  test in the Linux window, Clip-safe qualification and meeting load limits
-  for matched 30 s pairs.
+  list **Filter Bank** and LV2's `filter_slot`. The window on macOS, Windows
+  and Linux compares up to eight: **Add Filter to Compare…** adds one and
+  **Compare with…** (on Linux, the Choose Filter menu) chooses which to hear
+  next.
+  **Remains:** the blind comparison in the Linux window, Clip-safe
+  qualification, and load limits for matched pairs of 30 s.
 - [ ] **EDGE-2 — Finish the filter display.** `--inspect --response` and
   both windows' Response views are built, with the overlay of two filters
   compared, Speakers beside Response and the notes a wide plot adds.
   **Remains:** screen-reader checks (tracked in HOST-1).
-- [ ] **EDGE-13 — Report a filter's own delay, as an option.** Opt-in
-  filter delay added to reported latency with matching dry delay: one tick
-  box, off by default, for filters whose paths share one linear-phase delay,
-  with no typed delay yet.
-- [ ] **EDGE-14 — Match the loudness of a reverb response, as an option.**
-  Opt-in fixed K-weighted load-time gain, rate-invariant, leaving `.cfg`
-  filters unchanged. Its design, agreed before it is built, says whether it
-  is a tick box or a fourth Gain mode.
 - [ ] **EDGE-6 — A reverb's pre-delay, start, length, fades and Mix Lock.**
   Load-time IR shaping matching an independent computation and bit-identical
   at defaults, plus optional Mix Lock across presets. Waits for the week of
   4 January 2027, with pictures of the window agreed first.
-- [ ] **EDGE-26 — Optional stereo width for reverb.** Wet-only stereo width
-  with true-stereo mapping, click-free changes and neutral passthrough. Its
-  design, agreed before it is built, gives the range and the saved form.
 - [ ] **EDGE-5 — Publish the workloads and the evidence.** The user guides
   have a `--compare` null test anyone can run and the supported plug-in
   workloads on named machines. **Remains:** the supported workloads timed
@@ -445,6 +437,13 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **EDGE-26 — Optional stereo width for reverb.** 28 December 2026, PR #936
+  ([Width](docs/use/plugin-settings.md#width)).
+- [x] **EDGE-14 — Match the loudness of a reverb response, as an option.** 28
+  December 2026, PR #936
+  ([Match loudness](docs/use/plugin-settings.md#match-loudness)).
+- [x] **EDGE-13 — Report a filter's own delay, as an option.** 28 December 2026,
+  PR #936 ([Report filter delay](docs/use/plugin-settings.md#report-filter-delay)).
 - [x] **TEST-40 — Tests that can fail.** 29 December 2026
   ([testing](docs/develop/testing.md)).
 - [x] **REL-67 — Check the Linux window programs' symbols and compile
