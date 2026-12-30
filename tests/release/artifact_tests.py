@@ -477,9 +477,32 @@ class ArtifactTests(unittest.TestCase):
         self.assertEqual(self.verifier.check_symbol_versions(accepted, '1.3.13', 'CXXABI'), ['1.3.13'])
 
     def test_linux_policy_names_each_runtime_floor(self):
-        linux = next(p for p in self.policy['platforms'] if p['os'] == 'Linux')
-        for key in ('max_glibc', 'max_glibcxx', 'max_cxxabi'):
-            self.assertRegex(linux[key], r'^\d+(\.\d+)+$', key)
+        for linux in (p for p in self.policy['platforms'] if p['os'] == 'Linux'):
+            for key in ('max_glibc', 'max_glibcxx', 'max_cxxabi'):
+                self.assertRegex(linux[key], r'^\d+(\.\d+)+$', key)
+
+    def test_linux_packages_hold_only_their_own_architecture(self):
+        # REL-68: x86-64 and 64-bit Arm, by the machine readelf names.
+        headers = {
+            'x86_64': '  Machine:                           Advanced Micro Devices X86-64\n',
+            'aarch64': '  Machine:                           AArch64\n',
+            'arm': '  Machine:                           ARM\n',
+        }
+        packaged = {p['architecture']: p for p in self.policy['platforms'] if p['os'] == 'Linux'}
+        self.assertEqual(sorted(packaged), ['aarch64', 'x86_64'])
+        for architecture, candidate in packaged.items():
+            for machine, header in headers.items():
+
+                def output(command, header=header):
+                    return header if command[1] == '-h' else ''
+
+                with self.subTest(package=architecture, machine=machine), patch.object(self.verifier, 'output', output):
+                    if machine == architecture:
+                        record = self.verifier.inspect_binary(Path('Convolver.so'), candidate, self.policy)
+                        self.assertEqual(record['architecture'], architecture)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'incorrect ELF architecture'):
+                            self.verifier.inspect_binary(Path('Convolver.so'), candidate, self.policy)
 
 
 if __name__ == '__main__':

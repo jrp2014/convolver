@@ -112,6 +112,7 @@ jobs:
           CANDIDATES: |
             [
               {"os": "ubuntu-22.04", "platform": "linux-x86_64"},
+              {"os": "ubuntu-22.04-arm", "platform": "linux-arm64"},
               {"os": "windows-2022", "platform": "windows-x86_64"},
               {"os": "windows-2022", "platform": "windows-x86"},
               {"os": "macos-26", "platform": "macos-arm64"},
