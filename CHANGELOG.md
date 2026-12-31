@@ -27,6 +27,10 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Added
 
+- Packages (REL-68): a Linux package for 64-bit Arm systems,
+  `linux-aarch64`, beside the x86-64 one. It holds the same VST3 and LV2
+  plug-ins, plug-in window, tools, examples and guides, and needs glibc
+  2.35 or later. See [Linux](docs/use/install.md#linux).
 - **Width** (EDGE-26) makes a stereo reverb narrower, down to mono at 0%, or wider, up to
   200%, without touching the dry sound. It acts on filters with two inputs and
   two outputs whose outputs are each fed by their own input, and can be

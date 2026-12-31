@@ -76,6 +76,10 @@ pre-commit runs it whenever the file changes.
   **much louder**: turn the volume down first, or update every computer that
   opens it. With the settings at their defaults, projects open there as before
   ([old and new versions]({docs}/presets.md#old-and-new-versions)).
+- **A Linux package for 64-bit Arm.** `linux-aarch64` holds the same plug-ins,
+  window, tools and guides as the x86-64 package. Both need glibc 2.35 or later
+  and a 64-bit host for the same processor ([which file to
+  take]({docs}/install.md#linux)).
 - **The window on Linux.** A number you select in the box of Gain or Mix to
   type over stays selected when the host changes a setting at that moment.
   Before, what you typed could be added to the old number. The menu says why
@@ -149,7 +153,7 @@ pre-commit runs it whenever the file changes.
 - <!-- full releases --> Not verified on this release's files, and to follow
   it: an independent walkthrough of the guides by someone outside the
   project; long listening in any host; this release's Windows and Linux
-  packages in a host, by hand; in a host, by hand, which automated tests cover:
+  packages in a host, by hand, and the 64-bit Arm Linux one in any host at all; in a host, by hand, which automated tests cover:
   comparing more than two filters, **Filter Slot**, **Match loudness**,
   **Width**, **Report filter delay**, stepping through a folder, a left and a
   right file, a folder of sample rates, **Before** and **Now**, **Save Aligned

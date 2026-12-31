@@ -442,6 +442,8 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **REL-68 — A Linux package for 64-bit Arm.** 30 December 2026
+  ([candidates](docs/develop/releasing.md#candidates)).
 - [x] **ROBUST-70 — Review comparisons, presets and guide navigation.**
   30 December 2026, PR #975 ([walkthrough across hosts](docs/develop/host-testing.md#walkthrough-across-hosts)).
 - [x] **TEST-42 — Catch a port that would crash Jalv.** 30 December 2026

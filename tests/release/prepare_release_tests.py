@@ -1425,7 +1425,8 @@ class OlderTagTests(Fixture):
         self.assertNotIn(prepare_release.DESCRIPTIONS['windows-x86'], notes)
         # REL-68: nor of an Arm Linux package.
         self.assertIn('Windows 11 and Linux (x86-64, glibc 2.35 or later)', notes)
-        self.assertNotIn('linux-aarch64', notes)
+        self.assertNotIn(f'Convolver-{self.version}-linux-aarch64', notes)
+        self.assertNotIn(prepare_release.DESCRIPTIONS['linux-aarch64'], notes)
         self.assertNotIn('armhf', notes)
         self.assertNotIn(prepare_release.CHOOSERS['linux-aarch64'], notes)
         self.assertIn(f'- {prepare_release.CHOOSERS["linux-x86_64"]}: [`Convolver-{self.version}-linux-x86_64', notes)
