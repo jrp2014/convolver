@@ -73,6 +73,15 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Fixed
 
+- Plug-ins and presets (ROBUST-70). A preset saved after removing all but
+  one filter can supply a slot in a new comparison. Loading three or more
+  filters together in an open window now explains how to choose the pair.
+  The preset tool explains usage errors and how to fix them without
+  printing the whole manual.
+- User guide (ROBUST-70). Settings and diagnostic tables wrap on small
+  screens. The website follows the selected system for installation,
+  examples, presets, logs and troubleshooting. The [comparison guide](docs/use/compare-two-filters.md)
+  links directly to switching, blind tests and remedies.
 - In the Linux window (EDGE-26), a number selected in the box of **Gain** or **Mix** to
   type over stays selected when the host changes a setting at that moment.
   What was typed could be added to the old number.
@@ -93,6 +102,15 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Tests (TEST-42): `lv2.adapter` fails when a new LV2 port would make Jalv
+  crash as a filter is chosen. Jalv mistakes a port's index for its place in
+  a list, so it can store a control's value as the Filter path. Filter Slot
+  moved that known fault from 1 in, 2 out to stereo, which stopped the
+  overnight run of 30 December 2026. With the ports added after it, no
+  control's default sets it off, so the headless Jalv test no longer accepts
+  a crash. No published release crashes Jalv in stereo at the controls'
+  defaults, and the plug-ins are unchanged. See
+  [Jalv, headless](docs/develop/plugin-testing.md#jalv-headless).
 - Releasing (HOST-31): the Mac release smoke test is now a short walk:
   the scripts, eight steps by hand in the installer, REAPER and
   GarageBand, and the look list. What a script found in REAPER stands

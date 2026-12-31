@@ -25,33 +25,21 @@ entry that begins with its ID and `Deeper check NAME:` has the smoke test
 work the [deeper check](../develop/host-testing.md#the-deeper-checks) of
 that name, with its own steps and questions, in place of asking the entry.
 
-- PLUG-136: In REAPER, with the echo playing, drop a filter for another
-  sample rate on Convolver's window, then make the window lower until it
-  says to scroll down for the plot. Can you scroll to the whole plot, with
-  its title and all its labels clear of the fades at the edges?
-- EDGE-4: In REAPER, with the echo playing, choose Compare With Another Filter
-  in Convolver's Choose Filter menu and pick a second filter. Then press UI in
-  the plug-in's bar for REAPER's own controls, move Filter Slot from A to B and
-  back while listening, and press UI again. Did the sound change each time
-  without a gap, and does Convolver's window show the filter you hear?
 - EDGE-4: In REAPER, with the echo playing, choose Compare With Another Filter
   in Convolver's Choose Filter menu and pick a filter, then Add Filter to
   Compare and pick a third. Below the filter that does not play, press Compare
   with and choose the one picked first, then press Play. Did the echo play on in
   its place until you pressed Play, and did the sound then change without a gap?
-- HOST-1: Deeper check window-layout: the window made small, moved to
-  the bottom of the screen and resized has not been worked whole in
-  REAPER and GarageBand in any release, and its dragging and scrolling
-  steps were skipped in 1.5.0. Does the window stay whole, on the screen
-  and at the size you gave it, also in a new instance after the host
-  restarts?
-- HOST-1: Deeper check keyboard: keyboard-only use of the window has no
-  passing record in a real host. Does the focus show, reach every
-  control and never stick, and does the plot's menu take its keys?
-- HOST-1: Deeper check voiceover: VoiceOver has no passing record in a
-  real host, and comparing two filters, the blind test and Speakers
-  beside Response have added controls since 1.5.0. Does VoiceOver name
-  and speak every control?
+- EDGE-4: In REAPER, with two or more filters compared and the echo playing,
+  press UI in the plug-in's bar for REAPER's own controls, move Filter Slot from
+  A to B and back while listening, and press UI again. Did the sound change each
+  time without a gap, and does Convolver's window show the filter you hear?
+- EDGE-14, EDGE-26: In REAPER, with the echo playing a stereo sound, choose a
+  reverb WAV file, click Reverb in the Show bar and tick Match loudness. Does it
+  play about as loud as the sound going in? Drag Width from 0% to 200% and back
+  to As recorded. Does the reverb go from the middle to wider than before
+  without a click? Untick Match loudness. Does it keep the level you heard and
+  say what Gain is now?
 - EDGE-19: Deeper check folder-steps: Next and Previous beside Choose
   Filter, which step through a folder's filters, are new in 1.6.19 and
   untried in a real host. Does each step play the next filter of the
@@ -74,23 +62,10 @@ that name, with its own steps and questions, in place of asking the entry.
   the input's peak are new in 1.6.19 and untried in a real host. Do
   Speakers and Response stay side by side in a wide window, and does
   the input's peak warn over full scale?
-- EDGE-13: In REAPER, choose a linear-phase filter for Convolver, tick Report
-  filter delay beside Latency, and play a second track without Convolver beside
-  this one. Does REAPER's Performance Meter show the filter's delay as the
-  plug-in's, and do the two tracks play together?
-- EDGE-13: Deeper check window-layout: the Latency row has one more tick box,
-  Report filter's delay. Is the row whole in the smallest window?
-- EDGE-14: In REAPER, with the echo playing, choose a reverb WAV file in
-  Convolver's window, click Reverb in the Show bar and tick Match loudness, then
-  untick it. While it is ticked, does the reverb play about as loud as the sound
-  going in? Does unticking it keep the level you heard and say what Gain is now,
-  and does one Undo bring each change back?
-- EDGE-14: Deeper check voiceover: the Show bar has a fourth view, Reverb, with
-  Match loudness and Width in it. Does VoiceOver name both, and say when one
-  cannot be used and why?
-- EDGE-14: Deeper check keyboard: the Reverb view and the box beside Latency are
-  on the keyboard's path. Do Tab and Shift-Tab reach both and leave them?
-- EDGE-26: In REAPER, with the echo playing a stereo sound, click Reverb in the
-  Show bar and drag Width from 0% to 200% and back to As recorded. Does the echo
-  go from the middle to wider than before without a click, and does the sound
-  that is not filtered stay where it is?
+- HOST-1, PLUG-136, EDGE-13: Deeper check window-layout: the window made
+  small, moved to the bottom of the screen and resized has not been worked
+  whole in REAPER and GarageBand in any release. A low window now says to
+  scroll down for the plot, and the Latency row has one more tick box, Report
+  filter's delay. Does the window stay whole, on the screen and at the size you
+  gave it, also in a new instance after the host restarts, with the whole plot
+  within reach and the Latency row whole in the smallest window?

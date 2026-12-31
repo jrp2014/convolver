@@ -208,6 +208,11 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   [Status: checks left](docs/project/status.md#checks-left-before-publication)
   (consolidated from AU-4, AU-6, VST3-11, VST3-12, VST3-33, VST3-46 to
   VST3-48, PLUG-76, PLUG-102, PLUG-110, PERF-2, HOST-4, HOST-17 and EDGE-8).
+  Two of the smoke test's
+  [deeper checks](docs/develop/host-testing.md#the-deeper-checks) are among
+  them: `keyboard` and `voiceover` have never passed in a real host. They now
+  also cover the Reverb view and the box beside Latency (EDGE-13, EDGE-14), and
+  wait for a sitting of their own, as the look list takes ten entries.
   **Done when** each check passes or jrp narrows it, recorded per
   [every report](docs/develop/host-testing.md#every-report).
 - [ ] **HOST-31 — An unattended release smoke test.** Replace the Mac
@@ -437,6 +442,10 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **ROBUST-70 — Review comparisons, presets and guide navigation.**
+  30 December 2026, PR #975 ([walkthrough across hosts](docs/develop/host-testing.md#walkthrough-across-hosts)).
+- [x] **TEST-42 — Catch a port that would crash Jalv.** 30 December 2026
+  ([Jalv, headless](docs/develop/plugin-testing.md#jalv-headless)).
 - [x] **EDGE-26 — Optional stereo width for reverb.** 28 December 2026, PR #936
   ([Width](docs/use/plugin-settings.md#width)).
 - [x] **EDGE-14 — Match the loudness of a reverb response, as an option.** 28
