@@ -362,8 +362,3 @@ run on Linux; what the real tools print on a Mac is not checked there. The
 checks repeat what jrp ran by hand on 28 November 2026 before setting the
 secrets again for the first successful signed run,
 [46194402890](https://github.com/jrp2014/convolver/actions/runs/46194402890).
-
-## Scratch probe
-
-[`installer_log_probe.py`](installer_log_probe.py) is a scratch measurement,
-removed before this branch becomes a pull request.
