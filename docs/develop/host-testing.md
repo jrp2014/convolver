@@ -762,11 +762,12 @@ that file. Keep the transcript for diagnosis.
 
 In the extended walk five steps in C, E and F capture the installer's Destination
 Select and Convolver's window on Response, on Speakers, showing Mismatch and refusing a
-file into `screenshots/`. The two REAPER pictures correspond to
+file into `screenshots/`. The REAPER captures of Response and Speakers correspond to
 `window-response.png` and `window-outputs.png` in the guide, which currently
 show the Audio Unit. Check the captions and alternative text against the
 new host and filter before replacing them. A skipped or refused capture
 does not fail the test.
+
 An automatic pass alone does not sign off a host. Send the Dark captures
 from M2 as well when checking the window.
 
