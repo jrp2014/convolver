@@ -815,7 +815,7 @@ def light(paths, kind_of=page_kind):
     """Whether a ready pull request changing these paths runs the Linux jobs
     and the matrix entries marked "ready" alone (CI-84): every path is
     portable, and none builds the candidates, but for the Linux window's
-    files, which the Linux candidate alone packages (VST3-13)."""
+    files, which the Linux candidates alone package (VST3-13)."""
     elsewhere = [path for path in paths if kind_of(path) != 'format:window']
     return bool(paths) and all(portable(path, kind_of(path)) for path in paths) and not candidates(elsewhere, kind_of)
 

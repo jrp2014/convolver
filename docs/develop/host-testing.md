@@ -1094,7 +1094,7 @@ evaluation copy, and the published release from GitHub. REAPER is
 unpacked into the run's folder and not installed, and is given settings
 of its own with no sound device.
 
-To run it on a Linux desktop, give it the package's ZIP, a folder that
+To run it on an x86-64 Linux desktop, give it the package's ZIP, a folder that
 does not exist yet and the REAPER program. It installs nothing in your
 account: the plug-in, the Convolver log and REAPER's settings are all in
 that folder, and REAPER runs without a sound device. The picture it

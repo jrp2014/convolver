@@ -248,13 +248,30 @@ name of a 32-bit program.
 
 ## Linux
 
-Linux has the ZIP archive only, for x86-64 with glibc 2.35 or later
-(Ubuntu 22.04 or later). [Check the download](#check-the-download).
+Linux has ZIP archives only, for systems with glibc 2.35 or later
+(Ubuntu 22.04 or later) and a 64-bit host. On Debian, Ubuntu and
+Raspberry Pi OS, run `dpkg --print-architecture` to see which to take:
+
+| It prints | Take the file ending |
+| --- | --- |
+| `amd64` | `linux-x86_64.zip` (Intel or AMD) |
+| `arm64` | `linux-aarch64.zip` (64-bit Arm) |
+| `armhf` or anything else | Neither: there is no package for that system |
+
+Do not go by `uname -m` alone. It names the kernel, and a 32-bit system,
+such as 32-bit Raspberry Pi OS, can run on a 64-bit kernel. On other
+distributions, if `getconf LONG_BIT` prints `64`, take the file whose name
+ends with what `uname -m` prints, `x86_64` or `aarch64`; otherwise there is
+no package for that system. If your host is a program for the other
+processor, take the host's file.
+
+[Check the download](#check-the-download).
 If you are upgrading, close the host and [remove the previous
 bundles](#replace-or-remove) first so old files cannot remain inside them.
 
 Extract the archive to a new folder and copy the bundles for your account.
-Replace `VERSION` with the version in the downloaded file name.
+In the first command, use the name of the file you downloaded: replace
+`VERSION` with its version and, for 64-bit Arm, `x86_64` with `aarch64`.
 
 ```sh
 unzip Convolver-VERSION-linux-x86_64.zip -d Convolver

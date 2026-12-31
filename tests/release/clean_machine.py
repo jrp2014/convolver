@@ -83,7 +83,8 @@ from signed_artifact import check_unpacked  # noqa: E402
 PYTHON_32_BIT = ctypes.sizeof(ctypes.c_void_p) == 4
 PLUGIN_BINARIES = {
     'Darwin': 'Contents/MacOS/Convolver',
-    'Linux': 'Contents/x86_64-linux/Convolver.so',
+    # REL-68: x86_64-linux or aarch64-linux, as VST3 names a Linux machine.
+    'Linux': f'Contents/{platform.machine()}-linux/Convolver.so',
     'Windows': f'Contents/{"x86-win" if PYTHON_32_BIT else "x86_64-win"}/Convolver.vst3',
 }
 SYSTEMS = {'linux': 'Linux', 'macos': 'Darwin', 'windows': 'Windows'}
@@ -609,7 +610,9 @@ def check(candidate_dir, platform_id, *, install=False, validator=None, summary=
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--candidate', type=Path, help="the run's complete-preview-candidate files")
-    parser.add_argument('--platform', help='linux-x86_64, windows-x86_64, windows-x86, macos-arm64 or macos-x86_64')
+    parser.add_argument(
+        '--platform', help='linux-x86_64, linux-aarch64, windows-x86_64, windows-x86, macos-arm64 or macos-x86_64'
+    )
     parser.add_argument('--install', action='store_true', help='also install and uninstall (Windows and macOS)')
     parser.add_argument('--plugin', type=Path, help='only load this VST3 bundle and check its classes')
     parser.add_argument(

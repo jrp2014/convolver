@@ -991,8 +991,8 @@ class Workflows(unittest.TestCase):
 
     def test_publish_dry_run_keeps_drafts_off_macos_and_windows(self):
         """CI-97: a draft's dry run runs the Linux clean machines alone, and
-        marking it ready, a release and the real run keep all nine (one
-        rehearsal found real failures on all nine)."""
+        marking it ready, a release and the real run keep them all (one
+        rehearsal found real failures on every one)."""
         text = (WORKFLOWS / 'publish.yml').read_text(encoding='utf-8')
         self.assertIn('    types: [opened, synchronize, reopened, ready_for_review]\n    paths:', text)
         workflow = jobs(text)
@@ -1005,7 +1005,7 @@ class Workflows(unittest.TestCase):
         release = jobs((WORKFLOWS / 'release.yml').read_text(encoding='utf-8'))
         self.assertIn('jq -c . tests/release/clean_machines.json', release['collect'])
         self.assertIn('include: ${{ fromJSON(needs.collect.outputs.machines) }}', release['clean-machines'])
-        self.assertEqual(len(machines), 9)
+        self.assertEqual(len(machines), 13)
         self.assertEqual({machine['container'] != '' for machine in machines if 'ubuntu' in machine['os']}, {True})
         self.assertEqual({machine['container'] for machine in machines if 'ubuntu' not in machine['os']}, {''})
         self.assertIn("DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}", prepare)
@@ -1013,7 +1013,7 @@ class Workflows(unittest.TestCase):
         script = '\n'.join(line[10:] for line in step.splitlines())
         if not shutil.which('jq'):
             self.skipTest('jq is not installed')
-        for draft, count in (('true', 4), ('false', 9)):
+        for draft, count in (('true', 8), ('false', 13)):
             with self.subTest(draft=draft), tempfile.TemporaryDirectory() as temporary:
                 output = Path(temporary) / 'output'
                 environment = dict(

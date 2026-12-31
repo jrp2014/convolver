@@ -329,7 +329,7 @@ blocks of 256).
 - From 1.0, capture each formal release, and each preview that changes the
   saved state, once, after publication; every folder stays (jrp, 4 December 2026,
   [decision](../../docs/project/decisions.md#releases)). Capture with
-  [`capture.py`](capture.py) on Linux x86-64 from that release's Linux ZIP
+  [`capture.py`](capture.py) on Linux x86-64 from that release's x86-64 Linux ZIP
   ([publication steps](../../docs/develop/releasing.md#publishing-an-unsigned-preview)),
   then its LV2 state with [`capture_lv2.py`](capture_lv2.py) from the same
   ZIP, then its Audio Unit state with [`capture_au.py`](capture_au.py) on an
@@ -339,7 +339,7 @@ blocks of 256).
   ([publication steps](../../docs/develop/releasing.md#publishing-an-unsigned-preview)).
   A REAPER project saved with the release, such as the one the next
   release's smoke test saves in part B, is kept with
-  [`capture_reaper.py`](capture_reaper.py) from the same Linux ZIP.
+  [`capture_reaper.py`](capture_reaper.py) from the same x86-64 Linux ZIP.
   Their docstrings give the commands; each refuses to write files it would
   replace.
 
