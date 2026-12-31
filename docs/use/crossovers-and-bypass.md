@@ -11,13 +11,14 @@ let it through, and how to stay safe.
 
 - When each of Convolver's outputs feeds its own amplifier and speaker driver,
   the filter is what keeps bass out of the tweeter. Bypass, and Mix below
-  100%, are the two settings that can play the input without it.
+  100%, can play the input without it. Even at 100% wet, Width can mix bass
+  into the tweeter's channel.
 - For the crossovers it recognises, Convolver plays silence under Bypass and
   only the filtered sound at any Mix.
 - It cannot recognise them all. **With any filter that protects a driver, tick
   [Never play unfiltered sound](#never-play-unfiltered-sound)** in Convolver's
-  window. Without it, keep Bypass off and Mix at 100%. To stop the sound, use
-  the host's mute.
+  window. Without it, keep **Bypass off**, **Mix at 100%** and **Width at
+  100%** (As recorded). To stop the sound, use the host's mute.
 - A host that switches the effect off can still send the music around
   Convolver, straight to the amplifiers.
 
@@ -169,8 +170,9 @@ on), take it that Convolver does not recognise the filter.
 
 - Tick **Never play unfiltered sound**. It also turns
   [Width](plugin-settings.md#width) off, which could mix one speaker's sound
-  into another's. Where you can't, keep Bypass off and
-  Mix at 100%, and don't automate either or put them on a control surface.
+  into another's. If the box is unavailable, keep **Bypass off**, **Mix at
+  100%** and **Width at 100%**. Keep all three out of automation and off
+  control surfaces.
 - To silence the speakers, mute the track or turn the amplifiers down. Don't
   switch the effect off or take it offline: some hosts then route the music
   around Convolver ([two kinds of bypass](plugin-settings.md#two-kinds-of-bypass)).
