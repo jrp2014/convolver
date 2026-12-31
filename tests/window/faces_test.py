@@ -1425,9 +1425,19 @@ def check(args, env, scratch, notes, host_libraries):
             return x, y
 
         def click(node, by=None):
-            """Clicks a control where it has come to rest; answers where."""
+            """Clicks a control where it has come to rest; answers where.
+
+            A window manager that takes the click first (Openbox) holds the
+            pointer until it passes the click on. The pointer waits there
+            too: when Openbox was slow and the pointer had been told to go
+            meanwhile, the control never answered the click (TEST-43).
+            """
             x, y = at_rest(node, by)
-            xdo('mousemove', str(x), str(y), 'click', '1')
+            xdo('mousemove', str(x), str(y), 'click', '1', 'mousemove', str(x + 1), str(y))
+            wait_for(
+                lambda: xdo('getmouselocation').startswith(f'x:{x + 1} y:{y} '),
+                lambda: f'a click at {x}, {y} to be passed on: the pointer is at {xdo("getmouselocation")}',
+            )
             xdo('mousemove', '5', '5')
             return x, y
 

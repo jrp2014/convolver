@@ -160,10 +160,16 @@ class ClickKeyboard {
     // lost the keyboard, seldom has to. (A click on the host's own control
     // in that time can lose the keyboard to this window.)
     static constexpr int settle_again = 30; // ms
-    static constexpr int looks = 5;         // The last 180 ms after the click.
     // How long after a click a loss is taken for the host's answer to it.
     // Carla's came within 20 ms. After that the user has gone elsewhere.
     static constexpr long long within = 250; // ms
+    // A busy host can still be on its top-level window at 180 ms and move
+    // to its proxy just afterwards: the last look is due at 240 ms.
+    static constexpr int looks = 7;
+    // How long after the click a look may still act. Each timer starts
+    // when the look before it ran, so their delays add up: the last look
+    // came at about 250 ms, and at 286 ms on a busy machine.
+    static constexpr long long looks_within = 300; // ms
     // `now`: a clock's milliseconds. `time`: the click's, from the X
     // server.
     constexpr void clicked(long long now, unsigned long time) {
@@ -188,7 +194,7 @@ class ClickKeyboard {
         return looks_-- == looks ? settle : settle_again;
     }
     constexpr bool recent(long long now) const {
-        return pressed_ && now >= *pressed_ && now - *pressed_ <= within;
+        return pressed_ && now >= *pressed_ && now - *pressed_ <= looks_within;
     }
     constexpr std::optional<unsigned long> lost(long long now) {
         if (!click_)

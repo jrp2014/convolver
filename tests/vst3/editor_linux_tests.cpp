@@ -1431,24 +1431,32 @@ void keyboard_waits() {
     // (ClickKeyboard): the face looks where it went, with the click's own
     // time, once for each click, and not when the click was a while ago.
     using convolver::window::ClickKeyboard;
+    // A host that reaches its proxy at 195 ms escaped the last look at
+    // 180 ms. Check the whole schedule without depending on timer jitter.
+    const auto check_looks = [](ClickKeyboard& keyboard, long long start) {
+        require(keyboard.next_look() == 60, "the first look after taking the keyboard");
+        for (int elapsed = 90; elapsed <= 240; elapsed += 30)
+            require(keyboard.next_look() == 30 && keyboard.recent(start + elapsed),
+                    "missing look after " + std::to_string(elapsed) + " ms");
+        require(!keyboard.next_look(), "a look after the last");
+        // Late timers add up: the last look still acts when it runs late.
+        require(keyboard.recent(start + 300) && !keyboard.recent(start + 301),
+                "a look may act for 300 ms after taking the keyboard");
+    };
     {
         ClickKeyboard click;
         require(!click.lost(1000), "the keyboard lost with no click before: nothing to look for");
         require(!click.next_look(), "a look with no click before");
         for (int again = 0; again < 2; ++again) {
             click.clicked(500, 76);
-            int asked = 0, waited = 0;
-            for (std::optional<int> next; (next = click.next_look()); waited += *next)
-                require(++asked < 10 && (asked > 1 || *next == 60), "the looks after a click");
-            require(asked == 5 && waited == 180, "five looks after each click, the last after " +
-                                                     std::to_string(waited) + " ms, not 180");
+            check_looks(click, 500);
         }
         click.clicked(1000, 77);
         require(click.lost(1020) == 77UL,
                 "lost 20 ms after a click: looked for at the click's time");
         require(!click.lost(1030), "lost again after the same click: once for each click");
         require(click.recent(1060), "the host can still move the keyboard to its proxy");
-        require(!click.recent(1251), "a delayed timer must leave the keyboard alone");
+        require(!click.recent(1301), "a delayed timer must leave the keyboard alone");
         click.clicked(2000, 78);
         require(click.lost(2250) == 78UL, "lost 250 ms after a click: still the host's answer");
         click.clicked(3000, 79);
@@ -1467,8 +1475,8 @@ void keyboard_waits() {
         // time to take the keyboard at again.
         ClickKeyboard after_dialog;
         after_dialog.taken(1000);
-        require(after_dialog.next_look() == 60, "no look after the dialog's take");
-        require(after_dialog.recent(1060) && !after_dialog.recent(1251),
+        check_looks(after_dialog, 1000);
+        require(after_dialog.recent(1060) && !after_dialog.recent(1301),
                 "the look after the dialog's take is allowed for as long as a click's");
         require(!after_dialog.lost(1010), "a take with no click was taken for a click");
         // After a click, the take leaves the click's own time as it was.
@@ -3575,7 +3583,7 @@ void says() {
                     files.good.string() + answer + "note good\ngate bad\nload " +
                     files.bad.string() + answer + "note bad\ngate again\nload " +
                     files.bad.string() + answer + "note again\ngate host" + answer +
-                    "note without\nexpect summary\nnote host\n");
+                    "note without\ngate refusal\nexpect summary\nnote host\n");
     IPlugView* view = open(plug, host);
     require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
     // `words`, then each of `more` in its order, to the end of what is
@@ -3636,6 +3644,9 @@ void says() {
     require(script.last("summary ").starts_with("summary Active|room one.wav||") &&
                 script.last("settings ").find(" said=3 ") != std::string::npos,
             "a load that was not the window's was said: " + script.last("settings "));
+    // The refusal may already be queued. Read it only after checking the
+    // successful load above, or its settings can replace the ones we check.
+    script.open("refusal");
     told("host", "4", refusal, why);
     require(!plug.c.load_file(files.bad.string()), "the host's refused load, again");
     turns();
