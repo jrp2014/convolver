@@ -924,13 +924,19 @@ void frame_tests() {
 
     // The notes' slots hold every text they can show.
     const auto gains = gain_note_texts();
-    require(gains.size() == 15 && std::ranges::any_of(gains,
+    require(gains.size() == 16 && std::ranges::any_of(gains,
                                                       [](const std::string& t) {
                                                           return t.find("Plays far quieter") == 0 &&
                                                                  t.find("199.9 dB.") !=
                                                                      std::string::npos;
                                                       }),
             "the Gain note's texts");
+    require(std::ranges::any_of(gains,
+                                [](const std::string& t) {
+                                    return t.starts_with("Match loudness stays on") &&
+                                           t.find("−100 dB") != std::string::npos;
+                                }),
+            "room for the note when Match loudness stays on");
     // PLUG-119: none of the window's own is longer than the gain note's
     // longest, "No filtered sound…". On the Mac one more line under Gain, for
     // a text of 84 characters, left the plot under its least height at 560 by 640.

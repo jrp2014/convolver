@@ -124,7 +124,7 @@ std::string matched_note(GainMode before, double before_db) {
     return "Match loudness set Gain to 0 dB." + it_was(before, before_db);
 }
 constexpr const char* match_kept =
-    "Match loudness stays on. Gain cannot go below −100 dB to keep the level you heard.";
+    "Match loudness stays on. Keeping this level would need Gain below −100 dB.";
 std::string unmatched_note(double gain_db, double off_db, double before_db, bool same_level) {
     if (!same_level)
         return "Gain is " + decibels(gain_db, min_gain_db) +

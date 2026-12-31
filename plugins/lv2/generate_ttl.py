@@ -407,7 +407,7 @@ def plugin(base, layout, vendor, version):
         f'to {channels(inputs, "in")}{stream}, giving {channels(outputs, "out")}.'
     )
     return f"""<{base}{layout['id']}>
-\ta lv2:Plugin , lv2:FilterPlugin ;
+\ta lv2:Plugin , lv2:FilterPlugin , doap:Project ;
 \tdoap:name {name} ;
 \trdfs:comment {comment} ;
 \tdoap:license <https://spdx.org/licenses/GPL-3.0-or-later> ;
