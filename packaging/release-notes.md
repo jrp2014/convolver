@@ -82,8 +82,10 @@ pre-commit runs it whenever the file changes.
   take]({docs}/install.md#linux)).
 - **The window on Linux.** A number you select in the box of Gain or Mix to
   type over stays selected when the host changes a setting at that moment.
-  Before, what you typed could be added to the old number. The menu says why
-  a filter you compare cannot play on this track.
+  Before, what you typed could be added to the old number. After a click, or
+  after you close the file chooser, **Space** now goes to Convolver even in a
+  host that is slow to answer. Before, such a host could get it and start to
+  play. The menu says why a filter you compare cannot play on this track.
 - **Presets.** A preset saved after you removed all but one filter from a
   comparison can be used in a new one. When `convolver-preset` is given wrong
   options it says what is wrong and how to fix it, not the whole manual.

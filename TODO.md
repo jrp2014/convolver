@@ -442,6 +442,12 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **VST3-57 — Recover keyboard focus after a late host response to
+  a click or closing the Linux file chooser.** 30 December 2026
+  ([keyboard handling](docs/project/plans/2026-12-22-linux-plugin-window.md)).
+- [x] **TEST-43 — Window tests lose a click when the window manager is
+  slow.** 31 December 2026
+  ([what is tested](docs/project/plans/2026-12-22-linux-plugin-window.md)).
 - [x] **REL-68 — A Linux package for 64-bit Arm.** 30 December 2026
   ([candidates](docs/develop/releasing.md#candidates)).
 - [x] **ROBUST-70 — Review comparisons, presets and guide navigation.**

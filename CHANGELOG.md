@@ -77,6 +77,10 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Fixed
 
+- Linux VST3 (VST3-57). After a click or closing the file chooser, a slow
+  host could take the keyboard back and receive the next Space press. Convolver
+  now checks twice more for that move, the last time about a quarter of a
+  second after taking focus.
 - Plug-ins and presets (ROBUST-70). A preset saved after removing all but
   one filter can supply a slot in a new comparison. Loading three or more
   filters together in an open window now explains how to choose the pair.
@@ -106,6 +110,11 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Tests (TEST-43): the Linux window tests move the pointer away from a
+  control only once the window manager has passed the click on. On 31 December
+  2026 a release candidate's test timed out waiting for a click on Bypass.
+  With Openbox stopped for 0.4 s as the test clicks, that step failed every
+  time with both window programs; the Qt one fails so on `main` too.
 - Tests (TEST-42): `lv2.adapter` fails when a new LV2 port would make Jalv
   crash as a filter is chosen. Jalv mistakes a port's index for its place in
   a list, so it can store a control's value as the Filter path. Filter Slot
