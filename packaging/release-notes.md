@@ -216,7 +216,7 @@ pre-commit runs it whenever the file changes.
   removed on Windows Server 2025, on Windows 11 on Arm, where the x64
   package ran under the x64 emulation built into Windows (GitHub has no
   Windows 11 machine for x86-64), and on macOS 15 on Apple silicon and
-  Intel. The Linux ZIP was unpacked and run on Ubuntu 22.04 and 24.04,
+  Intel. Each Linux ZIP was unpacked and run on Ubuntu 22.04 and 24.04,
   Debian 12 and Fedora.
 - Opening a project in an earlier version: what 1.6.19 cannot open is under
   **What changed**. A project or preset that holds two filters to compare,

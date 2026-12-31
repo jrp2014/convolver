@@ -378,7 +378,7 @@ jobs:
           github-token: ${{ github.token }}
       - name: No package for this platform on the tag
         if: ${{ !contains(fromJSON(needs.prepare.outputs.platforms), matrix.platform) }}
-        run: echo "::notice::${{ needs.prepare.outputs.tag }} predates ${{ matrix.platform }} (REL-28); nothing to run."
+        run: echo "::notice::${{ needs.prepare.outputs.tag }} predates ${{ matrix.platform }}; nothing to run."
       - name: Run the published files
         if: ${{ contains(fromJSON(needs.prepare.outputs.platforms), matrix.platform) }}
         env:

@@ -8,7 +8,7 @@ For jrp and anyone preparing a release: how candidate packages are made, how a
 preview is published, and what a production release still needs.
 
 **In short:** the "Plug-in distribution candidates" workflow builds and tests
-packages for five platforms with their corresponding source, and
+packages for six platforms with their corresponding source, and
 cannot publish anything. Publishing a preview is a manual step owned by jrp:
 run that workflow on a tag, then the "Draft preview release" workflow, which
 checks the files against their checksums and attaches them unchanged to a
@@ -45,11 +45,16 @@ repository permissions. Version numbers come from the root `VERSION` file.
 | macOS arm64 | Accelerate | macOS 15 |
 | macOS x86-64 | Accelerate | macOS 15 |
 | Linux x86-64 | PFFFT (built in) | Ubuntu 22.04 (glibc 2.35) |
+| Linux Arm64 (`linux-aarch64`, REL-68) | PFFFT (built in) | Ubuntu 22.04 (glibc 2.35) |
 
 The macOS clean-machine jobs run each package on macOS 15. The Windows 11
 claim uses the Windows Server 2025 job for both Windows packages and the
 Windows 11 on Arm job for the x64 package under emulation. There is no
 native x64 Windows 11 job. See the [clean-machine checks](#publishing-an-unsigned-preview).
+
+The two Linux packages hold the same files, each built and tested on
+GitHub's Ubuntu 22.04 for its own processor. The Arm64 one's plug-in is in
+`Contents/aarch64-linux`, the name VST3 gives that machine.
 
 The two macOS archives are separate, and no universal package is planned.
 The two Windows packages are separate too: the x86 one is built on the same
@@ -135,12 +140,12 @@ the staged file against it, and a sealed package's channel against the
 policy's). The two macOS packages also hold the
 Audio Unit, `Components/Convolver.component` (AU-5), with its own notices
 inside it and in `licenses/` (`Convolver-AU.txt` and `audiounitsdk.txt`;
-every package holds `GPL-3.0.txt`). The Linux package also holds the LV2 bundle,
+every package holds `GPL-3.0.txt`). The Linux packages also hold the LV2 bundle,
 `LV2/convolver.lv2` (LV2-5: the library and its two Turtle files), built
 against the lv2 headers in the corresponding source, with their notice
 `licenses/lv2.txt`; there is no Linux installer. The LV2 tests run in the
 Linux candidate with the build machine's lilv, which is not shipped.
-The Linux package's VST3 bundle also holds the plug-in window's two
+The Linux packages' VST3 bundle also holds the plug-in window's two
 programs beside the plug-in's library, `convolver-window-qt6` and
 `convolver-window-gtk4` (VST3-13). They are built against the build
 machine's Qt 6 and GTK 4 and use the desktop's own: neither toolkit is in
@@ -191,7 +196,7 @@ What the candidates check automatically, on the runner that built each one unles
 | --- | --- |
 | `release.stage` and `package_smoke.py` (staged, then after the ZIP is unpacked into a folder with spaces and `ü`) | Every file above is present; the tools run from the moved folder and reproduce the shipped presets and first-use renders; the VST3 validator and probe load each example preset, and the probe plays it against its own oracle with the filter's files deleted, then plays the state that instance saved in a second instance; on Linux the probe does so through the packaged plug-in itself, loaded as a host loads it, with a display named, and fails if its process then holds a desktop library or has started another program, and the validator scans and plays the packaged plug-in with no display and with one named while the dynamic linker loads no desktop library and one process does it all ([`headless_module.py`](../../tests/window/headless_module.py), VST3-13); on macOS both bundles' signatures hold and the component passes `au.bundle`'s checks (identities, version, one exported symbol, macOS libraries only, notices); the logo is Steinberg's file and each guide that mentions VST shows it from inside the package; the plug-in's credits carry the wording |
 | `verify_artifact.py` | The file inventory and checksums, the architecture, macOS 15, or on Linux glibc 2.35 and GCC 12's libstdc++, as the floor, no libraries beyond the system's in any binary (the component's included), the corresponding-source archive, and the required notices for the platform's formats; a Release build whose global flags, and the compile commands of everything the packaged binaries are built from (CMake's file API report for Release, which `candidate.py` asks for: each binary's own sources, its Release link line and the OBJECT libraries it takes; `compile_options_tests.py` tests the report and the check together), ask for no particular processor: no `-march`, `-mcpu`, AVX, FMA, other extension beyond the x86-64 baseline that the check lists, or `/arch:AVX*`, except AVX2 and FMA on the AVX2 kernels' one file, chosen at run time (REL-29) |
-| `without_avx2.py` (Linux only, in its own job on Ubuntu 24.04 after the candidate is built: Ubuntu 22.04's QEMU 6.2 does not stop at AVX2 instructions, and Ubuntu 26.04's amd64v3 libraries need AVX2 themselves) | The packaged `convolver` on an emulated x86-64 processor without AVX, AVX2 or FMA (QEMU user mode, which stops at any such instruction) chooses the baseline kernels and renders the first-use examples to their expected output (REL-29) |
+| `without_avx2.py` (Linux x86-64 only, in its own job on Ubuntu 24.04 after the candidate is built: Ubuntu 22.04's QEMU 6.2 does not stop at AVX2 instructions, and Ubuntu 26.04's amd64v3 libraries need AVX2 themselves) | The packaged `convolver` on an emulated x86-64 processor without AVX, AVX2 or FMA (QEMU user mode, which stops at any such instruction) chooses the baseline kernels and renders the first-use examples to their expected output (REL-29) |
 | `symbols.py` | Each packaged binary's [debugging symbols](#debugging-symbols) match it |
 | `macos_installer.py` (macOS only) | The `.pkg` installs exactly the ZIP's files in the places above, byte for byte, with four receipts in the chosen domain; both plug-ins and tools are selected in both domains; a per-user update replaces mixed older plug-ins while a system installation is present; the installed bundles' signatures hold; the installed Audio Unit passes `au.bundle`'s checks and `auval -strict`, which also lists its window; the installed CLI runs; with a per-user installation in place, an installation for all users moves the per-user plug-ins to the runner account's Trash and removes its tools, leaving its own file and no receipt, and the installation log reports each move and the removal (REL-30); `uninstall.sh` removes every installed file and itself, leaving no `/Library/Application Support/Convolver` (REL-22) |
 | `windows_installer.py` (Windows only, after the build, whose `moduleinfo.json` reader the installer carries) | Upgrade and locked-file recovery of the NSIS installer; a copied bundle replaced whole; an older per-user copy (its `moduleinfo.json` on one line, classes first, or in commented JSON5) moved whole out of the hosts' way, and a newer one, another product's, one that also serves the other architecture, one that serves only the other architecture (REL-56), or one whose version or file the SDK's parser cannot read left in place (REL-30, REL-31) |
@@ -548,7 +553,8 @@ full releases only. Its merge makes the tag.
    REL-11, [`clean_machine.py`](../../tests/release/clean_machine.py)) run
    every platform's exact files on machines that never built Convolver: stock
    Ubuntu 22.04, Ubuntu 24.04, Debian 12 and Fedora images with only Python
-   added; a Windows Server 2025 runner (the package is built on 2022) and a
+   added, on x86-64 for one Linux package and on 64-bit Arm for the other
+   (REL-68); a Windows Server 2025 runner (the package is built on 2022) and a
    Windows 11 on Arm runner, and a second Windows Server 2025 runner for the
    32-bit package, with a 32-bit Python so that it can load the 32-bit
    plug-in; and macOS 15 runners, Apple silicon for the
@@ -592,7 +598,7 @@ full releases only. Its merge makes the tag.
    tag from a commit of `main` before REL-11, or make a new tag. A tag made
    before REL-28 has no 32-bit Windows package: its preview has none, as
    its own release policy lists none, and its 32-bit clean-machine job
-   runs nothing. These are
+   runs nothing; nor has a tag before REL-68 an Arm64 Linux package. These are
    not host tests; the scripts come from the tag, as the files do. It
    then creates a draft pre-release on the tag, with every platform's files: the ZIP
    archive for each, the `.pkg` installers for macOS arm64 and
@@ -623,8 +629,8 @@ full releases only. Its merge makes the tag.
    tag: every check, the clean-machine jobs and the notes, but no draft.
    It runs every clean machine it lists, as it tests its own scripts, and
    its summary names those a release would reuse from the run.
-   While the pull request is a draft, the dry run takes only the four Linux
-   clean machines; marking it ready runs all nine (CI-97). The summary
+   While the pull request is a draft, the dry run takes only the eight Linux
+   clean machines; marking it ready runs all thirteen (CI-97). The summary
    says that the candidate and evidence meet every gate the prepare job
    checks, never that the release passed: the draft also waits for the
    clean machines (REL-48).
@@ -660,7 +666,7 @@ full releases only. Its merge makes the tag.
    release such as 1.0.0, and for a preview only when it changes the saved
    state; every folder already kept stays (jrp, 4 December 2026,
    [decision](../project/decisions.md#releases)). On Linux x86-64,
-   download every published ZIP, unpack the Linux one, build
+   download every published ZIP, unpack the x86-64 Linux one, build
    `convolver_vst3_render` (a VST3 build without sanitizers), and run
    [`tests/upgrade/capture.py`](../../tests/upgrade/capture.py) with the
    tag's version, commit and candidate run, as its docstring shows. It copies

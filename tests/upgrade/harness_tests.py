@@ -52,6 +52,16 @@ class CaptureLayout(unittest.TestCase):
             platform.machine.return_value = 'x86_64'
             self.assertEqual(capture.machine(), 'Linux, glibc 2.31, x86_64')
 
+    def test_names_the_x86_64_linux_package(self):
+        x86_64 = 'Convolver-1.8.0-linux-x86_64.zip'
+        others = ['Convolver-1.8.0-linux-aarch64.zip', 'Convolver-1.8.0-macos-x86_64.zip']
+        for names in ([x86_64, *others], [*others, x86_64]):
+            with self.subTest(names=names):
+                self.assertEqual(capture.linux_zip(names), x86_64)
+        for names in (others, [x86_64, 'Convolver-1.7.0-linux-x86_64.zip']):
+            with self.subTest(names=names), self.assertRaisesRegex(SystemExit, 'linux-x86_64.zip'):
+                capture.linux_zip(names)
+
     def test_captures_old_and_new_package_paths(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)

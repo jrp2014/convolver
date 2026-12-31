@@ -136,6 +136,15 @@ def render_vst3(render, bundle, out, case, frames, work):
     return channels, latency
 
 
+def linux_zip(names):
+    """The package the renders come from: the x86-64 Linux ZIP, of all those
+    published. A release has had one for 64-bit Arm too since REL-68."""
+    found = [name for name in names if name.endswith('-linux-x86_64.zip')]
+    if len(found) != 1:
+        sys.exit(f"give the release's one -linux-x86_64.zip with --zip, not {len(found)}")
+    return found[0]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--package', type=Path, required=True)
@@ -155,6 +164,9 @@ def main():
     manifest = json.loads((package / 'artifact-manifest.json').read_text(encoding='utf-8'))
     if manifest['version'] != args.version or manifest['source_commit'] != args.source_commit:
         sys.exit('the package is not the named version and commit')
+    if manifest['platform'] != 'linux-x86_64':
+        sys.exit(f'the package is {manifest["platform"]}, not linux-x86_64')
+    source = linux_zip([z.name for z in args.zip])
     packages = {z.name: sha256(z) for z in args.zip}
     version_text = run([cli, '--version']).splitlines()
 
@@ -209,7 +221,7 @@ def main():
         'captured': {
             'date': dt.datetime.now(tz=dt.timezone.utc).date().isoformat(),
             'by': 'tests/upgrade/capture.py',
-            'from': next((z.name for z in args.zip if 'linux' in z.name), 'unknown'),
+            'from': source,
             'machine': machine(),
             'cli_version': version_text,
             'build': {k: manifest['build'][k] for k in ('compiler', 'configuration', 'flags', 'backend')},

@@ -318,6 +318,11 @@ class EvidenceTests(Fixture):
         clean = next(e for e in drafted['evidence'] if e['kind'] == 'clean_install')
         self.assertFalse(any('windows-x86.' in name for name in clean['files']), clean['files'])
         self.assertIn('clean machines: none listed for windows-x86', notes['missing'])
+        # A platform added after the tag: its machines had nothing to run.
+        later = {'name': 'Later', 'platform': 'linux-riscv64'}
+        drafted, notes = self.draft(machines=[*MACHINES, later])
+        self.assertEqual(self.kinds(drafted)['clean_install'], 'passed')
+        self.assertEqual(notes['missing'], [])
         running = dict(job(f'Clean machine ({MACHINES[0]["name"]})'), status='in_progress', conclusion=None)
         jobs = [running if j['name'] == running['name'] else j for j in self.jobs]
         drafted, notes = self.draft(jobs=jobs)
