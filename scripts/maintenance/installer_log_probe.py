@@ -10,16 +10,9 @@ from pathlib import Path
 LOG = Path('/var/log/install.log')
 PARTS = 50
 HOLD = 'kill -STOP $reader\n'
-GO = 'kill -CONT $reader\n'
-SPIN = 'i=0; while [ $i -lt 40 ]; do i=$((i+1)); done\n'
 LAST = 'say last\n'
-KINDS = {
-    'plain': LAST,
-    'go-then-exit': HOLD + LAST + GO,
-    'go-spin-exit': HOLD + LAST + GO + SPIN,
-    'exit-then-go': HOLD + LAST + '( kill -CONT $reader ) >/dev/null 2>&1 &\n',
-    'low-priority': '/usr/bin/renice 20 $reader >/dev/null\n' + LAST,
-}
+RACE = HOLD + LAST + '( kill -CONT $reader ) >/dev/null 2>&1 &\n'
+KINDS = {'race': RACE, 'race-with-pause': "trap '/bin/sleep 1' EXIT\n" + RACE}
 
 
 def main():
