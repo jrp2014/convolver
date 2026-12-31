@@ -787,6 +787,10 @@ Contents: [direction](#direction) · [releases](#releases) ·
 
 ## Releases
 
+- **30 December 2026.** Every release has a Linux package for 64-bit Arm,
+  permanently named `linux-aarch64`, as `uname -m` prints it. jrp chose
+  "Ship it as linux-aarch64" over `linux-arm64` and over not shipping it.
+  See [candidates](../develop/releasing.md#candidates).
 - **29 December 2026.** The Mac smoke test by hand is a short list at
   every release, with the deeper checks only when what they cover
   changed. Shown that the smoke test of 1.6.19 had recorded all 78
