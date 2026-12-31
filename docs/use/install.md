@@ -249,20 +249,31 @@ name of a 32-bit program.
 ## Linux
 
 Linux has ZIP archives only, for systems with glibc 2.35 or later
-(Ubuntu 22.04 or later). Take the file ending `linux-x86_64.zip` for an
-Intel or AMD processor, or `linux-aarch64.zip` for a 64-bit Arm system:
-`uname -m` prints which you have. If your host is a program for the other
-processor, take the host's. [Check the download](#check-the-download).
+(Ubuntu 22.04 or later) and a 64-bit host. On Debian, Ubuntu and
+Raspberry Pi OS, run `dpkg --print-architecture` to see which to take:
+
+| It prints | Take the file ending |
+| --- | --- |
+| `amd64` | `linux-x86_64.zip` (Intel or AMD) |
+| `arm64` | `linux-aarch64.zip` (64-bit Arm) |
+| `armhf` or anything else | Neither: there is no package for that system |
+
+Do not go by `uname -m` alone. It names the kernel, and a 32-bit system,
+such as 32-bit Raspberry Pi OS, can run on a 64-bit kernel. On other
+distributions `getconf LONG_BIT` must print `64`; then `uname -m` prints
+`x86_64` or `aarch64`. If your host is a program for the other processor,
+take the host's file.
+
+[Check the download](#check-the-download).
 If you are upgrading, close the host and [remove the previous
 bundles](#replace-or-remove) first so old files cannot remain inside them.
 
 Extract the archive to a new folder and copy the bundles for your account.
-Replace `VERSION` with the version in the downloaded file name;
-`$(uname -m)` fills in this computer's processor, so type the file's own
-name if you took the package for the other one.
+In the first command, use the name of the file you downloaded: replace
+`VERSION` with its version and, for 64-bit Arm, `x86_64` with `aarch64`.
 
 ```sh
-unzip "Convolver-VERSION-linux-$(uname -m).zip" -d Convolver
+unzip Convolver-VERSION-linux-x86_64.zip -d Convolver
 cd Convolver
 mkdir -p ~/.vst3 ~/.lv2
 cp -R VST3/Convolver.vst3 ~/.vst3/

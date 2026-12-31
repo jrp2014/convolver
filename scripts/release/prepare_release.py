@@ -84,7 +84,7 @@ CHOOSERS = {
     'windows-x86_64': 'Windows',
     'windows-x86': 'Windows, for a host that is itself a 32-bit program',
     'linux-x86_64': 'Linux (copy the plug-ins by hand; there is no installer)',
-    'linux-aarch64': 'A 64-bit Arm Linux system (`uname -m` prints `aarch64`)',
+    'linux-aarch64': 'Linux on a 64-bit Arm system (`dpkg --print-architecture` prints `arm64`)',
 }
 # REL-33: the notes' optional section of checks and notes on earlier
 # versions, folded away below the known limitations.
@@ -595,9 +595,7 @@ def notes(
         # Only beside the 32-bit package's line, which an older tag lacks.
         choosers['windows-x86_64'] = 'Windows, for nearly every host'
     if linux_arm:
-        choosers['linux-x86_64'] = (
-            'Linux on an Intel or AMD processor (copy the plug-ins by hand; there is no Linux installer)'
-        )
+        choosers['linux-x86_64'] = 'Linux on a 64-bit Intel or AMD system (`dpkg --print-architecture` prints `amd64`)'
     picker = '\n'.join(
         f'- {choosers[platform]}: [`{recommended[platform]}`]({base}/releases/download/{tag}/{recommended[platform]})'
         for platform in PUBLISHED_PLATFORMS
@@ -640,6 +638,20 @@ def notes(
         '## Download',
         '**Which file should I download?**',
         picker,
+        *(
+            # A 32-bit system can run on a 64-bit Arm kernel, whose `uname -m`
+            # prints aarch64 all the same: Raspberry Pi OS does.
+            [
+                (
+                    'On Linux, copy the plug-ins by hand; there is no installer. Both Linux files need glibc 2.35 or '
+                    'later and a 64-bit host for the same processor. A system where `dpkg --print-architecture` prints '
+                    '`armhf` is 32-bit, even if `uname -m` prints `aarch64`, and neither file runs there '
+                    f'([which file to take, on other distributions too]({docs}/install.md#linux)).'
+                )
+            ]
+            if linux_arm
+            else []
+        ),
         *(
             # REL-38: the runtime goes first, so it sits beside the installer
             # the picker offers, not only among the known limitations.

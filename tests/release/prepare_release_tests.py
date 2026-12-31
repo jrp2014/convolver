@@ -536,14 +536,21 @@ class PrepareReleaseTests(Fixture):
             # host; beside the Arm line, the other Linux one names its processors.
             chooser = {
                 'windows-x86_64': 'Windows, for nearly every host',
-                'linux-x86_64': 'Linux on an Intel or AMD processor (copy the plug-ins by hand; there is no Linux '
-                'installer)',
+                'linux-x86_64': 'Linux on a 64-bit Intel or AMD system (`dpkg --print-architecture` prints `amd64`)',
             }.get(platform, prepare_release.CHOOSERS[platform])
             self.assertIn(
                 f'- {chooser}: [`{name}`](https://github.com/owner/convolver/releases/download/{self.tag}/{name})',
                 download,
             )
         self.assertLess(download.index('Which file'), download.index('<details><summary>Every file'))
+        # REL-68: the system's architecture chooses the Linux file, not the
+        # kernel's: 32-bit Raspberry Pi OS runs on a 64-bit kernel.
+        self.assertIn('Linux on a 64-bit Arm system (`dpkg --print-architecture` prints `arm64`)', download)
+        linux = next(line for line in download.splitlines() if line.startswith('On Linux, '))
+        for words in ('glibc 2.35 or later', '64-bit host', '`armhf` is 32-bit, even if `uname -m` prints `aarch64`'):
+            self.assertIn(words, linux)
+        self.assertIn('/docs/use/install.md#linux', linux)
+        self.assertLess(download.index(linux), download.index('<details><summary>Every file'))
         # REL-38: each Windows runtime is named beside the picker, before the table.
         for runtime in ('`vc_redist.x64.exe`', '`vc_redist.x86.exe`'):
             self.assertLess(download.index(runtime), download.index('<details><summary>Every file'))
@@ -1419,6 +1426,7 @@ class OlderTagTests(Fixture):
         # REL-68: nor of an Arm Linux package.
         self.assertIn('Windows 11 and Linux (x86-64, glibc 2.35 or later)', notes)
         self.assertNotIn('linux-aarch64', notes)
+        self.assertNotIn('armhf', notes)
         self.assertNotIn(prepare_release.CHOOSERS['linux-aarch64'], notes)
         self.assertIn(f'- {prepare_release.CHOOSERS["linux-x86_64"]}: [`Convolver-{self.version}-linux-x86_64', notes)
         # REL-33: nor does the picker, whose Windows line then says only Windows.
