@@ -189,7 +189,9 @@ differences and the one exception below:
   low or high. Manual and
   Clip-safe play as before.
 
-A project saved by this version may not open in an earlier one:
+**Going back to 1.6.19 or earlier?** Check [what may be lost or play
+louder](presets.md#old-and-new-versions) before reopening or saving a project.
+Other limits apply to older versions as well.
 
 - VST3 and the Audio Unit up to 1.3.22, and LV2 up to 1.3.32, take at
   most eight inputs and eight outputs, so they refuse a project or preset
@@ -202,12 +204,8 @@ A project saved by this version may not open in an earlier one:
   2→6, 2→8, 6→6 and 8→8, so an LV2 session that uses one of the
   [newer layouts](plugin-lv2.md#lv2-channel-layouts) (4→4, 9→9, 12→12,
   16→16 or an Ambisonic one) cannot find that plug-in there.
-- A project or preset that holds a preset's own name opens only in this
-  version of Convolver or later: the previews up to 0.18.29 refuse it as
-  saved by a newer version. Projects and presets without one still open in
-  those previews.
-- In VST3, every published preview from 0.13 on reads the saved settings.
-  The first preview, 0.12.12, had no Latency 0, so it refuses a project
+- Previews up to 0.18.29 refuse projects and presets that store a preset name.
+- The first VST3 preview, 0.12.12, had no Latency 0, so it refuses a project
   saved at Latency 0 (the default) as damaged, plays silence and says so in
   the log; a build from before the settings existed refuses any such
   project as saved by a newer version.

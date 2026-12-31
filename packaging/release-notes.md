@@ -50,15 +50,18 @@ pre-commit runs it whenever the file changes.
   ([presets]({docs}/presets.md#two-or-more-filters-in-one-preset)).
 - **Try reverbs at one level.** With **Match loudness** ticked and Gain mode at
   Manual, a reverb file plays about as loud as the sound going in, whatever
-  level it was recorded at, and Gain is added on top. It leaves a `.cfg` as it
-  was designed. On macOS and Windows it is in the window's new **Reverb** view,
+  level it was recorded at, and Gain is added on top. A `.cfg` that routes the
+  sound like a direct load also qualifies, except in a multi-entry list.
+  Clearing the box in the window keeps the match on if Manual Gain cannot
+  go low enough. At its upper limit the window reports the drop in level. On macOS and Windows it is in the window's new **Reverb** view,
   with Width ([Match
   loudness]({docs}/plugin-settings.md#match-loudness)).
 - **Make a reverb narrower or wider.** **Width** goes from mono at 0% to 200%.
-  It leaves the dry sound alone, never makes a filter clip that did not
-  before, and can be automated. It does nothing to a crossover that
-  Convolver recognises. With any filter that protects a speaker driver, tick
-  **Never play unfiltered sound**, which also turns Width off
+  It leaves the dry sound alone and can be automated. Check peaks again
+  at partial Mix. If Width would change how an aligned copy sounds, set
+  it to 100% before using the copy. With any filter that protects a driver,
+  tick **Never play unfiltered sound** to disable Width. If you can't,
+  leave Width and Mix at 100% and Bypass off
   ([Width]({docs}/plugin-settings.md#width), [crossovers, Bypass and
   Mix]({docs}/crossovers-and-bypass.md#never-play-unfiltered-sound)).
 - **Line up other tracks with a linear-phase filter.** **Report filter

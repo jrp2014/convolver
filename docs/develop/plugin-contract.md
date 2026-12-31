@@ -1140,7 +1140,9 @@ the same inputs unfiltered (`FilterGains::level_db`, from `pink_level_db()`),
 turning a filter up by 24 dB at most. The other Gain modes are left alone. It
 has a figure only for a sound file used directly: `plays_a_sound_file()` tells
 one by its routes, as a saved filter does not say where it came from, and a
-list's entry by its kind. A `.cfg` plays as it was designed. The figure is
+list's entry by its kind. A directly loaded `.cfg` with the same routing
+qualifies, as does one kept alone when a list collapses to one filter.
+A retained list preserves the distinction. The figure is
 found once for an accepted filter and kept with its others. The gain that plays
 (`applied_gain_db()`) includes it, and so do the log, the report, the predicted
 peak and the gain reduction a host is given; the settings, and a level kept
@@ -1178,7 +1180,9 @@ nor why Width does nothing or there is no delay.
 
 What the window's box does to Gain is worked out from every filter held
 (`match_gain()`), as choosing Manual is: cleared, all are heard as before, or in
-a blind comparison without Match levels neither gets louder. Ticked during a
+a blind comparison without Match levels neither gets louder. Below the Manual
+minimum the window refuses to clear the box. At the maximum it reports any
+level loss even if Gain already reads +24 dB. Ticked during a
 blind comparison, or while a filter it does not match plays beside one it does,
 it only lowers a Manual Gain above 0 dB to 0 dB (`MatchGain::lowers`): so no
 filter gets up to 24 dB louder than its input, and the change is the same
@@ -1358,7 +1362,9 @@ the VST3 plug-in and the Audio Unit also take their window's edits
   its own settings. A state that records output settings is obeyed instead.
 - **A chosen copy is refused,** and what plays stays, beside or with a second
   filter, inside a list or a preset of two filters (whose others may need the
-  settings), where unfiltered sound is heard, where the gain is out of Gain's
+  settings), where unfiltered sound is heard, where non-neutral Width would
+  mix differently aligned channels, where the copy would receive its own
+  loudness correction on top of the retained gain, where the gain is out of Gain's
   range, and in LV2, whose host cannot be given a new Gain
   (`HostRequest::before` is empty). A preset from the host is never refused for
   this, so one that holds the copy in a list or beside another filter leaves

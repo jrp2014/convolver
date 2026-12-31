@@ -255,12 +255,13 @@ def plugin(base, layout, vendor, version):
     )
     match_comment = (
         'In Gain mode Manual, plays a sound file used directly, such as a reverb, about as loud as its input. Gain '
-        'is then added to that. No effect with a configuration file.'
+        'is then added. A .cfg routed like a direct sound file also qualifies, except in a multi-entry list.'
     )
     # EDGE-26: Width is for two channels in and out (host_log.hpp's no_width_reason()).
     width_comment = (
         'The stereo width of the filtered sound: 0% is mono, 100% is as recorded, 200% is widest. No effect with a '
-        'filter that does not feed every output from its own input, such as most crossovers.'
+        'filter that does not feed every output from its own input. If a filter protects a driver, leave Width '
+        'and Mix at 100% and bypass off.'
         if inputs == outputs == 2
         else 'No effect with this layout: it is for two channels in and two out.'
     )

@@ -138,22 +138,22 @@ class ScriptText(unittest.TestCase):
 
     def test_screenshots_replace_the_guides_images(self):
         # jrp, 13 December 2026: the candidate's smoke test retakes the
-        # guides' Mac images, each named after the image it replaces.
+        # guides' Mac images. Keep the capture names stable across releases.
         names = re.findall(r'^\s*shot ([a-z0-9-]+) ', TEXT, re.MULTILINE)
-        self.assertEqual(
-            sorted(names),
-            [
-                'mac-installer-destination',
-                'window-rate-mismatch',
-                'window-reaper-response',
-                'window-reaper-stereo',
-                'window-refused-rate',
-            ],
-        )
-        # A new picture (PLUG-119): the guides gain it from this smoke test.
-        names.remove('window-reaper-response')
-        for name in names:
-            self.assertTrue((ROOT / 'docs/use/images' / f'{name}.jpg').is_file(), name)
+        # The guide currently illustrates Response and Outputs with the
+        # Audio Unit. The real-host walk captures their VST3 counterparts.
+        targets = {
+            'mac-installer-destination': ('install', 'mac-installer-destination.jpg'),
+            'window-rate-mismatch': ('troubleshooting', 'window-rate-mismatch.png'),
+            'window-reaper-response': ('plugin-window', 'window-response.png'),
+            'window-reaper-stereo': ('line-up-speakers', 'window-outputs.png'),
+            'window-refused-rate': ('plugin-window', 'window-refused-rate.png'),
+        }
+        self.assertCountEqual(names, targets)
+        guide = ROOT / 'docs/use'
+        for page, image in targets.values():
+            self.assertTrue((guide / 'images' / image).is_file(), image)
+            self.assertIn(f'images/{image}', (guide / f'{page}.md').read_text(encoding='utf-8'))
 
     def test_status_and_window_texts_are_the_plugins_own(self):
         sources = plugin_sources()

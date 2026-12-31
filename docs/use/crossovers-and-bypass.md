@@ -118,6 +118,9 @@ from its own input, exactly as room correction does, so **Bypass, and Mix below
 | One driver's filter by itself | A tweeter's filter with 1 input and 1 output, or a pair's with 2 and 2 | It is a filter from input 1 to output 1, like any equaliser |
 | A filter that feeds each driver from its own input | 4 inputs and 4 outputs, on a track that already copies left and right to channels 3 and 4 | Every output has its own input. An IR file with several channels, chosen without a `.cfg`, plays this way too |
 
+On a two-input, two-output crossover, Width can also mix the low band
+into the high output. This can happen at 100% wet with Bypass off.
+
 A guess from the filter's sound would not settle it: a tweeter's filter and an
 effect that removes bass on purpose can hold the same numbers.
 

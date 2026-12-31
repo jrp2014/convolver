@@ -324,6 +324,18 @@ give the same explanations as `convolver`; see
 
 ## Old and new versions
 
+**Before opening a newer project on another computer**, update Convolver
+there too. Keep a copy of the project and turn the volume down first.
+
+- **1.6.19 and earlier** refuse projects and presets holding more than two
+  filters.
+- With [Match loudness, Width or Report filter delay](plugin-settings.md#settings)
+  away from its default, those VST3 versions refuse the saved settings.
+  **Saving again after a refusal can lose the filter.** Older Audio Unit
+  and LV2 versions ignore those controls, so a reverb can play much louder.
+
+For older presets and projects:
+
 - Nothing yet promises that a preset keeps loading in later versions; a
   version that drops old presets says so in its release notes.
   So far, presets made by every published release keep loading in later
@@ -336,11 +348,6 @@ give the same explanations as `convolver`; see
 - A preset made by a newer version that records something an older plug-in
   cannot read is refused by that older plug-in: a filter already playing keeps
   playing, and otherwise the plug-in plays silence.
-- Before opening a project in Convolver 1.6 or earlier, check
-  [Match loudness, Width and Report filter delay](plugin-settings.md#settings).
-  With any of these away from its default, older VST3 versions refuse
-  the project or preset. Older Audio Unit and LV2 versions ignore those
-  controls, so a reverb can play much louder. Turn down the volume first.
 - Presets made by the older `convolver-vst3-preset` still load; they do not
   keep the filter's name.
 

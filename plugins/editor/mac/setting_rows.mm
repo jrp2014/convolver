@@ -435,7 +435,9 @@ NSStackView* words_under(NSArray<NSString*>* words) {
             chosen_(); // Reads the report; the box shows the old setting until the edit.
         chosen = manualNote_.match_loudness(matchGain_, on);
     }
-    if (chosen.gain_db) {
+    if (chosen.refused) {
+        [self show:!on at:i];
+    } else if (chosen.gain_db) {
         [self dropTyping:joined_ - 1]; // A Gain half typed is older than this one.
         settings_[i].takeMatchedGain(*chosen.gain_db, on);
         [self show:on at:i];

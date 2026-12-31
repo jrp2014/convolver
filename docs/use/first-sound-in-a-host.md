@@ -3,53 +3,84 @@
 
 [Using Convolver](README.md) · [Install](install.md)
 
-1. [Add Convolver to a stereo track](add-to-a-track.md) in REAPER,
-   GarageBand or another host that supports VST® 3, Audio Units or LV2.
-2. On macOS or Windows, select **Choose Filter → Try an Example → Echo**.
-   On [Linux](#on-linux), open `examples/try/echo.txt` in the VST3 window
-   or the LV2 **Filter** chooser. The list picks the right rate for you.
-3. Play a short sound. Listen for three fading repeats.
-4. Save and reopen the project. The echo should still be there.
-
-Echo works at 44.1, 48, 88.2 and 96 kHz. For your own filter, match the
-project sample rate to the file first. Then use **Choose Filter → Choose
-File…** in Convolver's window.
+[Add Convolver to a stereo track](add-to-a-track.md) in a VST® 3, Audio
+Unit or LV2 host. Try **Echo** with a short sound. Listen for three fading
+repeats, then save and reopen the project.
 
 [Using Audacity](audacity.md) · [Loading a preset](#optional-load-a-preset)
 
 ## 1. Choose a filter
 
+<a id="where-the-examples-are"></a>
+
 ### Try an example
 
-1. Add Convolver to a track as an effect
-   ([in your host](add-to-a-track.md)). Its window opens from the
-   plug-in's slot: in GarageBand, from the plug-in's button in the track's
-   Plug-ins area.
+Use the steps for your system. Echo works at 44.1, 48, 88.2 and 96 kHz.
 
-   <img src="images/garageband-plug-ins-area.jpg" alt="GarageBand's Smart Controls with the Track tab selected: the Plug-ins area at the bottom lists Compressor, Channel EQ and Convolver, and the Convolver button opens its window" width="325">
+#### macOS
 
-2. Click **Try an Example** in the blue box. (Once a filter is loaded, the
-   box has gone: use **Choose Filter** > **Try an Example** instead.) Then
-   choose one of:
+Open Convolver from the track's plug-in slot. In GarageBand, click
+**Convolver** in the Plug-ins area of Smart Controls.
 
-   | Example | What you hear |
-   | --- | --- |
-   | **Echo** | Each sound three more times, 0.3 s apart, each quieter |
-   | **Ping-pong** | Repeats that bounce between left and right (on a stereo track) |
-   | **Small room** | A short, close room |
-   | **Concert hall** | A large hall with a 2.2-second decay |
-   | **Cathedral** | A vast stone space with a 5.5-second decay |
-   | **Reservoir** | A vast, dark wash that lasts 30 s, for drones and ambient music (on a stereo track) |
-   | **Reverse swell** | A reverb that rises after each sound, then stops |
-   | **Telephone** | The narrow sound of an old phone line |
-   | **Identity** | No change: a check that audio passes |
+<img src="images/garageband-plug-ins-area.jpg" alt="GarageBand's Smart Controls with the Track tab selected: the Plug-ins area at the bottom lists Compressor, Channel EQ and Convolver, and the Convolver button opens its window" width="325">
+
+Choose **Try an Example → Echo** in the blue box. If a filter is already
+loaded, use **Choose Filter → Try an Example → Echo**.
+
+<img src="images/window-start-mac.png" alt="The Audio Unit with no filter loaded. The blue box offers Choose File and Try an Example." width="560">
+
+The installer puts `examples/` in `/Library/Application Support/Convolver/`
+for all users or `~/Library/Application Support/Convolver/` for you alone.
+In a file dialog, press **Command-Shift-G**, paste the path and press Return.
+For a [manual installation](install.md#copy-a-plug-in-by-hand), copy
+`examples/try/` too.
+
+#### Windows
+
+Choose **Try an Example → Echo** in the blue box. If a filter is already
+loaded, open the arrow beside **Choose Filter** and choose
+**Try an Example → Echo**.
+
+<img src="images/window-start-win.png" alt="The Windows VST3 window with Try an Example in the blue box and the menu arrow beside Choose Filter." width="560">
+
+Look for `examples/` in the tools folder you chose or the
+[default folder](install.md#where-the-windows-installer-puts-the-files).
+The built-in lists are in `Convolver.vst3/Contents/Resources/Examples/`
+under the shared VST3 folder or the ZIP's `VST3/` folder. Copy the whole
+Examples folder elsewhere before editing a filter.
+
+#### Linux
+
+In the extracted archive find `examples/try/echo.txt`.
+
+- **VST3**. Click **Choose Filter…** and open that file. If the window
+  does not open, [load a preset](#optional-load-a-preset).
+- **LV2**. Add the 2→2 plug-in for a stereo track. Open the same file with
+  the host's **Filter** chooser or use a [preset](#optional-load-a-preset).
+  LV2 uses the [host's controls](#on-linux).
+
+<img src="images/window-linux.png" alt="Linux VST3 with echo.txt active at 48 kHz. The Choose Filter button is at the top left." width="560">
+
+### What to listen for
+
+| Example | What you hear |
+| --- | --- |
+| **Echo** | Each sound three more times, 0.3 s apart, each quieter |
+| **Ping-pong** | Repeats that bounce between left and right on a stereo track |
+| **Small room** | A short, close room |
+| **Concert hall** | A large hall with a 2.2-second decay |
+| **Cathedral** | A vast stone space with a 5.5-second decay |
+| **Reservoir** | A vast, dark wash that lasts 30 s, for drones and ambient music on a stereo track |
+| **Reverse swell** | A reverb that rises after each sound, then stops |
+| **Telephone** | The narrow sound of an old phone line |
+| **Identity** | No change, to check that audio passes |
 
 When you save the project, each instance using Reservoir stores about
 63 MiB of filter data, and each using Cathedral about 32 MiB. Your host
 may compress this data.
 
 Each example is a [configuration list](plugin-filters.md#configuration-lists)
-of filters made for 44100, 48000, 88200 and 96000 Hz, mono and stereo.
+with a filter for each supported rate and track layout.
 Convolver plays the one for your track and plays
 another if you change the host's rate. On a track with more than two
 channels each channel gets the mono version, and a mono track with stereo
@@ -73,32 +104,7 @@ as a preset. Choose one with **Choose Filter** > **Choose File…**, or use
 them with the [command-line tool](command-line.md) or where the plug-in
 shows no window ([on Linux](#on-linux)).
 
-### Where the examples are
-
 For a ZIP archive, look in the folder you extracted.
-
-#### macOS
-
-The installer puts `examples/` in `/Library/Application Support/Convolver/`
-for all users or `~/Library/Application Support/Convolver/` for you alone.
-In a file dialog, press **Command-Shift-G**, paste the path and press Return.
-For a [manual installation](install.md#copy-a-plug-in-by-hand), copy
-`examples/try/` too. It holds the **Try an Example** lists.
-
-#### Windows
-
-Look for `examples/` in the tools folder you chose or the
-[default folder](install.md#where-the-windows-installer-puts-the-files).
-The **Try an Example** lists are in
-`Convolver.vst3/Contents/Resources/Examples/` under the shared VST3 folder
-or the ZIP's `VST3/` folder. Copy the whole Examples folder elsewhere
-before editing a filter.
-
-#### Linux
-
-Open the list in `examples/try/` for any of the four rates, including
-88.2 kHz. For a single rate at 44.1, 48 or 96 kHz, you can also choose
-the matching `filter.cfg` in [VST3 or LV2](#on-linux).
 
 ### Load an example file
 
@@ -132,22 +138,14 @@ wider track on its own, and a four-channel IR file not marked as Ambisonics
 B-format plays as true stereo on a stereo track
 ([mono and true-stereo IR files](configuration.md#reverb-responses)).
 
-Beside the filter's name the window shows the status: **Active**, with a
-green symbol, when the filter fits and plays; a line under them describes
-the filter (`2 in → 2 out · 48000 Hz · …`). The host's Status parameter reads
-`Filter loaded: 48000 Hz, 2 in, 2 out.` **Waiting for host** means the host
-has not sent its audio settings yet; hosts usually send them when you add
-the plug-in or open the project. If it stays, start playback once.
+Check for **Active** in VST3 or LV2, or **Loaded** in the Audio Unit.
+In VST3 and the Audio Unit, look under the name for the rate and channels. The
+example list is `echo.txt`. Opening `echo-48000-stereo/filter.cfg` directly
+shows `filter.cfg` instead. **Waiting for host** means the host has yet to
+send its audio settings. Start playback once.
 
-<img src="images/window-reaper-stereo.jpg" alt="Convolver 1.4.53's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz: on the top line Choose Filter, the list's name, Active with a green tick, and Bypass; under it 2 in to 2 out, 48000 Hz, 900.0 ms long; Show: Speakers selected, with Peak −24.1 dBFS on Out 1 in 11 s; no samples over full scale, and Clear Peaks; Out 1, Front left, fed by In 1, and Out 2, Front right, fed by In 2, each at −24.8 dBFS now, peak −24.1 dBFS; then Gain Manual at 0 dB, Mix at 100% wet, and Latency 0 frames with no added delay" width="560">
-
-The picture shows 1.4.53's window, before Response joined the bar under the name. It plays a [configuration list](plugin-filters.md#configuration-lists),
-`echo-48k-repeat-96k.txt`, in REAPER on macOS; at 48000 Hz it plays the
-stereo echo; with `echo-48000-stereo/filter.cfg` chosen itself, the name
-reads `filter.cfg`.
-
-If the status reads **Mismatch** or **Load failed**, the box under the name says which value differs and
-what to change: set the host to the filter's rate, use a track with the
+If the status reads **Mismatch** or **Load failed**, check the message.
+Set the host to the filter's rate, use a track with the
 filter's channels, or choose a filter made for the track. A first filter
 that does not fit plays silence, never unfiltered audio; the VST3 plug-in
 and the Audio Unit keep it, and it plays once the host runs at its rate
@@ -160,8 +158,8 @@ audio when you chose the file: start playback, then choose it again.
 1. Play quiet audio and watch the meters. At the default settings (Gain
    0 dB, Mix 100%, Latency 0 frames) **Identity** leaves the sound
    unchanged, with no added delay.
-2. Choose **Echo**. Its filter is half the input at once, then three
-   repeats 0.3 s apart, each 6 dB quieter than the one before: each sound
+2. Choose **Echo** (on Linux, `examples/try/echo.txt`). You hear half the
+   input at once, then three repeats 0.3 s apart, each 6 dB quieter than the one before: each sound
    comes back three times, fading, and the meters show each repeat. The
    change fades over while audio plays.
 3. Choose **Concert hall** or **Cathedral** to hear a space, and turn **Mix**
@@ -189,9 +187,10 @@ names it (`echo.txt`, or `filter.cfg` for an example file). The project
 holds a copy of the whole filter, every rate of an example included, so it
 keeps working after the WAV and `.cfg` files move or are deleted, and on a
 computer without Convolver's examples. It keeps the file's name but not its
-folder.
+folder. Before sharing a project, [check the plug-in versions on both
+computers](presets.md#old-and-new-versions).
 
-**Check it worked:** the status reads Active and you hear the filter after
+**Check it worked:** the status reads Active or Loaded and you hear the filter after
 reopening, and an export or render of a few seconds sounds as the track did
 while playing. If the plug-in plays silence or the host does not list it,
 see [troubleshooting](troubleshooting.md#a-plug-in-plays-silence); to
@@ -239,7 +238,7 @@ the steps.
 
 The VST3 plug-in's window on Linux is a
 [smaller one](plugin-window.md#on-linux): **Choose Filter…** opens the
-file dialog at once, and Gain, Gain mode, Mix and Latency are under it. It
+file dialog at once, and the settings, including Width and Match loudness, are underneath. It
 needs Qt 6 or GTK 4 on the computer ([install](install.md#linux)). Where
 it does not open, load the example's [preset](#optional-load-a-preset)
 instead, and set Gain, Mix and Latency in the host's own controls. The

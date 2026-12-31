@@ -1255,6 +1255,14 @@ void reverb_from_the_window() {
     require(match.state == NSControlStateValueOn &&
                 std::abs(value(au::gain_parameter) - *level) < 1e-3,
             "Reverb: the host's Match loudness changed Gain");
+    set_parameter(unit, au::gain_parameter, -100, "minimum Gain");
+    [view refresh];
+    click(match);
+    require(match.state == NSControlStateValueOn && value(au::match_loudness_parameter) == 1 &&
+                value(au::gain_parameter) == -100 &&
+                contains(note.stringValue, "Match loudness stays on"),
+            "Reverb: removing attenuation at minimum Gain: " + text(note.stringValue));
+    set_parameter(unit, au::gain_parameter, static_cast<float>(*level), "restore Gain");
     set_parameter(unit, au::match_loudness_parameter, 0, "Match loudness off again");
 
     require(rows.widthSlider.enabled && rows.widthSlider.doubleValue == 100 &&
