@@ -13,8 +13,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel, macos-26, macos-26-intel]
-        copy: [1]
+        os: [macos-15-intel, macos-26]
+        copy: [1, 2]
     steps:
       - uses: actions/checkout@v7
-      - run: python3 scripts/maintenance/installer_log_probe.py 15
+      - run: python3 scripts/maintenance/installer_log_probe.py 90
