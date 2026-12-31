@@ -260,9 +260,10 @@ Raspberry Pi OS, run `dpkg --print-architecture` to see which to take:
 
 Do not go by `uname -m` alone. It names the kernel, and a 32-bit system,
 such as 32-bit Raspberry Pi OS, can run on a 64-bit kernel. On other
-distributions `getconf LONG_BIT` must print `64`; then `uname -m` prints
-`x86_64` or `aarch64`. If your host is a program for the other processor,
-take the host's file.
+distributions, if `getconf LONG_BIT` prints `64`, take the file whose name
+ends with what `uname -m` prints, `x86_64` or `aarch64`; otherwise there is
+no package for that system. If your host is a program for the other
+processor, take the host's file.
 
 [Check the download](#check-the-download).
 If you are upgrading, close the host and [remove the previous
