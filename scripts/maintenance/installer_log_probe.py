@@ -8,78 +8,59 @@ import time
 from pathlib import Path
 
 LOG = Path('/var/log/install.log')
-ENDS = {'plain': 'exit 0', 'sleep': 'sleep 1\nexit 0'}
+PARTS = 50
 
 
-def log_lines(mark):
-    return [line for line in LOG.read_text(encoding='utf-8', errors='replace').splitlines() if mark in line]
+def log_text():
+    return LOG.read_text(encoding='utf-8', errors='replace').splitlines()
 
 
 def main():
-    rounds = int(sys.argv[1])
-    load = [subprocess.Popen(['yes'], stdout=subprocess.DEVNULL) for _ in range(int(sys.argv[2]))]
-    lost = {}
+    seconds = int(sys.argv[1])
     with tempfile.TemporaryDirectory() as folder:
-        packages = {}
         identity = Path(folder) / 'probe-id'
-        for kind, end in ENDS.items():
-            scripts = Path(folder) / kind
+        product = Path(folder) / 'product.pkg'
+        packages = []
+        for part in range(PARTS):
+            scripts = Path(folder) / f'scripts-{part}'
             scripts.mkdir()
             script = scripts / 'postinstall'
             script.write_text(
-                f'#!/bin/sh\nsay() {{ echo "probe-$(cat {identity}): $*"; }}\n'
-                f'say first\n/usr/bin/true\nsay middle\nsleep 0.2\n/usr/bin/true\nsay last\n{end}\n',
+                f'#!/bin/sh\nid=$(cat {identity})\nsay() {{ echo "probe-$id-{part}-: $*"; }}\n'
+                'say first\n/usr/bin/true\nsay middle\n/usr/bin/true\nsay last\nexit 0\n',
                 encoding='utf-8',
             )
             script.chmod(0o755)
-            package = Path(folder) / f'{kind}.pkg'
+            package = Path(folder) / f'part-{part}.pkg'
+            command = ['pkgbuild', '--nopayload', '--scripts', scripts, '--identifier', f'probe.part{part}']
+            subprocess.run([*command, '--version', '1', package], check=True, stdout=subprocess.DEVNULL)
+            packages += ['--package', package]
+        subprocess.run(['productbuild', *packages, product], check=True, stdout=subprocess.DEVNULL)
+        started = time.monotonic()
+        rounds = 0
+        while time.monotonic() < started + seconds:
+            identity.write_text(f'r{rounds}', encoding='utf-8')
             subprocess.run(
-                [
-                    'pkgbuild',
-                    '--nopayload',
-                    '--scripts',
-                    scripts,
-                    '--identifier',
-                    f'probe.{kind}',
-                    '--version',
-                    '1',
-                    package,
-                ],
-                check=True,
-                stdout=subprocess.DEVNULL,
+                ['sudo', 'installer', '-pkg', product, '-target', '/'], check=True, stdout=subprocess.DEVNULL
             )
-            packages[kind] = package
-        for number in range(rounds):
-            for kind, package in packages.items():
-                mark = f'{kind}-{number}-{len(load)}'
-                identity.write_text(mark, encoding='utf-8')
-                subprocess.run(
-                    ['sudo', 'installer', '-pkg', package, '-target', '/'], check=True, stdout=subprocess.DEVNULL
-                )
-                started = time.monotonic()
-                found = log_lines(f'probe-{mark}: ')
-                while len(found) < 3 and time.monotonic() < started + 5:
-                    time.sleep(0.1)
-                    found = log_lines(f'probe-{mark}: ')
-                waited = time.monotonic() - started
-                if waited > 0.1 or len(found) < 3:
-                    print(f'{mark}: {len(found)} lines after {waited:.1f} s', flush=True)
-                if len(found) < 3:
-                    lost[mark] = found
-    for process in load:
-        process.kill()
-    if lost:
-        time.sleep(15)
-    for mark in lost:
-        late = [line.rsplit(': ', 1)[1] for line in log_lines(f'probe-{mark}: ')]
-        print(f'{mark}: at the end {late}')
-    for kind in ENDS:
-        print(f'RESULT load {len(load)} {kind}: {sum(m.startswith(kind) for m in lost)} of {rounds} lost a line')
-    for mark in list(lost)[:2]:
-        print('--- the log around', mark)
-        whole = LOG.read_text(encoding='utf-8', errors='replace').splitlines()
-        at = max(i for i, line in enumerate(whole) if f'probe-{mark}: ' in line)
-        print('\n'.join(whole[at - 6 : at + 10]))
+            rounds += 1
+    time.sleep(12)
+    text = log_text()
+    lines = [line for line in text if 'probe-r' in line]
+    scripts_run = rounds * PARTS
+    lost = []
+    for number in range(rounds):
+        for part in range(PARTS):
+            found = [line.rsplit('-: ', 1)[1] for line in lines if f'probe-r{number}-{part}-: ' in line]
+            if found != ['first', 'middle', 'last']:
+                lost.append((number, part, found))
+    print(f'RESULT {len(lost)} of {scripts_run} scripts in {rounds} installations lost or reordered a line')
+    for number, part, found in lost[:10]:
+        print('LOST', number, part, found)
+        at = [i for i, line in enumerate(text) if f'probe-r{number}-{part}-: ' in line]
+        if at and lost.index((number, part, found)) < 2:
+            print('\n'.join(text[at[0] - 3 : at[-1] + 6]))
+    print('--- sample\n' + '\n'.join(text[-40:]))
 
 
 main()

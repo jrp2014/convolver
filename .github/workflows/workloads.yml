@@ -7,14 +7,14 @@ permissions:
   contents: read
 jobs:
   installer-log:
-    name: ${{ matrix.os }} load ${{ matrix.load }}
+    name: ${{ matrix.os }} copy ${{ matrix.copy }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15-intel, macos-26-intel]
-        load: [0, 8]
+        copy: [1, 2]
     steps:
       - uses: actions/checkout@v7
-      - run: python3 scripts/maintenance/installer_log_probe.py 30 ${{ matrix.load }}
+      - run: python3 scripts/maintenance/installer_log_probe.py 80
