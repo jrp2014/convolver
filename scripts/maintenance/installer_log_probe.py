@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Scratch: does macOS's install.log lose a package script's last line?"""
 
+import getpass
 import subprocess
 import sys
 import tempfile
@@ -9,6 +10,8 @@ from pathlib import Path
 
 LOG = Path('/var/log/install.log')
 PARTS = 50
+# As the tidy script does before its last line.
+AS_USER = f'/usr/bin/sudo -n -u {getpass.getuser()} -- /bin/rm -f -- /nonexistent\n'
 
 
 def log_text():
@@ -27,7 +30,7 @@ def main():
             script = scripts / 'postinstall'
             script.write_text(
                 f'#!/bin/sh\nid=$(cat {identity})\nsay() {{ echo "probe-$id-{part}-: $*"; }}\n'
-                'say first\n/usr/bin/true\nsay middle\n/usr/bin/true\nsay last\nexit 0\n',
+                f'say first\n/usr/bin/true\nsay middle\n{AS_USER if part % 2 else ""}/usr/bin/true\nsay last\nexit 0\n',
                 encoding='utf-8',
             )
             script.chmod(0o755)
@@ -40,10 +43,15 @@ def main():
         rounds = 0
         while time.monotonic() < started + seconds:
             identity.write_text(f'r{rounds}', encoding='utf-8')
+            busy = 6 if rounds % 2 else 0
+            load = [subprocess.Popen(['yes'], stdout=subprocess.DEVNULL) for _ in range(busy)]
             subprocess.run(
                 ['sudo', 'installer', '-pkg', product, '-target', '/'], check=True, stdout=subprocess.DEVNULL
             )
             rounds += 1
+            for process in load:
+                process.kill()
+                process.wait()
     time.sleep(12)
     text = log_text()
     lines = [line for line in text if 'probe-r' in line]
