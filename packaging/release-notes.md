@@ -38,8 +38,9 @@ pre-commit runs it whenever the file changes.
   Filter menu puts another filter beside the one that plays, and
   **Compare with…** chooses which of the others to hear next (on Linux, both
   are in the menu). **Match levels** makes them all equally loud. Two filters
-  run at a time, so more of them take memory and no processor time. **Before**
-  and **Now** work while you compare several ([compare more than
+  run at a time, so a third and later ones take memory and no more processor
+  time. On macOS and Windows, **Before** and **Now** work while you compare
+  several ([compare more than
   two]({docs}/compare-two-filters.md#compare-more-than-two)).
 - **Switch filters from the host.** A new control, **Filter Slot**, chooses
   which of the filters plays. Automate it, or use it from the host's own
@@ -47,16 +48,21 @@ pre-commit runs it whenever the file changes.
   host]({docs}/compare-two-filters.md#switch-from-the-host-or-among-more-than-two)).
   `convolver-preset --bank` makes a preset of two to eight filters
   ([presets]({docs}/presets.md#two-or-more-filters-in-one-preset)).
-- **Try reverbs at one level.** With **Match loudness** ticked, a reverb file
-  plays about as loud as the sound going in, whatever level it was recorded
-  at, and Gain is added on top. It leaves a `.cfg` as it was designed ([Match
+- **Try reverbs at one level.** With **Match loudness** ticked and Gain mode at
+  Manual, a reverb file plays about as loud as the sound going in, whatever
+  level it was recorded at, and Gain is added on top. It leaves a `.cfg` as it
+  was designed. On macOS and Windows it is in the window's new **Reverb** view,
+  with Width ([Match
   loudness]({docs}/plugin-settings.md#match-loudness)).
 - **Make a reverb narrower or wider.** **Width** goes from mono at 0% to 200%.
   It leaves the dry sound alone, never makes a filter clip that did not
-  before, and can be automated. It does nothing to a crossover
-  ([Width]({docs}/plugin-settings.md#width)).
+  before, and can be automated. It does nothing to a crossover that
+  Convolver recognises. With any filter that protects a speaker driver, tick
+  **Never play unfiltered sound**, which also turns Width off
+  ([Width]({docs}/plugin-settings.md#width), [crossovers, Bypass and
+  Mix]({docs}/crossovers-and-bypass.md#never-play-unfiltered-sound)).
 - **Line up other tracks with a linear-phase filter.** **Report filter
-  delay** tells the host how long the filter itself holds the sound back, so
+  delay**, beside Latency, tells the host how long the filter itself holds the sound back, so
   that the host can delay the other tracks to match. The window says why when
   a filter has no single delay to report. Leave it off when you play or
   monitor live ([Report filter
@@ -83,15 +89,16 @@ pre-commit runs it whenever the file changes.
   way along a very short filter's decay, and two filters are no longer called
   equally loud "at every frequency" where they differ only in quiet parts. On
   Windows, a screen reader reads a speaker's new name as soon as you change it.
-- The [user guide]({docs}/README.md) remembers whether you use macOS, Windows
-  or Linux and shows the steps for that system, on its website.
+- The [user-guide website](https://jrp2014.github.io/convolver/) remembers
+  whether you use macOS, Windows or Linux, and shows the steps for that system.
 
 ## Known limitations
 
 - On Linux the VST3 plug-in's window is a smaller one: Choose Filter…, up to
   eight filters to compare, the status and any problem, Bypass and the
   settings, and what is set for each speaker, without Response, Details, the
-  blind test and the controls for one speaker. It needs Qt 6 or GTK 4
+  blind test, **Before** and **Now**, the steps through a folder and the
+  controls for one speaker. It needs Qt 6 or GTK 4
   on the computer, which the package does not hold
   ([the window on Linux]({docs}/plugin-window.md#on-linux)); without them,
   load a filter from the host's preset menu and use the host's own
@@ -128,8 +135,9 @@ pre-commit runs it whenever the file changes.
   listening]({docs}/line-up-speakers.md)).
 - The host cannot switch between filters that together need more than 256 MiB
   once they are ready to play, which is about five stereo reverbs of 30
-  seconds at 48 kHz. Filter Slot then changes nothing and Convolver says why;
-  its window still switches between them ([switch from the
+  seconds at 48 kHz. Filter Slot then changes nothing and Convolver says why.
+  Convolver's window still switches between them; in LV2, which has none, use
+  fewer or shorter filters ([switch from the
   host]({docs}/compare-two-filters.md#switch-from-the-host-or-among-more-than-two)).
 - <!-- previews --> This is a preview. Its own files were checked only
   automatically, on macOS, Windows and Linux test machines: nobody has used
@@ -185,8 +193,8 @@ pre-commit runs it whenever the file changes.
 
 - Checks of the changes since 1.6.19 include automated tests, on GitHub's
   test machines for macOS, Windows and Linux: three to eight filters compared,
-  switched, matched and removed in the window on each system, and by Filter
-  Slot in all three plug-in formats, then saved and restored; what a person,
+  switched, matched and removed in the window on each system, switched by
+  Filter Slot in all three plug-in formats, and saved and restored; what a person,
   the host and Auto-Reload may do to them, in random orders; and Match
   loudness, Width and Report filter delay in every format and window. The
   Linux window ran with Qt 6 and with GTK 4. Each Windows package was
