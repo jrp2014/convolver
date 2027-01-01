@@ -489,8 +489,9 @@ void reset_blind_pause() {
                                                preparing.reset();
                                                h.reset();
                                            }}});
-                const auto first = std::find_if(output.begin() + restart, output.end(),
-                                                [](float v) { return v != 0; });
+                const auto first =
+                    std::find_if(output.begin() + static_cast<std::ptrdiff_t>(restart),
+                                 output.end(), [](float v) { return v != 0; });
                 require(first == output.begin() + static_cast<std::ptrdiff_t>(back) &&
                             output.back() == (cancel ? .25f : -.5f),
                         "reset after " + std::to_string(elapsed) + " frames, audible at " +
