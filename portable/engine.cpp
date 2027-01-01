@@ -1037,6 +1037,29 @@ void detail::EngineAccess::look_ahead(Engine& e, bool on) noexcept {
 // run of consecutive numbers evenly, in steps of the first block, over the
 // largest block the engine uses: the one whose last boundary carries the
 // most work (docs/develop/fft-measurements.md, "Staggered instances").
+// The units begin() counts, over one of the largest blocks, and the direct sum.
+// In whole numbers, so that every machine and compiler gives the same.
+std::size_t detail::EngineAccess::work_per_frame(const Engine& e) noexcept {
+    if (!e.impl_)
+        return 0;
+    const auto& s = *e.impl_;
+    const std::uint64_t period = s.stages.empty() ? 1 : s.stages.back().block;
+    std::uint64_t work = 0;
+    for (const auto& path : s.paths)
+        work += period * 2 * s.filters[path.filter].head.size();
+    for (std::size_t i = 0; i < s.stages.size(); ++i) {
+        const std::uint64_t n = s.stages[i].block;
+        const std::uint64_t transform = 5 * n * static_cast<std::uint64_t>(std::bit_width(n));
+        std::uint64_t block = 0;
+        for (const auto& mix : s.mixes)
+            block += mix.stages[i].partitions ? transform : 0;
+        for (const auto& path : s.paths)
+            if (const std::uint64_t count = s.filters[path.filter].stages[i].partitions)
+                block += count * 8 * (n + 1) + transform;
+        work += period / n * block;
+    }
+    return static_cast<std::size_t>((work + period - 1) / period);
+}
 std::size_t detail::EngineAccess::stagger_schedule(Engine& e, std::uint64_t instance) noexcept {
     if (!e.impl_)
         return 0;

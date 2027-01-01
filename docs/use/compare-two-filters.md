@@ -267,10 +267,11 @@ automation.
   `Blind comparison`, and it cannot switch them.
 - **Two filters run at a time:** the one you hear and the one you heard before
   it, so going back and forth is immediate. Any other first catches up with
-  the music while the one before plays on: for about a fifteenth of its own
+  the music while the one before plays on: for about a sixteenth of its own
   length, so 0.1 seconds for a correction of 1.4 seconds and 2 seconds for a
-  30-second reverb, and longer for a filter with more than eight impulse
-  responses. An export waits for exactly as long.
+  30-second reverb. One with many channels or impulse responses takes longer:
+  at 1.4 seconds, a 16-channel correction takes 0.3 seconds and an 8 × 8
+  matrix 1.4. An export waits for exactly as long.
 - **A letter with no filter, or whose filter does not suit the track,**
   changes nothing, and nor does **No filter** while **Never play unfiltered
   sound** is ticked. The window's message says which was chosen and which plays,

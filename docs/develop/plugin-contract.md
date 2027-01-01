@@ -1594,17 +1594,25 @@ are given no input until one is asked for.
   as the longest tail held. A filter asked for is reset (in a time that does
   not depend on its length), hears that input oldest first, faster than real
   time, while the one before plays on, and is then heard as if it had always
-  run. It hears 16 frames for each it plays, or fewer if it has more than
-  eight paths, down to 2 from 64 on (`catch_up_of()`), as its cost grows with
-  its paths: a switch then costs a callback about as much whatever the filter
-  ([measurements](../archive/reviews/2026-12-28-banks-of-filters.md)). The
-  wait depends on the filter, the Latency and the input heard so far.
-  For every new frame that arrives, processing `r` frames reduces the
-  backlog by `r − 1`. Catching up on `h` stored frames therefore takes
-  `ceil(h / (r − 1))` frames. If any earlier input was needed but unavailable,
-  the wait also covers the time it takes that missing input to leave the
-  filter's tail and the Latency delay. These waits overlap, so the longer
-  one determines when the filter can play.
+  run. It hears up to 16 frames for each it plays, as many as keep its work
+  within a budget of 65,536 operations for each frame played
+  (`catch_up_of()`, PERF-87). `EngineAccess::work_per_frame()` counts them from
+  the engine's own partitions, transforms and paths, so the speed depends on
+  the filter and the Latency and never on the machine or the callback. A
+  filter past half the budget, such as an 8 × 8 matrix, runs at its own speed
+  ([measurements](../archive/reviews/2027-01-01-catching-up.md)).
+  With `w` frames of tail and Latency to hear at `r` frames for each played,
+  the wait is `ceil(w / r)` frames (`start_in()`). What arrives meanwhile counts
+  too, so it starts that much later in the input kept. Soon after playback
+  starts, a filter that can hear all there was waits only until it has. If
+  input it needs was not kept, it waits for that to leave its tail.
+- **Two take turns** (PERF-87). When neither of two filters asked for together
+  runs, the one to be heard catches up first. The other starts once the one
+  before has faded out (`start_beside()`), and one that was already catching up
+  makes room and starts again. It reads the input kept until then, which is
+  always as long as the longest tail, so no wait can overwrite what it needs.
+  A longer history is not taken until it has started and read it. Filters
+  just loaded run from the start at their own speed and take no turns.
 - **The input kept goes** when fewer than three filters that can play are left.
 - **The one that played becomes the partner,** so going back is immediate.
   A request during a wait replaces the one waiting, and the wait starts
@@ -1870,8 +1878,9 @@ draws it.
   - `HostProcessor::pause()` fades to at least half a second of silence at
     the start of each round. Playback takes the change as soon as the fade
     reaches silence, even midway through a callback. For either draw the
-    silence covers the longer of the two filters' remaining waits, the
-    crossfade and the longest speaker delay. Both filters wait for their
+    silence covers the longer of the two filters' remaining waits, or both if
+    they [take turns](#a-bank-of-up-to-eight), in whichever order is longer,
+    with the crossfades and the longest speaker delay. Both filters wait for their
     full tails here, even past the usual three-second limit for a replacement.
     Choosing **Match** on entry keeps both histories when only the levels
     change. If Match timing changes a delay, only the filters that need

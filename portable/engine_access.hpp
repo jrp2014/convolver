@@ -21,6 +21,11 @@ struct EngineAccess {
     // interleaved. portable/engine.cpp.
     static void process_checked(Engine&, std::span<const float* const> input,
                                 std::span<float* const> output, std::size_t frames) noexcept;
+    // PERF-87, for HostProcessor: about how many floating-point operations the
+    // engine makes for each frame it plays, from its partitions, transforms and
+    // paths: a whole number that depends on the filter and the latency alone.
+    // portable/engine.cpp.
+    static std::size_t work_per_frame(const Engine&) noexcept;
     // PERF-68, tests and measurements only: whether the largest stage may do
     // a transform one boundary early (on by default). Output is the same bit
     // for bit either way. Not during processing.

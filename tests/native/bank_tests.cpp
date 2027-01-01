@@ -5,9 +5,11 @@
 #include "cases.hpp"
 #include "comparison_edit.hpp"
 #include "convolver/host.hpp"
+#include "engine_access.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
 #include "pair_instance.hpp"
+#include "partitions.hpp"
 #include "uninterrupted.hpp"
 #include <algorithm>
 #include <array>
@@ -47,8 +49,7 @@ Event selected(std::size_t frame, std::size_t slot) {
 }
 // How long an idle filter of `taps` hears before it is heard.
 std::size_t wait_of(std::size_t taps, std::size_t latency) {
-    const auto behind = taps - 1 + latency;
-    return (behind + 14) / 15;
+    return (taps - 1 + latency + 15) / 16;
 }
 
 // Every idle slot in turn: what plays goes on at its full level while the one
@@ -92,24 +93,185 @@ void idle_switches() {
     }
 }
 
-// A filter of many paths costs more in each frame, so it catches up slower: the
-// host may still switch to it in a short callback.
+// A filter whose engine works harder for each frame catches up slower, and one
+// past half the budget runs at its own speed (PERF-87): the host may still
+// switch to it in a short callback, and it is heard whole all the same.
 void many_paths() {
-    auto many = decay(900, 5);
-    many.paths.resize(64, many.paths[0]);
-    for (auto& path : many.paths)
-        for (auto& tap : path.impulse)
-            tap /= 64;
-    const std::vector<Configuration> filters{decay(300, 2), decay(300, 3), many};
-    const auto input = noise(6000);
-    const auto before = uninterrupted({filters[0], {}}, input),
-               after = uninterrupted({many, {}}, input);
-    for (const auto callback : callbacks) {
-        HostProcessor host(bank_of(filters), callback);
-        const auto output = play(host, input, callback, {selected(2500, 2)});
-        close(output, joined(before, after, 2500 + 899),
-              "a filter of 64 paths in callbacks of " + std::to_string(callback));
+    std::size_t slowest = 16;
+    for (const std::size_t paths : {std::size_t{64}, std::size_t{128}}) {
+        auto many = decay(900, 5);
+        many.paths.resize(paths, many.paths[0]);
+        for (auto& path : many.paths)
+            for (auto& tap : path.impulse)
+                tap /= static_cast<float>(4 * paths);
+        const auto work = detail::EngineAccess::work_per_frame(Engine(many, 0));
+        const auto pace = std::clamp<std::size_t>(65536 / work, 1, 16);
+        require(pace < slowest, "no slower with " + std::to_string(paths) + " paths");
+        slowest = pace;
+        const std::vector<Configuration> filters{decay(300, 2), decay(300, 3), many};
+        const auto input = noise(6000);
+        const auto before = uninterrupted({filters[0], {}}, input),
+                   after = uninterrupted({many, {}}, input);
+        for (const auto callback : callbacks) {
+            HostProcessor host(bank_of(filters), callback);
+            const auto output = play(host, input, callback, {selected(2500, 2)});
+            close(output, joined(before, after, 2500 + (899 + pace - 1) / pace),
+                  "a filter of " + std::to_string(paths) + " paths in callbacks of " +
+                      std::to_string(callback));
+        }
     }
+    require(slowest == 1, "none ran at its own speed");
+}
+
+// What the window asks for when it compares two others: slot `plays` beside
+// `beside`, of a bank all of which is held.
+HostPlayback two_of(const std::vector<Configuration>& filters, std::size_t plays,
+                    std::size_t beside) {
+    std::vector<HostPlayback> each;
+    for (std::size_t slot = 0; slot < filters.size(); ++slot) {
+        each.push_back(playback(filters[slot]));
+        each.back().slot = slot;
+        each.back().held = slot;
+        each.back().offered = true;
+    }
+    auto p = each[plays];
+    p.partner = std::make_shared<const HostPlayback>(each[beside]);
+    for (std::size_t slot = 0; slot < filters.size(); ++slot)
+        if (slot != plays && slot != beside)
+            p.idle.push_back(each[slot]);
+    return p;
+}
+Event compared(std::size_t frame, const std::vector<Configuration>& filters, std::size_t plays,
+               std::size_t beside) {
+    return {frame, [p = two_of(filters, plays, beside)](HostProcessor& h) {
+                require(h.keep(p), "a pair held was not kept");
+            }};
+}
+
+// PERF-87: two idle filters asked for together take turns. The second starts
+// when the first has faded in, from the input kept until then, and each is
+// heard at the same frame in every callback size as if it had always run.
+void take_turns() {
+    const std::vector<Configuration> filters{decay(300, 2), decay(400, 3), decay(4001, 4),
+                                             decay(6001, 5)};
+    const auto input = noise(20000);
+    std::vector<std::vector<float>> alone;
+    for (const auto& c : filters)
+        alone.push_back(uninterrupted({c, {}}, input));
+    constexpr std::size_t at = 9000, c_heard = at + 250, d_starts = c_heard + fade,
+                          d_ready = d_starts + 375; // 4,000 and 6,000 frames, 16 at a time.
+    struct Try {
+        std::string what;
+        std::vector<Event> first;
+        std::size_t asked, heard; // When D is asked for and heard.
+        bool c_plays = true;
+    };
+    const std::vector<Event> together{compared(at, filters, 2, 3)};
+    // D was asked for before, beside A, and had begun to catch up.
+    const std::vector<Event> begun{compared(at - 100, filters, 0, 3), together[0]};
+    // A longer filter is added while C waits, which needs more of the input kept:
+    // that starts empty, so not before D has read what it needs.
+    const std::vector<Event> longer{
+        together[0], {at + 10, [](HostProcessor& h) { h.replace(playback(decay(9000, 6)), 4); }}};
+    std::vector<Try> tries{
+        {"while C waits", together, at + 100, at + 100 + 375, false},
+        {"as C fades in", together, c_heard + 20, d_ready},
+        {"as D starts", together, d_starts, d_ready},
+        {"as D catches up", together, d_starts + 200, d_ready},
+        {"once D is ready", together, d_ready, d_ready},
+        {"long after", together, d_ready + 3000, d_ready + 3000},
+        {"D begun, as C fades in", begun, c_heard + 20, d_ready},
+        {"D begun, as D catches up", begun, d_starts + 200, d_ready},
+        {"a longer one added", longer, d_starts + 200, d_ready},
+    };
+    for (const auto& one : tries) {
+        const auto then = one.c_plays ? joined(alone[0], alone[2], c_heard)
+                                      : std::vector<double>(alone[0].begin(), alone[0].end());
+        const auto into = joined(std::vector<float>(input.size(), 1), // Only the crossfade.
+                                 std::vector<float>(input.size()), one.heard);
+        std::vector<double> expected;
+        for (std::size_t t = 0; t < input.size(); ++t)
+            expected.push_back(into[t] * then[t] + (1 - into[t]) * alone[3][t]);
+        std::vector<float> first;
+        for (const auto callback : callbacks) {
+            HostProcessor host(bank_of(filters), callback);
+            auto events = one.first;
+            events.push_back(selected(one.asked, 3));
+            std::optional<std::size_t> said;
+            events.push_back({one.asked + 1, [&](HostProcessor& h) { said = h.waiting_frames(); }});
+            const auto output = play(host, input, callback, events);
+            const auto what = one.what + ", in callbacks of " + std::to_string(callback);
+            close(output, expected, what);
+            const bool fading = one.c_plays && one.asked < d_starts; // Not taken yet.
+            require(fading || said.value_or(0) == one.heard - std::min(one.heard, one.asked + 1),
+                    what + ": the wait said is " + std::to_string(said.value_or(0)));
+            if (first.empty())
+                first = output;
+            require(output == first, what + ": depends on the callback size");
+        }
+    }
+}
+
+// PERF-87: while two are to catch up, the engines' work is that of one within its
+// budget and of the one that plays.
+void work_in_turns() {
+    static double done; // The cost weights of every engine's partitions.
+    detail::probe_stage_work([](const detail::StageWork& w) noexcept { done += w.cost; });
+    std::vector<Configuration> filters;
+    for (unsigned i = 0; i < 4; ++i) {
+        auto c = decay(9000, 2 + i);
+        c.paths.resize(32, c.paths[0]);
+        filters.push_back(std::move(c));
+    }
+    const auto work =
+        static_cast<double>(detail::EngineAccess::work_per_frame(Engine(filters[0], 0)));
+    HostProcessor host(bank_of(filters), 64);
+    const auto input = noise(64 * 400);
+    play(host, input, 64, {compared(input.size() - 64, filters, 2, 3)});
+    const auto before = done;
+    std::size_t frames = 0;
+    do {
+        play(host, noise(64), 64);
+        frames += 64;
+    } while (host.waiting_frames());
+    require(frames > 1000, "no wait to measure: " + std::to_string(frames));
+    const auto each = (done - before) / static_cast<double>(frames);
+    detail::probe_stage_work(nullptr);
+    // One of these may run at four times its speed, beside the one that plays.
+    require(each > 2 * work && each < 5 * work,
+            "operations for each frame: " + std::to_string(each) + ", one filter " +
+                std::to_string(work));
+}
+
+// PERF-87: a blind pause covers both turns, and as long for either draw, also
+// soon after the start, when the second may hear more than the first could.
+void blind_turns() {
+    const std::vector<Configuration> filters{decay(300, 2), decay(400, 3), decay(4001, 4),
+                                             decay(7001, 5)};
+    for (const std::size_t at : {std::size_t{500}, std::size_t{3000}, std::size_t{12000}})
+        for (const bool begun : {false, true}) {
+            std::array<std::size_t, 2 * callbacks.size()> back{};
+            for (std::size_t n = 0; n < back.size(); ++n) {
+                const auto draw = n % 2, callback = callbacks[n / 2];
+                HostProcessor host(bank_of(filters), callback);
+                std::vector<Event> events;
+                if (begun)
+                    events.push_back(compared(at - 60, filters, 0, 2));
+                events.push_back({at, [](HostProcessor& h) { h.pause(20); }});
+                events.push_back(compared(at + ramp, filters, 2 + draw, 3 - draw));
+                const std::vector<float> ones(at + 3000, 1.f);
+                const auto output = play(host, ones, callback, events);
+                const auto from = output.begin() + static_cast<std::ptrdiff_t>(at + ramp);
+                back[n] = static_cast<std::size_t>(
+                    std::find_if(from, output.end(), [](float v) { return v != 0; }) - from);
+                require(host.playing_slot() == 2 + draw, "the draw does not play");
+            }
+            require(std::ranges::count(back, back[0]) == std::ssize(back) && back[0] < 2000 &&
+                        (at < 12000 || back[0] >= 250 + fade + 438),
+                    "the draws resume after " + std::to_string(back[0]) + ", " +
+                        std::to_string(back[1]) + " to " + std::to_string(back.back()) +
+                        " frames, asked at " + std::to_string(at) + (begun ? ", one begun" : ""));
+        }
 }
 
 // Any requests, during a wait or a crossfade or both, give the same output at
@@ -135,7 +297,15 @@ void rapid_requests() {
         std::vector<Event> events;
         std::size_t last = 0;
         for (std::size_t at = 1000; at < 6000; at += 1 + below(round % 2 ? 30 : 400))
-            events.push_back(selected(at, last = below(filters.size())));
+            if (last = below(filters.size()); round % 4 < 2) {
+                events.push_back(selected(at, last));
+            } else { // With another beside it, which may have to catch up too.
+                const auto with = (last + 1 + below(filters.size() - 1)) % filters.size();
+                events.push_back({at, [p = two_of(filters, last, with)](HostProcessor& h) {
+                                      if (!h.keep(p))
+                                          h.select(p.slot);
+                                  }});
+            }
         std::vector<float> first;
         for (const auto callback : callbacks) {
             HostProcessor host(bank_of(filters), callback);
@@ -1147,6 +1317,9 @@ int main(int argc, char** argv) {
     const std::vector<test::Case> cases = {
         {"idle_switches", idle_switches},
         {"many_paths", many_paths},
+        {"take_turns", take_turns},
+        {"work_in_turns", work_in_turns},
+        {"blind_turns", blind_turns},
         {"longest_tail", longest_tail},
         {"rapid_requests", rapid_requests},
         {"loaded_in_the_music", loaded_in_the_music},
