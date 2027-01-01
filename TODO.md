@@ -393,7 +393,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | Closing LV2 in a JUCE-based host can still let queued work reach the freed instance | Upstream (JUCE) | [Format notes](docs/develop/plugin-contract.md#format-notes) |
 | Narrator does not say "Data copied" after **Copy Data**: it drops what is announced just after a menu closes. **Copied** shows beside the button (PLUG-111) | None | [The window](docs/use/plugin-window.md) |
 | In a host built on JUCE, VST3's Gain can stay at an earlier value when Status changes just as automation ends | Upstream (JUCE) | [Hosts built on JUCE](docs/use/plugin-hosts.md#hosts-built-on-juce) |
-| Bypass, and Mix below 100%, send unfiltered sound through a crossover that sums its inputs into every output, or a filter that feeds each driver from its own input: the filter alone does not show that it protects a driver. **Never play unfiltered sound** stops both, but LV2, which has no window, cannot tick it | LV2-6 | [The tick box](docs/use/crossovers-and-bypass.md#never-play-unfiltered-sound) |
+| Bypass, and Mix below 100%, send unfiltered sound through a crossover that sums its inputs into every output, or a filter that feeds each driver from its own input: the filter alone does not show that it protects a driver. Width away from 100% mixes the two outputs of a crossover that Convolver does not recognise as one, and so can send bass to a tweeter. **Never play unfiltered sound** stops all three, but LV2, which has no window, cannot tick it | LV2-6 | [The tick box](docs/use/crossovers-and-bypass.md#never-play-unfiltered-sound) |
 | On Linux, and in LV2, each speaker's mute, trim, delay and polarity play as a project or preset holds them, but nothing there can change one; the VST3 window on Linux lists them and can clear them all | EDGE-28 (Linux window), LV2-6 | [Line up speakers while listening](docs/use/line-up-speakers.md) |
 | A host rate that is not a whole number of hertz plays silence or is refused | None | [When a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit) |
 | A WAV with unfilled sizes is read to the end of the file, so one left by an interrupted write reads as complete; one of 4 GiB or more is refused | None | [Input files](docs/use/command-line.md#input-files) |
@@ -442,6 +442,21 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **TEST-44 — Limit repeated loudness measurements in the host transitions
+  fuzzer.** 1 January 2027, PR #983
+  ([overnight fuzzing](docs/develop/testing.md#overnight-fuzzing)).
+- [x] **ROBUST-72 — Keep playback transitions consistent across callback sizes.**
+  1 January 2027, PR #984 ([plug-in contract](docs/develop/plugin-contract.md)).
+- [x] **ROBUST-73 — Close four gaps left by ROBUST-71.** 1 January 2027, PR
+  #985 ([settings](docs/use/plugin-settings.md#match-loudness)).
+- [x] **ROBUST-71 — Protect playback levels and correct the release guide.**
+  31 December 2026, PR #982 ([settings](docs/use/plugin-settings.md#match-loudness)).
+- [x] **REL-69 — Keep the last line of the Mac installer's scripts in the
+  installation log.** 31 December 2026
+  ([intermittent failures](docs/develop/ci.md#intermittent-failures)).
+- [x] **DOC-115 — What earlier versions do with a newer project, and how Width
+  reaches a tweeter.** 1 January 2027, PR #983
+  ([old and new versions](docs/use/presets.md#old-and-new-versions)).
 - [x] **VST3-57 — Recover keyboard focus after a late host response to
   a click or closing the Linux file chooser.** 30 December 2026
   ([keyboard handling](docs/project/plans/2026-12-22-linux-plugin-window.md)).

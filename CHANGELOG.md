@@ -70,6 +70,9 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Changed
 
+- Guide (ROBUST-71). [First sound](docs/use/first-sound-in-a-host.md)
+  shows how to start on each system. New pictures show the window,
+  comparison, Reverb, output settings and sample-rate messages.
 - Plug-in window (EDGE-4): with two filters held, a file to compare with is added
   as a third. Before, it took the place of the one that did not play.
 - LV2 (EDGE-4): a new control input, `filter_slot`, follows `overs`. Its
@@ -77,6 +80,42 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Fixed
 
+- Plug-ins (ROBUST-72). In a [blind test](docs/use/compare-two-filters.md#3-choose-without-knowing-which-is-which),
+  switching sides could give the change away by a longer pause, where the
+  host processes audio in blocks of about half a second or more.
+- Plug-ins (ROBUST-72). An overflowing filter could interrupt the dry
+  signal at 0% Mix or reset its replacement as the crossfade ended.
+- Plug-ins (ROBUST-73). At the minimum Gain,
+  [Match loudness](docs/use/plugin-settings.md#match-loudness) can be
+  cleared for a filter that already plays as loud as its input. In a blind
+  test with Match levels off, the note under Gain says how far short of the
+  earlier level Gain stops at +24 dB. The help for Match loudness says when a
+  `.cfg` is matched.
+- Guide (ROBUST-73). [Taking an aligned copy](docs/use/line-up-speakers.md#4-take-the-alignment-to-another-program)
+  says to leave Width at 100% while you use the copy, as does the message
+  when Convolver refuses one.
+- Plug-ins (ROBUST-71). Choosing an aligned copy keeps the original playing
+  when [Width would change the sound](docs/use/line-up-speakers.md#4-take-the-alignment-to-another-program)
+  or the copy would start matching loudness.
+  In the window, [Match loudness](docs/use/plugin-settings.md#match-loudness)
+  stays on if clearing it would raise the level at minimum Gain. At maximum
+  Gain the window reports the drop in level.
+- Plug-ins (ROBUST-71). The [crossover guide](docs/use/crossovers-and-bypass.md#stay-safe)
+  explains how to keep bass out of the tweeter when the protection switch is
+  unavailable. Leave Width and Mix at 100% and Bypass off.
+- LV2 (ROBUST-71). The metadata for all 15 layouts now declares the project
+  type required for the maintainer field.
+- The Mac installer (REL-69): its report on older copies in your own
+  Library no longer loses its last line in the installation log. Now and
+  then macOS drops the line that an installer's script writes just before
+  it ends, such as the one that says your older tools were removed. The
+  removal itself was not affected. The installer's scripts now stay for a
+  second after their last line.
+- User guides (DOC-115): a table says which earlier versions refuse a project
+  or preset from this one, and which play it louder
+  ([old and new versions](docs/use/presets.md#old-and-new-versions)). The
+  crossover page explains how Width can send bass to a tweeter, with measured
+  levels ([why it is a problem](docs/use/crossovers-and-bypass.md#why-unfiltered-sound-is-a-problem)).
 - Linux VST3 (VST3-57). After a click or closing the file chooser, a slow
   host could take the keyboard back and receive the next Space press. Convolver
   now checks twice more for that move, the last time about a quarter of a
@@ -110,6 +149,20 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Tests (TEST-44): `fuzz_host_transitions` restores a pair at most twice when
+  one of its filters is louder than a saved state can record (+200 dB). Such a
+  pair is measured again at every restore. An overnight input with a filter of
+  +612 dB and 62 restores passed the 2-second limit on 1 January 2027. That
+  input is now a regression input
+  ([overnight fuzzing](docs/develop/testing.md#overnight-fuzzing)).
+- Plug-ins (ROBUST-72). Gain, Mix and Width share one ramp implementation.
+  Playback, diagnostics and alignment check Width against the same channel
+  layout. Slot changes keep the mapping and permissions in one atomic word.
+- The Mac installer check (REL-69): when it fails on what the tidy script
+  did, it also prints the end of the installation log. It failed overnight
+  on 31 December 2026 because that script's last line was missing. The
+  failure of 15 December that TEST-12 put down to a late line may have been
+  the same: that check did not wait, so it cannot tell.
 - Tests (TEST-43): the Linux window tests move the pointer away from a
   control only once the window manager has passed the click on. On 31 December
   2026 a release candidate's test timed out waiting for a click on Bypass.
