@@ -155,6 +155,15 @@ class OutputStage {
         }
         return frames;
     }
+    // During a blind pause, cover every delay that can still play the
+    // outgoing filter, including a change in progress or held for release.
+    std::size_t longest_delay() const noexcept {
+        std::size_t longest = 0;
+        for (const auto& channel : channels_)
+            longest = std::max({longest, channel.delay, channel.fading ? channel.next : 0,
+                                channel.wanted, channel.held ? channel.wait : 0});
+        return longest;
+    }
     // Once one filter plays alone: for how many frames at most an output plays
     // what came before, or changes to what its newest set gives it.
     std::size_t changing() const noexcept {

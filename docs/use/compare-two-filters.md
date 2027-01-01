@@ -99,13 +99,17 @@ you which is which: names, the levels in **Speakers**, the Response plot and wha
 
 1. Click **Start Blind Test**. If Match levels is off, choose **Match** in the
    question that comes first, because a level difference is the easiest tell.
-   The sound stops for half a second, then 1 plays.
+   The sound stops briefly, then 1 plays.
 2. Click **Play 2** and **Play 1** as often as you like.
 3. While the one you like better plays, click **I Prefer This One**. If you hear
    no difference that matters, click **No Preference**.
-4. Click **Again** for another round. After another half second of silence, 1 and
-   2 are drawn again, and may be the other way round or the same.
+4. Click **Again** for another round. After the pause, 1 and 2 may be the
+   other way round or the same.
 5. Click **Reveal** when you have had enough.
+
+The pause usually lasts half a second. If you start while either filter is
+still catching up, Convolver waits for both filters and any speaker delays.
+The length of the pause gives no clue about which filter plays first.
 
 The line under the pair then says what you preferred, for example `You preferred
 revised.cfg in 4 of 5 rounds and room.cfg in 1.`, and beside each filter which

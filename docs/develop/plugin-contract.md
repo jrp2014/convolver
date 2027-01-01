@@ -1504,8 +1504,9 @@ seconds plays as if it had always played, so replacing a filter by itself
 changes nothing; a longer one fills in the rest as it plays on. Before EDGE-4
 it waited for the Latency only, which left a hole: a linear-phase filter of
 65,536 taps was silent for about 740 ms. The wait is counted in samples and
-fixed when the filter is prepared, less the silent input just before, in
-which it has missed nothing. It is the Latency alone:
+shortened by the silent input immediately before the change. Silence starts
+after the last nonzero sample on any input, even inside a callback. The
+filter has missed nothing in those frames. It waits for the Latency alone:
 
 - while nothing plays that could go on: muted (a failed first load), without
   a gain in this mode, or no filter while **Never play unfiltered sound** is on;
@@ -1514,8 +1515,9 @@ which it has missed nothing. It is the Latency alone:
   next, and for a filter that replaces that project's own before it is heard.
 
 A filter published during the wait takes the place of the one waiting, which
-is never heard, and waits in turn; one published during the crossfade follows
-it. A muted filter or bypass acts on what is heard at once. A waiting filter
+is never heard, and waits in turn. A load pending during a crossfade starts
+its wait on the first eligible frame after the fade, even inside a callback.
+A muted filter or bypass acts on what is heard at once. A waiting filter
 whose output overflows does not disturb what plays, and counts as a fault
 once it is heard. `HostProcessor::waiting_frames()` says how long is left
 (`HostMeters::waiting`, "plays in 1.4 s" in Copy diagnostics and the log),
@@ -1585,9 +1587,7 @@ are given no input until one is asked for.
   wait is a number of frames that the filter, the Latency and the input heard
   so far decide, never the callback size or the machine. A bank loaded while
   music plays has kept no input from before it: a filter asked for then waits
-  until everything it missed has left its tail. A load is taken at the start of
-  a callback, after any crossfade or catching up, so the waits just after one
-  can depend on the callback size.
+  until everything it missed has left its tail.
 - **The input kept goes** when fewer than three filters that can play are left.
 - **The one that played becomes the partner,** so going back is immediate.
   A request during a wait replaces the one waiting, and the wait starts
@@ -1850,11 +1850,13 @@ draws it.
   - **Every round begins alike.** Again loads the pair whether or not the side
     changes, so the host is told each time, and the meters, the processing time
     and the faults start afresh (`HostFilter::count_afresh()`).
-  - `HostProcessor::pause()` fades to half a second of silence at the start of
-    each round, whether or not the side changes behind it. Playback takes
-    the change when the fade reaches silence, even midway through a host
-    callback. Waiting for the next callback could prolong the pause and
-    give away a switch (`paused` in `native.pair`).
+  - `HostProcessor::pause()` fades to at least half a second of silence at
+    the start of each round. Playback takes the change as soon as the fade
+    reaches silence, even midway through a callback. For either draw the
+    silence covers the longer of the two filters' remaining waits, the
+    crossfade and the longest speaker delay. This keeps the timing and any
+    delayed sound from giving away a switch (`paused` and `blind_return` in
+    `native.pair`).
   - Every other edit is refused with "Click Reveal first.", and so is a step
     through the folder (`step_refusal()`). Loading another filter ends the test. A file refused before or during it stops nothing
     (`blind_stopped()`), and its reason waits for Reveal. The Convolver log keeps

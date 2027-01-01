@@ -129,6 +129,34 @@ void paused() {
     }
 }
 
+// A listener must not be able to tell the draw by timing the silence,
+// or hear the outgoing filter still in the speaker delay on the way back.
+void blind_return() {
+    constexpr std::size_t loaded = 1000, at = loaded + 256, tail = 6000;
+    const auto a = mono({.25f});
+    std::vector<float> taps(tail + 1);
+    taps.front() = -.5f;
+    taps.back() = -.25f;
+    const auto b = mono(taps);
+    const std::vector<float> input(9000, 1);
+    for (const auto delay : std::array<std::size_t, 3>{0, 80, 400}) {
+        const Event outputs{
+            0, [delay](HostProcessor& h) { h.set_outputs(std::array{HostOutputPlay{1, delay}}); }};
+        const Event pause{at, [](HostProcessor& h) { h.pause(rate / 2); }};
+        for (const auto draw : std::array<std::size_t, 2>{0, 1}) {
+            const auto back = loaded + tail + fade + delay;
+            std::vector<double> expected(input.size());
+            for (std::size_t t = delay; t < at + ramp; ++t)
+                expected[t] = .25 * static_cast<double>(at + ramp - 1 - std::max(t, at - 1)) / ramp;
+            for (std::size_t t = back; t < input.size(); ++t)
+                expected[t] =
+                    (draw ? -.75 : .25) * static_cast<double>(std::min(ramp, t - back + 1)) / ramp;
+            replay({a}, input, {outputs, filled(loaded, b), pause, selected(at, draw)}, expected,
+                   "draw " + std::to_string(draw) + ", delay " + std::to_string(delay), draw);
+        }
+    }
+}
+
 // Adding, replacing and removing the filter that does not play leaves the one
 // that plays as it was, bit for bit.
 void beside_what_plays() {
@@ -1041,25 +1069,25 @@ void any_order() {
                     break;
                 }
             }
-            const bool fading = changing && t >= slots[slot]->ready;
-            if (!fading) {
-                bool given = false;
-                for (std::size_t i = 0; i < 2; ++i) {
-                    if (std::exchange(gone[i], false))
-                        slots[i].reset();
-                    if (pending[i]) {
-                        slots[i] = voice(*pending[i], t);
-                        given = given || i == asked;
-                        pending[i].reset();
-                    }
-                }
-                turn(asked, given);
-            }
             const auto n = std::min(callback, input.size() - t);
             for (std::size_t i = 0; i < n; ++i) {
                 const auto at = t + i;
-                if (!changing)
-                    turn(asked, false);
+                // Pending loads and removals take effect as soon as the
+                // fade ends, even between two samples of one callback.
+                const bool fading = changing && at >= slots[slot]->ready;
+                if (!fading) {
+                    bool given = false;
+                    for (std::size_t place = 0; place < 2; ++place) {
+                        if (std::exchange(gone[place], false))
+                            slots[place].reset();
+                        if (pending[place]) {
+                            slots[place] = voice(*pending[place], at);
+                            given = given || place == asked;
+                            pending[place].reset();
+                        }
+                    }
+                    turn(asked, given);
+                }
                 double v = heard.out[at];
                 if (changing && at >= slots[slot]->ready) {
                     const double blend = double(++faded) / fade;
@@ -1087,6 +1115,7 @@ int main(int argc, char** argv) {
     const std::vector<test::Case> cases = {
         {"switches_at_once", switches_at_once},
         {"paused", paused},
+        {"blind_return", blind_return},
         {"beside_what_plays", beside_what_plays},
         {"waits_for_the_rest", waits_for_the_rest},
         {"cancelled", cancelled},

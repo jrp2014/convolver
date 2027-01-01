@@ -1842,9 +1842,20 @@ struct HostProcessor::Impl {
     bool pausing() const noexcept {
         return pause_left && pause_level;
     }
+    // ROBUST-74: either draw needs the same silence. Before either wait
+    // advances, allow the slower filter to fill, a switch to finish and
+    // its last mixed sample to leave every speaker delay.
+    void cover_switch() noexcept {
+        const auto* other = partner();
+        const auto wait = std::max(waiting() ? current->left : 0, other ? other->left : 0);
+        if (wait || previous) {
+            const auto remaining = wait ? wait + crossfade : crossfade - fade;
+            pause_left = std::max(pause_left, remaining + stage->longest_delay());
+        }
+    }
     // Whether a pause must go on: something asked for is not heard yet.
     bool awaits_more() const noexcept {
-        return previous || apart || !nothing_to_come() ||
+        return (previous && fade < crossfade) || apart || !nothing_to_come() ||
                number_of(choice.load(std::memory_order_acquire)) > number_of(chosen);
     }
     // EDGE-4, audio thread: `n` frames of the outputs from `offset`, through a
@@ -2079,7 +2090,7 @@ struct HostProcessor::Impl {
     bool can_take() const noexcept {
         return !pausing() && (previous ? waiting() : !apart);
     }
-    // At a callback boundary or the first silent frame of a pause.
+    // At a callback boundary or when a pause or crossfade first allows it.
     void apply_requests(std::size_t frames) noexcept {
         // What plays keeps its gain until the filter that brings a new mode
         // takes over, although the adapter has given the mode already.
@@ -2133,7 +2144,7 @@ struct HostProcessor::Impl {
             if (!started)
                 pause_level = 0;
         }
-        bool deferred = pause_left && !can_take();
+        bool deferred = !can_take();
         apply_requests(frames);
         auto allowed_after = unfiltered_after.load(std::memory_order_relaxed);
         if (!started) {
@@ -2148,7 +2159,7 @@ struct HostProcessor::Impl {
             ramps.width.reset(ramps.width.target);
         }
         started = true;
-        const bool transition = pause_left || previous ||
+        const bool transition = deferred || pause_left || previous ||
                                 adopted.load(std::memory_order_relaxed) != taken ||
                                 followed.load(std::memory_order_relaxed) != pair() ||
                                 playing_place.load(std::memory_order_relaxed) != current->place ||
@@ -2157,9 +2168,8 @@ struct HostProcessor::Impl {
         // PERF-56: a callback longer than the scratch is processed in chunks;
         // every ramp, the crossfade and the dry delay carry across them.
         for (std::size_t offset = 0; offset < frames;) {
-            // EDGE-4: a pause can reach silence and finish in one callback.
-            // Take a deferred change as soon as silence hides it, including
-            // one held back by a previous fade. Only once: the adapter
+            // Take a deferred change on the first eligible frame, even
+            // mid-callback after a fade. Only once: the adapter
             // cannot supply a newly brought Gain mode until its next call.
             if (deferred && can_take()) {
                 deferred = false;
@@ -2176,6 +2186,8 @@ struct HostProcessor::Impl {
             const bool filtered_only = allowed_after > alone;
             if (pausing())
                 n = std::min(n, pause_level);
+            else if (pause_left)
+                cover_switch();
             if (unheard)
                 n = std::min(n, current->left);
             else if (previous)
@@ -2191,7 +2203,7 @@ struct HostProcessor::Impl {
             // dry signal and null for the engines; with none at all, the
             // engines get no input, which is silence.
             bool any_input = false;
-            float loudest_input = 0;
+            std::size_t last_sound = 0;
             for (std::size_t c = 0; c < inputs; ++c) {
                 float* const to = input.data() + c * chunk;
                 const T* const from = c < in.size() ? in[c] : nullptr;
@@ -2220,9 +2232,16 @@ struct HostProcessor::Impl {
                     full += magnitude >= full_scale ? 1 : 0;
                 }
                 chunk_input[c] = {std::bit_cast<float>(most), full};
-                loudest_input = std::max(loudest_input, chunk_input[c].peak);
+                // Count the quiet end of a partly silent chunk too. Skip
+                // silent channels and stop at the latest sound already found.
+                if (most && last_sound < n) {
+                    auto end = n;
+                    while (end > last_sound && to[end - 1] == 0)
+                        --end;
+                    last_sound = end;
+                }
             }
-            silent_input = loudest_input > 0 ? 0 : std::min(silent_input + n, all_silent);
+            silent_input = last_sound ? n - last_sound : std::min(silent_input + n, all_silent);
             keep_input(n);
             // PLUG-23: an engine with fewer inputs than the host reads the
             // host's first inputs, one for each of the filter's, and the

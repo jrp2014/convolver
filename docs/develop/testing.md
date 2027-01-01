@@ -605,8 +605,10 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   crossfade; filling, replacing and removing the slot that does not play
   leaving the other bit-identical; a restored pair; Match levels in every
   Gain mode, with own offsets and for mono, wider and no filters on 1, 2 and
-  6 channels; and random orders of changes against a small model. A number
-  after its name sets how many random rounds it plays.
+  6 channels; and random orders of changes against a small model.
+  `blind_return` checks both draws with a partner still catching up and
+  speaker delays of 0, 10 and 50 ms. `native.blind_comparison` also starts
+  a round through the window model at 48 kHz (`cold_start`).
 - `native.bank`: a [bank of up to eight](plugin-contract.md#a-bank-of-up-to-eight)
   and the host's choice in it (EDGE-4), against uninterrupted processors as
   `native.pair` is; it prints the worst error. Every idle filter in turn, one
@@ -668,6 +670,15 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   bypass, `silence()` and a reset during the wait; an overflowing filter not
   disturbing what plays; and the wait and meters reported. The audio thread
   is checked for allocation throughout.
+  To replay the same events at fixed frame numbers with callbacks of 1, 61,
+  64, 512 and 4096 frames and an irregular sequence, run
+  `ctest --test-dir build -R '^native[.](replacement|pair)$' --output-on-failure`.
+  The [shared harness](../../tests/native/uninterrupted.hpp) checks samples
+  and the silence flags sent to the host. `bursts` uses eight fixed seeds
+  and computes the expected fades directly from one-tap gains.
+  `stereo_timeline` compares overlapping automation, replacements, bypass,
+  a pause and a reset against the one-frame run, with either input falling
+  silent first.
 - `native.host_settings`: the [settings](plugin-contract.md#settings)
   (PLUG-10). Default settings give output bit-identical to a processor built
   without them, through bypass and a replacement; gain and mix from the first
