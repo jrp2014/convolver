@@ -4,7 +4,9 @@
 // shared with HostFilter so a newly accepted filter is analysed once
 // (PERF-27, jrp's review of 7bd024f). Private to Convolver.
 #include "convolver/engine.hpp"
+#include <array>
 #include <cstddef>
+#include <span>
 
 namespace convolver::detail {
 // Both figures of one pass over each output's kernels (for each input, the
@@ -27,6 +29,30 @@ KernelSums kernel_sums(const Configuration&);
 // crossover's matrix, or gains that almost cancel, are not a feed: counting
 // them would let bypass send the tweeter full-range sound.
 inline constexpr double own_input_share = 1e-4;
+
+// One output at a time, one combined kernel per input. Both the dry
+// signal and the filter delay must count exactly the same feeds. Keep
+// kernel_sums() allocation-free for unshared paths (PERF-31).
+class OutputFeeds {
+  public:
+    struct Feed {
+        std::size_t input;
+        double energy;
+    };
+    void add(std::size_t input, double energy) {
+        if (energy > 0)
+            feeds_.at(count_++) = {input, energy};
+    }
+    void clear() noexcept {
+        count_ = 0;
+    }
+    std::span<const Feed> significant();
+
+  private:
+    std::array<Feed, max_channel_count> feeds_;
+    std::size_t count_ = 0;
+};
+
 // PERF-61: configuration_tail_frames(c), and what the filter takes prepared at
 // no Latency (ConfigurationAnalysis), validating `c` as the first does, without
 // another pass over its taps: `nonfinite_path` is the first path holding a
