@@ -1888,8 +1888,12 @@ draws it.
   - `HostProcessor::pause()` fades to at least half a second of silence at
     the start of each round. Playback takes the change as soon as the fade
     reaches silence, even midway through a callback. `BlindPause` holds
-    the silence through preparation. On a restart the old processor stays
-    silent until retirement and the new one starts with a pause.
+    the silence through preparation. If the host resets the processor
+    during preparation, playback resumes in silence. The reset clears the
+    audio history, and both draw orders use the new history to decide
+    when sound can return. If the processor is replaced, the
+    old one stays silent until retirement and the new one starts with a
+    pause.
   - **Either draw reserves the same silence** (PERF-88). Before changing
     either filter, `blind_wait()` works out both orders from the same
     history, including any turns and crossfades. The longer time wins.
