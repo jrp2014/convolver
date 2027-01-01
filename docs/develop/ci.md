@@ -14,6 +14,8 @@ ready are in the [workflow guide](workflow.md#full-ci-runs).
 
 - Collect the evidence a failed run leaves before retrying it, and retry a
   recognised intermittent failure once on the same commit.
+- A job that passed on identical code in the last day is not run again, on a
+  pull request or after the merge; nights and release tags run everything.
 - A draft runs Lint and the Linux jobs. A ready portable pull request adds
   Apple silicon VST3 and, for FFT and convolution changes, the Audio Unit
   PFFFT suite. The scope rules below cover documentation, single-format
@@ -22,6 +24,7 @@ ready are in the [workflow guide](workflow.md#full-ci-runs).
 Contents: [evidence from failed CI runs](#evidence-from-failed-ci-runs) ·
 [intermittent failures](#intermittent-failures) ·
 [CI triggers](#ci-triggers): [drafts](#drafts-and-later-pushes),
+[identical code](#identical-code),
 [portable code](#portable-code-on-a-ready-pull-request),
 [documentation-only pull requests](#documentation-only-pull-requests),
 [one plug-in format](#pull-requests-for-one-plug-in-format),
@@ -306,8 +309,9 @@ it was merged into), read from GitHub because CI checks out only the last
 two commits; when those texts cannot be read, the candidates run (CI-69).
 Comparing with the commit before this one instead let a result carry past
 a commit that removed an image. On `main`, any change other than
-documentation runs every workflow in full as before, so every merge that changes code or tests gets the full
-post-merge run, but for the candidates; a merge of documentation alone (packaged pages included,
+documentation runs every workflow in full, so every merge that changes code or tests gets the full
+post-merge run, but for the candidates and for a workflow that already
+passed in full on [identical code](#identical-code); a merge of documentation alone (packaged pages included,
 unless the candidates need them) runs Lint. The candidates run on `main`
 only when a pull request with the files changed since their last full run
 on `main` would build them ([below](#when-pull-requests-build-the-candidates), CI-101). The version bot's `VERSION`
@@ -339,6 +343,61 @@ among the last ten, the notices of one job, two comparisons, and the
 earlier text of any changed guide or first-use page). Every release and
 preview also passes every workflow started by hand on its tag
 ([publishing](releasing.md#publishing-an-unsigned-preview)).
+
+### Identical code
+
+A job that passed on exactly the same code in the last 24 hours is not run
+again (CI-147). Two cases repeated most of them:
+
+| Case | What is reused |
+| --- | --- |
+| A merge whose pull request passed a workflow in full on the code that is now on `main` | The whole workflow: `main` skips it |
+| A draft whose Linux jobs passed is marked ready, or the same code is pushed again | The jobs that passed, one by one; the rest run |
+
+**What counts as the same code.** Each pull request or `main` run that
+builds leaves a small artifact for a day, named `tested-WORKFLOW-DIGEST`.
+The digest covers every file the run checked out, so for a pull request it
+covers the branch merged into `main` as it was then. It leaves out
+`VERSION`, which the version bot changes after each merge, and
+documentation that no build test reads. The candidates package that
+documentation, so theirs covers it. One changed byte anywhere else, or
+another `main` under the pull request, gives another digest, and the jobs
+run.
+
+**What still runs in full.**
+
+- The overnight full CI, the Monday runs, and every run started by hand, a
+  release tag's included. They never look for an earlier result.
+- On `main`, a workflow that its pull request ran only in part, such as a
+  [portable change](#portable-code-on-a-ready-pull-request) that left
+  Windows and most Mac jobs out. Its Linux jobs run again too, because only
+  `main` saves the [compiler cache](#compiler-cache) that pull requests
+  build from.
+- A workflow whose newest run on that code failed, or, for a merge, whose
+  newest run on `main` failed. On a pull request, only the jobs that did not
+  pass run again.
+- A run that someone re-runs, and any run whose look-up fails.
+- The Audio Unit workflow on `main` when the pull request left out the
+  PFFFT suite, which `main` always runs.
+
+On a pull request, the jobs reused one by one are those in `RERUN_SKIPS` in
+[`ci_scope.py`](../../scripts/ci_scope.py): the native matrix, the VST3 and
+LV2 jobs and the fuzz targets. The Audio Unit job, whose steps depend on the
+scope, and the candidates, whose jobs pass files to one another, are reused
+only as whole workflows.
+
+**What a merge that skips loses.** The advisory checks that pull requests
+leave out (the pluginval pre-release and the newest upstream lilv) wait for
+the night, and that merge does not refresh the compiler cache.
+
+**How to see it.** The `scope` job's summary names each job it left out and
+the run that passed, and it leaves a notice titled "CI-147 reused". A commit
+whose result is reused this way counts as a full pass for
+[later pushes](#drafts-and-later-pushes).
+
+Replayed on the runs of 26 December 2026 to 1 January 2027, the rules would
+have skipped about 5,000 of 70,000 runner-minutes: 3,400 on `main`, 1,000 of
+them on macOS, and 1,600 on pull requests.
 
 ### Portable code on a ready pull request
 
@@ -421,7 +480,8 @@ which the `User-guide website` workflow publishes from `main`. The workflows tha
 `scope` job on Linux, which runs [`ci_scope.py`](../../scripts/ci_scope.py) on
 the files the pull request changes; their other jobs then show as skipped.
 Manual and scheduled runs always run everything; pushes to `main` run
-everything unless only documentation changed since the last full run, and
+everything unless only documentation changed since the last full run or the
+code [already passed in full](#identical-code), and
 the candidates only when the pull request rules would build them
 ([above](#drafts-and-later-pushes)).
 The `scope` jobs add six short Linux jobs to every commit (a full run was 18
@@ -666,6 +726,7 @@ unlisted header.
 | Pull request that changes a file in `FUZZED` or `fuzz.yml` | Run | 60 |
 | Other pull request | Skipped; the `scope` job says why | — |
 | Pull request whose changed files cannot be listed, or that changes nothing | Run | 60 |
+| Pull request or push to `main` whose [identical code](#identical-code) passed in the last day | Skipped; the `scope` job names that run | — |
 | Later push to a pull request, when nothing it needs changed since the last full run that passed | Skipped; the `scope` job names that run ([CI-53](#drafts-and-later-pushes)) | — |
 | Push to `main` that changes anything but documentation since the last full run | Run | 60 |
 | Each Monday at 06:23 UTC | Run | 600 |

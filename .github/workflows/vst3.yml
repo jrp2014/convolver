@@ -53,6 +53,7 @@ jobs:
     outputs:
       build: ${{ steps.scope.outputs.build }}
       full: ${{ steps.scope.outputs.full }}
+      passed: ${{ steps.scope.outputs.passed }}
       vst3: ${{ steps.scope.outputs.vst3 }}
     steps:
       - uses: actions/checkout@v7
@@ -63,7 +64,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           # The vst3 job's matrix, listed here so that a draft pull request
           # runs its Linux entry alone (CI-54). Lines starting with # are
-          # comments.
+          # comments. Each entry's name is the job's, by which a later run of
+          # the same code leaves it out (CI-147).
           # AUTO is what plug-in builds ship (PFFFT, Accelerate on macOS);
           # the sanitizer job builds the explicit FFTW override and runs
           # its in-process tests (no job loads an FFTW bundle in the validator
@@ -92,18 +94,35 @@ jobs:
           # 32-bit entry keeps it, as no native job is 32-bit.
           VST3: |
             [
-              {"os": "ubuntu-latest", "fft": "AUTO", "tests": "-L vst3", "targets": "--target convolver_vst3_suite"},
+              {"os": "ubuntu-latest", "fft": "AUTO", "tests": "-L vst3", "targets": "--target convolver_vst3_suite",
+               "name": "vst3 (ubuntu-latest, AUTO)"},
               {"os": "macos-latest", "fft": "AUTO", "tests": "-LE 'repository|consumer|backend-independent'",
-               "ready": true},
-              {"os": "windows-latest", "fft": "AUTO", "tests": "-LE 'repository|consumer|backend-independent'"},
+               "ready": true, "name": "vst3 (macos-latest, AUTO)"},
+              {"os": "windows-latest", "fft": "AUTO", "tests": "-LE 'repository|consumer|backend-independent'",
+               "name": "vst3 (windows-latest, AUTO)"},
               {"os": "windows-latest", "fft": "AUTO", "arch": "Win32", "triplet": "x86-windows-static-md",
-               "tests": "-LE 'repository|consumer'"}
+               "tests": "-LE 'repository|consumer'", "name": "vst3 (windows-latest, AUTO, Win32)"}
             ]
         run: >-
           python3 scripts/ci_scope.py --workflow vst3 --github-output "$GITHUB_OUTPUT" --matrix vst3=VST3
       - name: 'Full run: later pushes compare with this commit'
         if: steps.scope.outputs.proving == 'true'
-        run: echo "Every job of this workflow runs, on every platform (CI-53)."
+        run: >-
+          echo "Every job of this workflow runs here, on every platform (CI-53), or did in the run named above
+          (CI-147)."
+      # CI-147: named after the code this run tests, so that a later run of
+      # the same code finds its results (docs/develop/ci.md#identical-code).
+      - name: The code this run tests
+        if: steps.scope.outputs.code != ''
+        env:
+          CODE: ${{ steps.scope.outputs.code }}
+        run: echo "$CODE" > "$RUNNER_TEMP/tested-code.txt"
+      - uses: actions/upload-artifact@v7
+        if: steps.scope.outputs.code != ''
+        with:
+          name: ${{ steps.scope.outputs.code }}
+          path: ${{ runner.temp }}/tested-code.txt
+          retention-days: 1
       # TEST-11: resolve the SDK on this runner to avoid a second queue
       # before the builds. CI-7: every job uses the same release.
       - name: Resolve and record the newest VST3 SDK
@@ -124,8 +143,8 @@ jobs:
         run: python3 scripts/release/resolve.py explain-failure
   vst3:
     needs: scope
-    if: needs.scope.outputs.build == 'true'
-    name: vst3 (${{ matrix.os }}, ${{ matrix.fft }}${{ matrix.arch && format(', {0}', matrix.arch) || '' }})
+    if: needs.scope.outputs.build == 'true' && !contains(needs.scope.outputs.passed, 'vst3')
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
@@ -486,7 +505,7 @@ jobs:
   # limit.
   ardour:
     needs: scope
-    if: needs.scope.outputs.build == 'true'
+    if: needs.scope.outputs.build == 'true' && !contains(needs.scope.outputs.passed, 'ardour')
     name: Ardour (headless)
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -586,7 +605,7 @@ jobs:
   # just what its tests run.
   sanitizers:
     needs: scope
-    if: needs.scope.outputs.build == 'true'
+    if: needs.scope.outputs.build == 'true' && !contains(needs.scope.outputs.passed, 'sanitizers')
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 60

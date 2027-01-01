@@ -4,6 +4,7 @@
 
 import base64
 import contextlib
+import datetime as dt
 import functools
 import importlib.util
 import io
@@ -33,7 +34,8 @@ UNGATED = {'lint.yml'}  # Runs for every change, documentation included.
 CLEAN = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
 OVERRIDE = re.compile(r'^    if:.*(always|cancelled)\(\)', re.MULTILINE)
 GATE = re.compile(
-    r"^    if: needs\.scope\.outputs\.(build|package) == 'true'( && needs\.scope\.outputs\.full == 'true')?$",
+    r"^    if: needs\.scope\.outputs\.(build|package) == 'true'"
+    r"( && needs\.scope\.outputs\.full == 'true'| && !contains\(needs\.scope\.outputs\.passed, '[a-z0-9]+'\))?$",
     re.MULTILINE,
 )
 # The AU SDK is also needed by a portable PFFFT run. Both outputs
@@ -912,6 +914,41 @@ class Workflows(unittest.TestCase):
                             f'{name} runs on {runner}, so a draft must skip it',
                         )
 
+    def test_jobs_skipped_when_they_passed_on_the_same_code(self):
+        """CI-147: RERUN_SKIPS names each job as GitHub shows it, every such
+        job asks the scope job whether it passed already, and no other job
+        does. Every scope job leaves the artifact a later run looks for."""
+        for name in ci_scope.WORKFLOWS:
+            text = (WORKFLOWS / f'{name}.yml').read_text(encoding='utf-8')
+            found = jobs(text)
+            skips = ci_scope.RERUN_SKIPS.get(name, {})
+            with self.subTest(workflow=name):
+                self.assertIn('          name: ${{ steps.scope.outputs.code }}\n', found['scope'])
+                self.assertIn('          retention-days: 1\n', found['scope'])
+                self.assertEqual('      passed: ${{ steps.scope.outputs.passed }}\n' in found['scope'], bool(skips))
+                asking = {job for job, body in found.items() if 'outputs.passed' in body and job != 'scope'}
+                self.assertEqual(asking, set(skips))
+            for job, names in skips.items():
+                with self.subTest(workflow=name, job=job):
+                    self.assertIn(f"!contains(needs.scope.outputs.passed, '{job}')", found[job])
+                    # contains() looks inside one string of job names.
+                    self.assertEqual([other for other in skips if job in other], [job])
+                    shown = re.search(r'^    name: (.+)$', found[job], re.MULTILINE)
+                    if names is None:
+                        self.assertEqual(shown.group(1), '${{ matrix.name }}')
+                        self.assertIn(f'--matrix {job}=', found['scope'])
+                    elif shown and shown.group(1) == '${{ matrix.name }}':
+                        self.assertEqual(
+                            tuple(
+                                re.findall(
+                                    r'^          - name: (.+)$', found[job].split('    steps:\n')[0], re.MULTILINE
+                                )
+                            ),
+                            names,
+                        )
+                    else:
+                        self.assertEqual((shown.group(1) if shown else job,), names)
+
     def test_au_pffft_steps(self):
         """CI-115: the PFFFT build can run alone, after the same setup."""
         workflow = jobs((WORKFLOWS / 'au.yml').read_text(encoding='utf-8'))
@@ -955,6 +992,8 @@ class Workflows(unittest.TestCase):
                     every = ci_scope.matrix(text, full=True)
                     drafts = ci_scope.matrix(text, full=False)
                     self.assertTrue(all(entry.get('os') for entry in every))
+                    if name in ci_scope.RERUN_SKIPS.get(workflow.stem, {}):  # CI-147.
+                        self.assertEqual(len({entry['name'] for entry in every}), len(every))
                     self.assertTrue(drafts)
                     self.assertTrue(all(entry['os'].startswith('ubuntu') for entry in drafts))
                     self.assertLess(len(drafts), len(every))
@@ -1444,7 +1483,10 @@ class Command(unittest.TestCase):
             here = Path.cwd()
             os.chdir(cwd)
             try:
-                with mock.patch.dict(os.environ, environment, clear=True), contextlib.redirect_stdout(stdout):
+                # The code's name changes with every commit; SameCode tests it.
+                with mock.patch.dict(os.environ, environment, clear=True), mock.patch.object(
+                    ci_scope, 'tested_code', return_value=None
+                ), contextlib.redirect_stdout(stdout):
                     status = ci_scope.main(['--github-output', str(output), *args])
             finally:
                 os.chdir(here)
@@ -1729,6 +1771,10 @@ class CarryForward(unittest.TestCase):
         self.contents = {}  # (path, commit): text, as GitHub returns it.
         self.requests = []
         patcher = mock.patch.object(ci_scope, 'github', self.github)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        # Nothing recorded for this code unless a test says so (CI-147).
+        patcher = mock.patch.object(ci_scope, 'tested_code', lambda workflow, pffft=True: None)
         patcher.start()
         self.addCleanup(patcher.stop)
         self.merged_into = self.MAIN
@@ -2341,6 +2387,248 @@ class CarryForward(unittest.TestCase):
         self.assertFalse(ci_scope.full_run('pull_request', self.pull_request(draft=True)))
         self.assertTrue(ci_scope.full_run('pull_request', self.pull_request()))
         self.assertTrue(ci_scope.full_run('push', {}))
+
+
+class SameCode(unittest.TestCase):
+    """CI-147: what passed on identical code in the last day is not run again."""
+
+    REPOSITORY = 'owner/name'
+    MATRIX = json.dumps(
+        [
+            {'os': 'ubuntu-latest', 'name': 'linux'},
+            {'os': 'macos-latest', 'name': 'mac', 'ready': True},
+            {'os': 'windows-latest', 'name': 'windows'},
+        ]
+    )
+    SANITIZERS = ci_scope.RERUN_SKIPS['vst3']['sanitizers']
+
+    def setUp(self):
+        environment = {
+            'GITHUB_TOKEN': 'token',
+            'GITHUB_REPOSITORY': self.REPOSITORY,
+            'GITHUB_RUN_ID': '99',
+            'GITHUB_RUN_ATTEMPT': '1',
+            'GITHUB_STEP_SUMMARY': '',
+            'MATRIX': self.MATRIX,
+        }
+        self.runs = {}  # Of the same code, by number.
+        self.on_main = []  # The workflow's newest runs on main.
+        self.requests = []
+        for patcher in (
+            mock.patch.dict(os.environ, environment),
+            mock.patch.object(ci_scope, 'github', self.github),
+            mock.patch.object(ci_scope, 'carried_from', return_value=(None, 'no run')),
+            mock.patch.object(ci_scope, 'pull_request_base', return_value='c' * 40),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def add(self, number, *, conclusion='success', proving=False, jobs=(), hours=1, **other):
+        created = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
+        self.runs[number] = {
+            'id': number,
+            'conclusion': conclusion,
+            'event': 'pull_request',
+            'path': '.github/workflows/vst3.yml',
+            'created_at': created.strftime('%Y-%m-%dT%H:%M:%SZ'),
+            'html_url': f'https://example.invalid/{number}',
+            'proving': proving,
+            'jobs': dict(jobs),
+            'fork': False,
+            'expired': False,
+            **other,
+        }
+
+    def github(self, path):
+        self.requests.append(path)
+        if '/artifacts?name=' in path:
+            return {
+                'artifacts': [
+                    {
+                        'expired': run['expired'],
+                        'workflow_run': {
+                            'id': run['id'],
+                            'repository_id': 1,
+                            'head_repository_id': 2 if run['fork'] else 1,
+                        },
+                    }
+                    for run in self.runs.values()
+                ]
+            }
+        if '/workflows/' in path:
+            return {'workflow_runs': self.on_main}
+        number = int(re.search(r'/runs/(\d+)', path).group(1))
+        run = self.runs[number]
+        if not path.endswith('/jobs?filter=latest&per_page=100'):
+            return run
+        step = {'name': ci_scope.PROVING_STEP, 'conclusion': 'success' if run['proving'] else 'skipped'}
+        found = [{'name': 'scope', 'id': 1, 'conclusion': 'success', 'steps': [step]}]
+        return {'jobs': found + [{'name': name, 'conclusion': what} for name, what in run['jobs'].items()]}
+
+    def answer(self, event='pull_request', changed=('portable/audio_toolbox.cpp',), *, draft=False, workflow='vst3'):
+        """What main() writes, and prints, for a run that builds."""
+        with tempfile.TemporaryDirectory() as temporary:
+            output, payload = Path(temporary) / 'output', Path(temporary) / 'event.json'
+            payload.write_text(
+                json.dumps({'pull_request': {'draft': draft}} if event == 'pull_request' else {}), encoding='utf-8'
+            )
+            printed = io.StringIO()
+            here = Path.cwd()
+            os.chdir(ROOT)
+            try:
+                with mock.patch.dict(os.environ, {'GITHUB_EVENT_PATH': str(payload)}), mock.patch.object(
+                    ci_scope, 'changed_files', return_value=list(changed)
+                ), contextlib.redirect_stdout(printed):
+                    arguments = ['--event', event, '--workflow', workflow, '--github-output', str(output)]
+                    ci_scope.main([*arguments, '--matrix', f'{workflow}=MATRIX'])
+            finally:
+                os.chdir(here)
+            written = dict(line.split('=', 1) for line in output.read_text(encoding='utf-8').splitlines())
+        written['entries'] = [entry['name'] for entry in json.loads(written.pop(workflow))]
+        return written, printed.getvalue()
+
+    def test_a_full_pass_of_the_same_code_stands(self):
+        """jrp, 1 January 2027: main does not repeat what its pull request
+        passed in full on identical code, and nor does a pull request."""
+        self.add(5, proving=True)
+        for event in ('push', 'pull_request'):
+            with self.subTest(event=event):
+                written, printed = self.answer(event)
+                self.assertEqual((written['build'], written['package']), ('false', 'false'))
+                # A later push compares with this commit, whose code passed.
+                self.assertEqual(written['proving'], 'true')
+                # Only a run that tests the code is recorded, so that results
+                # are never more than a day old.
+                self.assertNotIn('code', written)
+                self.assertIn('::notice title=CI-147 reused::run 5 passed in full', printed)
+
+    def test_manual_and_scheduled_runs_never_reuse(self):
+        self.add(5, proving=True)
+        for event in ('workflow_dispatch', 'schedule'):
+            written, _ = self.answer(event)
+            self.assertEqual((written['build'], written['full']), ('true', 'true'))
+            self.assertEqual(len(written['entries']), 3)
+            self.assertNotIn('code', written)
+        self.assertEqual(self.requests, [])
+
+    def test_main_repeats_what_no_full_run_passed(self):
+        """A merge whose pull request ran Linux and one Mac runs everything."""
+        self.add(5, jobs={'linux': 'success', 'mac': 'success'})
+        written, printed = self.answer('push')
+        self.assertEqual((written['build'], written['proving']), ('true', 'true'))
+        self.assertEqual(written['entries'], ['linux', 'mac', 'windows'])
+        self.assertNotIn('passed', written)
+        self.assertRegex(written['code'], r'^tested-vst3-[0-9a-f]{64}$')
+        self.assertIn('no full passed run of this code', printed)
+
+    def test_main_runs_after_a_failure_on_main(self):
+        self.add(5, proving=True)
+        self.on_main = [{'id': 8, 'conclusion': 'cancelled'}, {'id': 7, 'conclusion': 'failure'}]
+        written, printed = self.answer('push')
+        self.assertEqual(written['build'], 'true')
+        self.assertIn('run 7 on main failed', printed)
+        self.on_main.insert(0, {'id': 9, 'conclusion': 'success'})
+        self.assertEqual(self.answer('push')[0]['build'], 'false')
+
+    def test_runs_that_do_not_stand(self):
+        cases = {
+            'failed since': lambda: (self.add(5, proving=True), self.add(6, conclusion='failure')),
+            'too old': lambda: self.add(5, proving=True, hours=25),
+            'a fork': lambda: self.add(5, proving=True, fork=True),
+            'expired': lambda: self.add(5, proving=True, expired=True),
+            'another workflow': lambda: self.add(5, proving=True, path='.github/workflows/lv2.yml'),
+            'by hand': lambda: self.add(5, proving=True, event='workflow_dispatch'),
+            'this run': lambda: self.add(99, proving=True),
+            'unfinished': lambda: self.add(5, proving=True, conclusion=None),
+            'cancelled': lambda: self.add(5, proving=True, conclusion='cancelled'),
+        }
+        for name, prepare in cases.items():
+            for event in ('push', 'pull_request'):
+                with self.subTest(name, event=event):
+                    self.runs.clear()
+                    prepare()
+                    self.assertEqual(self.answer(event)[0]['build'], 'true')
+        self.runs.clear()
+        self.add(5, proving=True)
+        with mock.patch.dict(os.environ, {'GITHUB_RUN_ATTEMPT': '2'}):
+            self.assertEqual(self.answer()[0]['build'], 'true')
+        for error in (OSError('refused'), KeyError('artifacts'), ValueError('not JSON')):
+            with mock.patch.object(ci_scope, 'github', side_effect=error):
+                written, printed = self.answer('push')
+                self.assertEqual(written['build'], 'true')
+                self.assertIn('could not look up', printed)
+
+    def test_marking_ready_keeps_the_drafts_linux_results(self):
+        """The draft's run is cancelled as the ready one starts: the jobs it
+        had finished count, those it had not run again."""
+        passed = dict.fromkeys(('linux', 'Ardour (headless)', *self.SANITIZERS), 'success')
+        self.add(5, conclusion='cancelled', jobs=passed)
+        written, printed = self.answer()
+        self.assertEqual(written['entries'], ['mac', 'windows'])
+        self.assertEqual(written['passed'].split(), ['ardour', 'sanitizers'])
+        self.assertEqual((written['build'], written['full'], written['proving']), ('true', 'true', 'true'))
+        self.assertIn('::notice title=CI-147 reused::passed on the same code in run 5: Ardour (headless);', printed)
+        for name in passed:
+            self.assertIn(f'  {name} (run 5, https://example.invalid/5)', printed)
+        # One unfinished sanitizer entry: that job runs again, whole.
+        self.runs[5]['jobs'][self.SANITIZERS[1]] = 'cancelled'
+        written, printed = self.answer()
+        self.assertEqual(written['passed'].split(), ['ardour'])
+        self.assertNotIn(f'  {self.SANITIZERS[0]} (run', printed)
+        # Nothing left of the matrix: its job is skipped, as GitHub refuses
+        # an empty one.
+        written, _ = self.answer(draft=True)
+        self.assertEqual((written['entries'], written['passed'].split()), ([], ['ardour', 'vst3']))
+
+    def test_the_newest_verdict_of_a_job_counts(self):
+        self.add(5, jobs={'linux': 'success', 'mac': 'success', 'windows': 'failure'}, conclusion='failure')
+        self.add(6, jobs={'linux': 'failure', 'mac': 'cancelled', 'windows': 'success'}, conclusion='failure')
+        self.assertEqual(self.answer()[0]['entries'], ['linux'])
+
+    def test_the_code_a_run_tests(self):
+        """The name changes with any file but VERSION and documentation;
+        the candidates package documentation, so theirs changes with it."""
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(os.environ, CLEAN, clear=True):
+            root = Path(temporary)
+
+            def git(*arguments):
+                subprocess.run(['git', *arguments], cwd=root, check=True, capture_output=True, env=CLEAN)
+
+            def names(**files):
+                for name, text in files.items():
+                    (root / name.replace('_', '.', 1)).write_text(text, encoding='utf-8')
+                git('add', '-A')
+                git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'x', '--allow-empty')
+                here = Path.cwd()
+                os.chdir(root)
+                try:
+                    return ci_scope.tested_code('vst3'), ci_scope.tested_code('release')
+                finally:
+                    os.chdir(here)
+
+            git('init', '-q')
+            first = names(a_cpp='1', TODO_md='1', VERSION='1')
+            self.assertEqual(names(VERSION='2'), first)
+            documented = names(TODO_md='2')
+            self.assertEqual(documented[0], first[0])
+            self.assertNotEqual(documented[1], first[1])
+            # README.md's commands are run by a build test.
+            self.assertNotEqual(names(README_md='1')[0], first[0])
+            self.assertNotEqual(names(a_cpp='2')[0], first[0])
+            self.assertEqual(ci_scope.tested_code('au')[:10], 'tested-au-')
+            self.assertEqual(ci_scope.tested_code('au', pffft=False)[:24], 'tested-au-without-pffft-')
+        with mock.patch.object(ci_scope, 'git', side_effect=ci_scope.GitError('no commit')):
+            self.assertIsNone(ci_scope.tested_code('vst3'))
+
+    def test_an_audio_unit_run_without_pffft_does_not_stand_for_main(self):
+        """main always runs the PFFFT suite (CI-115), so a pull request run
+        that left it out has another name."""
+        name = self.answer('push', workflow='au')[0]['code']
+        self.assertRegex(name, r'^tested-au-[0-9a-f]{64}$')
+        window = self.answer(changed=['tests/au/editor_tests.mm'], workflow='au')[0]['code']
+        self.assertEqual(window, name.replace('tested-au-', 'tested-au-without-pffft-'))
+        engine = self.answer(changed=['portable/engine.cpp', 'tests/au/editor_tests.mm'], workflow='au')[0]['code']
+        self.assertEqual(engine, name)
 
 
 if __name__ == '__main__':

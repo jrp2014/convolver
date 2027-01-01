@@ -512,9 +512,22 @@ approve or merge; jrp does that.
   gh api "repos/jrp2014/convolver/commits/SHA/check-runs?per_page=100" --jq '.check_runs[] | "\(.conclusion) \(.name)"'
   ```
 
+  Jobs that passed on [identical code](ci.md#identical-code) shortly before
+  are missing or skipped in that list. Add them from the `scope` jobs'
+  notices, which name each one and the run that passed:
+
+  ```sh
+  gh api "repos/jrp2014/convolver/commits/SHA/check-runs?per_page=100" \
+    --jq '.check_runs[] | select(.name == "scope") | .id' | while read -r id; do
+    gh api "repos/jrp2014/convolver/check-runs/$id/annotations" \
+      --jq '.[] | select(.title == "CI-147 reused") | .message'
+  done
+  ```
+
 - **jrp merges in rounds,** two or three a day, not as each pull request
   turns green (jrp, 28 December 2026, DOC-113). Each merge of code starts a
-  full run on `main`, which takes the same five Macs as the pull requests
+  full run on `main`, unless the same code
+  [just passed in full](ci.md#identical-code), which takes the same five Macs as the pull requests
   still waiting: on 27 and 28 December 2026 those runs took a median of 33
   minutes against 13 to 18 for a full run with the runners free. Whoever
   prepares a round lists each pull request's jobs by name on its head
@@ -528,7 +541,8 @@ approve or merge; jrp does that.
   red `main`, a release's records) is merged alone.
 - CI must be green on the final commit. A workflow that carried an earlier
   commit's passed result forward
-  ([CI-53](ci.md#drafts-and-later-pushes)) counts as green: its `scope`
+  ([CI-53](ci.md#drafts-and-later-pushes)), or reused one for
+  [identical code](ci.md#identical-code), counts as green: its `scope`
   job names that run. A failure that is also red on `main` is reported in the
   pull request, not ignored.
 - While an [overnight CI incident](ci.md#overnight-full-ci) is open (an
