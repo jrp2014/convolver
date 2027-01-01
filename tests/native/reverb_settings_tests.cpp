@@ -533,6 +533,41 @@ void width_left_alone() {
     }
 }
 
+// At 48 kHz all three controls take 64 frames. Interrupt them together
+// after 20 frames, then cross 100% Width and run past the new endpoint.
+// A unit filter on the left alone makes both the wet and dry shares known.
+void interrupted_ramps() {
+    const auto c = straight({{1.f}, {1.f}});
+    for (const std::size_t block : {1U, 17U, 128U}) {
+        HostProcessor p(playback(c), 128, plain());
+        const auto hear = [&](std::size_t n) {
+            return play(p, {std::vector<float>(n, .5f), std::vector<float>(n, 0.f)}, 2, block);
+        };
+        (void)hear(128);
+        p.set_gain_db(20 * std::log10(.5));
+        p.set_mix(.25);
+        p.set_width(0);
+        const auto first = hear(20);
+        p.set_gain_db(0);
+        p.set_mix(.75);
+        p.set_width(2);
+        const auto second = hear(80);
+        for (std::size_t t = 0; t < 100; ++t) {
+            const auto value = [t](double to, double then) {
+                const double at = 1 + (to - 1) * double(std::min(t + 1, std::size_t{20})) / 64;
+                return t < 20 ? at : std::lerp(at, then, std::min(1., double(t - 19) / 64));
+            };
+            const double gain = value(.5, 1), mix = value(.25, .75), width = value(0, 2);
+            const double mid = .25 / std::max(1., width), side = .25 * std::min(1., width);
+            const auto& out = t < 20 ? first : second;
+            const auto frame = t < 20 ? t : t - 20;
+            require(std::abs(out[0][frame] - (.5 * (1 - mix) + mix * gain * (mid + side))) < 1e-6 &&
+                        std::abs(out[1][frame] - mix * gain * (mid - side)) < 1e-6,
+                    "interrupted Gain, Mix and Width at frame " + std::to_string(t));
+        }
+    }
+}
+
 void width_ramps() {
     const auto c = straight({{1.f}, {1.f}});
     HostProcessor p(playback(c), 128, plain());
@@ -1026,6 +1061,7 @@ int main(int argc, char** argv) {
          {"width_played", width_played},
          {"width_left_alone", width_left_alone},
          {"width_ramps", width_ramps},
+         {"interrupted_ramps", interrupted_ramps},
          {"dry_lined_up", dry_lined_up},
          {"replaced_in_place", replaced_in_place},
          {"instance_restarts_for_a_delay", instance_restarts_for_a_delay},
