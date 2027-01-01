@@ -8,7 +8,7 @@
   responses: an 8 × 8 matrix now needs no more than it does while playing. A
   16-channel correction of 1.4 seconds waits 0.27 seconds instead of 0.20.
   Choosing two filters that were both idle no longer doubles the work: the
-  second gets ready after the first is heard.
+  second starts once the first is heard, so it is ready later than before.
 
 ## For contributors
 

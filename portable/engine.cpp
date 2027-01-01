@@ -1021,22 +1021,6 @@ void detail::EngineAccess::look_ahead(Engine& e, bool on) noexcept {
     if (e.impl_)
         e.impl_->look_ahead = on;
 }
-// PERF-55: starting at frame `start` of the schedule is the same as having
-// processed `start` frames of silence after a reset, with the work on them
-// skipped: the history holds no spectra of them (PERF-5), the rings and
-// delays hold zeros, and every later block covers the same input frames
-// relative to the reset as the silence would have shifted it to. So output
-// stays aligned to input, and matches an unstaggered engine fed `start`
-// zeros first: bit for bit with one path, and to float rounding with
-// several, because that engine's valid history counts the silent blocks'
-// spectra and spreads each block's work by that count, so a path's inverse
-// transform can fall on another boundary and the additions to the output
-// change order. Against an engine fed no silence, block boundaries fall at
-// other input frames, which also changes output by float rounding. The offset is
-// the fractional part of instance x (golden ratio - 1), which spreads any
-// run of consecutive numbers evenly, in steps of the first block, over the
-// largest block the engine uses: the one whose last boundary carries the
-// most work (docs/develop/fft-measurements.md, "Staggered instances").
 // The units begin() counts, over one of the largest blocks, and the direct sum.
 // In whole numbers, so that every machine and compiler gives the same.
 std::size_t detail::EngineAccess::work_per_frame(const Engine& e) noexcept {
@@ -1060,6 +1044,22 @@ std::size_t detail::EngineAccess::work_per_frame(const Engine& e) noexcept {
     }
     return static_cast<std::size_t>((work + period - 1) / period);
 }
+// PERF-55: starting at frame `start` of the schedule is the same as having
+// processed `start` frames of silence after a reset, with the work on them
+// skipped: the history holds no spectra of them (PERF-5), the rings and
+// delays hold zeros, and every later block covers the same input frames
+// relative to the reset as the silence would have shifted it to. So output
+// stays aligned to input, and matches an unstaggered engine fed `start`
+// zeros first: bit for bit with one path, and to float rounding with
+// several, because that engine's valid history counts the silent blocks'
+// spectra and spreads each block's work by that count, so a path's inverse
+// transform can fall on another boundary and the additions to the output
+// change order. Against an engine fed no silence, block boundaries fall at
+// other input frames, which also changes output by float rounding. The offset is
+// the fractional part of instance x (golden ratio - 1), which spreads any
+// run of consecutive numbers evenly, in steps of the first block, over the
+// largest block the engine uses: the one whose last boundary carries the
+// most work (docs/develop/fft-measurements.md, "Staggered instances").
 std::size_t detail::EngineAccess::stagger_schedule(Engine& e, std::uint64_t instance) noexcept {
     if (!e.impl_)
         return 0;

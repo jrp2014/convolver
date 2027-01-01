@@ -1349,7 +1349,7 @@ void filter_slot_automation() {
                                                                std::to_string(first[frame]));
     };
     // C, asked for last, hears the 1,999 frames before it at 16 times the speed.
-    const auto heard = at + 101 + 134;
+    const auto heard = at + 101 + 125;
     near(heard - 1, .5f);
     near(heard + 255, 1);
     near(back - 1, 1);

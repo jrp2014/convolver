@@ -52,6 +52,10 @@ milliseconds for one, at rest too.
 The second of two asked for together is ready after both waits and the
 crossfade between them, not after the longer wait.
 
+These are the waits once a whole tail of input has played. Earlier, a filter
+with little to hear is ready sooner, but one that runs at its own speed, such as
+the matrix, always waits for its whole tail.
+
 The matrix used to hear two frames for each it played. Hearing the last 1.4 s
 that way takes 1.4 s, in which as much new input arrives, so it might as well
 start from the present, at its own speed and half the work.

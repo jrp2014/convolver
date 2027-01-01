@@ -1619,7 +1619,8 @@ are given no input until one is asked for.
   before has faded out (`start_beside()`), and one that was already catching up
   makes room and starts again. It reads the input kept until then, which is
   always as long as the longest tail, so no wait can overwrite what it needs.
-  A longer history is not taken until it has started and read it. Filters
+  A longer history starts at the frame after the last that either reads of
+  the one before, so no wait depends on the callback's size. Filters
   just loaded run from the start at their own speed and take no turns.
 - **The input kept goes** when fewer than three filters that can play are left.
 - **The one that played becomes the partner,** so going back is immediate.
@@ -1888,7 +1889,9 @@ draws it.
     reaches silence, even midway through a callback. For either draw the
     silence covers the longer of the two filters' remaining waits, or both if
     they [take turns](#a-bank-of-up-to-eight), in whichever order is longer,
-    with the crossfades and the longest speaker delay. Both filters wait for their
+    with the crossfades and the longest speaker delay. `cover_switch()` works
+    out both orders once, at the silence, as the waits themselves are
+    (`start_in()`, PERF-87). Both filters wait for their
     full tails here, even past the usual three-second limit for a replacement.
     Choosing **Match** on entry keeps both histories when only the levels
     change. If Match timing changes a delay, only the filters that need

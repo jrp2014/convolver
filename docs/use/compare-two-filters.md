@@ -271,7 +271,10 @@ automation.
   length, so 0.1 seconds for a correction of 1.4 seconds and 2 seconds for a
   30-second reverb. One with many channels or impulse responses takes longer:
   at 1.4 seconds, a 16-channel correction takes 0.3 seconds and an 8 × 8
-  matrix 1.4. An export waits for exactly as long.
+  matrix 1.4. An export waits for exactly as long. If you choose two that
+  were both idle, they take turns: you hear the first after its usual wait, and
+  the second is ready one more wait later, so switching to it at once takes
+  longer.
 - **A letter with no filter, or whose filter does not suit the track,**
   changes nothing, and nor does **No filter** while **Never play unfiltered
   sound** is ticked. The window's message says which was chosen and which plays,

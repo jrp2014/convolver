@@ -1040,7 +1040,9 @@ struct HostProcessor::Impl {
     // for the one before to go, then for `rest`, or ramps up. No other filter
     // takes over meanwhile. Here to keep the padding low.
     bool apart = false;
-    bool new_pair = false; // PERF-87: what plays or runs beside it changed since the last frame.
+    // PERF-87: what plays, or runs beside it, changed since the last frame, or a
+    // blind pause has begun: cover_switch() is to cover the pair in either order.
+    bool new_pair = false;
     // PERF-50: `started`, for the control side. A filter published while
     // no audio plays is installed at the first callback, retiring the one
     // it replaces then, so only one published while audio plays is retired
@@ -1725,11 +1727,11 @@ struct HostProcessor::Impl {
     // kept, faster than it goes on (catch_up_of()): a number of frames that
     // depends on the stream and on when a filter was loaded, never on how fast
     // the machine is. From the end of that wait it plays as if it had always run.
-    void start(Prepared& p) noexcept {
+    void start(Prepared& p, bool at_once) noexcept {
         p.engine->reset(); // In a time that does not depend on its length.
         p.runs = true;
         p.late = started;
-        const auto from = started ? start_in(p, 0) : Start{};
+        const auto from = !started ? Start{} : at_once ? Start{0, block} : start_in(p, 0);
         p.behind = from.behind;
         p.left = from.left;
     }
@@ -1737,10 +1739,14 @@ struct HostProcessor::Impl {
     struct Start {
         std::size_t behind = 0, left = 0;
     };
+    // EDGE-4, audio thread: whether the filter asked for need not hear its tail,
+    // as nothing plays that could go on. One beside it has to (PERF-87), and both
+    // do in a blind pause.
+    bool need_not_wait() const noexcept {
+        return !pause_left && nothing_plays();
+    }
     // EDGE-4, audio thread: what start() would say `after` more frames.
     Start start_in(const Prepared& p, std::size_t after) const noexcept {
-        if (nothing_plays())
-            return {0, block};
         // Less a chunk, which keep_input() writes over the oldest: a shorter
         // history than this filter needs may be here until take_history().
         const auto kept = history && history->frames > chunk
@@ -1758,7 +1764,7 @@ struct HostProcessor::Impl {
     // PERF-87, audio thread: how long the filter beside the one that plays
     // would wait if it were asked for now.
     std::size_t still_to_hear(const Prepared& p) const noexcept {
-        return p.runs ? p.left : start_in(p, 0).left;
+        return p.runs ? p.left : need_not_wait() ? block : start_in(p, 0).left;
     }
     // PERF-87, audio thread: the filter beside the one that plays runs from here
     // on, unless it does. During a replacement it waits for the one before to
@@ -1767,7 +1773,7 @@ struct HostProcessor::Impl {
     // it starts.
     void start_beside() noexcept {
         if (beside && !beside->runs && !previous)
-            start(*beside);
+            start(*beside, false);
     }
     // EDGE-4, audio thread, after `current` or what is held changed: what runs
     // beside it. The one a request names, or the one heard before, or as it was.
@@ -1821,7 +1827,7 @@ struct HostProcessor::Impl {
             return;
         look_for_hold(); // It may say what `next` plays at.
         if (!next->runs)
-            start(*next);
+            start(*next, need_not_wait());
         if (stays(current)) // Unless pair_up() finds another.
             beside = current;
         if (next == previous) {
@@ -1863,7 +1869,7 @@ struct HostProcessor::Impl {
         apart = previous && next->apart;
         level_frames = muted || apart ? 0 : setting_ramp;
         if (previous) {
-            if (!pause_left && nothing_plays() && !next->behind)
+            if (need_not_wait() && !next->behind)
                 next->left = std::min(next->left, block);
             // The new filter starts at its own gain in the current mode,
             // without a ramp: it is silent until its wait ends and then fades
@@ -1884,33 +1890,30 @@ struct HostProcessor::Impl {
     bool pausing() const noexcept {
         return pause_left && pause_level;
     }
-    // ROBUST-74: either draw needs the same silence. Before either wait
-    // advances, allow the slower filter to fill, a switch to finish and
-    // its last mixed sample to leave every speaker delay.
-    // PERF-87: two that catch up take turns. What was kept of the input may
-    // differ by the second turn, so a new pair is covered in either order.
+    // ROBUST-74: either draw needs the same silence, which hides the waits, the
+    // crossfades and the last mixed sample leaving every speaker delay.
+    // PERF-87: two that catch up take turns, so what one draw needs depends on
+    // which it is. Both are worked out here, by start_in() as they will run, and
+    // the longer one holds for either. If neither plays yet, one that catches up
+    // is not credited with what it heard: the other draw makes it start afresh.
     void cover_switch() noexcept {
-        const auto* other = partner();
-        const bool follows = other && !other->runs; // start_beside().
-        const auto wait =
-            std::max(waiting() ? current->left : 0, other && !follows ? other->left : 0);
-        if (!wait && !previous)
+        const auto* const other = partner();
+        if (!previous && !(other && (!other->runs || other->left)))
             return;
-        auto remaining = wait ? wait + crossfade : crossfade - fade;
-        const auto then = [this](std::size_t left) { return left ? left + crossfade : 0; };
-        if (follows)
-            remaining += then(start_in(*other, remaining).left);
-        if (new_pair && previous && other) {
-            const auto needs = [this](const Prepared& p, std::size_t after) {
-                return p.runs && !(p.late && p.left) ? p.left - std::min(p.left, after)
-                                                     : start_in(p, after).left;
-            };
-            const auto in_turn = [&](const Prepared& a, const Prepared& b) {
-                const auto heard_by = needs(a, 0) + crossfade;
-                return heard_by + then(needs(b, heard_by));
-            };
-            remaining = std::max({remaining, in_turn(*current, *other), in_turn(*other, *current)});
-        }
+        const bool afresh = previous && other;
+        const auto heard_by = [&](const Prepared& p, std::size_t after) {
+            const auto wait = p.runs && !(afresh && p.late && p.left)
+                                  ? p.left - std::min(p.left, after)
+                                  : start_in(p, after).left;
+            return wait ? after + wait + crossfade : after;
+        };
+        // One that is ready has a crossfade to finish, or may have one to start.
+        const auto at_first = [&](const Prepared& p) {
+            return std::max(heard_by(p, 0), crossfade);
+        };
+        auto remaining = at_first(*current);
+        if (other)
+            remaining = std::max(heard_by(*other, remaining), heard_by(*current, at_first(*other)));
         pause_left = std::max(pause_left, remaining + stage->longest_delay());
     }
     // Whether a pause must go on: something asked for is not heard yet.
@@ -2141,7 +2144,7 @@ struct HostProcessor::Impl {
         if (!new_history.load(std::memory_order_relaxed) ||
             old_history.load(std::memory_order_acquire) ||
             (beside && !beside->runs) || // It will read it (start_beside()).
-            std::ranges::any_of(slots, [](const Prepared* p) { return p && p->runs && p->behind; }))
+            still_reading())
             return;
         std::unique_ptr<History> next(new_history.exchange(nullptr, std::memory_order_acq_rel));
         if (!next)
@@ -2149,6 +2152,14 @@ struct HostProcessor::Impl {
         history.swap(next);
         old_history.store(next.release(), std::memory_order_release);
         history_at = history_held = 0;
+    }
+    // EDGE-4, audio thread: for how many more frames a filter reads the history.
+    std::size_t still_reading() const noexcept {
+        std::size_t frames = 0;
+        for (const auto* p : slots)
+            if (p && p->runs && p->behind)
+                frames = std::max(frames, caught_up_after(p->behind, p->catch_up - 1));
+        return frames;
     }
     bool can_take() const noexcept {
         return !pausing() && (previous ? waiting() : !apart);
@@ -2211,6 +2222,7 @@ struct HostProcessor::Impl {
         // EDGE-4: before what was asked for after it.
         if (const auto silence = pause_asked.exchange(0, std::memory_order_acquire)) {
             pause_left = std::max(pause_left, silence);
+            new_pair = true; // The draw may be the pair that runs already.
             if (!started)
                 pause_level = 0;
         }
@@ -2248,17 +2260,26 @@ struct HostProcessor::Impl {
             } else if (offset && !previous && !apart && !pausing()) {
                 follow(applied);
             }
+            // PERF-87: a longer history that waits to be taken starts at the
+            // frame after the last that is read, whatever the callback's size.
+            if (offset)
+                take_history();
+            const auto reading = new_history.load(std::memory_order_relaxed) ? still_reading() : 0;
             // A chunk is heard from the new filter throughout or not at all.
             const bool unheard = waiting();
             // EDGE-20: what waits for the filter before to go starts at the
             // frame after its last, whatever the callback's size.
             auto n = std::min({frames - offset, chunk, stage->release(!previous, alone)});
+            if (reading)
+                n = std::min(n, reading);
             const bool filtered_only = allowed_after > alone;
-            if (pausing())
+            if (pausing()) {
                 n = std::min(n, pause_level);
-            else if (pause_left)
-                cover_switch();
-            new_pair = false;
+            } else {
+                // Once for each pair, so that no later look tells the draws apart.
+                if (std::exchange(new_pair, false) && pause_left)
+                    cover_switch();
+            }
             if (unheard)
                 n = std::min(n, current->left);
             else if (previous)

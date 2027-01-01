@@ -2170,9 +2170,11 @@ class HostProcessor {
     // EDGE-4, any thread: the filter in `slot` plays from the audio thread's
     // next call, crossfading over 5.33 ms, or once it has heard its tail
     // (waiting_frames()). The one compared does so at once. An idle one first
-    // hears the last of the input, which a processor that holds one keeps, at
-    // 16 times the speed it goes on: a tail of 65,536 frames then takes 4,370,
-    // the same number in every render, and it plays as if it had always run.
+    // hears the last of the input, which a processor that holds one keeps, at up
+    // to 16 times the speed it goes on, as fast as a budget of work allows
+    // (PERF-87): a tail of 65,536 frames then takes 4,096 or more, the same
+    // number in every render, and it plays as if it had always run. If another
+    // idle one is to run beside it, that one starts after it.
     // The one that played is what it is compared with from then on. The newest
     // request wins: one during that wait takes its place, or cancels it by
     // asking for the filter that plays, and one during a crossfade starts at the
