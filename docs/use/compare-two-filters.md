@@ -109,7 +109,8 @@ you which is which: names, the levels in **Speakers**, the Response plot and wha
 
 The pause usually lasts half a second. It lasts longer if Convolver needs
 more time to prepare the comparison, let both filters catch up or clear
-any speaker delays.
+any speaker delays. If you stop and restart playback while Convolver is
+preparing the round, you hear silence until the comparison is ready.
 The length of the pause gives no clue about which filter plays first.
 
 The line under the pair then says what you preferred, for example `You preferred

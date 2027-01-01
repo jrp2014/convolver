@@ -1885,15 +1885,17 @@ draws it.
   - **Every round begins alike.** Again loads the pair whether or not the side
     changes, so the host is told each time, and the meters, the processing time
     and the faults start afresh (`HostFilter::count_afresh()`).
-  - `HostProcessor::pause()` fades to at least half a second of silence at
-    the start of each round. Playback takes the change as soon as the fade
-    reaches silence, even midway through a callback. `BlindPause` holds
-    the silence through preparation. If the host resets the processor
-    during preparation, playback resumes in silence. The reset clears the
-    audio history, and both draw orders use the new history to decide
-    when sound can return. If the processor is replaced, the
-    old one stays silent until retirement and the new one starts with a
-    pause.
+  - `HostProcessor::BlindPause` asks for at least half a second of silence
+    at the start of each round and holds it through preparation. Playback
+    takes the change as soon as the fade reaches silence, even midway
+    through a callback. If the processor is replaced, the old one stays
+    silent until retirement and the new one starts with a pause.
+  - **A host reset during a blind pause** (PLUG-140) clears audio history
+    and discards the old catch-up plan. A queued blind pause or the remaining
+    silent frames survive, even if preparation has just finished. Playback
+    starts in silence and uses the new history to cover both draw orders.
+    An ordinary `HostProcessor::pause()` still ends on reset, even if it
+    overlaps the blind pause.
   - **Either draw reserves the same silence** (PERF-88). Before changing
     either filter, `blind_wait()` works out both orders from the same
     history, including any turns and crossfades. The longer time wins.

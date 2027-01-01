@@ -49,7 +49,7 @@ Event selected(std::size_t frame, std::size_t slot) {
     return {frame, [slot](HostProcessor& h) { require(h.select(slot), "a slot was refused"); }};
 }
 // How long an idle filter of `taps` hears before it is heard.
-std::size_t wait_of(std::size_t taps, std::size_t latency) {
+constexpr std::size_t wait_of(std::size_t taps, std::size_t latency) {
     return (taps - 1 + latency + 15) / 16;
 }
 
@@ -415,6 +415,113 @@ void slow_draw() {
                                 std::to_string(size) + ", sample " + std::to_string(t));
                 }
             }
+}
+
+// PLUG-140: the host resets the stream while the control thread is
+// preparing a blind round. Neither the old filter nor the duration of
+// either idle filter's catch-up may identify the draw.
+void reset_during_draw() {
+    constexpr std::size_t at = 1000, restart = at + 2000, delivered = at + 9000;
+    const auto delayed = [](std::size_t tail, float level) {
+        std::vector<float> taps(tail + 1);
+        taps.front() = taps.back() = level;
+        return mono(std::move(taps));
+    };
+    const std::vector<Configuration> filters{mono({.25f}), mono({.5f}), delayed(4000, .25f),
+                                             delayed(7000, -.25f)};
+    // Both tails fit since the reset. Each catches up at 16x.
+    constexpr auto back = delivered + wait_of(4001, 0) + fade + wait_of(7001, 0) + fade;
+    const std::vector<float> input(back + ramp, 1);
+    const auto reset = [](HostProcessor& h) { h.reset(); };
+    for (const auto callback : divisions)
+        for (const std::size_t draw : {2u, 3u})
+            for (const bool again : {false, true}) {
+                HostProcessor host(bank_of(filters), callback ? callback : 4096);
+                std::optional<HostProcessor::BlindPause> preparing;
+                std::vector<Event> events{{at, [&](HostProcessor& h) { preparing.emplace(&h); }},
+                                          {restart, reset},
+                                          {delivered, [&](HostProcessor& h) {
+                                               auto p = two_of(filters, draw, 5 - draw);
+                                               p.blind_round = true;
+                                               require(h.keep(p), "draw after reset refused");
+                                               preparing.reset();
+                                           }}};
+                // One order is on its second turn, the other still on
+                // its first. A reset drops the delayed tap in both.
+                if (again)
+                    events.push_back({delivered + 350, reset});
+                const auto output = play(host, input, callback, events);
+                const auto first = std::find_if(output.begin() + at + ramp, output.end(),
+                                                [](float v) { return v != 0; });
+                const auto level = (draw == 2 ? 1 : -1) * (again ? .25f : .5f);
+                require(first == output.begin() + back && host.playing_slot() == draw &&
+                            std::abs(output.back() - level) < 2e-6f,
+                        "draw " + std::to_string(draw) +
+                            (again ? " after two resets" : " after reset") + ", callback " +
+                            std::to_string(callback) + ", audible at " +
+                            std::to_string(first - output.begin()) + ", expected " +
+                            std::to_string(back));
+            }
+}
+
+// PLUG-140: a reset may precede the first callback, interrupt the ramp,
+// or follow the publication before the next callback. The minimum pause
+// counts only silent frames. Cancelling a draw must let sound return.
+void reset_blind_pause() {
+    constexpr std::size_t at = 100, minimum = rate / 2;
+    for (const auto callback : divisions)
+        for (const std::size_t elapsed : {0u, 5u, 2000u})
+            for (const bool cancel : {false, true}) {
+                const auto restart = at + elapsed;
+                const auto back = at + std::min(elapsed, ramp) + minimum;
+                const std::vector<Configuration> filters{mono({.25f}), mono({-.5f})};
+                HostProcessor host(bank_of(filters), callback ? callback : 4096);
+                std::optional<HostProcessor::BlindPause> preparing;
+                const auto output = play(host, std::vector<float>(back + ramp, 1), callback,
+                                         {{at, [&](HostProcessor& h) { preparing.emplace(&h); }},
+                                          {restart, [](HostProcessor& h) { h.reset(); }},
+                                          {restart + 100, [&](HostProcessor& h) {
+                                               if (!cancel) {
+                                                   auto p = two_of(filters, 1, 0);
+                                                   p.blind_round = true;
+                                                   h.play(p);
+                                               }
+                                               preparing.reset();
+                                               h.reset();
+                                           }}});
+                const auto first = std::find_if(output.begin() + restart, output.end(),
+                                                [](float v) { return v != 0; });
+                require(first == output.begin() + static_cast<std::ptrdiff_t>(back) &&
+                            output.back() == (cancel ? .25f : -.5f),
+                        "reset after " + std::to_string(elapsed) + " frames, audible at " +
+                            std::to_string(first - output.begin()) + ", expected " +
+                            std::to_string(back));
+                host.reset();
+                require(play(host, {1.f}, callback).front() == output.back(),
+                        "a finished blind pause returned after reset");
+            }
+}
+
+// A longer ordinary pause can overlap a blind round. Only the blind
+// minimum survives reset, rounded up to a whole frame at odd rates.
+void overlapping_pauses() {
+    auto filter = mono({.25f});
+    filter.sample_rate = 11025;
+    constexpr std::size_t minimum = 5513;
+    for (const auto extra : {0u, 2000u}) {
+        HostProcessor host(playback(filter), 64);
+        if (extra)
+            host.pause(minimum + extra);
+        {
+            HostProcessor::BlindPause preparing(&host);
+        }
+        const auto silent = play(host, std::vector<float>(minimum, 1), 64);
+        require(std::ranges::all_of(silent, [](float v) { return v == 0; }),
+                "blind minimum rounded down");
+        host.reset();
+        require(play(host, {1.f}, 64).front() == .25f,
+                "an overlapping ordinary pause outlived a reset");
+    }
 }
 
 // A filter started after silence can have more of the Latency block left
@@ -1697,6 +1804,9 @@ int main(int argc, char** argv) {
         {"blind_turns", blind_turns},
         {"late_draw", late_draw},
         {"slow_draw", slow_draw},
+        {"reset_during_draw", reset_during_draw},
+        {"reset_blind_pause", reset_blind_pause},
+        {"overlapping_pauses", overlapping_pauses},
         {"draw_after_silence", draw_after_silence},
         {"draw_at_fade_end", draw_at_fade_end},
         {"draw_with_history", draw_with_history},

@@ -1005,8 +1005,29 @@ struct HostProcessor::Impl {
     // frames of silence left; and how far all that is heard plays, up to
     // setting_ramp.
     std::atomic<std::size_t> pause_asked{0};
-    std::atomic<bool> preparing_draw{false};
-    std::size_t pause_left = 0, pause_level = setting_ramp;
+    // PLUG-140: a blind pause survives a stream reset, both before the
+    // audio thread takes it and while it counts down. Preparation can
+    // finish before either, or hold the last silent frame indefinitely.
+    std::atomic<bool> blind_asked{false}, preparing_draw{false};
+    // The pauses may overlap. A reset ends only the ordinary one.
+    struct PauseFrames {
+        std::size_t ordinary = 0, blind = 0;
+        bool active() const noexcept {
+            return ordinary || blind;
+        }
+        void cover(std::size_t frames) noexcept {
+            auto& left = blind ? blind : ordinary;
+            left = std::max(left, frames);
+        }
+        void advance(bool hold) noexcept {
+            const std::size_t last = hold ? 1 : 0;
+            if (ordinary > last)
+                --ordinary;
+            if (blind > last)
+                --blind;
+        }
+    } pause_left;
+    std::size_t pause_level = setting_ramp;
     // PERF-88: the request and publications this pause already covers.
     struct PausePlan {
         std::uint64_t request, publication;
@@ -1655,8 +1676,11 @@ struct HostProcessor::Impl {
         apart = false;
         rest = 0;
         pause_asked.store(0, std::memory_order_relaxed);
-        pause_left = 0;
-        pause_level = setting_ramp;
+        // Preserve the blind round, not a plan based on discarded audio.
+        // There is no old stream to fade out after a reset.
+        covered.reset();
+        pause_left.ordinary = 0;
+        pause_level = pause_left.active() ? 0 : setting_ramp;
         std::ranges::fill(dry, 0.f);
         dry_position = 0;
         fade = 0;
@@ -1749,7 +1773,7 @@ struct HostProcessor::Impl {
     // as nothing plays that could go on. One beside it has to (PERF-88), and both
     // do in a blind pause.
     bool need_not_wait() const noexcept {
-        return !pause_left && nothing_plays();
+        return !pause_left.active() && nothing_plays();
     }
     // EDGE-4, audio thread: what start() would say `after` more frames.
     Start start_in(const Prepared& p, std::size_t after) const noexcept {
@@ -1830,7 +1854,7 @@ struct HostProcessor::Impl {
     // `was`: the settings that played until now.
     void turn_to(Prepared* next, const Played& was) noexcept {
         // Plan before changing any engine, even for a draw that keeps the pair.
-        if (pause_left && !pause_level)
+        if (pause_left.active() && !pause_level)
             cover_switch(*next);
         if (next == current)
             return;
@@ -1893,10 +1917,14 @@ struct HostProcessor::Impl {
                 ramps.gain.reset(level);
         }
     }
+    bool pause_pending() const noexcept {
+        return pause_asked.load(std::memory_order_acquire) ||
+               blind_asked.load(std::memory_order_acquire);
+    }
     // EDGE-4, audio thread: whether what plays is on its way to a pause()'s
     // silence. Nothing newer is taken until it has got there.
     bool pausing() const noexcept {
-        return pause_left && pause_level;
+        return pause_left.active() && pause_level;
     }
     // A blind round names both filters. A plain selection compares with
     // the filter that plays. Read both from the same state before turn_to().
@@ -1949,12 +1977,12 @@ struct HostProcessor::Impl {
     void pause(std::span<T* const> out, std::size_t offset, std::size_t n) noexcept {
         const bool stays_silent = awaits_more();
         for (std::size_t t = 0; t < n; ++t) {
-            if (!pause_left)
+            if (!pause_left.active())
                 pause_level = std::min(setting_ramp, pause_level + 1);
             else if (pause_level)
                 --pause_level;
-            else if (pause_left > 1 || !stays_silent)
-                --pause_left;
+            else
+                pause_left.advance(stays_silent);
             pause_share[t] = static_cast<float>(pause_level) / static_cast<float>(setting_ramp);
         }
         for (std::size_t c = 0; c < outputs; ++c) {
@@ -2037,7 +2065,7 @@ struct HostProcessor::Impl {
             // heard before its whole tail; a comparison waits for all of it.
             // During a blind pause compare both full waits, even if one
             // would normally start early as a replacement or after a mute.
-            const bool ordinary = p == target && !pause_left;
+            const bool ordinary = p == target && !pause_left.active();
             p->left = !started ? 0
                                : wait_for(ordinary && replaces(*p, heard_place) ? p->wait : p->tail,
                                           ordinary ? saved_wait() : silent_input);
@@ -2197,7 +2225,7 @@ struct HostProcessor::Impl {
         // A new round can arrive while a callback finishes a fade. Read
         // its pause *after* the requests it must hide, then claim only
         // the batch we saw. On a race leave the newer batch for next time.
-        if (!pause_asked.load(std::memory_order_acquire)) {
+        if (!pause_pending()) {
             if (!pausing() && !(asked & brought_choice) && number_of(asked) > number_of(chosen))
                 chosen = asked;
             if (can_take() &&
@@ -2222,13 +2250,12 @@ struct HostProcessor::Impl {
         auto n = std::min({remaining, chunk, stage->release(!previous, alone)});
         if (pausing())
             n = std::min(n, pause_level);
-        else if (pause_left && covered) {
+        else if (pause_left.active() && covered) {
             // The output settings are adopted after the filters. Account for
             // a longer speaker delay from the original start of this plan.
             const auto safe = covered->wait + stage->longest_delay();
             if (covered->elapsed < safe)
-                pause_left =
-                    std::max(pause_left, safe - static_cast<std::size_t>(covered->elapsed));
+                pause_left.cover(safe - static_cast<std::size_t>(covered->elapsed));
         }
         if (const auto reading = take_history())
             n = std::min(n, reading);
@@ -2238,7 +2265,7 @@ struct HostProcessor::Impl {
             n = std::min(n, crossfade - fade);
         if (apart && !previous)
             n = std::min(n, rest ? rest : setting_ramp - level_frames);
-        if (pause_left && !pause_level && covered)
+        if (pause_left.active() && !pause_level && covered)
             covered->elapsed += n;
         return n;
     }
@@ -2265,8 +2292,11 @@ struct HostProcessor::Impl {
         if (!started)
             playing.store(true, std::memory_order_relaxed);
         // EDGE-4: before what was asked for after it.
-        if (const auto silence = pause_asked.exchange(0, std::memory_order_acquire)) {
-            pause_left = std::max(pause_left, silence);
+        if (pause_pending()) {
+            const auto silence = pause_asked.exchange(0, std::memory_order_acquire);
+            pause_left.ordinary = std::max(pause_left.ordinary, silence);
+            if (blind_asked.exchange(false, std::memory_order_acquire))
+                pause_left.blind = std::max(pause_left.blind, frames_at(rate, reference_rate / 2));
             covered.reset();
             if (!started)
                 pause_level = 0;
@@ -2286,7 +2316,7 @@ struct HostProcessor::Impl {
             ramps.width.reset(ramps.width.target);
         }
         started = true;
-        const bool transition = deferred || pause_left || previous ||
+        const bool transition = deferred || pause_left.active() || previous ||
                                 adopted.load(std::memory_order_relaxed) != taken ||
                                 followed.load(std::memory_order_relaxed) != pair() ||
                                 playing_place.load(std::memory_order_relaxed) != current->place ||
@@ -2559,7 +2589,7 @@ struct HostProcessor::Impl {
                     chunk_zero[c] = played->zero;
                 }
             }
-            if (pause_left || pause_level < setting_ramp)
+            if (pause_left.active() || pause_level < setting_ramp)
                 pause(out, offset, n);
             for (std::size_t c = 0; c < std::min(outputs, std::size_t{64}); ++c)
                 if (!chunk_zero[c])
@@ -2936,11 +2966,11 @@ bool HostProcessor::select(std::size_t slot) noexcept {
 HostProcessor::BlindPause::BlindPause(HostProcessor* processor) noexcept : processor_(processor) {
     if (processor_) {
         processor_->impl_->preparing_draw.store(true, std::memory_order_release);
-        processor_->pause(static_cast<std::size_t>(processor_->sample_rate()) / 2);
+        processor_->impl_->blind_asked.store(true, std::memory_order_release);
     }
 }
 void HostProcessor::BlindPause::hand_over(HostProcessor& next) noexcept {
-    next.pause(static_cast<std::size_t>(next.sample_rate()) / 2);
+    next.impl_->blind_asked.store(true, std::memory_order_release);
     processor_ = nullptr;
 }
 HostProcessor::BlindPause::~BlindPause() {

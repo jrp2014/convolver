@@ -1154,9 +1154,14 @@ void blind_restart() {
             const auto out = play(old, signal, 2);
             require(std::all_of(out[0].begin() + 64, out[0].end(), [](float v) { return v == 0; }),
                     "old processor resumed before the blind comparison took over");
+            old.reset();
+            const auto after_reset = play(old, signal, 2);
+            require(std::ranges::all_of(after_reset[0], [](float v) { return v == 0; }),
+                    "reset released the old processor during a blind restart");
             i.offer()(std::move(next));
         });
     require(done.installed && done.installed->restarted, "the blind round did not restart");
+    i.core.host()->reset();
     const auto out = play(*i.core.host(), signal, 2);
     require(out[0][23999] == 0 && out[0].back() > .1f,
             "new processor did not resume after the pause");
