@@ -17,5 +17,5 @@
 ## Done
 
 - [x] **ROBUST-75 — Find a filter's delay whatever the order of its routes.**
-  1 January 2027, PR #PRNUM
+  1 January 2027, PR #988
   ([plug-in contract](../docs/develop/plugin-contract.md#report-filter-delay)).
