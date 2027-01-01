@@ -80,6 +80,11 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Fixed
 
+- Plug-ins (ROBUST-76). When a route was right at the −40 dB threshold,
+  reordering the other inputs could change both the
+  [reported delay](docs/use/plugin-settings.md#report-filter-delay)
+  and whether [Bypass](docs/use/plugin-settings.md#bypass) passed the
+  dry signal or faded to silence.
 - Plug-ins (ROBUST-75). [Report filter delay](docs/use/plugin-settings.md#report-filter-delay)
   could tell the host a delay one sample off, or none, for some linear-phase
   filters with several routes. The order of the routes and nearly silent ones
@@ -161,6 +166,8 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Tests (ROBUST-76). Check which routes count either side of the threshold
+  and compare the delay with a direct measurement at every half sample.
 - Tests (ROBUST-75). Check that the delay stays the same when channels and
   paths are reordered, paths are split, delays are written as silence, and
   quiet routes are added.
