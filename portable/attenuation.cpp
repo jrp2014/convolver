@@ -32,6 +32,26 @@ double attenuation_db(double peak) {
     return peak > 0 ? -20 * std::log10(peak) : 0;
 }
 } // namespace
+// ROBUST-76: adding quiet routes to a loud one can lose them all, or
+// only some, depending on the input numbering. Use a fixed order and
+// retain what rounding each addition lost (Neumaier summation).
+std::span<const detail::OutputFeeds::Feed> detail::OutputFeeds::significant() {
+    auto feeds = std::span(feeds_).first(count_);
+    std::ranges::sort(feeds, {}, &Feed::energy);
+    double total = 0, correction = 0;
+    for (const auto& feed : feeds) {
+        const double e = feed.energy, next = total + e;
+        correction += total >= e ? (total - next) + e : (e - next) + total;
+        total = next;
+    }
+    // Compare 10000 * energy with the total without rounding the
+    // product or the cutoff to the borderline energy first.
+    const auto first = std::ranges::find_if(feeds, [&](const Feed& feed) {
+        return std::fma(1.0 / own_input_share, feed.energy, -total) > correction;
+    });
+    return {first, feeds.end()};
+}
+
 // Exact peak bound: output o is sum_i (k_oi * x_i) with k_oi the sum over paths of
 // out_gain * in_gain * h. Its largest magnitude for |x| <= 1 is sum_i sum_n |k_oi[n]|.
 // PERF-27: the noise gain's squares are summed in the same traversal, each
@@ -40,12 +60,15 @@ detail::KernelSums detail::kernel_sums(const Configuration& c) {
     KernelSums sums;
     double loudest = 0; // The largest output's sum of squares.
     std::size_t current = 0, fed_by_own = 0;
-    double total = 0, energy = 0, own = 0;
+    OutputFeeds feeds;
+    double total = 0, energy = 0;
     const auto finish = [&] {
         sums.peak = std::max(sums.peak, total);
         loudest = std::max(loudest, energy);
-        fed_by_own += own > own_input_share * energy;
-        total = energy = own = 0;
+        fed_by_own += std::ranges::any_of(feeds.significant(),
+                                          [&](const auto& feed) { return feed.input == current; });
+        feeds.clear();
+        total = energy = 0;
     };
     visit_kernels(c, [&](std::size_t o, std::size_t i, std::size_t length, const auto& tap) {
         if (o != current) {
@@ -59,8 +82,7 @@ detail::KernelSums detail::kernel_sums(const Configuration& c) {
             energy += v * v;
             squares += v * v;
         }
-        if (i == o)
-            own = squares;
+        feeds.add(i, squares);
     });
     finish();
     sums.noise_gain = std::sqrt(loudest);

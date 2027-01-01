@@ -397,6 +397,96 @@ void delay_decided_by_the_filter() {
             "the random filters do not reach every answer");
 }
 
+// ROBUST-76: the first response has energy 9999. A feed of energy 1
+// reaches exactly the -40 dB cutoff. With energy 1 + 2^-52 instead it
+// counts if 9999 * 2^-52 > quiet * 2^-42, i.e. for up to nine quiet
+// routes. All of them can round away when the loudest is counted first.
+void delay_feed_threshold() {
+    const auto check = [](float extra, std::size_t quiet, Kind expected) {
+        // The other outputs are fed by their own inputs at frame 3.
+        // Only input 0 to output 0 can disqualify the dry path. If it
+        // counts it also disagrees with every other feed's delay.
+        const auto count = quiet + 2;
+        auto c = straight(std::vector<Taps>(count, {0, 0, 0, 1}));
+        c.paths.front().impulse = {1, extra};
+        for (std::size_t i = 1; i < count; ++i)
+            c.paths.push_back(
+                {i == 1 ? Taps{9, 3, 3, 99, 3, 3, 9} : Taps{0x1p-21f}, {{i, 1}}, {{0, 1}}});
+        for (std::size_t shift = 0; shift < count - 1; ++shift) {
+            const auto where = "feed threshold with " + std::to_string(quiet) +
+                               " quiet routes, rotation " + std::to_string(shift);
+            require(filter_playback(c).dry == (expected == Kind::routes_differ), "dry: " + where);
+            const auto d = filter_delay(c);
+            require(d.kind == expected && d.frames == (expected == Kind::shared ? 3u : 0u) &&
+                        d.loudest == 3,
+                    "delay: " + where);
+            for (std::size_t i = count; i < c.paths.size(); ++i) {
+                auto& input = c.paths[i].inputs.front().channel;
+                input = input % (count - 1) + 1;
+            }
+        }
+    };
+    check(0, 0, Kind::shared);
+    check(0x1p-26f, 0, Kind::routes_differ);
+    check(0x1p-26f, 9, Kind::routes_differ);
+    check(0x1p-26f, 10, Kind::shared);
+    check(0x1p-26f, 12, Kind::shared);
+    check(0x1p-24f, 12, Kind::routes_differ);
+}
+
+// Reference for two separate outputs. Enumerate every half sample. Sum
+// (tap - mirror)^2 directly, including both sides of the zero padding,
+// without the energy bounds, FFT or candidate lists of filter_delay().
+void delay_against_direct() {
+    const auto shares = [](const Taps& taps) {
+        double energy = 0;
+        for (double x : taps)
+            energy += x * x;
+        std::vector<double> result(2 * taps.size() - 1);
+        for (std::size_t m = 0; m < result.size(); ++m) {
+            double error = 0;
+            for (std::size_t i = 0; i < taps.size(); ++i) {
+                const double x = taps[i];
+                if (m < i || m - i >= taps.size()) {
+                    error += 2 * x * x;
+                } else {
+                    const double difference = x - taps[m - i];
+                    error += difference * difference;
+                }
+            }
+            result[m] = error / (4 * energy);
+        }
+        return result;
+    };
+    for (const std::size_t half : {43u, 173u, 601u}) {
+        const auto a = linear_phase(half, .001);
+        const auto left = shares(a);
+        for (const std::size_t shift : {0u, 1u, 3u, 20u}) {
+            auto b = linear_phase(half, .003);
+            b[half / 3] += shift == 20 ? .003f : .00025f;
+            b.insert(b.begin(), shift, 0);
+            const auto right = shares(b);
+            std::vector<double> worst(left.size());
+            for (std::size_t m = 0; m < left.size(); ++m)
+                worst[m] = std::max(left[m], right[m]);
+            const double least = std::ranges::min(worst);
+            const auto best = std::ranges::find_if(
+                worst, [least](double s) { return s <= 1e-4 && s <= least + 1e-14; });
+            const auto expected = std::ranges::min(right) > 1e-4 ? Kind::uneven
+                                  : least > 1e-4                 ? Kind::routes_differ
+                                                                 : Kind::shared;
+            const auto c = straight({a, b});
+            const auto d = filter_delay(c);
+            require(d.kind == expected &&
+                        d.frames == (expected == Kind::shared
+                                         ? static_cast<std::size_t>(best - worst.begin()) / 2
+                                         : 0),
+                    "delay against direct reflection at " + std::to_string(half) + ", shift " +
+                        std::to_string(shift));
+        }
+    }
+}
+
 void which_are_matched() {
     require(plays_a_sound_file(straight({{1.f}})) && plays_a_sound_file(straight({{1.f}, {1.f}})) &&
                 plays_a_sound_file(true_stereo({{1.f}, {.1f}, {.1f}, {1.f}})),
@@ -1351,6 +1441,8 @@ int main(int argc, char** argv) {
     const auto failed = ::convolver::test::run_selected(
         {{"delay_found", delay_found},
          {"delay_decided_by_the_filter", delay_decided_by_the_filter},
+         {"delay_feed_threshold", delay_feed_threshold},
+         {"delay_against_direct", delay_against_direct},
          {"which_are_matched", which_are_matched},
          {"match_played", match_played},
          {"match_from_the_window", match_from_the_window},

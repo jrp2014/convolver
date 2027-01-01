@@ -1178,6 +1178,14 @@ dithered 16-bit file meets and a minimum-phase filter does not by far. A route
 with at most −40 dB of its output's energy, such as the dither in an unused
 cell of a matrix, does not count towards the delay.
 
+The [dry signal](#bypass) and the delay use the same test
+(`OutputFeeds::significant()`). For each output, add the route energies
+from smallest to largest, keeping the rounding correction. If the sum is
+`S` with correction `C`, a route with energy `E` counts when
+`10000 × E − S > C`. A fused multiply-add takes the difference without
+first rounding the product. This keeps the decision independent of the
+order of the inputs, even at the cutoff.
+
 A response that changes slowly mirrors about several middles nearly as well, so
 the best of each route are not compared. Of the middles that suit every route,
 the one whose worst route mirrors best is taken, and the earliest of several as
