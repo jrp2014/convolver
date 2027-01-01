@@ -75,16 +75,19 @@ std::size_t configuration_tail_frames(const Configuration&, std::size_t block_fr
 // validate_configuration does (IO-21).
 [[nodiscard]] double worst_case_peak(const Configuration&);
 
-// The historical engine's "optimum attenuation": the gain that keeps output
-// within full scale (|sample| <= 1) for input within full scale.
+// Peaks describe the combined filter. Gains also account for paths the
+// engine must mix separately to keep within the declared storage budget.
 struct AttenuationEstimate {
     // The historical method's figure: the largest |output| expected over the
     // response to uniform white noise in [-1, 1) on every input, ten times
-    // the longest impulse long (at least 65536 frames), and -20 log10 of it.
+    // the longest impulse long (at least 65536 frames).
     // Found in closed form, from the distribution of the taps and the
     // spectrum of each output, rather than by filtering noise (PLUG-87).
     // Typical programme peaks, not a bound.
     double noise_peak = 0;
+    // Auto gain in dB. Normally -20 log10(noise_peak). When the static
+    // bound has to increase, both gains drop by the same dB amount.
+    // A silent estimate never gets a boost.
     double noise_attenuation_db = 0;
     // The largest |output| any input within full scale can produce: for each
     // output, the sum over inputs of the absolute taps of the combined
@@ -96,13 +99,11 @@ struct AttenuationEstimate {
     // their absolute contributions before cancellation.
     double worst_case_attenuation_db = 0;
 };
-// Validates like the Engine. A zero peak (silent routing) gives 0 dB;
-// noise_peak is at most worst_case_peak, and 0 below the smallest normal
-// float (such output is flushed to silence while processing). Throws
-// std::overflow_error when noise_peak is beyond the largest float
-// (coefficients too large for single precision), which only a filter whose
-// worst_case_peak is beyond it too can reach: the same decision in every
-// build. Reads every tap several times and transforms the output responses whole
+// Validates like the Engine. A zero static bound gives 0 dB. noise_peak
+// is at most worst_case_peak and 0 below the smallest normal float.
+// Throws std::overflow_error when the noise peak or the peak adjusted
+// for separate mixing exceeds the largest float.
+// Reads every tap several times and transforms the output responses whole
 // or in windowed blocks of at most 65536 points, each half over the last,
 // so it costs more than worst_case_peak() and far less than preparing an
 // Engine; it allocates: not for the audio thread.

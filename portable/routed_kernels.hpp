@@ -26,6 +26,9 @@ inline float played(float tap) noexcept {
 class Expansion {
   public:
     void add(double x) {
+        if (x == 0)
+            return;
+        double* data = extra_.empty() ? local_.data() : extra_.data();
         std::size_t kept = 0;
         for (double y : parts()) {
             if (std::abs(x) < std::abs(y))
@@ -33,11 +36,20 @@ class Expansion {
             const double sum = x + y;
             const double low = y - (sum - x);
             if (low != 0)
-                values_[kept++] = low;
+                data[kept++] = low;
             x = sum;
         }
-        if (x != 0)
-            values_.at(kept++) = x;
+        if (x != 0) {
+            if (extra_.empty() && kept == local_.size()) {
+                extra_.assign(local_.begin(), local_.end());
+                data = extra_.data();
+            }
+            if (!extra_.empty() && kept == extra_.size())
+                extra_.push_back(x);
+            else
+                data[kept] = x;
+            ++kept;
+        }
         count_ = kept;
     }
     void product(double a, double b) {
@@ -46,18 +58,40 @@ class Expansion {
         add(high);
     }
     std::span<const double> parts() const {
-        return {values_.data(), count_};
+        return {extra_.empty() ? local_.data() : extra_.data(), count_};
     }
     double value() const {
-        double result = 0;
-        for (double x : parts())
-            result += x;
-        return result;
+        const auto p = parts();
+        if (p.empty())
+            return 0;
+        auto n = p.size();
+        double high = p[--n];
+        while (n > 0) {
+            const double next = p[--n];
+            const double sum = high + next;
+            const double low = next - (sum - high);
+            high = sum;
+            if (low != 0) {
+                // At a tie the next smaller part decides which side of
+                // halfway the exact sum lies on. Twice the remainder is
+                // then exactly one step, and only then adds exactly.
+                if (n && std::signbit(low) == std::signbit(p[n - 1])) {
+                    const double step = low * 2;
+                    const double up = high + step;
+                    if (up - high == step)
+                        return up;
+                }
+                break;
+            }
+        }
+        return high;
     }
 
   private:
-    // Each retained low part is at most half an ulp of the next sum.
-    std::array<double, 20> values_{};
+    // A partial sum may occupy just one bit. Keep common short sums
+    // inline, and grow as needed during preparation only.
+    std::array<double, 8> local_{};
+    std::vector<double> extra_;
     std::size_t count_ = 0;
 };
 
@@ -66,20 +100,16 @@ class Expansion {
 // reading the taps in place, without allocating a kernel.
 template <class Visit>
 void visit_kernel(const Configuration& c, std::size_t o, std::size_t i, std::vector<double>& kernel,
-                  Visit&& visit, bool* cancellation = nullptr) {
+                  Visit&& visit) {
     struct Term {
         std::span<const float> taps;
         Expansion gain;
     };
-    const auto routes = [cancellation](const auto& list, std::size_t channel) {
+    const auto routes = [](const auto& list, std::size_t channel) {
         Expansion sum;
         for (const auto& r : list)
-            if (r.channel == channel) {
-                const double g = played(r.gain);
-                if (cancellation && g * sum.value() < 0)
-                    *cancellation = true;
-                sum.add(g);
-            }
+            if (r.channel == channel)
+                sum.add(played(r.gain));
         return sum;
     };
     Term first;
@@ -123,8 +153,6 @@ void visit_kernel(const Configuration& c, std::size_t o, std::size_t i, std::vec
         Expansion sum;
         for (const auto& term : terms) {
             const double h = played(term.taps[n]);
-            if (cancellation && h * term.gain.value() * sum.value() < 0)
-                *cancellation = true;
             for (double gain : term.gain.parts())
                 sum.product(gain, h);
         }

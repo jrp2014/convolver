@@ -837,6 +837,53 @@ void cancelling_gain() {
         require(worst_case_peak(triple) == u * u * u, "lost the low bits of a routed product");
     } while (std::ranges::next_permutation(triple.paths, {}, tap_of).found);
 
+    // Just past the halfway point between adjacent doubles. Rounding the
+    // two smaller terms together first would round the result down to one.
+    const Configuration halfway{
+        48000, 1, 1, 0, {}, {}, {{{1}, {{0, 1}, {0, 0x1p-53f}, {0, 0x1p-110f}}, {{0, 1}}}}};
+    require(worst_case_peak(halfway) == std::nextafter(1., 2.), "rounded a residual twice");
+
+    // The retained parts can be only one bit wide. A limit obtained by
+    // dividing the exponent range by 53 can run out of room.
+    std::mt19937 rng(77);
+    const auto factor = [&]() {
+        const auto bits = static_cast<float>(1 + rng() % 0xffffffu);
+        const auto shift = static_cast<int>(rng() % 200) - 124;
+        return std::ldexp(bits, shift) * (rng() % 2 ? -1.f : 1.f);
+    };
+    for (int trial = 0; trial < 32; ++trial) {
+        Configuration spread{48000, 1, 1, 0, {}, {}, {}};
+        for (int n = 0; n < 12; ++n) {
+            FilterPath pair{{factor()},
+                            {{0, factor()}, {0, factor()}, {0, factor()}},
+                            {{0, factor()}, {0, factor()}, {0, factor()}}};
+            spread.paths.push_back(pair);
+            pair.impulse.front() *= -1;
+            spread.paths.push_back(pair);
+        }
+        spread.paths.push_back({{quiet}, {{0, 1}}, {{0, 1}}});
+        std::shuffle(spread.paths.begin(), spread.paths.end(), rng);
+        require(worst_case_peak(spread) == quiet, "lost a widely separated route contribution");
+    }
+
+    // The one-tap example through both automatic modes. Auto uses a
+    // statistical estimate, so compare it with the ideal one-tap response.
+    Configuration cancels{48000, 1, 1, 0, {}, {}, {}};
+    for (const float g : {1.f, quiet, -1.f})
+        cancels.paths.push_back({{1}, {{0, 1}}, {{0, g}}});
+    const auto gains = filter_gains(cancels);
+    for (const auto mode : {GainMode::estimate, GainMode::no_clipping}) {
+        HostSettings s;
+        s.gain_mode = mode;
+        HostProcessor p(HostPlayback{std::make_shared<const Configuration>(cancels), true, gains},
+                        64, s);
+        std::vector<float> input(512);
+        input[0] = 1;
+        const auto out = play(p, input, 1, 1, 64);
+        const double expected = quiet * std::pow(10., *applied_gain_db(s, gains) / 20);
+        require(std::abs(out[0] - expected) < 1e-6 && std::abs(out[0] - 1.f) < 2e-5f,
+                "wrong automatic gain on a near null");
+    }
     // Like-signed routes can also lose a whole float step per addition.
     Configuration many{48000, 1, 1, 0, {}, {}, {{{1}, {{0, 1}}, {{0, 1}}}}};
     many.paths.front().outputs.resize(4096, {0, quiet});

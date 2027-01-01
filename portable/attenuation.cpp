@@ -97,94 +97,142 @@ detail::KernelSums detail::kernel_sums(const Configuration& c) {
 // declared resources. The original lengths bound the storage at every
 // partition size.
 namespace {
-// n rounded additions can inflate a sum of magnitudes by (1+u)^n.
-// Fold even like-signed contributions when this alone would spend the
-// whole PCM allowance. If they must stay separate, reserve that factor.
-double route_factor(const Configuration& c) {
-    std::array<std::size_t, max_channel_count> additions{};
-    std::size_t inputs = 0;
+using Channels = std::bitset<max_channel_count>;
+struct Reduction {
+    Channels outputs;
+    double separate_peak = 0;
+};
+
+// Per output, compare the gross sum of magnitudes with the net sum
+// after cancellation. A pair reached just once cannot cancel, so an
+// ordinary matrix needs no tap scan or copy here.
+Reduction reduction(const Configuration& c) {
+    std::array<Channels, max_channel_count> seen{};
+    Channels overlap;
     for (const auto& path : c.paths) {
-        inputs = std::max(inputs, path.inputs.size());
-        for (const auto& out : path.outputs)
-            ++additions[out.channel];
-    }
-    constexpr double u = std::numeric_limits<float>::epsilon() / 2;
-    const auto n = inputs + *std::ranges::max_element(additions);
-    const double factor = std::pow(1 + u, static_cast<double>(n));
-    return factor > 1 + detail::no_clip_rounding ? factor : 1;
-}
-bool overlaps(const Configuration& c) {
-    std::array<std::bitset<max_channel_count>, max_channel_count> seen{};
-    bool overlap = false;
-    for (const auto& path : c.paths) {
-        std::bitset<max_channel_count> inputs;
-        for (const auto& in : path.inputs) {
-            overlap |= inputs[in.channel];
-            inputs.set(in.channel);
-        }
+        Channels inputs;
+        bool repeated = false;
+        for (const auto& in : path.inputs)
+            if (detail::played(in.gain) != 0) {
+                repeated |= inputs.test(in.channel);
+                inputs.set(in.channel);
+            }
         for (const auto& out : path.outputs) {
+            if (detail::played(out.gain) == 0)
+                continue;
             auto& row = seen[out.channel];
-            overlap |= (row & inputs).any();
+            if (repeated || (row & inputs).any())
+                overlap.set(out.channel);
             row |= inputs;
         }
     }
-    return overlap;
+    Reduction plan;
+    if (overlap.none())
+        return plan;
+
+    std::array<double, max_channel_count> gross{};
+    std::array<std::size_t, max_channel_count> additions{}, fan_in{};
+    for (const auto& path : c.paths) {
+        if (std::ranges::none_of(path.outputs,
+                                 [&](const auto& r) { return overlap.test(r.channel); }))
+            continue;
+        double inputs = 0, taps = 0;
+        for (const auto& in : path.inputs)
+            inputs += std::abs(detail::played(in.gain));
+        for (const float x : path.impulse)
+            taps += std::abs(detail::played(x));
+        for (const auto& out : path.outputs) {
+            const auto o = out.channel;
+            gross[o] += inputs * taps * std::abs(detail::played(out.gain));
+            ++additions[o];
+            fan_in[o] = std::max(fan_in[o], path.inputs.size());
+        }
+    }
+    std::vector<double> kernel;
+    for (std::size_t o = 0; o < c.output_channels; ++o) {
+        if (!overlap.test(o))
+            continue;
+        double net = 0;
+        for (std::size_t i = 0; i < c.input_channels; ++i)
+            if (seen[o].test(i))
+                detail::visit_kernel(c, o, i, kernel, [&](std::size_t length, const auto& tap) {
+                    for (std::size_t n = 0; n < length; ++n)
+                        net += std::abs(tap(n));
+                });
+        // 64:1 (about 36 dB) is a conditioning threshold, not an error
+        // bound. A long sum can also exhaust the PCM allowance on its
+        // own, even for like-signed routes. Each addition costs at most
+        // a factor 1 + u in the normal range.
+        constexpr double u = std::numeric_limits<float>::epsilon() / 2;
+        const auto count = static_cast<double>(fan_in[o] + additions[o]);
+        const double factor = std::pow(1 + u, count);
+        const bool many = factor > 1 + detail::no_clip_rounding;
+        if (gross[o] > 64 * net || many) {
+            plan.outputs.set(o);
+            plan.separate_peak = std::max(plan.separate_peak, gross[o] * (many ? factor : 1));
+        }
+    }
+    return plan;
 }
 
 // Every combined response needs a distinct declared path at least as long.
 // Assign the shortest that fits. Any other valid assignment could exchange
 // those two lengths, so this works in any order. Zero responses need none.
-bool fits(const Configuration& c, Configuration* result) {
+bool fits(const Configuration& c, Channels outputs, Configuration* result) {
     std::multiset<std::size_t> lengths;
-    for (const auto& path : c.paths)
-        lengths.insert(path.impulse.size());
-    bool cancellation = false;
+    const auto replaced = [&](const Route& r) { return outputs.test(r.channel); };
+    for (const auto& path : c.paths) {
+        if (std::ranges::all_of(path.outputs, replaced)) {
+            lengths.insert(path.impulse.size());
+        } else if (result) {
+            auto& kept = result->paths.emplace_back(path);
+            std::erase_if(kept.outputs, replaced);
+        }
+    }
     std::vector<double> kernel;
-    for (std::size_t o = 0; o < c.output_channels; ++o)
+    for (std::size_t o = 0; o < c.output_channels; ++o) {
+        if (!outputs.test(o))
+            continue;
         for (std::size_t i = 0; i < c.input_channels; ++i) {
             bool room = true;
-            detail::visit_kernel(
-                c, o, i, kernel,
-                [&](std::size_t length, const auto& tap) {
-                    while (length && tap(length - 1) == 0)
-                        --length;
-                    if (!length)
-                        return;
-                    const auto at = lengths.lower_bound(length);
-                    if (at == lengths.end()) {
-                        room = false;
-                        return;
-                    }
-                    lengths.erase(at);
-                    if (!result)
-                        return;
-                    double largest = 0;
-                    for (std::size_t n = 0; n < length; ++n)
-                        largest = std::max(largest, std::abs(tap(n)));
-                    if (largest > std::numeric_limits<float>::max()) {
-                        // Clip-safe is unavailable. Keep the original scaling
-                        // for Manual, even for inputs as quiet as zero.
-                        room = false;
-                        return;
-                    }
-                    // A power of two keeps taps near unity without changing
-                    // significand bits. Round only the combined response.
-                    const int shift = std::clamp(std::ilogb(largest), -126, 127);
-                    auto& p = result->paths.emplace_back();
-                    p.inputs.push_back({i, 1});
-                    p.outputs.push_back({o, std::ldexp(1.f, shift)});
-                    p.impulse.reserve(length);
-                    for (std::size_t n = 0; n < length; ++n)
-                        p.impulse.push_back(
-                            detail::played(static_cast<float>(std::ldexp(tap(n), -shift))));
-                },
-                &cancellation);
+            detail::visit_kernel(c, o, i, kernel, [&](std::size_t length, const auto& tap) {
+                while (length && tap(length - 1) == 0)
+                    --length;
+                if (!length)
+                    return;
+                const auto at = lengths.lower_bound(length);
+                if (at == lengths.end()) {
+                    room = false;
+                    return;
+                }
+                lengths.erase(at);
+                if (!result)
+                    return;
+                double largest = 0;
+                for (std::size_t n = 0; n < length; ++n)
+                    largest = std::max(largest, std::abs(tap(n)));
+                if (largest > std::numeric_limits<float>::max()) {
+                    // Clip-safe is unavailable. Keep the original scaling
+                    // for Manual, even for inputs as quiet as zero.
+                    room = false;
+                    return;
+                }
+                // A power of two keeps taps near unity without changing
+                // significand bits. Round only the combined response.
+                const int shift = std::clamp(std::ilogb(largest), -126, 127);
+                auto& p = result->paths.emplace_back();
+                p.inputs.push_back({i, 1});
+                p.outputs.push_back({o, std::ldexp(1.f, shift)});
+                p.impulse.reserve(length);
+                for (std::size_t n = 0; n < length; ++n)
+                    p.impulse.push_back(
+                        detail::played(static_cast<float>(std::ldexp(tap(n), -shift))));
+            });
             if (!room)
                 return false;
         }
-    if (result && !cancellation && route_factor(c) == 1)
-        result->paths.clear();
-    else if (result && result->paths.empty())
+    }
+    if (result && result->paths.empty())
         result->paths.push_back({{0}, {{0, 1}}, {{0, 1}}});
     return true;
 }
@@ -193,28 +241,19 @@ bool fits(const Configuration& c, Configuration* result) {
 double detail::clip_safe_peak(const Configuration& c, double peak) {
     // With no fan-out, the longest contributing path is itself a
     // witness for each pair. Skip a second traversal in that common case.
-    if (std::ranges::all_of(
-            c.paths,
-            [](const auto& path) { return path.inputs.size() == 1 && path.outputs.size() == 1; }) ||
-        !overlaps(c) || fits(c, nullptr))
+    if (std::ranges::all_of(c.paths, [](const auto& path) {
+            return path.inputs.size() == 1 && path.outputs.size() == 1;
+        }))
         return peak;
-    // Triangle inequality before any input, path or output cancellation.
-    // Never expand a compact, wide matrix to compute this bound.
-    std::array<double, max_channel_count> outputs{};
-    for (const auto& path : c.paths) {
-        double inputs = 0, taps = 0;
-        for (const auto& in : path.inputs)
-            inputs += std::abs(played(in.gain));
-        for (const float x : path.impulse)
-            taps += std::abs(played(x));
-        for (const auto& out : path.outputs)
-            outputs[out.channel] += inputs * taps * std::abs(played(out.gain));
-    }
-    return std::max(peak, *std::ranges::max_element(outputs) * route_factor(c));
+    const auto plan = reduction(c);
+    if (plan.outputs.none() || fits(c, plan.outputs, nullptr))
+        return peak;
+    return std::max(peak, plan.separate_peak);
 }
 
 std::optional<Configuration> detail::combined_routes(const Configuration& c) {
-    if (!overlaps(c))
+    const auto plan = reduction(c);
+    if (plan.outputs.none())
         return std::nullopt;
     Configuration result{c.sample_rate,
                          c.input_channels,
@@ -223,7 +262,7 @@ std::optional<Configuration> detail::combined_routes(const Configuration& c) {
                          c.input_delays,
                          c.output_delays,
                          {}};
-    if (!fits(c, &result) || result.paths.empty())
+    if (!fits(c, plan.outputs, &result))
         return std::nullopt;
     return result;
 }

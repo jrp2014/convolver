@@ -1156,7 +1156,7 @@ int run(int argc, char** argv) {
             std::cerr << "convolver: " << (safe ? "no-clip" : "optimum") << " gain "
                       << exact_decimal(db) << " dB ("
                       << (safe ? "peak bound " : "white-noise peak ")
-                      << (peak > 0 && peak < 0.0001 ? std::scientific : std::fixed)
+                      << (peak > 0 && peak < 0.01 ? std::scientific : std::fixed)
                       << std::setprecision(4) << peak << std::fixed;
             if (headroom_db > 0) {
                 const bool dithered = quantization.dither != convolver::Dither::none;

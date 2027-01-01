@@ -244,7 +244,10 @@ Test programs link what they test; `convolver_native_test()` in
    time-reversed H attain it. This is the ideal `worst_case_peak()`.
 
    [The kernel traversal](../../portable/routed_kernels.hpp) retains the
-   low parts of products and sums through cancellation. Preparing one
+   low parts of products and sums through cancellation. An output is
+   a candidate for reduction when its gross sum of absolute contributions
+   exceeds 64 times its net sum (about 36 dB). This is a conditioning
+   threshold. Unaffected outputs keep their original routes. Preparing one
    response per pair rounds the residual to float only after combining
    paths. A power-of-two scale keeps the taps near unity. This also applies
    to Manual and Auto because the host can change gain mode during playback.

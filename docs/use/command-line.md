@@ -145,12 +145,20 @@ positive values amplify. Two offline estimates are also available:
   Integer output also reserves room for [rounding, dither and noise shaping](command-line-formats.md#integer-formats-dither-and-noise-shaping).
 
 When paths almost cancel, a small rounding error can be louder than the
-signal left over. Convolver combines those paths before processing. If
+signal left over. Convolver combines paths before processing an output
+when their separate levels add up to more than 64 times the remaining
+level (about 36 dB of cancellation). If
 splitting a shared filter into individual channel pairs would cost more
 storage than the original routing allows, Convolver keeps the paths
 separate and allows for their full levels. Auto and no-clip then turn
 down by the same number of decibels. Convolver reports the extra
 headroom on stderr. The filter file stays unchanged.
+
+**If you expect silence**, check the result with a low manual gain first.
+Decimal route gains such as 0.1, 0.2 and −0.3 add to zero on paper.
+Stored as 32-bit floats, they leave a tiny signal that either automatic
+mode can raise to full scale. For an exact null, use identical paths
+with equal and opposite gains.
 
 The plug-ins' Gain mode offers the same two figures:
 [Estimated](plugin-settings.md#settings) is `auto` and Clip-safe is `no-clip`

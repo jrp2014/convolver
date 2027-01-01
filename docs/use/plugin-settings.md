@@ -73,6 +73,11 @@ defaults Convolver plays the filter as it is, with no added delay.
   Auto makes the same adjustment in dB. This can make a shared
   multichannel filter quieter.
 
+If you expect two filters to cancel to silence, start with **Manual**
+and a low gain. A tiny difference between them, including
+[rounding of decimal route gains](command-line.md#gain-and-attenuation),
+can play at full level in either automatic mode.
+
 In Auto (Estimated) and Clip-safe (Static), each filter gets its own gain
 when it loads, so loading another filter changes the level to suit it. Gain
 keeps its value for Manual, and the host's own Gain mode control returns to

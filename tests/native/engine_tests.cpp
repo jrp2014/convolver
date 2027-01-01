@@ -1432,6 +1432,72 @@ void kernel_sums_one_pass() {
     require(whole.noise_peak == given.noise_peak && whole.worst_case_peak == given.worst_case_peak,
             "the estimate given the bound differs from the public one");
 }
+// ROBUST-77: the known residual is a better reference than a second
+// path sum here. Even double addition can lose some of the quiet taps.
+void cancelling_paths() {
+    std::mt19937 random(7);
+    std::normal_distribution<float> normal(0, .1f);
+    const auto noise = [&](std::size_t n) {
+        std::vector<float> h(n);
+        for (std::size_t t = 0; t < n; ++t)
+            h[t] = normal(random) * std::exp(-5 * static_cast<float>(t) / static_cast<float>(n));
+        return h;
+    };
+    for (const std::size_t taps : {1u, 48u, 5000u}) {
+        for (int bits = 0; bits <= 45; bits += 5) {
+            auto h = noise(taps), rest = noise(taps);
+            double net = 0;
+            for (auto& v : rest) {
+                v = std::ldexp(v, -bits);
+                net += std::abs(static_cast<double>(v));
+            }
+            // Reach the exact bound, then keep playing full-scale noise.
+            std::vector<float> in(3 * taps + 512);
+            for (std::size_t t = 0; t < in.size(); ++t)
+                in[t] =
+                    t < taps ? (rest[taps - 1 - t] > 0 ? 1.f : -1.f) : (random() & 1 ? 1.f : -1.f);
+            Configuration c{48000, 1, 1, 0, {}, {}, {}};
+            c.paths = {{h, {{0, 1}}, {{0, .75f}}},
+                       {rest, {{0, 1}}, {{0, 1}}},
+                       {h, {{0, .5f}}, {{0, -1.5f}}}};
+            for (int order = 0; order < 2; ++order) {
+                const auto figures = estimate_attenuation(c);
+                const auto what =
+                    std::to_string(taps) + " taps, residual 2^-" + std::to_string(bits);
+                require(figures.worst_case_peak == net && figures.noise_peak <= net,
+                        what + ": wrong residual peak");
+                Engine engine(c);
+                const auto out = run(engine, in, in.size(), {64});
+                double peak = 0;
+                for (const float v : out)
+                    peak = std::max(peak, std::abs(static_cast<double>(v)));
+                const double gain = std::pow(10., figures.worst_case_attenuation_db / 20);
+                require(std::abs(peak * gain - 1) <= detail::no_clip_rounding,
+                        what + ": wrong Clip-safe level");
+                // Auto can raise a real peak above full scale. Its rounding
+                // alone must not be audible at that gain.
+                const double automatic = std::pow(10., figures.noise_attenuation_db / 20);
+                require(std::abs(out[taps - 1] - net) * automatic < 0.001,
+                        what + ": Auto amplified the rounding");
+                std::swap(c.paths[1], c.paths[2]);
+            }
+        }
+    }
+
+    // Exactly 64:1 leaves this output alone. Cross the threshold on
+    // the other output without changing the first one's routes.
+    Configuration c{48000, 1, 2, 0, {}, {}, {}};
+    c.paths = {{{65}, {{0, 1}}, {{0, 1}, {1, 1}}},
+               {{-63}, {{0, 1}}, {{0, 1}}},
+               {{-63}, {{0, 1}}, {{1, 1}}}};
+    require(!detail::combined_routes(c), "64:1 changed the ordinary plan");
+    c.paths.back().impulse[0] = -64;
+    const auto plan = detail::combined_routes(c);
+    require(plan && plan->paths.size() == 3 && plan->paths[0].outputs.size() == 1 &&
+                plan->paths[0].outputs.front().channel == 0 && plan->paths[1].impulse[0] == -63 &&
+                plan->paths[2].impulse[0] == 1,
+            "did not isolate cancellation to the affected output");
+}
 // GAIN-1: the no-clip gain, rounded to float as the CLI applies it, keeps the
 // input that reaches the bound (each input the sign of its time-reversed
 // kernel) within full scale up to the convolution's float rounding. Prints
@@ -2185,6 +2251,7 @@ int main(int argc, char** argv) {
     list.push_back({"kernels_agree", with_defaults(kernels_agree)});
     list.push_back({"trailing_zero_trimming", with_defaults(trailing_zero_trimming)});
     list.push_back({"attenuation", with_defaults(attenuation)});
+    list.push_back({"cancelling_paths", with_defaults(cancelling_paths)});
     list.push_back({"kernel_sums_one_pass", with_defaults(kernel_sums_one_pass)});
     list.push_back({"estimate_against_noise", with_defaults(estimate_against_noise)});
     list.push_back({"shared_filter_memory", with_defaults(shared_filter_memory)});
