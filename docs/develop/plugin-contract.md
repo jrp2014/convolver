@@ -1613,6 +1613,16 @@ are given no input until one is asked for.
   If it can replay all the input since playback began, it need only clear
   that backlog at `r − 1` frames per frame of playback. Otherwise any
   omitted input must have left the tail before the switch.
+- **Two idle filters take turns** (PERF-88). The one asked for plays first.
+  Its partner starts from the input kept when the crossfade ends. Choosing
+  the partner while it catches up keeps its progress. Choosing a third
+  filter gives that filter the turn. A partner that yields starts again
+  from the input kept when its turn comes. A newly loaded filter running
+  at normal speed keeps hearing the input, even during a switch. Only one
+  filter at a time replays stored input.
+- **A longer history** takes over just after the last reader finishes or
+  its request is cancelled. A partner waiting for its turn still needs the
+  old history. The change can fall inside a callback.
 - **The input kept goes** when fewer than three filters that can play are left.
 - **The one that played becomes the partner,** so going back is immediate.
   A request during a wait replaces the one waiting, and the wait starts
@@ -1877,10 +1887,16 @@ draws it.
     and the faults start afresh (`HostFilter::count_afresh()`).
   - `HostProcessor::pause()` fades to at least half a second of silence at
     the start of each round. Playback takes the change as soon as the fade
-    reaches silence, even midway through a callback. For either draw the
-    silence covers the longer of the two filters' remaining waits, the
-    crossfade and the longest speaker delay. Both filters wait for their
-    full tails here, even past the usual three-second limit for a replacement.
+    reaches silence, even midway through a callback. `BlindPause` holds
+    the silence through preparation. On a restart the old processor stays
+    silent until retirement and the new one starts with a pause.
+  - **Either draw reserves the same silence** (PERF-88). Before changing
+    either filter, `blind_wait()` works out both orders from the same
+    history, including any turns and crossfades. The longer time wins.
+    The pause also covers the longest speaker delay, including one taken
+    with the draw. A request held back by a fade still needs its own turn
+    before sound returns. Both filters wait for their full tails here,
+    even past the usual three-second limit for a replacement.
     Choosing **Match** on entry keeps both histories when only the levels
     change. If Match timing changes a delay, only the filters that need
     new histories start afresh. A pause requested while a callback finishes

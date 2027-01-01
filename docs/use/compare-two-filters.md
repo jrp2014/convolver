@@ -107,8 +107,9 @@ you which is which: names, the levels in **Speakers**, the Response plot and wha
    other way round or the same.
 5. Click **Reveal** when you have had enough.
 
-The pause usually lasts half a second. If you start while either filter is
-still catching up, Convolver waits for both filters and any speaker delays.
+The pause usually lasts half a second. It lasts longer if Convolver needs
+more time to prepare the comparison, let both filters catch up or clear
+any speaker delays.
 The length of the pause gives no clue about which filter plays first.
 
 The line under the pair then says what you preferred, for example `You preferred
@@ -272,6 +273,9 @@ automation.
   30-second reverb. One with many channels or impulse responses takes longer:
   at 1.4 seconds, a 16-channel correction takes 0.3 seconds and an 8 × 8
   matrix 1.4. An export waits for exactly as long.
+- **If you choose two filters that were idle,** you hear the first after
+  its usual wait. The second starts catching up as soon as the first has
+  faded in. Switching to the second then keeps the progress it has made.
 - **A letter with no filter, or whose filter does not suit the track,**
   changes nothing, and nor does **No filter** while **Never play unfiltered
   sound** is ticked. The window's message says which was chosen and which plays,

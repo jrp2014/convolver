@@ -152,8 +152,14 @@ void blind_return() {
             for (std::size_t t = back; t < input.size(); ++t)
                 expected[t] =
                     (draw ? -.75 : .25) * static_cast<double>(std::min(ramp, t - back + 1)) / ramp;
+            const auto what = "draw " + std::to_string(draw) + ", delay " + std::to_string(delay);
             replay({a}, input, {outputs, filled(loaded, b), pause, selected(at, draw)}, expected,
-                   "draw " + std::to_string(draw) + ", delay " + std::to_string(delay), draw);
+                   what, draw);
+            // Selecting A while B waits cancels B's turn. It is still the
+            // other possible draw, even though A is also the outgoing filter.
+            replay({a}, input,
+                   {outputs, filled(loaded, b), selected(loaded, 1), pause, selected(at, draw)},
+                   expected, "already waiting, " + what, draw);
         }
     }
 }
