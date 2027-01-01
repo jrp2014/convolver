@@ -2173,8 +2173,7 @@ class HostProcessor {
     // once. One still catching up finishes its wait. An idle filter first
     // hears the input kept, at up to 16 times playback speed as the budget
     // allows (PERF-87). With the whole history available, 65,536 frames of
-    // tail and Latency take at least 4,096 frames. A second idle filter
-    // starts catching up after the first has faded in.
+    // tail and Latency take at least 4,096 frames.
     // The one that played is what it is compared with from then on. The newest
     // request wins: one during that wait takes its place, or cancels it by
     // asking for the filter that plays, and one during a crossfade starts at the

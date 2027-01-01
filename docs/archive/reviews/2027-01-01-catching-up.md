@@ -7,9 +7,10 @@ PERF-87: what a callback costs while an idle filter of a bank catches up
 ([the rules](../../develop/plugin-contract.md#a-bank-of-up-to-eight)), before
 (`4690c903`, 1.7.15) and after the work was given a budget.
 
-**In short:** a switch to an 8 × 8 matrix now costs a callback no more than
-playing that bank at rest, and takes as long as before. Two idle filters asked
-for together, which used to double the cost, now cost as much as one.
+A switch to a single 8 × 8 matrix took about as much time per callback as
+steady playback here. The **Two, after** column measures the separate
+experiment in which two idle filters take turns (draft #990 at fd149841).
+The per-filter budget alone does not serialize two switches.
 
 Machine: a Linux cloud machine (Xeon at 2.1 GHz, four cores, Clang 23,
 Release, PFFFT). Each bank holds four filters of distinct seeded noise at
@@ -49,8 +50,8 @@ milliseconds for one, at rest too.
 | 16 channels | 196 ms | 273 ms |
 | 8 × 8 matrices | 1,365 ms | 1,365 ms |
 
-The second of two asked for together is ready after both waits and the
-crossfade between them, not after the longer wait.
+In the turn-taking experiment the second filter was ready after both
+waits and the crossfade between them.
 
 These are the waits once a whole tail of input has played. Earlier, a filter
 with little to hear is ready sooner, but one that runs at its own speed, such as

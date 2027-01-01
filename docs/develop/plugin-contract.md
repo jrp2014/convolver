@@ -1599,31 +1599,20 @@ prepared with the load, so a render started at once finds them ready, and
 are given no input until one is asked for.
 
 - **An idle filter catches up.** `HostProcessor` keeps the last input, as long
-  as the longest tail held. A filter asked for is reset (in a time that does
-  not depend on its length), hears that input oldest first, faster than real
-  time, while the one before plays on, and is then heard as if it had always
-  run. It hears up to 16 frames for each it plays, as many as keep its work
-  within a budget of 65,536 operations for each frame played
-  (`catch_up_of()`, PERF-87). `EngineAccess::work_per_frame()` counts them from
-  the engine's own partitions, transforms and paths, so the speed depends on
-  the filter and the Latency and never on the machine or the callback. A
-  filter past half the budget, such as an 8 × 8 matrix, runs at its own speed
+  as the longest tail held. The old filter plays until the new one has heard
+  all the input its next output depends on. Each filter has a budget of
+  65,536 operations per frame (PERF-87). `EngineAccess::work_per_frame()`
+  counts the work of the actual engine plan. `catch_up_of()` divides the
+  budget by that cost, rounding down and limiting the rate to 1–16 frames
+  for each frame of playback. A rate of one means no replay. The engine runs
+  at normal speed even when that exceeds the budget
   ([measurements](../archive/reviews/2027-01-01-catching-up.md)).
-  With `w` frames of tail and Latency to hear at `r` frames for each played,
-  the wait is `ceil(w / r)` frames (`start_in()`). What arrives meanwhile counts
-  too, so it starts that much later in the input kept. Soon after playback
-  starts, a filter that can hear all there was waits only until it has. If
-  input it needs was not kept, it waits for that to leave its tail.
-- **Two take turns** (PERF-87). When neither of two filters asked for together
-  runs, the one to be heard catches up first. The other starts once the one
-  before has faded out (`start_beside()`), and one that was already catching up
-  makes room and starts again. Selecting the second during its turn keeps
-  its progress. A longer history starts empty. Before each chunk, including
-  the first of a callback, the processor applies requests, plans any blind
-  pause against the same input, then changes history if no filter still
-  needs the old input (`begin_chunk()`). Cancelling the last reader
-  frees the history on that very frame. A filter just loaded runs at its own
-  speed from the start and takes no turns.
+  With a full history, a filter needing `w` frames of tail and Latency at
+  rate `r` waits `ceil(w / r)` frames. Incoming frames count towards the
+  total, so it replays only the last `w − ceil(w / r)` stored frames.
+  If it can replay all the input since playback began, it need only clear
+  that backlog at `r − 1` frames per frame of playback. Otherwise any
+  omitted input must have left the tail before the switch.
 - **The input kept goes** when fewer than three filters that can play are left.
 - **The one that played becomes the partner,** so going back is immediate.
   A request during a wait replaces the one waiting, and the wait starts
@@ -1889,13 +1878,8 @@ draws it.
   - `HostProcessor::pause()` fades to at least half a second of silence at
     the start of each round. Playback takes the change as soon as the fade
     reaches silence, even midway through a callback. For either draw the
-    silence covers the longer of the two filters' remaining waits, or both if
-    they [take turns](#a-bank-of-up-to-eight), in whichever order is longer,
-    with the crossfades and the longest speaker delay. At silence,
-    `cover_switch()` works out both orders using the same waits as playback
-    (`start_in()`, PERF-87). It does this once per request and pair of filters,
-    including a draw that arrives during silence and keeps both slots or
-    replaces a filter in place. Both filters wait for their
+    silence covers the longer of the two filters' remaining waits, the
+    crossfade and the longest speaker delay. Both filters wait for their
     full tails here, even past the usual three-second limit for a replacement.
     Choosing **Match** on entry keeps both histories when only the levels
     change. If Match timing changes a delay, only the filters that need

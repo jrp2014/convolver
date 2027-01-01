@@ -614,21 +614,14 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   with a tail over three seconds. `pause_during_fade` requests a round
   from another thread during playback. `native.blind_comparison` starts
   rounds through the window model at 48 kHz with a cold partner
-  (`cold_start`), in the turn of either of two that catch up
-  (`begun_in_a_turn`) and when enabling Match (`match_on_entry`).
+  (`cold_start`) and when enabling Match (`match_on_entry`).
 - `native.bank`: a [bank of up to eight](plugin-contract.md#a-bank-of-up-to-eight)
   and the host's choice in it (EDGE-4), against uninterrupted processors as
   `native.pair` is; it prints the worst error. Every idle filter in turn, one
-  of 64 paths and one of 128 too; two asked for together, which take turns
-  (PERF-87: `take_turns`, `work_in_turns` with the engines' own count of their
-  work, `after_a_silent_turn`), a draw arriving during silence with both
-  filters kept or one replaced (`blind_turns`, `late_draw`), the same pause
-  when only one draw retains the old input (`draw_with_history`), and a
-  longer history waiting for a reader that finishes or is interrupted
-  (`longer_added_meanwhile`);
-  requests that interrupt each other's waits and crossfades against a small
-  model of its own of what each filter has heard (`as_modelled`); and
-  requests at random, giving the same output at every callback size; what the host may choose and what it
+  of 64 paths and one of 128 too (PERF-87). A frame-by-frame model checks
+  the audio when requests interrupt waits and fades (`as_modelled`).
+  The tests also cover requests at random during waits and crossfades, giving
+  the same output at every callback size; what the host may choose and what it
   may not, in the log, the report and the saved state; a choice made while
   nothing plays; every filter matched, removed and timed; and a bank too large
   for the host, which the window still switches.
