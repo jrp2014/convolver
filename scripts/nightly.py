@@ -105,7 +105,7 @@ RERUN_ROUNDS = 2
 # limit, or failed in a step the project runs, has the project's verdict:
 # a hang is the project's to fix (docs/develop/ci.md#intermittent-failures).
 GITHUB_STEPS = ('Set up job', 'Complete job')
-TIME_LIMIT = 'exceeded the maximum execution time'
+TIME_LIMIT = ci_scope.TIME_LIMIT
 # An artifact upload that fails because a project step wrote no file
 # (if-no-files-found: error) is the project's failure, not the action's.
 NO_FILES = 'No files were found with the provided path'

@@ -8,6 +8,7 @@ import datetime as dt
 import functools
 import importlib.util
 import io
+import itertools
 import json
 import os
 import re
@@ -924,7 +925,9 @@ class Workflows(unittest.TestCase):
             skips = ci_scope.RERUN_SKIPS.get(name, {})
             with self.subTest(workflow=name):
                 self.assertIn('          name: ${{ steps.scope.outputs.code }}\n', found['scope'])
-                self.assertIn('          retention-days: 1\n', found['scope'])
+                self.assertIn(
+                    '          retention-days: 7  # So that a later retry of this run is seen.\n', found['scope']
+                )
                 self.assertEqual('      passed: ${{ steps.scope.outputs.passed }}\n' in found['scope'], bool(skips))
                 asking = {job for job, body in found.items() if 'outputs.passed' in body and job != 'scope'}
                 self.assertEqual(asking, set(skips))
@@ -1796,7 +1799,14 @@ class CarryForward(unittest.TestCase):
             'head_repository': {'full_name': self.REPOSITORY},
             'proving': proving,
             'tested': tested,
+            'status': 'completed',
+            'updated_at': self.ended(number),
         }
+
+    @staticmethod
+    def ended(number):
+        """Each run's jobs end a minute after those of the run before."""
+        return f'2027-01-01T01:{number % 60:02}:00Z'
 
     def github(self, path):
         self.requests.append(path)
@@ -1820,16 +1830,24 @@ class CarryForward(unittest.TestCase):
             notes = [{'title': 'Something else', 'message': 'x'}]
             if run['tested']:
                 notes.append({'title': ci_scope.BASE_TITLE, 'message': run['tested'] + '\n'})
+            if run.get('reused'):
+                notes.append({'title': ci_scope.REUSED_TITLE, 'message': f'run {run["reused"]} passed in full on'})
             return notes
-        if path.endswith('/jobs?filter=latest&per_page=100'):
+        if path.endswith('/artifacts?per_page=100'):
+            return {'artifacts': []}
+        if path.endswith('/jobs?filter=all&per_page=100'):
             number = int(path.split('/runs/')[1].split('/')[0])
             run = next(run for run in self.runs if run['id'] == number)
             conclusion = 'success' if run['proving'] else 'skipped'
             steps = [{'name': 'Run actions/checkout@v7', 'conclusion': 'success'}]
             steps.append({'name': ci_scope.PROVING_STEP, 'conclusion': conclusion})
             scope = {'name': 'scope', 'id': number * 10, 'steps': steps}
-            built = 'skipped' if run.get('reused') else 'success'
-            return {'jobs': [{'name': 'sdk', 'id': 1, 'conclusion': built, 'steps': []}, scope]}
+            built = 'skipped' if run.get('reused') else run['conclusion']
+            sdk = {'name': 'sdk', 'id': 1, 'conclusion': built, 'steps': []}
+            sdk |= {'started_at': self.ended(number), 'completed_at': self.ended(number)}
+            return {'total_count': 2, 'jobs': [sdk, scope]}
+        if re.search(r'/runs/\d+$', path):
+            return next(run for run in self.runs if path.endswith(f'/{run["id"]}'))
         return {'workflow_runs': self.runs}
 
     def pull_request(self, *, draft=False, repository=REPOSITORY):
@@ -1843,12 +1861,13 @@ class CarryForward(unittest.TestCase):
     def test_compares_with_the_last_full_passed_run(self):
         paths, run = ci_scope.carried_from('vst3', 'pull_request', self.pull_request())
         self.assertEqual((paths, run['id']), (['TODO.md'], 5))
-        self.assertIn('event=pull_request&branch=topic&status=completed', self.requests[0])
+        self.assertIn('event=pull_request&branch=topic&', self.requests[0])
         self.assertTrue(self.requests[-1].endswith(f'/compare/{self.BASE}...{self.HEAD}'))
+        self.requests.clear()
         paths, run = ci_scope.carried_from('vst3', 'push', {})
         self.assertEqual(run['id'], 5)
-        self.assertIn('event=push&branch=main&status=completed', self.requests[-4])
-        self.assertFalse(any('/check-runs/' in path for path in self.requests[-4:]))
+        self.assertIn('event=push&branch=main&', self.requests[0])
+        self.assertFalse(any('/check-runs/' in path for path in self.requests))
         # A run of another repository's branch of the same name is passed over.
         self.runs[2]['head_repository'] = {'full_name': 'fork/name'}
         self.runs.append(self.run_record(3, self.BASE))
@@ -1884,13 +1903,13 @@ class CarryForward(unittest.TestCase):
     def test_a_reused_pass_hides_no_failure_that_ended_after_it(self):
         """CI-147: run 9 reused a full pass in seconds while the older run 8
         was still going, which then failed."""
-        self.runs.insert(1, dict(self.run_record(9, self.HEAD), reused=True))
+        self.runs.insert(1, dict(self.run_record(9, self.HEAD), reused=5))
         self.assertEqual(ci_scope.carried_from('vst3', 'push', {})[1]['id'], 9)
         self.runs.insert(2, self.run_record(8, self.HEAD, conclusion='failure'))
         paths, reason = ci_scope.carried_from('vst3', 'push', {})
         self.assertIsNone(paths)
         self.assertIn('run 8 on main failed', reason)
-        # A draft's run that ran its jobs after the failure ends it.
+        # A run that ran its jobs after the failure ends it.
         self.runs.insert(2, self.run_record(10, self.HEAD, proving=False))
         self.assertEqual(ci_scope.carried_from('vst3', 'push', {})[1]['id'], 9)
 
@@ -2419,6 +2438,8 @@ class SameCode(unittest.TestCase):
         ]
     )
     SANITIZERS = ci_scope.RERUN_SKIPS['vst3']['sanitizers']
+    LINUX = dict.fromkeys(('linux', 'Ardour (headless)', *SANITIZERS), 'success')
+    EVERY = dict.fromkeys((*LINUX, 'mac', 'windows'), 'success')
 
     def setUp(self):
         environment = {
@@ -2427,43 +2448,81 @@ class SameCode(unittest.TestCase):
             'GITHUB_RUN_ID': '99',
             'GITHUB_RUN_ATTEMPT': '1',
             'GITHUB_STEP_SUMMARY': '',
+            'GITHUB_REF': 'refs/heads/main',
+            'GITHUB_SHA': 'b' * 40,
             'MATRIX': self.MATRIX,
         }
-        self.runs = {}  # Of the same code, by number.
+        self.runs = {}  # By number; of the same code unless they name other.
         self.on_main = []  # The workflow's newest runs on main.
+        self.add_main(1, hours=20)
         self.requests = []
+        self.changed = ['TODO.md']  # Since any earlier run.
+        self.real_carried_from = ci_scope.carried_from
+        self.real_tested_code = ci_scope.tested_code
         for patcher in (
             mock.patch.dict(os.environ, environment),
             mock.patch.object(ci_scope, 'github', self.github),
             mock.patch.object(ci_scope, 'carried_from', return_value=(None, 'no run')),
             mock.patch.object(ci_scope, 'pull_request_base', return_value='c' * 40),
+            mock.patch.object(ci_scope, 'tested_code', self.code_here),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
 
+    # This checkout's, worked out once.
+    code_here = staticmethod(functools.cache(ci_scope.tested_code))
+
     def add(self, number, *, conclusion='success', proving=False, jobs=(), hours=1, **other):
-        created = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
+        """A run whose jobs, {name: conclusion}, ended HOURS ago. Given the
+        number of an earlier run, a later attempt of it: its jobs come after
+        those of the attempts before."""
+        ended = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        listed = [
+            {'id': number, 'name': name, 'conclusion': what, 'started_at': ended, 'completed_at': ended}
+            for name, what in dict(jobs).items()
+        ]
+        before = self.runs.get(number, {'jobs': [], 'run_attempt': 0})
         self.runs[number] = {
             'id': number,
             'conclusion': conclusion,
+            'status': 'completed' if conclusion else 'in_progress',
             'event': 'pull_request',
             'path': '.github/workflows/vst3.yml',
-            'created_at': created.strftime('%Y-%m-%dT%H:%M:%SZ'),
+            'updated_at': ended,
+            'run_attempt': before['run_attempt'] + 1,
             'html_url': f'https://example.invalid/{number}',
             'proving': proving,
-            'jobs': dict(jobs),
+            'jobs': before['jobs'] + listed,
             'fork': False,
-            'expired': False,
+            'code': 'this',
+            'head_sha': 'a' * 40,
+            'head_repository': {'full_name': self.REPOSITORY},
             **other,
         }
+        return self.runs[number]
+
+    def add_full(self, number, **other):
+        """A run that ran every job, and passed."""
+        return self.add(number, proving=True, **{'jobs': self.EVERY, **other})
+
+    def add_hung(self, number, note='The job has exceeded the maximum execution time of 60m0s', **other):
+        """A run with a job that lasted until it was cancelled."""
+        run = self.add(number, **{'hours': 0.5, 'conclusion': 'cancelled', 'jobs': {'linux': 'cancelled'}, **other})
+        run['jobs'][0]['started_at'] = '2026-12-31T00:00:00Z'
+        run['note'] = note
+        return run
+
+    def add_main(self, number, **other):
+        """A run on main, of other code."""
+        self.on_main.append(self.add(number, **{'code': 'other', 'event': 'push', 'jobs': self.EVERY, **other}))
 
     def github(self, path):
         self.requests.append(path)
         if '/artifacts?name=' in path:
+            code = 'other' if '-other&' in path else 'this'
             return {
                 'artifacts': [
                     {
-                        'expired': run['expired'],
                         'workflow_run': {
                             'id': run['id'],
                             'repository_id': 1,
@@ -2471,24 +2530,45 @@ class SameCode(unittest.TestCase):
                         },
                     }
                     for run in self.runs.values()
+                    if run['code'] == code
                 ]
             }
         if '/workflows/' in path:
-            return {'workflow_runs': self.on_main}
-        number = int(re.search(r'/runs/(\d+)', path).group(1))
+            pulls = [run for run in self.runs.values() if run['event'] == 'pull_request']
+            return {'workflow_runs': pulls if 'event=pull_request' in path else self.on_main}
+        if '/compare/' in path:
+            return {'status': 'ahead', 'files': [{'filename': name} for name in self.changed]}
+        number = int(re.search(r'/(?:check-)?runs/(\d+)', path).group(1))
         run = self.runs[number]
-        if not path.endswith('/jobs?filter=latest&per_page=100'):
+        if '/check-runs/' in path:
+            notes = [{'title': ci_scope.BASE_TITLE, 'message': 'c' * 40}, {'title': '', 'message': run.get('note')}]
+            if run.get('reused'):
+                notes.append({'title': ci_scope.REUSED_TITLE, 'message': f'run {run["reused"]} passed in full on'})
+            return notes
+        if '/artifacts?' in path:
+            return {'artifacts': [{'name': f'tested-vst3-{run["code"]}'}] if run['code'] else []}
+        if not path.endswith('/jobs?filter=all&per_page=100'):
             return run
         step = {'name': ci_scope.PROVING_STEP, 'conclusion': 'success' if run['proving'] else 'skipped'}
-        found = [{'name': 'scope', 'id': 1, 'conclusion': 'success', 'steps': [step]}]
-        return {'jobs': found + [{'name': name, 'conclusion': what} for name, what in run['jobs'].items()]}
+        scope = {'id': number, 'name': 'scope', 'conclusion': 'success', 'steps': [step], 'run_attempt': 2}
+        # An earlier attempt's, and a job that was left out.
+        first = {'id': number, 'name': 'scope', 'conclusion': 'success', 'steps': [], 'run_attempt': 1}
+        skipped = {'id': number, 'name': 'matrix.name', 'conclusion': 'skipped', 'completed_at': run['updated_at']}
+        jobs = [dict(job) for job in run['jobs']]
+        return {'total_count': len(jobs) + 3, 'jobs': [first, scope, skipped, *jobs]}
+
+    def carrying(self):
+        """With CI-53's rule as well, which looks first."""
+        return mock.patch.multiple(ci_scope, carried_from=self.real_carried_from)
 
     def answer(self, event='pull_request', changed=('portable/audio_toolbox.cpp',), *, draft=False, workflow='vst3'):
         """What main() writes, and prints, for a run that builds."""
+        head = {'ref': 'topic', 'sha': 'b' * 40, 'repo': {'full_name': self.REPOSITORY}}
         with tempfile.TemporaryDirectory() as temporary:
             output, payload = Path(temporary) / 'output', Path(temporary) / 'event.json'
             payload.write_text(
-                json.dumps({'pull_request': {'draft': draft}} if event == 'pull_request' else {}), encoding='utf-8'
+                json.dumps({'pull_request': {'draft': draft, 'head': head}} if event == 'pull_request' else {}),
+                encoding='utf-8',
             )
             printed = io.StringIO()
             here = Path.cwd()
@@ -2505,23 +2585,33 @@ class SameCode(unittest.TestCase):
         written['entries'] = [entry['name'] for entry in json.loads(written.pop(workflow))]
         return written, printed.getvalue()
 
+    def built(self, event='push'):
+        """Whether the workflow runs, in whichever order GitHub lists the
+        same runs."""
+        found = []
+        for _ in range(2):
+            found.append(self.answer(event)[0]['build'] == 'true')
+            self.runs = dict(reversed(self.runs.items()))
+            self.on_main.reverse()
+        self.assertEqual(*found)
+        return found[0]
+
     def test_a_full_pass_of_the_same_code_stands(self):
         """jrp, 1 January 2027: main does not repeat what its pull request
         passed in full on identical code, and nor does a pull request."""
-        self.add(5, proving=True)
+        self.add_full(5)
         for event in ('push', 'pull_request'):
             with self.subTest(event=event):
                 written, printed = self.answer(event)
                 self.assertEqual((written['build'], written['package']), ('false', 'false'))
                 # A later push compares with this commit, whose code passed.
                 self.assertEqual(written['proving'], 'true')
-                # Only a run that tests the code is recorded, so that a
-                # result cannot stand day after day.
+                # Only a run that has jobs to show is recorded.
                 self.assertNotIn('code', written)
                 self.assertIn('::notice title=CI-147 reused::run 5 passed in full', printed)
 
     def test_manual_and_scheduled_runs_never_reuse(self):
-        self.add(5, proving=True)
+        self.add_full(5)
         for event in ('workflow_dispatch', 'schedule'):
             written, _ = self.answer(event)
             self.assertEqual((written['build'], written['full']), ('true', 'true'))
@@ -2531,95 +2621,244 @@ class SameCode(unittest.TestCase):
 
     def test_main_repeats_what_no_full_run_passed(self):
         """A merge whose pull request ran Linux and one Mac runs everything."""
-        self.add(5, jobs={'linux': 'success', 'mac': 'success'})
+        self.add(5, jobs={**self.LINUX, 'mac': 'success'})
         written, printed = self.answer('push')
         self.assertEqual((written['build'], written['proving']), ('true', 'true'))
         self.assertEqual(written['entries'], ['linux', 'mac', 'windows'])
         self.assertNotIn('passed', written)
         self.assertRegex(written['code'], r'^tested-vst3-[0-9a-f]{64}$')
-        self.assertIn('no full passed run of this code', printed)
+        self.assertIn('no full pass of this code', printed)
 
     def test_main_runs_after_a_failure_on_main(self):
-        self.add(5, proving=True)
-        # A night's run, which is started by hand, counts like a merge's.
+        """Until the workflow has passed there since, whatever started the
+        runs."""
+        self.add_full(5)
         for event in ('push', 'workflow_dispatch', 'schedule'):
-            self.on_main = [
-                {'id': 8, 'conclusion': 'cancelled', 'event': 'push'},
-                {'id': 7, 'conclusion': 'failure', 'event': event},
-            ]
-            written, printed = self.answer('push')
-            self.assertEqual(written['build'], 'true')
-            self.assertIn('run 7 on main failed', printed)
-        self.assertTrue(any('/runs?branch=main&status=completed' in path for path in self.requests))
-        # A merge of documentation, or one that reused a full pass while the
-        # failing run was still going, skips its jobs, so it ends no failure.
-        self.add(9, event='push', hours=30)
-        self.on_main.insert(0, self.runs[9])
-        for proving in (False, True):
-            self.runs[9]['proving'] = proving
-            self.assertEqual(self.answer('push')[0]['build'], 'true')
-        self.runs[9]['jobs'] = {'linux': 'success'}
-        self.assertEqual(self.answer('push')[0]['build'], 'false')
+            with self.subTest(event=event):
+                self.on_main.clear()
+                self.add_main(1, hours=20)
+                self.add_main(2, hours=8, event=event, jobs={'mac': 'failure'}, conclusion='failure')
+                self.assertIn('run 2 on main failed', self.answer('push')[1])
+                # Runs that skipped their jobs recover nothing: a merge of
+                # documentation, or one that reused a full pass while the
+                # failing run was still going.
+                self.add_main(3, hours=9, jobs={})
+                self.add_main(4, hours=7, jobs={}, proving=True)
+                self.add_main(6, hours=6, conclusion='cancelled', jobs=self.LINUX)
+                self.assertTrue(self.built())
+                # Nor does a newer merge that ended before the failure, or
+                # whose jobs ended partly before it.
+                self.add_main(7, hours=8.5)
+                self.assertTrue(self.built())
+                self.add(7, hours=7.5, event='push', jobs={'mac': 'success'})
+                self.assertTrue(self.built())
+                self.add_main(8, hours=5)
+                self.assertFalse(self.built())
+        # A job that failed counts before its run ends, and in one cancelled.
+        for conclusion in (None, 'cancelled'):
+            self.on_main[:] = [self.runs[8]]
+            self.add_main(9, hours=4, conclusion=conclusion, jobs={'mac': 'failure'})
+            self.assertIn('run 9 on main failed', self.answer('push')[1])
+            del self.runs[9]
+        # A failed run being run again is no longer listed as failed.
+        self.on_main[:] = [self.runs[8]]
+        self.add_main(9, hours=0, conclusion=None, jobs={}, run_attempt=2)
+        self.assertIn('run 9 on main is being run again', self.answer('push')[1])
+        # Nothing but skips, or nothing at all, shows no pass.
+        for numbers in ((4, 3), ()):
+            self.on_main[:] = [self.runs[number] for number in numbers]
+            self.assertIn('shows a pass there', self.answer('push')[1])
         # A fork's branch called main says nothing about main.
-        self.on_main = [{'id': 7, 'conclusion': 'failure', 'event': 'pull_request'}]
-        self.assertEqual(self.answer('push')[0]['build'], 'false')
+        self.on_main[:] = [self.runs[8]]
+        self.add_main(10, hours=1, conclusion='failure', event='pull_request')
+        self.assertFalse(self.built())
+        # It concerns main alone.
+        self.on_main.clear()
+        self.assertFalse(self.built('pull_request'))
 
-    def test_runs_that_do_not_stand(self):
+    def test_full_passes_that_do_not_stand(self):
+        failed = {'linux': 'failure'}
         cases = {
-            'failed since': lambda: (self.add(5, proving=True), self.add(6, conclusion='failure')),
+            'failed since': lambda: (self.add_full(5), self.add(6, hours=0.5, conclusion='failure', jobs=failed)),
             'a job failed since, in a cancelled run': lambda: (
-                self.add(5, proving=True),
-                self.add(6, conclusion='cancelled', jobs={'linux': 'failure'}),
+                self.add_full(5),
+                self.add(6, hours=0.5, conclusion='cancelled', jobs=failed),
             ),
             'a job failed since, in an unfinished run': lambda: (
-                self.add(5, proving=True),
-                self.add(6, conclusion=None, jobs={'linux': 'failure'}),
+                self.add_full(5),
+                self.add(6, hours=0.5, conclusion=None, jobs=failed),
             ),
-            'too old': lambda: self.add(5, proving=True, hours=25),
-            'a fork': lambda: self.add(5, proving=True, fork=True),
-            'expired': lambda: self.add(5, proving=True, expired=True),
-            'another workflow': lambda: self.add(5, proving=True, path='.github/workflows/lv2.yml'),
-            'by hand': lambda: self.add(5, proving=True, event='workflow_dispatch'),
-            'this run': lambda: self.add(99, proving=True),
-            'unfinished': lambda: self.add(5, proving=True, conclusion=None),
-            'cancelled': lambda: self.add(5, proving=True, conclusion='cancelled'),
+            'a later run failed without a failed job': lambda: (
+                self.add_full(5),
+                self.add(6, hours=0.5, conclusion='startup_failure'),
+            ),
+            'too old': lambda: self.add_full(5, hours=25),
+            'a fork': lambda: self.add_full(5, fork=True),
+            'another workflow': lambda: self.add_full(5, path='.github/workflows/lv2.yml'),
+            'by hand': lambda: self.add_full(5, event='workflow_dispatch'),
+            'this run': lambda: self.add_full(99),
+            'unfinished': lambda: self.add(5, conclusion=None, proving=True, jobs=self.LINUX),
+            'cancelled': lambda: self.add(5, conclusion='cancelled', proving=True, jobs=self.LINUX),
+            'a job hung since': lambda: (self.add_full(5), self.add_hung(6)),
+            'more runs than are inspected': lambda: [self.add_full(5 + n) for n in range(21)],
+            'more jobs than a page lists': lambda: self.add_full(5, jobs={**self.EVERY, 'x': 'success'}),
         }
+        listed = self.github
+
+        def paged(path):
+            answer = listed(path)
+            if any(job['name'] == 'x' for job in answer.get('jobs', []) if isinstance(job, dict) and 'jobs?' in path):
+                return {**answer, 'total_count': 101}
+            return answer
+
         for name, prepare in cases.items():
             for event in ('push', 'pull_request'):
-                with self.subTest(name, event=event):
-                    self.runs.clear()
+                with self.subTest(name, event=event), mock.patch.object(ci_scope, 'github', paged):
+                    self.runs = {1: self.runs[1]}
                     prepare()
-                    self.assertEqual(self.answer(event)[0]['build'], 'true')
-        self.runs.clear()
-        self.add(5, proving=True)
+                    self.assertTrue(self.built(event))
+        self.runs = {1: self.runs[1]}
+        self.add_full(5)
         with mock.patch.dict(os.environ, {'GITHUB_RUN_ATTEMPT': '2'}):
-            self.assertEqual(self.answer()[0]['build'], 'true')
-        for answer in (
-            OSError('refused'),
-            ValueError('not JSON'),
-            [{}],
-            [{'workflow_runs': []}, {'artifacts': None}],
-            [None],
-        ):
+            self.assertTrue(self.built())
+        for answer in (OSError('refused'), ValueError('not JSON'), [{}], [{'artifacts': None}], [None]):
             with mock.patch.object(ci_scope, 'github', side_effect=answer):
                 written, printed = self.answer('push')
                 self.assertEqual(written['build'], 'true')
                 self.assertIn('could not look up', printed)
 
+    def test_a_job_that_a_push_cancelled_has_no_verdict(self):
+        """However long it ran: only one stopped at its time limit failed."""
+        self.add_full(5)
+        self.add_hung(6, note='The operation was canceled.')
+        self.assertFalse(self.built())
+        self.on_main.append(self.add_hung(7, code='other', event='schedule'))
+        self.assertTrue(self.built())
+
+    def test_a_carried_result_rests_on_the_jobs_it_reused(self):
+        """CI-53 looks first, and must not skip what CI-147 would run: the
+        run it compares with may have left jobs to others."""
+        rest = {'mac': 'success', 'windows': 'success'}
+        with self.carrying():
+            self.add(10, hours=60, jobs=self.LINUX)
+            self.add(20, hours=50, proving=True, jobs=rest)
+            # Only files it does not need changed: it stands, of any age.
+            self.changed = ['plugins/lv2/adapter.cpp']
+            self.assertFalse(self.built('pull_request'))
+            self.assertIn('the result of run 20 stands (CI-53)', self.answer()[1])
+            # A retry of the draft's run failed on that code since.
+            self.add(10, hours=4, conclusion='failure', jobs={'linux': 'failure'})
+            self.assertTrue(self.built('pull_request'))
+            self.assertIn('no standing pass on the code of run 20 for linux', self.answer()[1])
+            self.add(10, hours=3, jobs={'linux': 'success'})
+            self.assertFalse(self.built('pull_request'))
+            # Nothing shows the jobs it reused.
+            del self.runs[10]
+            self.assertTrue(self.built('pull_request'))
+
+    def test_a_repaired_failure_stops_nothing(self):
+        """The same code pushed again repeats the one job that failed."""
+        with self.carrying():
+            self.changed = ['plugins/lv2/adapter.cpp']
+            self.add(20, hours=50, proving=True, conclusion='failure', jobs={**self.EVERY, 'mac': 'failure'})
+            self.assertTrue(self.built('pull_request'))
+            self.add(21, hours=49, proving=True, jobs={'mac': 'success'})
+            self.assertFalse(self.built('pull_request'))
+            # A failure of other code on the branch since does, until it
+            # passes in full again; one before the pass does not.
+            self.add(19, hours=55, code='other', conclusion='failure', jobs={'mac': 'failure'})
+            self.assertFalse(self.built('pull_request'))
+            self.add(19, hours=40, code='other', conclusion='cancelled', jobs={'mac': 'failure'})
+            self.assertTrue(self.built('pull_request'))
+            self.add_full(22, hours=39)
+            self.assertFalse(self.built('pull_request'))
+
+    def test_main_carries_no_reused_result_that_failed_since(self):
+        """A merge that reused a whole pull request run names that run."""
+        rest = {'mac': 'success', 'windows': 'success'}
+        with self.carrying():
+            self.add(10, hours=60, code='other', jobs=self.LINUX)
+            self.add(20, hours=50, code='other', proving=True, jobs=rest)
+            self.add_main(30, hours=49, jobs={}, proving=True, code=None, reused=20)
+            self.assertFalse(self.built())
+            self.assertIn('the result of run 30 stands (CI-53)', self.answer('push')[1])
+            self.add(10, hours=4, code='other', conclusion='failure', jobs={'linux': 'failure'})
+            self.assertTrue(self.built())
+            self.add(10, hours=3, code='other', jobs={'linux': 'success'})
+            self.assertFalse(self.built())
+            # A failed night counts, as for CI-147.
+            self.add_main(40, hours=2, event='workflow_dispatch', conclusion='failure', jobs={'mac': 'failure'})
+            self.assertTrue(self.built())
+            self.add_main(41, hours=1.5, jobs={}, proving=True, code=None, reused=20)
+            self.assertTrue(self.built())
+            self.add_main(42, hours=1, event='schedule')
+            self.assertFalse(self.built())
+            # A run that names no run it reused proves nothing.
+            self.on_main[:] = [self.runs[1]]
+            self.add_main(43, hours=1, jobs={}, proving=True, code=None)
+            self.assertTrue(self.built())
+
+    def test_the_newest_verdict_decides_in_every_history(self):
+        """A draft's Linux pass and a ready run that reuses it, then every
+        pair of later Linux results, from retries of older and newer runs:
+        whichever ended last decides, for both rules alike, in whichever
+        order the runs were created and GitHub lists them."""
+        rest = {'mac': 'success', 'windows': 'success'}
+        later = list(itertools.product((9, 10, 25), ('success', 'failure')))
+        with self.carrying():
+            for first, second in itertools.product(later, repeat=2):
+                for changed in (['TODO.md'], ['portable/host.cpp']):
+                    with self.subTest(first=first, second=second, changed=changed):
+                        self.changed = changed
+                        self.runs = {1: self.runs[1]}
+                        self.add(10, hours=5, jobs=self.LINUX)
+                        self.add(20, hours=4, proving=True, jobs=rest)
+                        for hours, (number, what) in ((3, first), (2, second)):
+                            self.add(number, hours=hours, conclusion=what, jobs={'linux': what})
+                        failed = second[1] == 'failure'
+                        self.assertEqual(self.built(), failed)
+                        self.assertEqual(self.built('pull_request'), failed)
+                        if failed:
+                            self.assertEqual(self.answer()[0]['entries'], ['linux'])
+
+    def test_a_reused_job_keeps_its_own_verdict_and_age(self):
+        """Draft run 10 passes Linux, and ready run 20 runs the rest. Main
+        needs both: run 20 alone does not show that Linux still passes."""
+        rest = {'mac': 'success', 'windows': 'success'}
+        self.add(10, hours=4, conclusion='cancelled', jobs=self.LINUX)
+        self.assertEqual(self.answer()[0]['entries'], ['mac', 'windows'])
+        self.add(20, hours=2, proving=True, jobs=rest)
+        self.assertFalse(self.built())
+        # Someone runs 10 again, and Linux fails.
+        self.add(10, hours=1, conclusion='failure', jobs={'linux': 'failure'})
+        self.assertTrue(self.built())
+        self.assertEqual(self.answer()[0]['entries'], ['linux'])
+        # A later pass supersedes that failure, also in an older run.
+        self.add(9, hours=0.5, jobs={'linux': 'success'})
+        self.assertFalse(self.built())
+        # Linux passed more than a day ago, the rest since.
+        self.runs = {1: self.runs[1]}
+        self.add(10, hours=25, jobs=self.LINUX)
+        self.add(20, hours=23, proving=True, jobs=rest)
+        self.assertTrue(self.built())
+        # Nothing shows the Linux jobs at all.
+        del self.runs[10]
+        self.assertTrue(self.built())
+
     def test_marking_ready_keeps_the_drafts_linux_results(self):
         """The draft's run is cancelled as the ready one starts: the jobs it
         had finished count, those it had not run again."""
-        passed = dict.fromkeys(('linux', 'Ardour (headless)', *self.SANITIZERS), 'success')
-        self.add(5, conclusion='cancelled', jobs=passed)
+        self.add(5, conclusion='cancelled', jobs=self.LINUX)
         written, printed = self.answer()
         self.assertEqual(written['entries'], ['mac', 'windows'])
         self.assertEqual(written['passed'].split(), ['ardour', 'sanitizers'])
         self.assertEqual((written['build'], written['full'], written['proving']), ('true', 'true', 'true'))
         self.assertIn('::notice title=CI-147 reused::passed on the same code in run 5: Ardour (headless);', printed)
-        for name in passed:
+        for name in self.LINUX:
             self.assertIn(f'  {name} (run 5, https://example.invalid/5)', printed)
         # One unfinished sanitizer entry: that job runs again, whole.
-        self.runs[5]['jobs'][self.SANITIZERS[1]] = 'cancelled'
+        del self.runs[5]
+        self.add(5, conclusion='cancelled', jobs={**self.LINUX, self.SANITIZERS[1]: 'cancelled'})
         written, printed = self.answer()
         self.assertEqual(written['passed'].split(), ['ardour'])
         self.assertNotIn(f'  {self.SANITIZERS[0]} (run', printed)
@@ -2631,8 +2870,7 @@ class SameCode(unittest.TestCase):
     def test_a_run_with_no_job_left(self):
         """It prepares nothing for them (the VST3 SDK), and is recorded only
         when it completes a full pass, for main to find."""
-        passed = dict.fromkeys(('linux', 'mac', 'windows', 'Ardour (headless)', *self.SANITIZERS), 'success')
-        self.add(5, jobs=passed)
+        self.add(5, jobs=self.EVERY)
         written, printed = self.answer(draft=True)
         self.assertEqual((written['build'], written['proving']), ('false', 'false'))
         self.assertNotIn('code', written)
@@ -2640,7 +2878,10 @@ class SameCode(unittest.TestCase):
         written, _ = self.answer()
         self.assertEqual((written['build'], written['proving']), ('false', 'true'))
         self.assertIn('code', written)
+        self.add(6, proving=True)
+        self.assertFalse(self.built())
         # The native Windows job is not among those left out one by one.
+        del self.runs[6]
         self.runs[5]['path'] = '.github/workflows/regression.yml'
         for draft, build in ((True, 'false'), (False, 'true')):
             with mock.patch.dict(ci_scope.RERUN_SKIPS, {'regression': {'regression': None}}):
@@ -2648,11 +2889,6 @@ class SameCode(unittest.TestCase):
         # An Audio Unit run without a Mac job.
         for draft, changed in ((True, 'portable/audio_toolbox.cpp'), (False, 'portable/host_report.cpp')):
             self.assertNotIn('code', self.answer(changed=[changed], workflow='au', draft=draft)[0])
-
-    def test_the_newest_verdict_of_a_job_counts(self):
-        self.add(5, jobs={'linux': 'success', 'mac': 'success', 'windows': 'failure'}, conclusion='failure')
-        self.add(6, jobs={'linux': 'failure', 'mac': 'cancelled', 'windows': 'success'}, conclusion='failure')
-        self.assertEqual(self.answer()[0]['entries'], ['linux'])
 
     def test_the_code_a_run_tests(self):
         """The name changes with any file but documentation, which the
@@ -2671,7 +2907,7 @@ class SameCode(unittest.TestCase):
                 here = Path.cwd()
                 os.chdir(root)
                 try:
-                    return ci_scope.tested_code('vst3'), ci_scope.tested_code('release')
+                    return self.real_tested_code('vst3'), self.real_tested_code('release')
                 finally:
                     os.chdir(here)
 
@@ -2688,10 +2924,14 @@ class SameCode(unittest.TestCase):
             # README.md's commands are run by a build test.
             self.assertNotEqual(names(README_md='1')[0], first[0])
             self.assertNotEqual(names(a_cpp='2')[0], first[0])
-            self.assertEqual(ci_scope.tested_code('au')[:10], 'tested-au-')
-            self.assertEqual(ci_scope.tested_code('au', pffft=False)[:24], 'tested-au-without-pffft-')
+            # Without VERSION nothing can be built, so nothing is looked up.
+            (root / 'VERSION').unlink()
+            self.assertEqual(names(), (None, None))
+            names(VERSION='2')
+            self.assertEqual(self.real_tested_code('au')[:10], 'tested-au-')
+            self.assertEqual(self.real_tested_code('au', pffft=False)[:24], 'tested-au-without-pffft-')
         with mock.patch.object(ci_scope, 'git', side_effect=ci_scope.GitError('no commit')):
-            self.assertIsNone(ci_scope.tested_code('vst3'))
+            self.assertIsNone(self.real_tested_code('vst3'))
 
     def test_an_audio_unit_run_without_pffft_does_not_stand_for_main(self):
         """main always runs the PFFFT suite (CI-115), so a pull request run

@@ -512,7 +512,7 @@ approve or merge; jrp does that.
   gh api "repos/jrp2014/convolver/commits/SHA/check-runs?per_page=100" --jq '.check_runs[] | "\(.conclusion) \(.name)"'
   ```
 
-  Jobs that passed on [identical code](ci.md#identical-code) shortly before
+  Jobs that passed on [identical code](ci.md#identical-code) in the last day
   are missing or skipped in that list. Add them from the `scope` jobs'
   notices, which name each one and the run that passed:
 
@@ -526,9 +526,9 @@ approve or merge; jrp does that.
 
 - **jrp merges in rounds,** two or three a day, not as each pull request
   turns green (jrp, 28 December 2026, DOC-113). Each merge of code starts a
-  full run on `main`, unless the same code
-  [just passed in full](ci.md#identical-code), which takes the same five Macs as the pull requests
-  still waiting: on 27 and 28 December 2026 those runs took a median of 33
+  full run on `main` (unless the same code
+  [passed in full](ci.md#identical-code) in the last day), which takes the
+  same five Macs as the pull requests still waiting: on 27 and 28 December 2026 those runs took a median of 33
   minutes against 13 to 18 for a full run with the runners free. Whoever
   prepares a round lists each pull request's jobs by name on its head
   commit, as above, and merges the round's branches together in a scratch

@@ -318,13 +318,15 @@ on `main` would build them ([below](#when-pull-requests-build-the-candidates), C
 commit after each merge starts no run, so it is left out of that
 comparison; the runs started by hand on a release's tag test it. Nothing is carried, and the
 workflow runs as before, when no such run exists (a draft's runs do not
-count, nor do runs before CI-53), when a newer run of the workflow on the
-branch failed (jrp, 23 November 2026: CI fetches tools and SDKs as it runs,
-so a failure can be real although no file changed; a cancelled run does not
-count, and the next full pass ends it), when the earlier commit is not an
+count, nor do runs before CI-53), when the workflow failed on the branch
+after that run's jobs passed, in a newer run or a retry of an older one (jrp,
+23 November 2026: CI fetches tools and SDKs as it runs, so a failure can be
+real although no file changed; the next full pass ends it), when that run
+[reused](#identical-code) a job that has failed on its code since, when the
+earlier commit is not an
 ancestor (a rebase), when 300 or more files changed, when the lookup fails,
 for a re-run (attempt 2 or later) and for scheduled and manual runs. The
-lookup reads the workflow's newest 10 completed runs on the branch, so after
+lookup reads the workflow's newest 10 runs on the branch, so after
 ten runs in a row that skipped, the next one runs in full.
 
 A pull request run tests the branch merged into `main` as it was then (jrp,
@@ -338,17 +340,16 @@ workflows, and a page of documentation does not. When the earlier run
 recorded no `main` commit, or `main`'s changes cannot be listed (rewritten,
 or 300 files or more), nothing is carried. Merging `main` into the branch
 changes its code, so it runs again. Each `scope` job makes few API
-calls with the run's token (a list of runs, the jobs of the passed runs
-among the last ten, the notices of one job, two comparisons, and the
+calls with the run's token (lists of runs, the jobs of those that matter,
+their notices, two comparisons, and the
 earlier text of any changed guide or first-use page). Every release and
 preview also passes every workflow started by hand on its tag
 ([publishing](releasing.md#publishing-an-unsigned-preview)).
 
 ### Identical code
 
-A job that passed on exactly the same code in a run of the last 24 hours is
-not run again (CI-147). That run may itself have reused jobs, so a job's own
-result can be up to two days old. Two cases repeated most of them:
+A job that passed on exactly the same code in the last 24 hours is not run
+again (CI-147). Two cases repeated most of them:
 
 | Case | What is reused |
 | --- | --- |
@@ -357,7 +358,7 @@ result can be up to two days old. Two cases repeated most of them:
 
 **What counts as the same code.** Each pull request or `main` run that
 builds, or completes a full pass from reused jobs, leaves a small artifact
-for a day, named `tested-WORKFLOW-DIGEST`.
+for a week, named `tested-WORKFLOW-DIGEST`.
 The digest covers every file the run checked out, so for a pull request it
 covers the branch merged into `main` as it was then. It leaves out
 documentation that no build test reads, and `VERSION`, which the version bot
@@ -365,6 +366,14 @@ changes after each merge, unless the commit itself changes it. The candidates pa
 documentation, so theirs covers it. One changed byte anywhere else, or
 another `main` under the pull request, gives another digest, and the jobs
 run.
+
+**Which result counts.** A job's newest verdict on that code, by when the job
+ended, in any run and any attempt of it. So a failed retry of an older run
+stops the reuse, and a later pass allows it again. The 24 hours run from when
+the job itself ended, also when a run in between reused it. A whole workflow
+is reused only when one run passed in full and the newest verdict of every
+job, those it reused included, is still such a pass. A job stopped at its
+time limit failed; one that a newer push cancelled has no verdict.
 
 **What still runs in full.**
 
@@ -375,11 +384,17 @@ run.
   Windows and most Mac jobs out. Its Linux jobs run again too, because only
   `main` saves the [compiler cache](#compiler-cache) that pull requests
   build from.
-- A workflow with a job that failed on that code since it passed, or, for a
-  merge, a workflow that failed on `main`, at night included, and has not
-  passed there since. On a pull request, only the jobs that did not
-  pass run again.
-- A run that someone re-runs, and any run whose look-up fails.
+- On `main`, a workflow with a job whose newest verdict on that code is a
+  failure. A pull request repeats only the jobs without a standing pass.
+- On `main`, a workflow that failed there, at night included, until a run
+  whose every job ended after that failure has passed. A merge that skipped
+  its jobs does not count as one. Nor is anything reused when the newest 30
+  runs show no such pass, or while an earlier run is being run again. The
+  same holds for a merge of documentation, which [carries a
+  result](#drafts-and-later-pushes): the first one after a failed night runs
+  the workflow.
+- A run that someone re-runs, and any run whose look-up fails or cannot see
+  every run of that code.
 - The Audio Unit workflow on `main` when the pull request left out the
   PFFFT suite, which `main` always runs.
 
@@ -729,7 +744,7 @@ unlisted header.
 | Pull request that changes a file in `FUZZED` or `fuzz.yml` | Run | 60 |
 | Other pull request | Skipped; the `scope` job says why | — |
 | Pull request whose changed files cannot be listed, or that changes nothing | Run | 60 |
-| Pull request or push to `main` whose [identical code](#identical-code) just passed | Skipped; the `scope` job names that run | — |
+| Pull request or push to `main` whose [identical code](#identical-code) passed in the last day | Skipped; the `scope` job names that run | — |
 | Later push to a pull request, when nothing it needs changed since the last full run that passed | Skipped; the `scope` job names that run ([CI-53](#drafts-and-later-pushes)) | — |
 | Push to `main` that changes anything but documentation since the last full run | Run | 60 |
 | Each Monday at 06:23 UTC | Run | 600 |

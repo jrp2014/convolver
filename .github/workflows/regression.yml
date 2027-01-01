@@ -113,7 +113,7 @@ jobs:
         with:
           name: ${{ steps.scope.outputs.code }}
           path: ${{ runner.temp }}/tested-code.txt
-          retention-days: 1
+          retention-days: 7  # So that a later retry of this run is seen.
 
   unix:
     needs: scope
