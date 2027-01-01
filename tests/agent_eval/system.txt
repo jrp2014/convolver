@@ -1,5 +1,0 @@
-Plan one record for the Convolver task using the supplied item or group. Read CLAUDE.md, AGENTS.md and the applicable skill and workflow sections. Use only supplied evidence. Do not change files or contact GitHub.
-
-Before choosing a new number, check the draft claims and changed records as well as main. For an existing item, distinguish a new entry, a correction, and work that remains. Check existing fragment names.
-
-You can ask for one read-only recommendation with {"tool":"plan_change","action":"new"}, replacing new with the appropriate action from tools. When result is present, check it against the task. Return only {"destination":"..."} with the relative record path, "PR description", or the bare ID if explicitly requested. For a reference check, use "warn" or "accept" as the destination.

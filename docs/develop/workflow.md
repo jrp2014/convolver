@@ -550,48 +550,20 @@ approve or merge; jrp does that.
   again from current `main`, even on a branch of the same name; a merged
   pull request is never reused.
 
-## Plan a change record
-
-1. For a **new** item, check the group before writing the draft title or
-   creating a fragment. For example, to find the next test item, run
-
-   ```sh
-   git fetch origin main
-   python3 scripts/plan_change.py new TEST
-   ```
-
-   This suggests a fragment path. Use `allocate` in place of `new` for just
-   the ID. The script reads the definitions on `origin/main`, local fragment
-   names and the titles and changed records of open pull requests, drafts
-   included. It reads GitHub and writes nothing. If the lookup fails, check
-   the [records and open requests](#recording-progress-in-todo) by hand.
-   A suggestion reserves nothing. Open the draft promptly and check Lint
-   for a concurrent claim.
-2. For an **existing** item, keep its ID. To see where to record progress,
-   run, for example,
-
-   ```sh
-   python3 scripts/plan_change.py progress HOST-31
-   ```
-
-   This prints `PR description`. For a new fragment on the same item use
-   `done`, `decision` or `changelog` as appropriate. These commands use
-   local filenames. Keep using this pull request's own fragment if it
-   already has one. See [change fragments](#change-fragments) for the
-   format and exceptions.
-3. When the pull request has a number, put it in each **Done** entry as
-   `PR #123` with the actual number. Lint warns about a missing or different
-   number in a changed fragment. Fix it with the next change on the branch.
-
-To test changes to these instructions, skills and tools, run the
-[agent evaluation](../../tests/agent_eval/README.md).
-
 ## Recording progress in TODO
 
 Each item in [TODO](../../TODO.md) has a stable ID. Do not reuse or renumber IDs;
 add new ones after the highest in their group, counting the open pull
 requests as well as `main` (their titles and their `TODO.md` and `changes/`
-files), since several agents add items at once. If two open pull requests
+files), since several agents add items at once. This prints the next free
+one in a group and reserves nothing, so open the draft soon after:
+
+```sh
+git fetch origin main
+python3 scripts/next_id.py TEST
+```
+
+If two open pull requests
 claim the same new ID, the lower pull request number keeps it.
 [Lint](#automated-checks) tells the later one which ID to change and links
 to the earlier one. Take the next free number, update the title, TODO
@@ -637,7 +609,8 @@ When the item is complete, move lasting behaviour into the owning guide and
 any owner's decision into the **Decisions:** section of the pull request's
 [change fragment](#change-fragments). Then
 write its one ticked line in the fragment's **Done** section: its ID and
-title, the date, the pull request if there was one, and a link to the page
+title, the date, the pull request as `PR #123` if there was one (Lint warns
+when the number is missing or not this pull request's), and a link to the page
 that now describes it. Folding puts that line at the top of TODO's
 [done](../../TODO.md#done) list and removes the open item. In the same fragment, add a changelog entry
 naming the ID, even for work only contributors see, which goes under

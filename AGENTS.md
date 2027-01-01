@@ -38,8 +38,7 @@ rules that apply everywhere:
 - One TODO item, or a tightly coupled group, per branch, in few, larger pull
   requests; the macOS and Windows windows take
   [one pull request a day](docs/develop/workflow.md#full-ci-runs), built
-  group on group. Check open pull requests and `changes/` for the ID. For a new ID,
-  [check reservations](docs/develop/workflow.md#plan-a-change-record) before writing a fragment. Then
+  group on group. Check open pull requests and `changes/` for the ID, then
   open a **draft titled with the ID** at once: that is the claim. Keep its
   **handoff note** current, push at every stopping point, and mark it ready
   once.

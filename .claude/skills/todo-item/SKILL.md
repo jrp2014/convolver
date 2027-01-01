@@ -1,6 +1,6 @@
 ---
 name: todo-item
-description: Choose an ID, write a change fragment, start, resume or hand over work on a Convolver TODO item (IDs such as PLUG-2, LV2-1, AU-1, VST3-1, DOC-4). Use when beginning work on an item, continuing someone else's branch, or stopping part-way.
+description: Start, resume or hand over work on a Convolver TODO item (IDs such as PLUG-2, LV2-1, AU-1, VST3-1, DOC-4). Use when beginning work on an item, continuing someone else's branch, or stopping part-way.
 ---
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 
@@ -14,7 +14,6 @@ to that page, not here. The link checker checks these links.
   ([kinds of task](../../../docs/develop/workflow.md#kinds-of-task)).
 - **Starting:** follow [before you start](../../../docs/develop/workflow.md#before-you-start),
   then [while working](../../../docs/develop/workflow.md#while-working).
-- **Choosing an ID or recording progress:** [plan a change record](../../../docs/develop/workflow.md#plan-a-change-record).
 - **Continuing someone else's branch:** follow
   [picking up someone else's work](../../../docs/develop/workflow.md#picking-up-someone-elses-work).
 - **Stopping or handing over:** follow the

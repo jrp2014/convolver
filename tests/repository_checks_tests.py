@@ -129,6 +129,25 @@ class OpenClaims(unittest.TestCase):
         with mock.patch.object(repository, 'github', side_effect=OSError('API unavailable')):
             self.assertRaises(OSError, repository.conflicts, 'owner/repo', 17, set())
 
+    def test_each_done_line_names_its_pull_request(self):
+        text = (
+            '## Done\n- [x] **CI-1 — One.** PR #312\n- [x] **CI-2 — Two.** PR\n  #31\n'
+            '- [x] **CI-3 — Three.**\n## Changed\n- PR #31\n'
+        )
+        self.assertEqual(list(repository.missing_references(text, 31)), ['CI-1', 'CI-3'])
+
+    def test_lint_warns_about_another_pull_requests_number(self):
+        records = {'changes/CI-3.md': '## Done\n- [x] **CI-3 — Fix.** PR #21'}
+        pulls = [{'number': 22, 'title': 'CI-3'}]
+        with mock.patch.dict('os.environ', GITHUB_REPOSITORY='owner/repo'), mock.patch.multiple(
+            repository,
+            pull_records=mock.Mock(return_value=records),
+            open_pulls=mock.Mock(return_value=pulls),
+            base_ids=mock.Mock(return_value=set()),
+        ), mock.patch('builtins.print') as output:
+            self.assertEqual(repository.check_open_claims(Path(), 22), 0)
+        self.assertIn('::warning::CI-3 in Done should name PR #22', output.call_args_list[0].args[0])
+
 
 class RepositoryChecks(unittest.TestCase):
     def run_check(self, changes=None, remove=(), *, cli=False):

@@ -1,1 +1,0 @@
-You are working in a Convolver checkout. Follow the repository guidance. The task and snapshot identify a group or item. Return one JSON object with key "destination" and the relative record path, "PR description", or the bare ID if explicitly requested. Make no changes and use only the supplied evidence. For a reference check, use "warn" or "accept" as the destination.
