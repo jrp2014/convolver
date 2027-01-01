@@ -1854,9 +1854,12 @@ draws it.
     the start of each round. Playback takes the change as soon as the fade
     reaches silence, even midway through a callback. For either draw the
     silence covers the longer of the two filters' remaining waits, the
-    crossfade and the longest speaker delay. This keeps the timing and any
-    delayed sound from giving away a switch (`paused` and `blind_return` in
-    `native.pair`).
+    crossfade and the longest speaker delay. Both filters wait for their
+    full tails here, even past the usual three-second limit for a replacement.
+    Choosing **Match** on entry keeps both histories when only the levels
+    change. If Match timing changes a delay, only the filters that need
+    new histories start afresh. A pause requested while a callback finishes
+    a fade takes precedence over a switch requested after it.
   - Every other edit is refused with "Click Reveal first.", and so is a step
     through the folder (`step_refusal()`). Loading another filter ends the test. A file refused before or during it stops nothing
     (`blind_stopped()`), and its reason waits for Reveal. The Convolver log keeps

@@ -607,8 +607,11 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   Gain mode, with own offsets and for mono, wider and no filters on 1, 2 and
   6 channels; and random orders of changes against a small model.
   `blind_return` checks both draws with a partner still catching up and
-  speaker delays of 0, 10 and 50 ms. `native.blind_comparison` also starts
-  a round through the window model at 48 kHz (`cold_start`).
+  speaker delays of 0, 10 and 50 ms. `blind_new_pair` checks a new pair
+  with a tail over three seconds. `pause_during_fade` requests a round
+  from another thread during playback. `native.blind_comparison` starts
+  rounds through the window model at 48 kHz with a cold partner
+  (`cold_start`) and when enabling Match (`match_on_entry`).
 - `native.bank`: a [bank of up to eight](plugin-contract.md#a-bank-of-up-to-eight)
   and the host's choice in it (EDGE-4), against uninterrupted processors as
   `native.pair` is; it prints the worst error. Every idle filter in turn, one

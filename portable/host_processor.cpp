@@ -1821,7 +1821,7 @@ struct HostProcessor::Impl {
         apart = previous && next->apart;
         level_frames = muted || apart ? 0 : setting_ramp;
         if (previous) {
-            if (nothing_plays() && !next->behind)
+            if (!pause_left && nothing_plays() && !next->behind)
                 next->left = std::min(next->left, block);
             // The new filter starts at its own gain in the current mode,
             // without a ramp: it is silent until its wait ends and then fades
@@ -1895,11 +1895,10 @@ struct HostProcessor::Impl {
     }
     // Audio thread, never during a crossfade: what was published and removed
     // since. `last_applied` is what the last call played.
-    void take(const Played& last_applied) noexcept {
+    void take(const Played& last_applied, Prepared* given_now) noexcept {
         std::array<Prepared*, 2 * places> replaced{};
         auto out = replaced.begin();
         const auto before = taken;
-        Prepared* const given_now = pending.exchange(nullptr, std::memory_order_acq_rel);
         for (auto* p = given_now; p; p = p->with) {
             *out = std::exchange(slots[p->place], p);
             if (*out && *out == beside)
@@ -1951,10 +1950,12 @@ struct HostProcessor::Impl {
             // Latency alone while nothing plays that could go on. Only what
             // replaces the filter that plays, or a restored pair, may be
             // heard before its whole tail; a comparison waits for all of it.
-            p->left = !started
-                          ? 0
-                          : wait_for(p == target && replaces(*p, heard_place) ? p->wait : p->tail,
-                                     p == target ? saved_wait() : silent_input);
+            // During a blind pause compare both full waits, even if one
+            // would normally start early as a replacement or after a mute.
+            const bool ordinary = p == target && !pause_left;
+            p->left = !started ? 0
+                               : wait_for(ordinary && replaces(*p, heard_place) ? p->wait : p->tail,
+                                          ordinary ? saved_wait() : silent_input);
             p->runs = p->engine.has_value();
             if (p == target)
                 arrives = p;
@@ -2098,12 +2099,19 @@ struct HostProcessor::Impl {
         take_settings();
         // EDGE-4: the newest request wins, also over one that still waits,
         // which was never heard; the filter that plays goes on.
-        if (const auto asked = choice.load(std::memory_order_acquire);
-            !pausing() && !(asked & brought_choice) && number_of(asked) > number_of(chosen))
-            chosen = asked;
-        take_history();
-        if (can_take())
-            take(last_applied);
+        const auto asked = choice.load(std::memory_order_acquire);
+        auto* offered = pending.load(std::memory_order_acquire);
+        // A new round can arrive while a callback finishes a fade. Read
+        // its pause *after* the requests it must hide, then claim only
+        // the batch we saw. On a race leave the newer batch for next time.
+        if (!pause_asked.load(std::memory_order_acquire)) {
+            if (!pausing() && !(asked & brought_choice) && number_of(asked) > number_of(chosen))
+                chosen = asked;
+            take_history();
+            if (can_take() &&
+                pending.compare_exchange_strong(offered, nullptr, std::memory_order_acq_rel))
+                take(last_applied, offered);
+        }
         retarget(last_applied);
         // EDGE-20: after the pending filter, never before it: what the control
         // side set before publishing a filter is then in place when that
@@ -2662,6 +2670,7 @@ HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
     const auto held = [&](const HostPlayback& one) {
         return faults ? std::nullopt : impl_->held(one);
     };
+    const bool round = p.blind_round && !impl_->new_settings(p);
     bool others_new = false;
     unsigned taken = 0;
     const auto keep_at = [&](std::size_t i, std::size_t place) {
@@ -2671,13 +2680,14 @@ HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
     };
     for (std::size_t i = 1; i < all.size(); ++i)
         if (const auto place = held(*all[i]);
-            place && !(taken >> *place & 1) && impl_->as_loud(*all[i], *place, p.match_levels))
+            place && !(taken >> *place & 1) &&
+            (round || impl_->as_loud(*all[i], *place, p.match_levels)))
             keep_at(i, *place);
         else
             others_new = true;
-    if (const auto place = held(p); others_new && place == impl_->to_play() &&
-                                    !(taken >> *place & 1) && !waiting_frames() &&
-                                    !(p.settings && impl_->new_settings(p)))
+    if (const auto place = held(p); others_new && place && !(taken >> *place & 1) &&
+                                    (round || (*place == impl_->to_play() && !waiting_frames() &&
+                                               !(p.settings && impl_->new_settings(p)))))
         keep_at(0, *place);
     // The places of the filters that go, and that of the same slot first.
     unsigned named = 0;
@@ -2944,6 +2954,9 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
         // Beside others, what is left keeps the level it was matched to.
         if (!p.partner)
             impl_->hold(impl_->latest[place]->number, p.offset_db, p.settings);
+    } else if (p.blind_round && !impl_->new_settings(p)) {
+        // Match levels applies to both sides. Keep their history either
+        // way: rebuilding only on a switch would give the draw away.
     } else if (waiting_frames()) {
         // What plays keeps its settings and level until the filter that waits
         // is heard, and those of that filter would be lost if another took
