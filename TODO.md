@@ -442,6 +442,11 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **ROBUST-75 — Find a filter's delay whatever the order of its routes.**
+  1 January 2027, PR #988
+  ([plug-in contract](docs/develop/plugin-contract.md#report-filter-delay)).
+- [x] **ROBUST-74 — Replay playback changes across callback sizes and keep blind switches hidden.**
+  1 January 2027, PR #987 ([plug-in contract](docs/develop/plugin-contract.md)).
 - [x] **TEST-44 — Limit repeated loudness measurements in the host transitions
   fuzzer.** 1 January 2027, PR #983
   ([overnight fuzzing](docs/develop/testing.md#overnight-fuzzing)).

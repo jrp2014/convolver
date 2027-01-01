@@ -89,6 +89,11 @@ pre-commit runs it whenever the file changes.
 - **Presets.** A preset saved after you removed all but one filter from a
   comparison can be used in a new one. When `convolver-preset` is given wrong
   options it says what is wrong and how to fix it, not the whole manual.
+- **The blind test gives nothing away.** Started while a filter was still
+  catching up, it could let one side begin sooner than the other, or play a
+  moment of the previous filter. Now the pause is the same whichever filter is
+  drawn first ([choose without knowing which is
+  which]({docs}/compare-two-filters.md#3-choose-without-knowing-which-is-which)).
 - Smaller faults put right: two files such as `Old.wav + Hall L.wav` and its
   right-hand partner are read as the pair they are; in Response, the decay
   times of a silent filter say that it is silent, the arrow keys move all the

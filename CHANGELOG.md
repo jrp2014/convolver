@@ -80,6 +80,18 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Fixed
 
+- Plug-ins (ROBUST-75). [Report filter delay](docs/use/plugin-settings.md#report-filter-delay)
+  could tell the host a delay one sample off, or none, for some linear-phase
+  filters with several routes. The order of the routes and nearly silent ones
+  could change the answer. Now neither does, and no search is cut short.
+- Plug-ins (ROBUST-74). Starting a [blind test](docs/use/compare-two-filters.md#3-choose-without-knowing-which-is-which)
+  while a filter was still catching up could give away the draw. One side
+  could start sooner, or a speaker delay could briefly play the previous
+  filter after the pause.
+- Plug-ins (ROBUST-74). A filter loaded during a crossfade or just after
+  silence could take longer to start in hosts that process larger blocks.
+- Plug-ins (ROBUST-74). Small changes to Gain, Mix or Width could overshoot
+  and reverse on the last frame of the ramp.
 - Plug-ins (ROBUST-72). In a [blind test](docs/use/compare-two-filters.md#3-choose-without-knowing-which-is-which),
   switching sides could give the change away by a longer pause, where the
   host processes audio in blocks of about half a second or more.
@@ -149,6 +161,13 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Tests (ROBUST-75). Check that the delay stays the same when channels and
+  paths are reordered, paths are split, delays are written as silence, and
+  quiet routes are added.
+- Tests (ROBUST-74). Replay the same playback changes across fixed and
+  varying callback sizes. The transition fuzzer now reaches 4096 frames
+  per call and can play through a blind pause. Check FFT partition coverage,
+  deadlines and buffer sizes separately from the rendered audio.
 - Tests (TEST-44): `fuzz_host_transitions` restores a pair at most twice when
   one of its filters is louder than a saved state can record (+200 dB). Such a
   pair is measured again at every restore. An overnight input with a filter of
