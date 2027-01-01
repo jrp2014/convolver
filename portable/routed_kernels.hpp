@@ -3,6 +3,7 @@
 #include "convolver/engine.hpp"
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -18,6 +19,39 @@ namespace convolver::detail {
 inline float played(float tap) noexcept {
     return std::abs(tap) < std::numeric_limits<float>::min() ? 0.f : tap;
 }
+// Index the connected pairs once. A diagonal 256-channel filter has
+// 256 candidate kernels, not 65,536. Multiple routes to a pair can
+// cancel, so the index is an upper bound on the actual connections.
+using Channels = std::bitset<max_channel_count>;
+struct Routing {
+    Channels overlap;
+    explicit Routing(const Configuration& c) {
+        for (const auto& path : c.paths) {
+            Channels inputs;
+            bool repeated = false;
+            for (const auto& in : path.inputs)
+                if (played(in.gain) != 0) {
+                    repeated |= inputs.test(in.channel);
+                    inputs.set(in.channel);
+                }
+            for (const auto& out : path.outputs) {
+                if (played(out.gain) == 0)
+                    continue;
+                auto& row = seen.at(out.channel);
+                if (repeated || (row & inputs).any())
+                    overlap.set(out.channel);
+                row |= inputs;
+            }
+        }
+    }
+    bool connects(std::size_t o, std::size_t i) const {
+        return seen.at(o).test(i);
+    }
+
+  private:
+    std::array<Channels, max_channel_count> seen{};
+};
+
 // ROBUST-77: a residual can be smaller than one double step at the
 // magnitude of another path. Keep the non-overlapping parts of the sum
 // (FastTwoSum, smallest first), including the low part of each product.
@@ -164,10 +198,13 @@ void visit_kernel(const Configuration& c, std::size_t o, std::size_t i, std::vec
 // visit(o, i, length, tap) for each output o, in order, and each input i
 // feeding it, in order.
 template <class Visit> void visit_kernels(const Configuration& c, Visit&& visit) {
+    const Routing routes(c);
     std::vector<double> kernel; // Reuse its storage across shared channel pairs.
     for (std::size_t o = 0; o < c.output_channels; ++o)
         for (std::size_t i = 0; i < c.input_channels; ++i)
-            visit_kernel(c, o, i, kernel,
-                         [&](std::size_t length, const auto& tap) { visit(o, i, length, tap); });
+            if (routes.connects(o, i))
+                visit_kernel(c, o, i, kernel, [&](std::size_t length, const auto& tap) {
+                    visit(o, i, length, tap);
+                });
 }
 } // namespace convolver::detail

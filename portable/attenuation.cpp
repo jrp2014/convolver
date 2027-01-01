@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <bitset>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -97,7 +96,7 @@ detail::KernelSums detail::kernel_sums(const Configuration& c) {
 // declared resources. The original lengths bound the storage at every
 // partition size.
 namespace {
-using Channels = std::bitset<max_channel_count>;
+using detail::Channels;
 struct Reduction {
     Channels outputs;
     double separate_peak = 0;
@@ -107,27 +106,9 @@ struct Reduction {
 // after cancellation. A pair reached just once cannot cancel, so an
 // ordinary matrix needs no tap scan or copy here.
 Reduction reduction(const Configuration& c) {
-    std::array<Channels, max_channel_count> seen{};
-    Channels overlap;
-    for (const auto& path : c.paths) {
-        Channels inputs;
-        bool repeated = false;
-        for (const auto& in : path.inputs)
-            if (detail::played(in.gain) != 0) {
-                repeated |= inputs.test(in.channel);
-                inputs.set(in.channel);
-            }
-        for (const auto& out : path.outputs) {
-            if (detail::played(out.gain) == 0)
-                continue;
-            auto& row = seen[out.channel];
-            if (repeated || (row & inputs).any())
-                overlap.set(out.channel);
-            row |= inputs;
-        }
-    }
+    const detail::Routing routes(c);
     Reduction plan;
-    if (overlap.none())
+    if (routes.overlap.none())
         return plan;
 
     // A one-bit change at the threshold can switch a shared matrix
@@ -136,7 +117,7 @@ Reduction reduction(const Configuration& c) {
     std::array<std::size_t, max_channel_count> additions{}, fan_in{};
     for (const auto& path : c.paths) {
         if (std::ranges::none_of(path.outputs,
-                                 [&](const auto& r) { return overlap.test(r.channel); }))
+                                 [&](const auto& r) { return routes.overlap.test(r.channel); }))
             continue;
         detail::Expansion inputs;
         for (const auto& in : path.inputs)
@@ -154,11 +135,11 @@ Reduction reduction(const Configuration& c) {
     }
     std::vector<double> kernel;
     for (std::size_t o = 0; o < c.output_channels; ++o) {
-        if (!overlap.test(o))
+        if (!routes.overlap.test(o))
             continue;
         double net = 0;
         for (std::size_t i = 0; i < c.input_channels; ++i)
-            if (seen[o].test(i))
+            if (routes.connects(o, i))
                 detail::visit_kernel(c, o, i, kernel, [&](std::size_t length, const auto& tap) {
                     for (std::size_t n = 0; n < length; ++n)
                         net += std::abs(tap(n));
@@ -185,6 +166,7 @@ Reduction reduction(const Configuration& c) {
 // Assign the shortest that fits. Any other valid assignment could exchange
 // those two lengths, so this works in any order. Zero responses need none.
 bool fits(const Configuration& c, Channels outputs, Configuration* result) {
+    const detail::Routing routes(c);
     std::multiset<std::size_t> lengths;
     const auto replaced = [&](const Route& r) { return outputs.test(r.channel); };
     for (const auto& path : c.paths) {
@@ -200,6 +182,8 @@ bool fits(const Configuration& c, Channels outputs, Configuration* result) {
         if (!outputs.test(o))
             continue;
         for (std::size_t i = 0; i < c.input_channels; ++i) {
+            if (!routes.connects(o, i))
+                continue;
             bool room = true;
             detail::visit_kernel(c, o, i, kernel, [&](std::size_t length, const auto& tap) {
                 while (length && tap(length - 1) == 0)
