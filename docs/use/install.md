@@ -36,6 +36,8 @@ Requires macOS 15 or later. The installer includes the Audio Unit and VST3.
    installer opens lists the versions in both places and gives the rule
    each choice follows (see [older copies](#older-copies-on-macos)).
 
+   The picture shows the destination choices in the 1.4.53 installer.
+
    <img src="images/mac-installer-destination.jpg" alt="The Convolver 1.4.53 installer on macOS at Destination Select, in the dark appearance, asking How do you want to install this software? with Install for me only selected under Install for all users of this computer, and the note You have chosen to install this software in your home folder. Only the current user will be able to use this software." width="500">
 
 4. Keep the selected items: both plug-ins, the tools, and **Move older

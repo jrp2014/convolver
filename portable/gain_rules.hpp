@@ -53,11 +53,11 @@ std::string too_loud_line(double db);
 // What choosing Manual in the window does while `from` plays `played_db`
 // (HostWindowFacts::gain_played_db) and Gain is stored as `stored_db`.
 struct ManualGain {
-    // Gain mode stays: Manual cannot go as low, so it would be louder.
+    // Keep the current mode or match when Manual cannot go low enough.
     bool refused = false;
     // The Gain to set, before or together with the mode; none to leave it.
     std::optional<double> gain_db;
-    std::string note; // For under Gain; empty if Gain is left.
+    std::string note; // Under Gain, including the reason for a refusal.
 };
 ManualGain manual_gain(GainMode from, const std::optional<double>& played_db, double stored_db);
 
@@ -87,7 +87,8 @@ class ManualGainNote {
     // EDGE-14: the user ticked or cleared Match loudness: with_match_loudness()
     // of what was read last. The note, where Gain or its mode changes, says
     // what they were. A Gain to set goes with the mode and the box at once, as
-    // Manual chosen does; with none, the box alone changes. Never refused.
+    // Manual chosen does. A refusal leaves the box alone too. Otherwise
+    // with no Gain to set, only the box changes.
     ManualGain match_loudness(const MatchGain& match, bool on);
     // EDGE-4: the user is about to end a comparison, or its matching, after
     // which the window reads again at once: kept_gain_note() if that shows

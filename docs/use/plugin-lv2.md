@@ -76,7 +76,7 @@ number.
 | then | `overs` | Control output | Samples over full scale on any output since the filter or the Latency changed or the host started the plug-in |
 | then | `filter_slot` | Control input | Filter Slot: which filter plays where a preset or session holds [several to compare](compare-two-filters.md#switch-from-the-host-or-among-more-than-two). 0 As saved (default), 1 to 8 for A to H |
 | then | `match_loudness` | Control input | [Match loudness](plugin-settings.md#match-loudness): 0 off, 1 on (default 0) |
-| then | `width` | Control input | [Width](plugin-settings.md#width), 0 to 200% (default 100) |
+| then | `width` | Control input | [Width](plugin-settings.md#width), 0 to 200% (default 100). For a [driver protection filter](crossovers-and-bypass.md#stay-safe), leave Width and Mix at 100% and enabled at 1. LV2 has no protection switch |
 | last | `report_filter_delay` | Control input | [Report filter delay](plugin-settings.md#report-filter-delay): 0 off, 1 on (default 0) |
 
 The LV2 plug-in has no window, so its two meter ports take the place of the

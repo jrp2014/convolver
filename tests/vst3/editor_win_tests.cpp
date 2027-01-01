@@ -2867,6 +2867,16 @@ void reverb_from_the_window(const fs::path& picture) {
     require(checked(match) && std::abs(gain() - *level) < 1e-3 &&
                 text(note).find(L"Match loudness takes off") != std::wstring::npos && fits(note),
             "Reverb: the host's Match loudness: " + utf8(text(note)));
+    c.setParamNormalized(gain_id, normalized_gain(-100));
+    tick(shown, win::refresh_timer);
+    handler.edits.clear();
+    click(match);
+    tick(shown, win::refresh_timer);
+    require(checked(match) && c.getParamNormalized(match_loudness_id) == 1 && gain() == -100 &&
+                handler.edits.empty() && text(note).starts_with(L"Match loudness stays on") &&
+                fits(note),
+            "Reverb: removing attenuation at minimum Gain: " + utf8(text(note)));
+    c.setParamNormalized(gain_id, normalized_gain(*level));
     c.setParamNormalized(match_loudness_id, 0);
     tick(shown, win::refresh_timer);
 

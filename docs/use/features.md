@@ -39,7 +39,10 @@ host's controls.
    Convolver plays it, saves the version you settle on in the project and,
    with `convolver --compare`, checks a host's render against the
    command-line tool's.
-3. **Play a 30-second reverb.** On the maintainer's Apple M5 Max, a
+3. **Play a 30-second reverb.** Open a stereo WAV, turn on
+   [Match loudness](plugin-settings.md#match-loudness) and adjust
+   [Width](plugin-settings.md#width) while the dry track plays.
+   On the maintainer's Apple M5 Max, a
    30-second stereo reverb took 0.54% of one processor core at 48 kHz in
    64-sample buffers, with no added delay, measured with 1.5.12
    ([measured load](#measured-load)).

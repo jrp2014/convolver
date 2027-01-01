@@ -353,7 +353,9 @@ void match_from_the_window() {
     require(off.gain_db == on.gain_db && off.gain_mode == GainMode::no_clipping,
             "clearing it in Auto changes nothing else");
     matched.keeps_db = -130;
-    require(with_match_loudness(on, matched, false).gain_db == min_gain_db, "Gain keeps its range");
+    const auto refused = with_match_loudness(on, matched, false);
+    require(refused.match_loudness && refused.gain_db == on.gain_db,
+            "clearing the box would make the filter louder");
     s.match_loudness = false;
     const auto crossover = with_match_loudness(s, {}, true);
     require(crossover.match_loudness && crossover.gain_mode == s.gain_mode &&
@@ -394,6 +396,22 @@ void match_note_under_gain() {
          "Gain is \u221227.9 dB, which keeps the level you heard. It was 0.0 dB.");
     says(ticked(GainMode::set, 10, 20, false), 24,
          "Stopped at 24.0 dB: the filter plays 6.0 dB quieter than it did. It was 10.0 dB.");
+    says(ticked(GainMode::set, 24, 20, false), 24,
+         "Stopped at 24.0 dB: the filter plays 20.0 dB quieter than it did. It was 24.0 dB.");
+    for (double db : {min_gain_db, -90.}) {
+        ManualGainNote note;
+        note.read(3, GainMode::set, {}, 0, db, true);
+        const auto keep = note.match_loudness({.sets = true, .keeps_db = -20}, false);
+        require(keep.refused && !keep.gain_db &&
+                    keep.note.find("Match loudness") != std::string::npos,
+                "no explanation for keeping the match");
+        note.read(3, GainMode::set, {}, 0, db, true);
+        require(note.text() == keep.note, "the refusal vanished on refresh");
+        note.read(3, GainMode::set, {}, 0, db, false);
+        require(note.text().empty(), "the refusal outlived the match");
+    }
+    says(ticked(GainMode::set, -80, -20, false), -100,
+         "Gain is \u2212100.0 dB, which keeps the level you heard. It was \u221280.0 dB.");
     // Nothing to change: Gain is there already, Auto sets it, the filter is
     // not matched, or the host gives no figure.
     require(!ticked(GainMode::set, 0, -27.9, true).gain_db &&
@@ -499,6 +517,20 @@ void width_left_alone() {
     held.reset();
     require(play(held, in, 2) == played(stereo_filter, plain(), in),
             "Width acts though unfiltered sound may not play");
+
+    // A two-way crossover with one input per driver looks like a stereo
+    // filter. Turn protection on during playback, then automate Width.
+    const Sound constant(2, std::vector<float>(512, .25f));
+    HostProcessor split(playback(straight({{.5f, .5f}, {.5f, -.5f}})), 128, s);
+    require(play(split, constant, 2)[1].back() > .1f, "mono did not mix the bands");
+    split.set_never_unfiltered(true);
+    (void)play(split, constant, 2); // Let the ramp finish.
+    for (double width : {2., 0.}) {
+        split.set_width(width);
+        const auto out = play(split, constant, 2, 17);
+        require(peak({out[1]}) < 1e-6 && out[0].back() > .24f,
+                "automating Width mixed bass into the protected high output");
+    }
 }
 
 void width_ramps() {

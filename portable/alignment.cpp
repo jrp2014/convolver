@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "alignment.hpp"
 #include "decimal_text.hpp"
+#include "host_common.hpp"
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -151,15 +152,33 @@ AlignmentTaken take_alignment(const HostFilter& filter, const HostState& next,
     const auto rule = dry_signal_rule(filter, host);
     const bool never =
         next.never_unfiltered.value_or(filter.outputs().never_unfiltered.value_or(false));
-    if ((rule == HostDrySignal::present || rule == HostDrySignal::chosen) && !never &&
-        (request.bypassed || now.mix < 1))
+    const bool dry = (rule == HostDrySignal::present || rule == HostDrySignal::chosen) && !never;
+    if (dry && (request.bypassed || now.mix < 1))
         return refuse("Unfiltered sound is playing, and it would lose the alignment.",
                       request.bypassed ? "Turn Bypass off, then choose the copy again."
                       : next.settings ? "The preset sets Mix below 100%: reset the alignment first."
                                       : "Set Mix to 100% wet, then choose the copy again.");
+    // Width mixes the two channels before the output settings. In the
+    // copy it mixes them afterwards. Only equal settings commute with it.
+    if (dry && one->input_channels == 2 && one->output_channels == 2 &&
+        detail::clamp_width(now.width) != 1) {
+        const auto plays = alignment_of(filter.outputs(), 2, one->sample_rate);
+        if (plays[0] != plays[1])
+            return refuse("Width would mix the channels after their different speaker settings "
+                          "and change the sound.",
+                          next.settings
+                              ? "The preset sets Width away from 100%. Reset the alignment first."
+                              : "Set Width to 100% (As recorded), then choose the copy again.");
+    }
     // So is one that brings a Gain of its own.
     if (next.settings)
         return taken;
+    // Inverting an already inverted route can make the copy eligible for
+    // matching. Its correction would be added on top of the Gain we keep.
+    if (now.match_loudness && plays_a_sound_file(*one))
+        return refuse(
+            "Match loudness would treat the copy as a sound file and could change its level.",
+            "Clear Match loudness, then choose the copy again.");
     // What it plays at now, whatever its Gain mode would work out for the copy.
     const auto gain =
         filter.levels(now, host ? host->inputs : filter.filter()->input_channels)[0].total_db();
