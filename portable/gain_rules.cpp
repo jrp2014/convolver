@@ -131,11 +131,11 @@ std::string matched_note(GainMode before, double before_db) {
 constexpr const char* match_kept =
     "Match loudness stays on. Keeping this level would need Gain below −100 dB.";
 std::string unmatched_note(double gain_db, double off_db, double before_db, bool same_level) {
-    // Gain stopped at its upper limit, so one filter plays this much quieter
-    // and the other as much or more.
+    // Gain stopped at its upper limit. Another filter compared may drop further,
+    // and No Filter, which Gain does not act on, not at all.
     if (!same_level && off_db <= -unheard_db)
-        return "Stopped at " + decibels(gain_db, 0) + ": filters play at least " +
-               decibels(-off_db, 0) + " quieter." + it_was(GainMode::set, before_db);
+        return "Stopped at " + decibels(gain_db, 0) + ", at least " + decibels(-off_db, 0) +
+               " short of keeping the level." + it_was(GainMode::set, before_db);
     if (!same_level)
         return "Gain is " + decibels(gain_db, min_gain_db) +
                ", so that neither filter gets louder." + it_was(GainMode::set, before_db);
