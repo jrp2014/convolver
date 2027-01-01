@@ -30,13 +30,19 @@ struct Middles {
     std::ptrdiff_t first = 0;
     std::vector<double> uneven;
 };
-// Those of taps of which before[i] is the energy of the taps before i, and
-// before[n] that of all n: tap i is near tap middle - i, one past either end
-// counting as zero. Every middle that can be one is measured, so what is found
-// depends on the taps alone (ROBUST-75).
-template <class Tap> Middles middles_of(const Tap& tap, const std::vector<double>& before) {
-    const auto size = static_cast<std::ptrdiff_t>(before.size()) - 1;
-    const double energy = before.back();
+// Tap i is near tap middle - i, one past either end counting as zero.
+// Measure every possible middle (ROBUST-75). before[i] holds the energy
+// of the taps before i. Its first element stays zero between routes.
+template <class Tap>
+Middles middles_of(const Tap& tap, std::size_t n, std::vector<double>& before) {
+    before.resize(n + 1);
+    double energy = 0;
+    for (std::size_t t = 0; t < n; ++t) {
+        const double v = tap(t);
+        energy += v * v;
+        before[t + 1] = energy;
+    }
+    const auto size = static_cast<std::ptrdiff_t>(n);
     // Where the middle can be. A response is an even part and an odd part with
     // at most largest_uneven_share of the energy, so the roots of the energies
     // up to tap t and from tap middle - t on, its mirror, differ by at most
@@ -137,56 +143,52 @@ FilterDelay filter_delay(const Configuration& c) {
         return (c.input_delays.empty() ? 0 : c.input_delays[i]) +
                (c.output_delays.empty() ? 0 : c.output_delays[o]);
     };
-    std::vector<double> heard(c.output_channels); // Each output's energy.
-    std::vector<double> energies;                 // Each route's, in turn.
+    detail::OutputFeeds feeds;
+    std::vector<double> kernel, before; // Reused across routes.
     FilterDelay found;
     double loudest = 0;
-    detail::visit_kernels(c, [&](std::size_t o, std::size_t i, std::size_t n, const auto& tap) {
-        double energy = 0, largest = 0;
-        std::size_t at = 0;
-        for (std::size_t t = 0; t < n; ++t) {
-            const double size = std::abs(tap(t));
-            energy += size * size;
-            if (size > largest) {
-                largest = size;
-                at = t;
-            }
-        }
-        energies.push_back(energy);
-        heard[o] += energy;
-        const auto when = delay_of(o, i) + at;
-        if (largest > loudest || (largest == loudest && largest > 0 && when < found.loudest)) {
-            loudest = largest;
-            found.loudest = when;
-        }
-    });
     std::optional<Middles> all;
     bool uneven = false;
-    std::size_t route = 0;
-    std::vector<double> before; // Its first stays 0.
-    detail::visit_kernels(c, [&](std::size_t o, std::size_t i, std::size_t n, const auto& tap) {
-        // A route too quiet to be a feed (own_input_share), such as the dither
-        // in an unused cell of a crossover's matrix, does not count.
-        if (energies[route++] <= detail::own_input_share * heard[o] || uneven)
-            return;
-        before.resize(n + 1);
-        double sum = 0;
-        for (std::size_t t = 0; t < n; ++t) {
-            const double v = tap(t);
-            sum += v * v;
-            before[t + 1] = sum;
+    for (std::size_t o = 0; o < c.output_channels; ++o) {
+        feeds.clear();
+        for (std::size_t i = 0; i < c.input_channels; ++i) {
+            detail::visit_kernel(c, o, i, kernel, [&](std::size_t n, const auto& tap) {
+                double energy = 0, largest = 0;
+                std::size_t at = 0;
+                for (std::size_t t = 0; t < n; ++t) {
+                    const double size = std::abs(tap(t));
+                    energy += size * size;
+                    if (size > largest) {
+                        largest = size;
+                        at = t;
+                    }
+                }
+                feeds.add(i, energy);
+                const auto when = delay_of(o, i) + at;
+                if (largest > loudest ||
+                    (largest == loudest && largest > 0 && when < found.loudest)) {
+                    loudest = largest;
+                    found.loudest = when;
+                }
+            });
         }
-        auto own = middles_of(tap, before);
-        if (!any(own)) {
-            uneven = true;
-            return;
+        for (const auto& feed : feeds.significant()) {
+            if (uneven)
+                break;
+            detail::visit_kernel(c, o, feed.input, kernel, [&](std::size_t n, const auto& tap) {
+                auto own = middles_of(tap, n, before);
+                if (!any(own)) {
+                    uneven = true;
+                    return;
+                }
+                own.first += 2 * static_cast<std::ptrdiff_t>(delay_of(o, feed.input));
+                if (all)
+                    keep_common(*all, own);
+                else
+                    all = std::move(own);
+            });
         }
-        own.first += 2 * static_cast<std::ptrdiff_t>(delay_of(o, i)); // In half samples.
-        if (all)
-            keep_common(*all, own);
-        else
-            all = std::move(own);
-    });
+    }
     if (uneven) {
         found.kind = Kind::uneven;
         return found;
