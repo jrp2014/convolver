@@ -121,7 +121,7 @@
   a switch to one that did not run cost 90 µs of a 64-frame callback's 1,333
   while it caught up
   ([banks](../archive/reviews/2026-12-28-banks-of-filters.md)). Since PERF-87
-  (1 January 2027) the work of catching up has a budget, so a switch to an
+  (1 January 2027) the work of catching up has a budget. A switch to a
   single 8 × 8 matrix of 64 paths cost about as much as steady playback here
   ([catching up](../archive/reviews/2027-01-01-catching-up.md)).
 - Measure again on the target machine before a speed claim

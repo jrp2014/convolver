@@ -92,6 +92,17 @@ void idle_switches() {
     }
 }
 
+// PERF-87: 64 direct taps per path and one partition. Each transform
+// costs 2,240 per block, the products 520 per path. The inputs are shared.
+void work_per_frame() {
+    auto c = decay(65, 5);
+    require(detail::EngineAccess::work_per_frame(Engine(c, 0)) == 207,
+            "one path: 128 + (2 * 2240 + 520) / 64 rounded up");
+    c.paths.resize(2, c.paths.front());
+    require(detail::EngineAccess::work_per_frame(Engine(c, 0)) == 378,
+            "one input, two paths: 256 + (3 * 2240 + 2 * 520) / 64 rounded up");
+}
+
 // A filter whose engine works harder for each frame catches up slower, and one
 // past half the budget runs at its own speed (PERF-87): the host may still
 // switch to it in a short callback, and it is heard whole all the same.
@@ -1290,6 +1301,7 @@ void too_large() {
 int main(int argc, char** argv) {
     const std::vector<test::Case> cases = {
         {"idle_switches", idle_switches},
+        {"work_per_frame", work_per_frame},
         {"many_paths", many_paths},
         {"longest_tail", longest_tail},
         {"as_modelled", as_modelled},
