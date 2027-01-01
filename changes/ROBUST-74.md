@@ -9,12 +9,15 @@
   filter after the pause.
 - Plug-ins (ROBUST-74). A filter loaded during a crossfade or just after
   silence could take longer to start in hosts that process larger blocks.
+- Plug-ins (ROBUST-74). Small changes to Gain, Mix or Width could overshoot
+  and reverse on the last frame of the ramp.
 
 ## For contributors
 
 - Tests (ROBUST-74). Replay the same playback changes across fixed and
   varying callback sizes. The transition fuzzer now reaches 4096 frames
-  per call and can play through a blind pause.
+  per call and can play through a blind pause. Check FFT partition coverage,
+  deadlines and buffer sizes separately from the rendered audio.
 
 ## Done
 

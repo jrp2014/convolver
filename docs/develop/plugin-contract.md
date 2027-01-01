@@ -852,6 +852,10 @@ Processing time figures (EDGE-23).
   channels are exact to the sample. The latency is fixed for a processor's life.
   Gain, Mix and Width share a linear ramp (`Impl::Ramp`). Repeating a target
   leaves the ramp running. Changing it starts from the last value played.
+  For a ramp from `a` to `b` over `N` frames, frame `i` (1 to `N`) uses
+  `b − (N − i) × (b − a) / N`. The step is computed once in double
+  precision. Rounding each new value to float only when it is used keeps
+  small changes from accumulating error and reversing at the last frame.
   Each side of a crossfade has its own set of ramps. The old filter drops
   out of the sum as soon as its share is zero, even if it overflowed on
   that frame (`finished_filter` in `native.replacement`).
@@ -1584,10 +1588,13 @@ are given no input until one is asked for.
   eight paths, down to 2 from 64 on (`catch_up_of()`), as its cost grows with
   its paths: a switch then costs a callback about as much whatever the filter
   ([measurements](../archive/reviews/2026-12-28-banks-of-filters.md)). The
-  wait is a number of frames that the filter, the Latency and the input heard
-  so far decide, never the callback size or the machine. A bank loaded while
-  music plays has kept no input from before it: a filter asked for then waits
-  until everything it missed has left its tail.
+  wait depends on the filter, the Latency and the input heard so far.
+  For every new frame that arrives, processing `r` frames reduces the
+  backlog by `r − 1`. Catching up on `h` stored frames therefore takes
+  `ceil(h / (r − 1))` frames. If any earlier input was needed but unavailable,
+  the wait also covers the time it takes that missing input to leave the
+  filter's tail and the Latency delay. These waits overlap, so the longer
+  one determines when the filter can play.
 - **The input kept goes** when fewer than three filters that can play are left.
 - **The one that played becomes the partner,** so going back is immediate.
   A request during a wait replaces the one waiting, and the wait starts

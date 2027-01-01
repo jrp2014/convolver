@@ -757,9 +757,11 @@ struct HostProcessor::Impl {
     };
     // PLUG-10: retarget from the last sample heard. Repeating a target
     // at each callback must not restart the ramp. Land exactly on the
-    // target, even when the accumulated float steps would miss it.
+    // target. Count back from the endpoint in double: accumulating
+    // rounded float steps can overshoot and reverse on the last frame.
     struct Ramp {
-        float value = 1, target = 1, step = 0;
+        float value = 1, target = 1;
+        double step = 0;
         std::size_t left = 0;
 
         void reset(float to) noexcept {
@@ -770,12 +772,13 @@ struct HostProcessor::Impl {
             if (to == target)
                 return;
             target = to;
-            step = (to - value) / static_cast<float>(frames);
+            step = (static_cast<double>(to) - value) / static_cast<double>(frames);
             left = frames;
         }
         void advance() noexcept {
             if (left)
-                value = --left ? value + step : target;
+                value =
+                    --left ? static_cast<float>(target - step * static_cast<double>(left)) : target;
         }
     };
     // A replacement carries all three ramps with the outgoing filter.

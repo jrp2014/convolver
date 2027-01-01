@@ -123,6 +123,9 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   matrix routing/delays, awkward blocks and IR lengths, normalization, exact
   latency/tail, chunk invariance, reset, multiple instances, invalid spans,
   nonfinite data and a C++ heap-allocation guard during processing/reset.
+  `partition_contract` checks the [plan](architecture.md#processing-data-flow)
+  at lengths and latencies around block boundaries, including shorter paths
+  sharing a longer path's plan.
   Resets at five points of the history ring's cycle, at B = 1, 5, 64, 255 and
   257 with callback sizes unrelated to B, must match the oracle and a fresh
   engine bit for bit, which fails if a reset leaves stale history in use
@@ -718,7 +721,8 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   [rules](plugin-contract.md#match-loudness-width-and-report-filter-delay)):
   which filters each acts on; Width with Gain and Mix against a direct
   double-precision convolution; no bit changed at the defaults or on a
-  filter a setting leaves alone; ramps without a step; the dry signal as late
+  filter a setting leaves alone; small changes of Gain, Mix and Width against
+  the ideal line at five rates (`small_ramps`); the dry signal as late
   as a linear-phase filter's middle in Mix and Bypass; and an instance that
   starts its engine again when, and only when, the delay it reports changes.
 - `native.output_settings`: what an instance does with those settings

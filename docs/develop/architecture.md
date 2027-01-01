@@ -235,6 +235,18 @@ Test programs link what they test; `convolver_native_test()` in
    subnormals. A shorter FFT layout can round differently. Each stage is a
    uniformly partitioned overlap-add convolution whose output starts at a
    fixed offset after its input block.
+
+   **How to check a plan.** Tap `k` must play at frame `t + L + k` for
+   input frame `t`, plus the route's input and output delays. The direct
+   sum and the FFT partitions must cover each path's taps exactly once.
+   For a block of `n` input frames and a partition of at most `n` taps,
+   the linear convolution has at most `2n − 1` samples. Padding both to
+   `2n` therefore avoids circular wrap. A whole block needs an offset of
+   at least `n` to collect its inputs, a spread block at least `2n` to
+   finish its work too. `partition_contract` in `native.engine` checks the
+   coverage, deadlines and ring sizes independently of the planner's cost
+   estimates. The [direct reference](../../tests/native/oracle.hpp) then
+   checks the samples without using the partition plan.
 3. `Engine::process` accepts interleaved float frames, applies input delays,
    and works in chunks up to the next 64-frame boundary. At each boundary the
    64-frame stage runs whole, and so does any stage the layout marks whole: at
