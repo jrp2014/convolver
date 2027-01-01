@@ -46,6 +46,10 @@ host's controls.
    VST® 3 and the Audio Unit tell the host how long the tail is, so an export
    can include all of it
    ([latency and tail](plugin-settings.md#latency-and-tail)).
+   To try reverbs recorded at different levels, tick
+   [Match loudness](plugin-settings.md#match-loudness): each plays about as
+   loud as your track. [Width](plugin-settings.md#width) makes the reverb
+   narrower or wider and leaves the dry sound alone.
 4. **Build a six-output crossover.** One `.cfg` splits stereo into low,
    mid and high bands for each side, with each driver's gain and delay, in
    a single plug-in instance. The window shows which input feeds which

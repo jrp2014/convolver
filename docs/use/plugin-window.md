@@ -86,9 +86,10 @@ remembered for the next one.
 
 <img src="images/window-reaper-stereo.jpg" alt="Convolver 1.4.53's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz: on the top line Choose Filter, the list's name, Active with a green tick, and Bypass; under it 2 in to 2 out, 48000 Hz, 900.0 ms long; Show: Speakers selected, with Peak −24.1 dBFS on Out 1 in 11 s; no samples over full scale, and Clear Peaks; Out 1, Front left, fed by In 1, and Out 2, Front right, fed by In 2, each at −24.8 dBFS now, peak −24.1 dBFS; then Gain Manual at 0 dB, Mix at 100% wet, and Latency 0 frames with no added delay" width="560">
 
-The picture shows 1.4.53's window, before **Response** joined the bar
-under the filter's name and before Latency became a small grey line;
-otherwise it has the current layout. From the top, the window has:
+The picture shows 1.4.53's window. Since then the bar under the filter's name
+has gained **Response** and **Reverb**, **Previous** and **Next** have joined
+the top line, Speakers has more controls, and Latency has become a small grey
+line with **Report filter's delay** beside it. From the top, the window has:
 
 - **The top line**: **Choose Filter** (below), the filter's name, the
   status, and in VST3 the **Bypass** checkbox at the end. The name: for a named preset, such as one
@@ -897,6 +898,11 @@ time: a left and a right file, or a folder of sample rates, need a `.cfg` or a
 [Convolver log](plugin-status.md#the-convolver-log) has what Details
 shows, and [`convolver --inspect FILTER --response`](command-line-checks.md#what-a-filter-does)
 says what a filter does. The LV2 plug-in has no window.
+
+<img src="images/window-linux.png" alt="Convolver's Qt 6 window on Linux playing echo.txt: on the top line Choose Filter, the arrow for its menu, the list's name, Active with a green tick, and Bypass; under it 2 in to 2 out, 48000 Hz, 1 of 4 rates, 900.0 ms long; then Gain 0 dB, Gain mode Manual with Match loudness unticked, Mix 100% wet, Width 100% between Mono and Wide, Latency 0 frames with no added delay and Report filter's delay unticked; Speakers says No speaker is adjusted; at the bottom Never play unfiltered sound, unticked, and Reset All Alignment, dimmed" width="560">
+
+The picture shows version 1.7's window with Qt 6, in REAPER. The GTK 4 one
+has the same controls.
 
 - **What it needs.** Qt 6 (6.2 or later) or GTK 4 (4.6 or later) on the
   computer ([install](install.md#linux) names the packages). A small

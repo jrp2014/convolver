@@ -19,7 +19,9 @@ machine. See [tested versions and limitations](docs/project/host-compatibility.m
 
 <img src="docs/use/images/window-reaper-stereo.jpg" alt="Convolver 1.4.53's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz: on the top line Choose Filter, the list's name, Active with a green tick, and Bypass; under it 2 in to 2 out, 48000 Hz, 900.0 ms long; Show: Speakers selected, with Peak −24.1 dBFS on Out 1 in 11 s; no samples over full scale, and Clear Peaks; Out 1, Front left, fed by In 1, and Out 2, Front right, fed by In 2, each at −24.8 dBFS now, peak −24.1 dBFS; then Gain Manual at 0 dB, Mix at 100% wet, and Latency 0 frames with no added delay" width="560">
 
-The screenshot shows 1.4.53 in REAPER, playing a configuration list. Later versions add a Response view to the bar under the filter's name.
+The screenshot shows 1.4.53 in REAPER, playing a configuration list. Later
+versions add Response and Reverb views to the bar under the filter's name.
+On Linux the window is [smaller](docs/use/plugin-window.md#on-linux).
 
 <a id="what-sets-it-apart"></a>
 
@@ -34,9 +36,12 @@ The screenshot shows 1.4.53 in REAPER, playing a configuration list. Later versi
   support up to 16 inputs and 16 outputs. LV2 offers
   [fixed layouts](docs/use/plugin-lv2.md#lv2-channel-layouts). Before you
   connect a tweeter, read
-  [what Bypass and Mix do](docs/use/crossovers-and-bypass.md).
+  [what Bypass, Mix and Width do](docs/use/crossovers-and-bypass.md).
 - **Reverb.** Load a mono, stereo or four-channel true stereo impulse response.
-  Try **Reservoir** to hear a 30-second reverb on a stereo track.
+  Try **Reservoir** to hear a 30-second reverb on a stereo track. From
+  1.7, [Match loudness](docs/use/plugin-settings.md#match-loudness) plays
+  reverbs recorded at different levels about as loud as your track, and
+  [Width](docs/use/plugin-settings.md#width) makes them narrower or wider.
 - **Live updates.** Turn on **Auto-Reload While Window Is Open** and save
   changes in your filter design program. Convolver changes to the new filter
   without a gap, on macOS and Windows, and keeps the one before so you can

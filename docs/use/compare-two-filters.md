@@ -5,6 +5,8 @@
 
 Load two filters on the same track and switch between them while the music
 plays. **Match levels** turns the louder one down so you can judge the sound.
+(**Match loudness** is another setting: it brings one reverb near the level of
+your track, [with or without a comparison](plugin-settings.md#match-loudness).)
 Your project keeps both until you remove one.
 
 | I want to… | Where to start |

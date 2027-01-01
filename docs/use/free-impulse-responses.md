@@ -31,9 +31,13 @@ how to play each one.
   stereo track Convolver plays an unmarked one as true stereo, and it
   sounds wrong. [Play its W channel](#play-a-b-format-file-as-a-mono-reverb)
   instead.
-- Measured reverbs are often much louder than the dry sound. Choose the
-  Gain mode **Auto (Estimated)** in a plug-in, or render with `--gain-db auto`.
-  It is an estimate, not a guarantee: if the output still clips, lower the
+- To try one file after another in a plug-in, tick
+  [Match loudness](plugin-settings.md#match-loudness): each then plays about
+  as loud as the sound going in, whatever level it was recorded at.
+  [Width](plugin-settings.md#width) makes a stereo one narrower or wider.
+- Measured reverbs are often much louder than the dry sound. Without Match
+  loudness, choose the Gain mode **Auto (Estimated)** in a plug-in, or render
+  with `--gain-db auto`. It is an estimate, not a guarantee: if the output still clips, lower the
   gain. **Clip-safe (Static)** (`--gain-db no-clip`) keeps any input within full
   scale from clipping, but leaves a long reverb very quiet
   ([gain mode](plugin-settings.md#settings)).

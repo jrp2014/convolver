@@ -4,20 +4,21 @@
 [Using Convolver](README.md) · [Plug-in settings](plugin-settings.md) · [Check a crossover in a host](check-a-crossover-in-a-host.md)
 
 For anyone who uses the Convolver plug-in as an active crossover: why sound
-that has not been through the filter can damage a tweeter, when Bypass and Mix
-let it through, and how to stay safe.
+that has not been through the filter can damage a tweeter, when Bypass, Mix and
+Width let bass through, and how to stay safe.
 
 **In short:**
 
 - When each of Convolver's outputs feeds its own amplifier and speaker driver,
   the filter is what keeps bass out of the tweeter. Bypass, and Mix below
-  100%, are the two settings that can play the input without it.
+  100%, can play the input without it. Width away from 100% can mix the
+  woofer's sound into the tweeter's.
 - For the crossovers it recognises, Convolver plays silence under Bypass and
-  only the filtered sound at any Mix.
+  only the filtered sound at any Mix, and Width does nothing.
 - It cannot recognise them all. **With any filter that protects a driver, tick
   [Never play unfiltered sound](#never-play-unfiltered-sound)** in Convolver's
-  window. Without it, keep Bypass off and Mix at 100%. To stop the sound, use
-  the host's mute.
+  window. Where you can't, as in LV2, keep **Bypass off, Mix at 100% and Width
+  at 100%**. To stop the sound, use the host's mute.
 - A host that switches the effect off can still send the music around
   Convolver, straight to the amplifiers.
 
@@ -64,6 +65,13 @@ Mix does the same in part. At Mix 90% a tenth of the input, 20 dB down, is
 added to every output that has a dry signal: far more bass than the crossover
 lets through.
 
+Width does it another way. It mixes a filter's two outputs, which for a reverb
+makes the sound narrower or wider. Where one output is a woofer's and the other
+a tweeter's, it puts the woofer's bass into the tweeter. With a mono two-way
+crossover of 2 inputs and 2 outputs, a 60 Hz tone that the tweeter's output
+did not play at Width 100% came out of it at half the woofer's level at Width
+0%, and at a quarter of it at 200%.
+
 With room correction or a reverb none of this matters: the input is ordinary
 music, on its way to ordinary speakers.
 
@@ -109,7 +117,8 @@ routes out of the `.cfg`.
 
 Convolver reads the filter, not your wiring. These filters feed every output
 from its own input, exactly as room correction does, so **Bypass, and Mix below
-100%, send full-range sound to their outputs**:
+100%, send full-range sound to their outputs**. With two outputs, **Width away
+from 100% mixes each into the other** too:
 
 | Filter | Example | Why it looks harmless |
 | --- | --- | --- |
@@ -132,6 +141,7 @@ bottom of the window. While it is ticked, whatever the filter:
 
 - Bypass plays silence;
 - Mix below 100% adds nothing unfiltered;
+- Width does nothing, so it cannot mix one speaker's sound into another's;
 - an instance with no filter plays silence.
 
 It starts unticked, is saved with the project, and stays when you load another
@@ -163,14 +173,15 @@ plug-in shows neither. For it, run
 [`convolver --inspect filter.cfg`](command-line-checks.md), which lists each
 path's `in` and `out`, counted from 0. If the counts are the same and every
 output has a path from its own number (`in: 0  out: 0`, `in: 1  out: 1` and so
-on), take it that Convolver does not recognise the filter.
+on), take it that Convolver does not recognise the filter: keep to
+[the three settings](#stay-safe).
 
 ## Stay safe
 
 - Tick **Never play unfiltered sound**. It also turns
-  [Width](plugin-settings.md#width) off, which could mix one speaker's sound
-  into another's. Where you can't, keep Bypass off and
-  Mix at 100%, and don't automate either or put them on a control surface.
+  [Width](plugin-settings.md#width) off.
+- Where you can't tick it, as in LV2, keep **Bypass off, Mix at 100% and Width
+  at 100%**. Don't automate any of the three or put them on a control surface.
 - To silence the speakers, mute the track or turn the amplifiers down. Don't
   switch the effect off or take it offline: some hosts then route the music
   around Convolver ([two kinds of bypass](plugin-settings.md#two-kinds-of-bypass)).

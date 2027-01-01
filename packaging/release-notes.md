@@ -55,12 +55,12 @@ pre-commit runs it whenever the file changes.
   with Width ([Match
   loudness]({docs}/plugin-settings.md#match-loudness)).
 - **Make a reverb narrower or wider.** **Width** goes from mono at 0% to 200%.
-  It leaves the dry sound alone, never makes a filter clip that did not
-  before, and can be automated. It does nothing to a crossover that
-  Convolver recognises. With any filter that protects a speaker driver, tick
-  **Never play unfiltered sound**, which also turns Width off
+  It leaves the dry sound alone and can be automated. It does nothing to a
+  crossover that Convolver recognises. With any filter that protects a speaker
+  driver, tick **Never play unfiltered sound**, which also turns Width off. In
+  LV2, which cannot tick it, keep Bypass off and both Mix and Width at 100%
   ([Width]({docs}/plugin-settings.md#width), [crossovers, Bypass and
-  Mix]({docs}/crossovers-and-bypass.md#never-play-unfiltered-sound)).
+  Mix]({docs}/crossovers-and-bypass.md#stay-safe)).
 - **Line up other tracks with a linear-phase filter.** **Report filter
   delay**, beside Latency, tells the host how long the filter itself holds the sound back, so
   that the host can delay the other tracks to match. The window says why when

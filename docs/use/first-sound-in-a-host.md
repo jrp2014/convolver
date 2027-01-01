@@ -141,7 +141,10 @@ the plug-in or open the project. If it stays, start playback once.
 
 <img src="images/window-reaper-stereo.jpg" alt="Convolver 1.4.53's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz: on the top line Choose Filter, the list's name, Active with a green tick, and Bypass; under it 2 in to 2 out, 48000 Hz, 900.0 ms long; Show: Speakers selected, with Peak −24.1 dBFS on Out 1 in 11 s; no samples over full scale, and Clear Peaks; Out 1, Front left, fed by In 1, and Out 2, Front right, fed by In 2, each at −24.8 dBFS now, peak −24.1 dBFS; then Gain Manual at 0 dB, Mix at 100% wet, and Latency 0 frames with no added delay" width="560">
 
-The picture shows 1.4.53's window, before Response joined the bar under the name. It plays a [configuration list](plugin-filters.md#configuration-lists),
+The picture shows 1.4.53's window on macOS. The window now also has **Response** and
+**Reverb** in the bar under the name, and a tick box for the filter's delay
+beside Latency. On Linux the window is [smaller](plugin-window.md#on-linux), with a
+picture of its own. The one here plays a [configuration list](plugin-filters.md#configuration-lists),
 `echo-48k-repeat-96k.txt`, in REAPER on macOS; at 48000 Hz it plays the
 stereo echo; with `echo-48000-stereo/filter.cfg` chosen itself, the name
 reads `filter.cfg`.
@@ -165,7 +168,11 @@ audio when you chose the file: start playback, then choose it again.
    comes back three times, fading, and the meters show each repeat. The
    change fades over while audio plays.
 3. Choose **Concert hall** or **Cathedral** to hear a space, and turn **Mix**
-   down to hear less of it.
+   down to hear less of it. Tick
+   [Match loudness](plugin-settings.md#match-loudness) before you try reverb
+   files of your own, so that each plays about as loud as your track. Turn
+   [Width](plugin-settings.md#width) down to draw the reverb in, or up to
+   spread it. On macOS and Windows both are under **Show: Reverb**.
 4. Switch the host's bypass on and off to compare.
 
 With the example files instead, choose the matching `echo` folder's
@@ -239,7 +246,9 @@ the steps.
 
 The VST3 plug-in's window on Linux is a
 [smaller one](plugin-window.md#on-linux): **Choose Filter…** opens the
-file dialog at once, and Gain, Gain mode, Mix and Latency are under it. It
+file dialog at once, and Gain, Gain mode, Match loudness, Mix, Width and Latency
+are under it. It has no **Try an Example**: choose the same lists from
+`examples/try/`. It
 needs Qt 6 or GTK 4 on the computer ([install](install.md#linux)). Where
 it does not open, load the example's [preset](#optional-load-a-preset)
 instead, and set Gain, Mix and Latency in the host's own controls. The
@@ -264,7 +273,7 @@ Active once the filter plays.
   again ([latency and tail](plugin-settings.md#latency-and-tail)).
 - A host's own switch that turns an effect off or offline can route audio
   around Convolver unfiltered. With a crossover that can send full-range
-  audio to a tweeter, and so can Convolver's own Bypass and Mix with some
+  audio to a tweeter, and so can Convolver's own Bypass, Mix and Width with some
   crossovers ([crossovers, Bypass and Mix](crossovers-and-bypass.md)).
 - VST3 and the Audio Unit take 1 to 16 channels per side. For LV2,
   choose a [fixed layout](plugin-lv2.md#lv2-channel-layouts).

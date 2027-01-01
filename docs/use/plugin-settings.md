@@ -27,8 +27,8 @@ suits a filter, and what plays when Convolver is bypassed.
   some output none of its own input, as most crossovers do, or no filter
   suits the track, bypass plays silence instead.
 - **Convolver cannot recognise every filter that protects a speaker driver.**
-  With one, tick **Never play unfiltered sound** in the window, or don't use
-  Bypass or Mix below 100%
+  With one, tick **Never play unfiltered sound** in the window. Where you
+  can't, keep Bypass off, Mix at 100% and Width at 100%
   ([crossovers, Bypass and Mix](crossovers-and-bypass.md)).
 - Each output's mute, trim, delay and polarity are set in the window
   ([line up speakers while listening](line-up-speakers.md)).
@@ -172,16 +172,24 @@ same sound (mono), at 100% the filter plays as recorded, and at 200% only the
 difference between left and right keeps its level. The dry sound is not
 changed, so a narrowed reverb can sit behind a wide track.
 
-Convolver widens by turning the middle down, not the sides up, so no Width can
-make a filter clip that did not before. What left and right share is 6 dB
-quieter at 200%; raise Gain if the reverb then sounds too quiet.
+Convolver widens by turning the middle down, not the sides up, so no Width
+raises the filtered sound's peak. With Mix at 100%, a sound that did not clip
+at Width 100% does not clip at another. Below 100%, the input is added after
+Width, and a filtered sound that is over full scale by itself can then clip
+where the two used to cancel: turn Gain down if it does. What left and right
+share is 6 dB quieter at 200%; raise Gain if the reverb then sounds too quiet.
 
 It works for a filter that plays two inputs to two outputs, each output fed by
 the input of its own number, as stereo and true-stereo reverbs are. For any
-other filter, such as a crossover, it does nothing, because it would mix one
+other filter, such as most crossovers, it does nothing, because it would mix one
 speaker's sound into another's. For the same reason it does nothing while
 [Never play unfiltered sound](crossovers-and-bypass.md#never-play-unfiltered-sound)
 is ticked. The window says which applies.
+
+**Leave Width at 100% with a filter that protects a speaker driver,** or tick
+that box. Convolver
+[cannot recognise every crossover](crossovers-and-bypass.md#what-convolver-cannot-recognise),
+and with one of 2 inputs and 2 outputs Width would send bass to the tweeter.
 
 ### Report filter delay
 
