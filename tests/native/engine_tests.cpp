@@ -333,6 +333,150 @@ void shared_input_mixes() {
                                          std::to_string(i));
     }
 }
+// PERF-89: paths for the same speaker can be separated by paths to other
+// speakers. Short members drop out in later stages, including the first
+// and last members of a sum. A reset must discard a partly formed sum.
+void shared_outputs() {
+    const auto first = detail::partition_layout().first;
+    std::mt19937 random(89);
+    std::uniform_real_distribution<float> sample(-.25f, .25f);
+    Configuration c{48000, 3, 3, 0, {4, 0, 1}, {0, 5, 2}, {}};
+    const auto add = [&](std::size_t input, std::size_t taps, std::vector<Route> outputs) {
+        std::vector<float> h(taps);
+        for (auto& x : h)
+            x = sample(random);
+        c.paths.push_back({std::move(h), {{input, 1}}, std::move(outputs)});
+    };
+    const std::vector<Route> pair{{0, .5f}, {2, -.25f}};
+    add(0, first + 1, pair);
+    add(0, first + 1, {{1, 1}});
+    add(1, first * 43, {{1, 1}});
+    add(2, first * 12, pair);
+    add(0, first * 39, {{1, 1}});
+    add(0, first * 10, pair);
+    add(2, first * 41, {{1, 1}});
+    add(2, first + 3, {{1, 1}});
+    add(2, first * 9, {{2, .5f}});
+    add(1, first * 13, pair);
+    add(1, first * 40, {{0, 1}});
+    add(2, first * 42, {{0, 1}});
+    std::vector<float> in(32 * first * c.input_channels);
+    for (auto& x : in)
+        x = sample(random);
+    for (const auto latency : {std::size_t{0}, first, 2 * first + 1}) {
+        scenario(c, latency, in);
+        Engine engine(c, latency);
+        (void)run(engine, in, 13 * first, {first});
+        engine.reset();
+        const auto expected = oracle(c, in, latency);
+        close(run(engine, in, expected.size() / c.output_channels, {3, first, 1}), expected,
+              latency);
+    }
+}
+
+// PERF-89: adding partitions directly into the preceding path's sum
+// loses the quiet tap on only one side of this cancellation.
+void inverse_cancellation() {
+    std::vector<float> h(129), in(129);
+    in[0] = in[64] = 1;
+    h[64] = 32768;
+    h[128] = 0x1p-10f;
+    Configuration c{48000, 1, 1, 0, {}, {}, {{h, {{0, 1}}, {{0, 1}}}}};
+    for (auto& x : h)
+        x = -x;
+    c.paths.push_back({h, {{0, 1}}, {{0, 1}}});
+    Engine engine(c);
+    const auto out = run(engine, in, 257, {64});
+    require(std::ranges::all_of(out, [](float x) { return x == 0; }),
+            "opposite paths did not cancel");
+
+    // At 16 each small tap is half a float step. The two together
+    // survive if the path is complete before it joins the group.
+    c.paths.clear();
+    const auto repeat = [&](std::size_t copies, float a, float b) {
+        h[64] = a;
+        h[128] = b;
+        c.paths.insert(c.paths.end(), copies, FilterPath{h, {{0, 1}}, {{0, 1}}});
+    };
+    repeat(16, 1, 0);
+    repeat(16, 0x1p-20f, 0x1p-20f);
+    repeat(16, -1, 0);
+    repeat(1, -0x1p-16f, -0x1p-16f);
+    Engine quiet(c);
+    require(run(quiet, in, 257, {3, 61})[128] == 0, "lost quiet path at unity gain");
+
+    // A quieter tap at a different delay shares some bins with a loud
+    // one. A float group sum loses those bins, even at unity gain.
+    c.paths.clear();
+    h.assign(97, 0);
+    const auto append = [&](std::size_t copies, std::size_t delay, float tap, float gain) {
+        h[delay] = tap;
+        c.paths.insert(c.paths.end(), copies, FilterPath{h, {{0, 1}}, {{0, gain}}});
+        h[delay] = 0;
+    };
+    append(24, 64, 1, 1);
+    append(64, 96, 0x1p-20f, 1);
+    append(24, 64, -1, 1);
+    append(1, 96, -0x1p-14f, 1);
+    Engine delayed(c);
+    const auto zero = run(delayed, {1}, 192, {64});
+    require(std::ranges::all_of(zero, [](float x) { return std::abs(x) < 1e-6f; }),
+            "lost quiet bins at a different delay");
+
+    // The middle group alone exceeds float range, but adding it to
+    // the previous route's contribution fits. Restore scale in double.
+    c.paths.clear();
+    append(1, 64, 0x1p124f, -8);
+    append(16, 64, 0x1p124f, 1);
+    append(1, 64, 0x1p124f, -8);
+    Engine prefix(c);
+    require(run(prefix, {1}, 129, {64})[64] == 0, "inverse overflow before ring addition");
+
+    // Applying small gains after summation could overflow before scaling.
+    c.paths.clear();
+    h.assign(65, 0);
+    h[64] = 0x1p124f;
+    c.paths.resize(17, {h, {{0, 1}}, {{0, 0x1p-124f}}});
+    c.paths.back().outputs.front().gain = -0x1p-120f;
+    Engine scaled(c);
+    const auto attenuated = run(scaled, {1}, 129, {64});
+    require(std::isfinite(attenuated[64]) && std::abs(attenuated[64]) < 1e-5f,
+            "inverse overflow before output attenuation");
+}
+
+// Four paths interleaved by input. Each transform costs 2,240 and each
+// partition 520. Compare the work actually scheduled with the estimate.
+void inverse_count() {
+    Configuration c{48000, 2, 2, 0, {}, {}, {}};
+    for (std::size_t i = 0; i < 2; ++i)
+        for (std::size_t o = 0; o < 2; ++o)
+            c.paths.push_back({std::vector<float>(65, .01f), {{i, 1}}, {{o, 1}}});
+    const auto check = [&](std::size_t forwards, std::size_t inverses) {
+        static double cost;
+        cost = 0;
+        detail::probe_stage_work([](const detail::StageWork& work) noexcept { cost += work.cost; });
+        Engine engine(c);
+        detail::probe_stage_work(nullptr);
+        (void)run(engine, std::vector<float>(128, .1f), 64, {64});
+        const auto block = (forwards + inverses) * 2240 + 4 * 520 + (4 - inverses) * 260;
+        require(cost == static_cast<double>(block), "scheduled inverse count");
+        require(detail::EngineAccess::work_per_frame(engine) == 4 * 128 + (block + 63) / 64,
+                "estimated inverse count");
+    };
+    check(2, 2);
+    // Four independent mixes leave no spare input history for a group.
+    c.paths[1].inputs.front().gain = .5f;
+    c.paths[3].inputs.front().gain = .5f;
+    check(4, 4);
+    c.paths[1].inputs.front().gain = 1;
+    c.paths[3].inputs.front().gain = 1;
+    c.paths[2].outputs[0].gain = -.5f;
+    check(2, 3);
+    // Now a path to both speakers comes between the two paths to speaker 1.
+    c.paths[2].outputs.push_back({1, 1});
+    check(2, 4);
+}
+
 // PERF-5: a path multiplies only the input history written since construction
 // or reset. Reset invalidates the history without clearing it, so stale spectra
 // stay in the ring. Check, for awkward partition sizes and host callback sizes
@@ -1992,6 +2136,7 @@ int main(int argc, char** argv) {
                 };
             };
             list.push_back({"cases" + where, oracle("cases", cases)});
+            list.push_back({"shared_outputs" + where, oracle("shared_outputs", shared_outputs)});
             list.push_back(
                 {"shared_input_mixes" + where, oracle("shared_input_mixes", shared_input_mixes)});
             list.push_back(
@@ -2011,6 +2156,8 @@ int main(int argc, char** argv) {
         };
     };
     list.push_back({"partition_contract", with_defaults(partition_contract)});
+    list.push_back({"inverse_cancellation", with_defaults(inverse_cancellation)});
+    list.push_back({"inverse_count", with_defaults(inverse_count)});
     list.push_back({"kernels_agree", with_defaults(kernels_agree)});
     list.push_back({"trailing_zero_trimming", with_defaults(trailing_zero_trimming)});
     list.push_back({"attenuation", with_defaults(attenuation)});

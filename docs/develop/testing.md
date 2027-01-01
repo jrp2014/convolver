@@ -125,7 +125,11 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   nonfinite data and a C++ heap-allocation guard during processing/reset.
   `partition_contract` checks the [plan](architecture.md#processing-data-flow)
   at lengths and latencies around block boundaries, including shorter paths
-  sharing a longer path's plan.
+  sharing a longer path's plan. For shared inverses (PERF-89),
+  `shared_outputs` checks interleaved paths of unequal lengths and resets
+  against the oracle. `inverse_count` checks the work scheduled and estimated
+  with and without spare input history. `inverse_cancellation` checks
+  opposite paths, quiet bins and overflow before addition to the ring.
   Resets at five points of the history ring's cycle, at B = 1, 5, 64, 255 and
   257 with callback sizes unrelated to B, must match the oracle and a fresh
   engine bit for bit, which fails if a reset leaves stale history in use

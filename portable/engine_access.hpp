@@ -24,8 +24,10 @@ struct EngineAccess {
     // PERF-87, for HostProcessor: about how many floating-point operations the
     // engine makes for each frame it plays, from its partitions, transforms and
     // paths: a whole number that depends on the filter and the latency alone.
-    // portable/engine.cpp.
-    static std::size_t work_per_frame(const Engine&) noexcept;
+    // PERF-89: for replay keep a transform's allowance per active path.
+    // Sharing an inverse saves time without bringing the switch forward.
+    enum class Work { scheduled, replay_budget };
+    static std::size_t work_per_frame(const Engine&, Work = Work::scheduled) noexcept;
     // PERF-68, tests and measurements only: whether the largest stage may do
     // a transform one boundary early (on by default). Output is the same bit
     // for bit either way. Not during processing.

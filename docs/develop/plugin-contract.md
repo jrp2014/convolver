@@ -1602,8 +1602,11 @@ are given no input until one is asked for.
   as the longest tail held. The old filter plays until the new one has heard
   all the input its next output depends on. Each filter has a budget of
   65,536 operations per frame (PERF-87). `EngineAccess::work_per_frame()`
-  counts the work of the actual engine plan. `catch_up_of()` divides the
-  budget by that cost, rounding down and limiting the rate to 1–16 frames
+  counts one inverse per [output group](architecture.md#processing-data-flow)
+  and the additions of completed spectra. For replay it reserves the cost
+  of a separate inverse for each active path instead (PERF-89). This keeps
+  the saved time as headroom and preserves the wait. `catch_up_of()` divides
+  the budget by that allowance, rounding down and limiting the rate to 1–16 frames
   for each frame of playback. A rate of one means no replay. The engine runs
   at normal speed even when that exceeds the budget
   ([measurements](../archive/reviews/2027-01-01-catching-up.md)).

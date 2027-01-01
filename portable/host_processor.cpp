@@ -55,7 +55,9 @@ constexpr std::size_t longest_wait_seconds = 3;
 // from one (no replay) to sixteen, independently of the callback (PERF-87).
 std::size_t catch_up_of(const Engine& engine) noexcept {
     constexpr std::size_t fastest = 16, budget = 65536;
-    const auto work = std::max<std::size_t>(detail::EngineAccess::work_per_frame(engine), 1);
+    using Access = detail::EngineAccess;
+    const auto work =
+        std::max<std::size_t>(Access::work_per_frame(engine, Access::Work::replay_budget), 1);
     return std::clamp<std::size_t>(budget / work, 1, fastest);
 }
 // How long one that has to have heard `whole` frames waits if all of them were

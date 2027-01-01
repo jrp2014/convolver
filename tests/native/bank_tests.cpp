@@ -94,19 +94,39 @@ void idle_switches() {
     }
 }
 
+using Access = detail::EngineAccess;
+std::size_t replay_work(const Engine& e) {
+    return Access::work_per_frame(e, Access::Work::replay_budget);
+}
+
 // PERF-87: 64 direct taps per path and one partition. Each transform
 // costs 2,240 per block, the products 520 per path. The inputs are shared.
 void work_per_frame() {
     auto c = decay(65, 5);
-    require(detail::EngineAccess::work_per_frame(Engine(c, 0)) == 207,
+    require(Access::work_per_frame(Engine(c, 0)) == 207,
             "one path: 128 + (2 * 2240 + 520) / 64 rounded up");
     c.paths.resize(2, c.paths.front());
-    require(detail::EngineAccess::work_per_frame(Engine(c, 0)) == 343,
-            "one input, one output: 256 + (2 * 2240 + 2 * 520) / 64 rounded up");
+    require(Access::work_per_frame(Engine(c, 0)) == 378,
+            "only one spare history slot: separate inverses");
+    c.paths.resize(3, c.paths.front());
+    require(replay_work(Engine(c, 0)) == 549, "the replay budget still allows for three inverses");
+    require(Access::work_per_frame(Engine(c, 0)) == 485,
+            "one input, one output: 384 + (2 * 2240 + 3 * 520 + 390) / 64 rounded up");
     c.output_channels = 2;
     c.paths.back().outputs.front().channel = 1;
-    require(detail::EngineAccess::work_per_frame(Engine(c, 0)) == 378,
-            "one input, two outputs: 256 + (3 * 2240 + 2 * 520) / 64 rounded up");
+    require(Access::work_per_frame(Engine(c, 0)) == 518,
+            "one input, two outputs: 384 + (3 * 2240 + 3 * 520 + 260) / 64 rounded up");
+
+    // PERF-89: spending the savings on more replay would double the rate
+    // for this matrix, undoing the reduction in work per callback.
+    Configuration matrix{48000, 8, 8, 0, {}, {}, {}};
+    const auto taps = decay(49152, 42).paths.front().impulse;
+    for (std::size_t i = 0; i < 8; ++i)
+        for (std::size_t o = 0; o < 8; ++o)
+            matrix.paths.push_back({taps, {{i, 1}}, {{o, 1}}});
+    Engine engine(matrix);
+    require(65536 / Access::work_per_frame(engine) == 2 && 65536 / replay_work(engine) == 1,
+            "dense matrix replay headroom");
 }
 
 // A filter whose engine works harder for each frame catches up slower, and one
@@ -120,7 +140,7 @@ void many_paths() {
         for (auto& path : many.paths)
             for (auto& tap : path.impulse)
                 tap /= static_cast<float>(4 * paths);
-        const auto work = detail::EngineAccess::work_per_frame(Engine(many, 0));
+        const auto work = replay_work(Engine(many, 0));
         const auto pace = std::clamp<std::size_t>(65536 / work, 1, 16);
         require(pace < slowest, "no slower with " + std::to_string(paths) + " paths");
         slowest = pace;
@@ -576,9 +596,8 @@ void as_modelled() {
                 filters.push_back(mono(std::move(h)));
                 filters.back().paths.resize(paths, filters.back().paths.front());
                 need[i] = lengths[i] - 1 + latency;
-                speed[i] = std::clamp<std::size_t>(
-                    65536 / detail::EngineAccess::work_per_frame(Engine(filters[i], latency)), 1,
-                    16);
+                speed[i] = std::clamp<std::size_t>(65536 / replay_work(Engine(filters[i], latency)),
+                                                   1, 16);
             }
             require(!dense || speed[3] < speed[4], "no filter is slower");
             for (unsigned seed = 0; seed < (dense ? 5U : 15U); ++seed) {

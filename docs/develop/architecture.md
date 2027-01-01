@@ -256,9 +256,9 @@ Test programs link what they test; `convolver_native_test()` in
    and its transforms and multiply-adds are spread over the n/64 boundaries
    that follow, by cost, so no callback carries a whole large block. Both
    kinds take the same steps in the same order: every forward transform, then
-   each path's partitions in increasing order and its inverse transform. A
-   whole block takes them all at its boundary (a spread block with one
-   boundary); a spread block takes those its share allows, summing each run
+   each path's partitions in increasing order, with one inverse transform
+   per output group (PERF-89, step 4). A whole block takes them all at its
+   boundary. A spread block takes those its share allows, summing each run
    of partitions with one `accumulate` call. So the output does not depend on
    how a block is split. The
    layout leaves each spread stage a block period of slack (an offset of at
@@ -271,8 +271,8 @@ Test programs link what they test; `convolver_native_test()` in
    repeats every block of the second-largest stage, so the engine records it
    for a cycle, and `next_share()` predicts the largest stage's own share of
    the next boundary. An early forward transform goes straight to history.
-   Each stage stores its real and imaginary sums in one aligned array of
-   2(n + 1) floats. An early inverse writes its 2n samples straight over
+   Each stage stores the real and imaginary parts of its output sum in
+   2(n + 1) aligned floats. An early inverse writes its 2n samples over
    that sum, leaving the shared FFT scratch free for smaller stages. The
    original boundary adds the result to the output in one call, so the
    order of additions and the samples stay the same for every split of a
@@ -289,11 +289,29 @@ Test programs link what they test; `convolver_native_test()` in
    binary search finds matches in a temporary list sorted by active tap
    count and then by sample bytes. The filters stay in first-use order
    ([PERF-78 measurements](fft-measurements.md#finding-shared-filters)).
-   Each path keeps its own
-   routes, accumulator work and inverse transforms, so sharing changes no
-   output bit; `detail::disable_filter_sharing` builds the unshared engine
-   the tests compare it with. The storage limit still counts every path's
-   spectra, so the limit admits, and the layout chosen is, as before.
+   Sharing filter storage changes no output bit. The storage limit counts
+   every path's spectra, and `detail::disable_filter_sharing` lets tests
+   compare the two preparations.
+
+   **Sharing an inverse** (PERF-89) uses linearity. In each stage,
+   `plan_outputs` groups active paths feeding the same single output at
+   unity gain, even when paths to other speakers intervene. A scaled or
+   multi-output path runs on its own and ends each group it touches.
+   This keeps the additions to each speaker in path order and avoids
+   delaying attenuation until after a sum that could overflow.
+
+   Each path finishes its partition sum separately. The stage adds the
+   completed spectra in double precision to retain quiet contributions
+   through cancellation. It divides the sum by the smallest power of two
+   at least as large as the group, then runs one float inverse. Restoring
+   the scale in double as the samples enter the output ring avoids overflow
+   when the group alone exceeds float range but the result fits. Rounding
+   can differ from transforming each path separately.
+
+   This needs one extra spectrum of 2(n + 1) doubles per stage, reused by
+   all its groups. The engine and host bank already budget for a separate
+   input history per path. Only stages where shared inputs save at least
+   two float spectra use the extra array. Others keep separate inverses.
 5. Every stage and the direct sum add their results into one output ring per
    output channel, ahead of the frame being produced, in path/route order; the
    ring then passes through the output delays. Caller chunk sizes do not
