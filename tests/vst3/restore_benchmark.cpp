@@ -184,12 +184,11 @@ void parts(const std::vector<char>& bytes, int trials) {
         (void)t;
         const double tl = ms_since(start);
         start = Clock::now();
-        volatile auto k = convolver::detail::kernel_sums(c).peak;
-        (void)k;
+        const auto figures = convolver::detail::kernel_sums(c);
         const double ks = ms_since(start);
         // As HostFilter finds the estimated gain figure from the peak.
         start = Clock::now();
-        volatile auto noise = convolver::detail::estimate_attenuation(c, k).noise_peak;
+        volatile auto noise = convolver::detail::estimate_attenuation(c, figures).noise_peak;
         (void)noise;
         const double es = ms_since(start);
         start = Clock::now();

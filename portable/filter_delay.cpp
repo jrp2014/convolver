@@ -143,6 +143,7 @@ FilterDelay filter_delay(const Configuration& c) {
         return (c.input_delays.empty() ? 0 : c.input_delays[i]) +
                (c.output_delays.empty() ? 0 : c.output_delays[o]);
     };
+    const detail::Routing routes(c);
     detail::OutputFeeds feeds;
     std::vector<double> kernel, before; // Reused across routes.
     FilterDelay found;
@@ -152,6 +153,8 @@ FilterDelay filter_delay(const Configuration& c) {
     for (std::size_t o = 0; o < c.output_channels; ++o) {
         feeds.clear();
         for (std::size_t i = 0; i < c.input_channels; ++i) {
+            if (!routes.connects(o, i))
+                continue;
             detail::visit_kernel(c, o, i, kernel, [&](std::size_t n, const auto& tap) {
                 double energy = 0, largest = 0;
                 std::size_t at = 0;

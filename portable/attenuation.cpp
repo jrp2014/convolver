@@ -13,6 +13,7 @@
 #include <limits>
 #include <memory>
 #include <numbers>
+#include <set>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -61,14 +62,15 @@ detail::KernelSums detail::kernel_sums(const Configuration& c) {
     double loudest = 0; // The largest output's sum of squares.
     std::size_t current = 0, fed_by_own = 0;
     OutputFeeds feeds;
-    double total = 0, energy = 0;
+    double total = 0, energy = 0, largest = 0;
     const auto finish = [&] {
+        sums.outputs[current] = {total, largest};
         sums.peak = std::max(sums.peak, total);
         loudest = std::max(loudest, energy);
         fed_by_own += std::ranges::any_of(feeds.significant(),
                                           [&](const auto& feed) { return feed.input == current; });
         feeds.clear();
-        total = energy = 0;
+        total = energy = largest = 0;
     };
     visit_kernels(c, [&](std::size_t o, std::size_t i, std::size_t length, const auto& tap) {
         if (o != current) {
@@ -78,6 +80,7 @@ detail::KernelSums detail::kernel_sums(const Configuration& c) {
         double squares = 0; // This input's alone.
         for (std::size_t n = 0; n < length; ++n) {
             const double v = tap(n);
+            largest = std::max(largest, std::abs(v));
             total += std::abs(v);
             energy += v * v;
             squares += v * v;
@@ -89,6 +92,177 @@ detail::KernelSums detail::kernel_sums(const Configuration& c) {
     sums.own_inputs = fed_by_own == c.output_channels;
     return sums;
 }
+// ROBUST-77: for |x| <= 1 it is safe to take absolute values *after*
+// combining paths only if the renderer can do the same cancellation.
+// Keep the original factored plan if one path per pair could exceed its
+// declared resources. The original lengths bound the storage at every
+// partition size.
+namespace {
+using detail::Channels;
+struct Reduction {
+    Channels outputs;
+    double separate_peak = 0;
+};
+
+// Per output, compare the gross sum of magnitudes with the net sum
+// after cancellation. A pair reached just once cannot cancel, so an
+// ordinary matrix needs no tap scan or copy here.
+Reduction reduction(const Configuration& c, const detail::KernelSums* sums) {
+    const detail::Routing routes(c);
+    Reduction plan;
+    if (routes.overlap.none())
+        return plan;
+
+    // A one-bit change at the threshold can switch a shared matrix
+    // between two very different gains. Sum routes independently of order.
+    std::array<detail::Expansion, max_channel_count> magnitudes{};
+    std::array<std::size_t, max_channel_count> additions{}, fan_in{};
+    for (const auto& path : c.paths) {
+        if (std::ranges::none_of(path.outputs,
+                                 [&](const auto& r) { return routes.overlap.test(r.channel); }))
+            continue;
+        detail::Expansion inputs;
+        for (const auto& in : path.inputs)
+            inputs.add(std::abs(detail::played(in.gain)));
+        double taps = 0;
+        for (const float x : path.impulse)
+            taps += std::abs(detail::played(x));
+        const double level = inputs.value() * taps;
+        for (const auto& out : path.outputs) {
+            const auto o = out.channel;
+            magnitudes[o].product(level, std::abs(detail::played(out.gain)));
+            ++additions[o];
+            fan_in[o] = std::max(fan_in[o], path.inputs.size());
+        }
+    }
+    std::vector<double> kernel;
+    for (std::size_t o = 0; o < c.output_channels; ++o) {
+        if (!routes.overlap.test(o))
+            continue;
+        // Gain analysis has already visited every combined tap. A
+        // standalone engine needs only the outputs with shared pairs.
+        double net = sums ? sums->outputs[o].net : 0;
+        if (!sums)
+            for (std::size_t i = 0; i < c.input_channels; ++i)
+                if (routes.connects(o, i))
+                    detail::visit_kernel(c, o, i, kernel, [&](std::size_t length, const auto& tap) {
+                        for (std::size_t n = 0; n < length; ++n)
+                            net += std::abs(tap(n));
+                    });
+        // 64:1 (about 36 dB) is a conditioning threshold. Also
+        // reduce when routing alone could consume the PCM allowance.
+        // Each rounded multiply-add costs up to a factor 1 + u per
+        // term in the normal range. Its error scales with the gross
+        // contributions, but the allowance scales with the residual.
+        constexpr double u = std::numeric_limits<float>::epsilon() / 2;
+        const auto count = static_cast<double>(fan_in[o] + additions[o]);
+        const double factor = std::pow(1 + u, count);
+        const double gross = magnitudes[o].value();
+        if (gross > 64 * net || (factor - 1) * gross > detail::no_clip_rounding * net) {
+            plan.outputs.set(o);
+            const double bound = factor > 1 + detail::no_clip_rounding ? gross * factor : gross;
+            plan.separate_peak = std::max(plan.separate_peak, bound);
+        }
+    }
+    return plan;
+}
+
+// Every combined response needs a distinct declared path at least as long.
+// Assign the shortest that fits. Any other valid assignment could exchange
+// those two lengths, so this works in any order. Zero responses need none.
+bool fits(const Configuration& c, Channels outputs, Configuration* result) {
+    const detail::Routing routes(c);
+    std::multiset<std::size_t> lengths;
+    const auto replaced = [&](const Route& r) { return outputs.test(r.channel); };
+    for (const auto& path : c.paths) {
+        if (std::ranges::all_of(path.outputs, replaced)) {
+            lengths.insert(path.impulse.size());
+        } else if (result) {
+            auto& kept = result->paths.emplace_back(path);
+            std::erase_if(kept.outputs, replaced);
+        }
+    }
+    std::vector<double> kernel;
+    for (std::size_t o = 0; o < c.output_channels; ++o) {
+        if (!outputs.test(o))
+            continue;
+        for (std::size_t i = 0; i < c.input_channels; ++i) {
+            if (!routes.connects(o, i))
+                continue;
+            bool room = true;
+            detail::visit_kernel(c, o, i, kernel, [&](std::size_t length, const auto& tap) {
+                while (length && tap(length - 1) == 0)
+                    --length;
+                if (!length)
+                    return;
+                const auto at = lengths.lower_bound(length);
+                if (at == lengths.end()) {
+                    room = false;
+                    return;
+                }
+                lengths.erase(at);
+                if (!result)
+                    return;
+                double largest = 0;
+                for (std::size_t n = 0; n < length; ++n)
+                    largest = std::max(largest, std::abs(tap(n)));
+                if (largest > std::numeric_limits<float>::max()) {
+                    // Clip-safe is unavailable. Keep the original scaling
+                    // for Manual, even for inputs as quiet as zero.
+                    room = false;
+                    return;
+                }
+                // A power of two keeps taps near unity without changing
+                // significand bits. Round only the combined response.
+                const int shift = std::clamp(std::ilogb(largest), -126, 127);
+                auto& p = result->paths.emplace_back();
+                p.inputs.push_back({i, 1});
+                p.outputs.push_back({o, std::ldexp(1.f, shift)});
+                p.impulse.reserve(length);
+                for (std::size_t n = 0; n < length; ++n)
+                    p.impulse.push_back(
+                        detail::played(static_cast<float>(std::ldexp(tap(n), -shift))));
+            });
+            if (!room)
+                return false;
+        }
+    }
+    if (result && result->paths.empty())
+        result->paths.push_back({{0}, {{0, 1}}, {{0, 1}}});
+    return true;
+}
+} // namespace
+
+double detail::clip_safe_peak(const Configuration& c, const KernelSums& sums) {
+    const auto peak = sums.peak;
+    // With no fan-out, the longest contributing path is itself a
+    // witness for each pair. Skip a second traversal in that common case.
+    if (std::ranges::all_of(c.paths, [](const auto& path) {
+            return path.inputs.size() == 1 && path.outputs.size() == 1;
+        }))
+        return peak;
+    const auto plan = reduction(c, &sums);
+    if (plan.outputs.none() || fits(c, plan.outputs, nullptr))
+        return peak;
+    return std::max(peak, plan.separate_peak);
+}
+
+std::optional<Configuration> detail::combined_routes(const Configuration& c) {
+    const auto plan = reduction(c, nullptr);
+    if (plan.outputs.none())
+        return std::nullopt;
+    Configuration result{c.sample_rate,
+                         c.input_channels,
+                         c.output_channels,
+                         c.channel_mask,
+                         c.input_delays,
+                         c.output_delays,
+                         {}};
+    if (!fits(c, plan.outputs, &result))
+        return std::nullopt;
+    return result;
+}
+
 bool detail::plays_silence(const Configuration& c) noexcept {
     for (const auto& p : c.paths)
         for (const float tap : p.impulse)
@@ -432,7 +606,8 @@ class OutputTail {
 
 // The noise figure of a validated filter whose worst_case_peak() is
 // `worst_peak`.
-double noise_peak(const Configuration& c, double worst_peak) {
+double noise_peak(const Configuration& c, const detail::KernelSums& sums) {
+    const double worst_peak = sums.peak;
     if (!(worst_peak > 0))
         return 0;
     std::size_t longest = 0;
@@ -443,10 +618,8 @@ double noise_peak(const Configuration& c, double worst_peak) {
     constexpr std::size_t minimum_frames = 65536;
     const auto frames = static_cast<double>(std::max(10 * longest, minimum_frames) + longest);
     std::vector<OutputShape> shapes(c.output_channels);
-    visit_kernels(c, [&](std::size_t o, std::size_t, std::size_t length, const auto& tap) {
-        for (std::size_t n = 0; n < length; ++n)
-            shapes[o].largest = std::max(shapes[o].largest, std::abs(tap(n)));
-    });
+    for (std::size_t o = 0; o < c.output_channels; ++o)
+        shapes[o].largest = sums.outputs[o].largest;
     // The spectrum's transforms carry relative taps, so a tap's own size,
     // up to the largest float times a gain, cannot overflow them.
     const detail::ScopedFlushDenormals flush;
@@ -484,11 +657,13 @@ double noise_peak(const Configuration& c, double worst_peak) {
     return std::min(lo, worst_peak);
 }
 } // namespace
-AttenuationEstimate detail::estimate_attenuation(const Configuration& c, double worst_peak) {
+AttenuationEstimate detail::estimate_attenuation(const Configuration& c, const KernelSums& sums,
+                                                 double safe) {
+    const double worst_peak = sums.peak;
     AttenuationEstimate result; // PERF-84: `c` was validated by the caller.
     result.worst_case_peak = worst_peak;
-    result.worst_case_attenuation_db = attenuation_db(worst_peak);
-    double peak = noise_peak(c, worst_peak);
+    result.worst_case_attenuation_db = attenuation_db(safe);
+    double peak = noise_peak(c, sums);
     // Output below the smallest normal float is flushed to zero while
     // Convolver processes (PERF-15), so such a filter plays silence: 0 dB
     // rather than a gain beyond the largest float.
@@ -504,11 +679,19 @@ AttenuationEstimate detail::estimate_attenuation(const Configuration& c, double 
             "the largest single-precision value, so the filter coefficients are too large. Check "
             "how the IR files are scaled");
     result.noise_peak = peak;
-    result.noise_attenuation_db = attenuation_db(peak);
+    // Keep Auto's level relative to Clip-safe. Applying the ideal noise
+    // gain to a factored render could amplify the same cancellation error.
+    // A silent estimate has no ratio and needs no boost.
+    const double adjusted = safe == worst_peak ? peak
+                            : peak > 0         ? safe * (peak / worst_peak)
+                                               : std::max(1., safe);
+    if (adjusted > std::numeric_limits<float>::max())
+        throw std::overflow_error("the separately mixed routes exceed single-precision range");
+    result.noise_attenuation_db = attenuation_db(adjusted);
     return result;
 }
 AttenuationEstimate estimate_attenuation(const Configuration& c) {
     validate_configuration(c);
-    return detail::estimate_attenuation(c, detail::kernel_sums(c).peak);
+    return detail::estimate_attenuation(c, detail::kernel_sums(c));
 }
 } // namespace convolver

@@ -34,7 +34,7 @@ struct FilterKey {
 FilterKey filter_key(const Configuration& c, std::size_t* nonfinite_path = nullptr) noexcept;
 
 struct FilterFigures {
-    double peak = 0;         // worst_case_peak (kernel_sums)
+    double peak = 0;         // Clip-safe bound for this routing
     std::size_t tail = 0;    // configuration_size
     std::uint64_t bytes = 0; // The same.
     bool silent = false;     // plays_silence

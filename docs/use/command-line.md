@@ -115,8 +115,9 @@ convolution's float rounding can take full-scale input a hair over full
 scale (about 1.0000001 for a filter of 9,600 taps of 1.0 under full-scale
 DC). Up to 2^−16 over, the note says the overshoot can be that rounding and
 need not mean the input went beyond full scale, and suggests 0.001 dB more
-attenuation; more than that is still put down to the input. Nothing is printed when every sample stayed within full scale, and the
-render's samples and exit status are the same either way. A sample of
+attenuation. For larger overshoots Convolver only reports input overload
+if it measured a sample above full scale in the input. A clean render
+prints no clipping warning. A sample of
 exactly +1.0 is above the largest representable positive integer sample, which
 is one step short of full scale ([integer formats](command-line-formats.md#integer-formats-dither-and-noise-shaping)). Without dither or noise shaping +1.0
 always clips and −1.0 never does; dither and noise shaping can take some +1.0
@@ -137,12 +138,28 @@ positive values amplify. Two offline estimates are also available:
   a quarter of a second, and up to 2 dB for a pure tone; a single run's
   own peak varies by up to about 2 dB from one run to the next. This estimates a useful level but does not
   bound peaks in arbitrary programme material.
-- `--gain-db no-clip` calculates a mathematical filter bound: for each output,
-  combine the paths from each input, sum the absolute values of their taps,
-  then take the largest output sum. The gain is `-20 log10(bound)`, or 0 dB for
-  silent routing. It assumes every input sample has magnitude at most 1. For
-  integer output it is lowered a little further, so that rounding, dither and
-  noise shaping cannot clip either ([integer formats](command-line-formats.md#integer-formats-dither-and-noise-shaping)).
+- `--gain-db no-clip` chooses a fixed gain for input samples between −1 and +1.
+  For each output, combine the paths from each input and sum the absolute
+  values of the resulting taps. The largest output sum gives the peak
+  bound. The gain is `-20 log10(bound)`, or 0 dB for a zero bound.
+  Integer output also reserves room for [rounding, dither and noise shaping](command-line-formats.md#integer-formats-dither-and-noise-shaping).
+
+When paths almost cancel, a small rounding error can be louder than the
+signal left over. Convolver combines paths before processing an output
+when their separate levels add up to more than 64 times the remaining
+level (about 36 dB of cancellation). It also combines long sums when
+rounding alone could use up the available headroom. If splitting a
+shared filter into individual channel pairs would cost more
+storage than the original routing allows, Convolver keeps the paths
+separate and allows for their full levels. Auto and no-clip then turn
+down by the same number of decibels. Convolver reports the extra
+headroom on stderr. The filter file stays unchanged.
+
+**If you expect silence**, check the result with a low manual gain first.
+Decimal route gains such as 0.1, 0.2 and −0.3 add to zero on paper.
+Stored as 32-bit floats, they leave a tiny signal that either automatic
+mode can raise to full scale. For an exact null, use identical paths
+with equal and opposite gains.
 
 The plug-ins' Gain mode offers the same two figures:
 [Estimated](plugin-settings.md#settings) is `auto` and Clip-safe is `no-clip`
@@ -180,11 +197,15 @@ with `--dither none` and 1 with either triangular dither. S is the sum of the
 shaper's coefficient magnitudes: 0 without shaping, 1 for `simple`, 2.13 for
 `third-order` and 22.6 for `ninth-order`.
 
-For integer output `no-clip` keeps every sample within that range: it lowers
-the gain by the headroom in the table, and by another 2^−16 of the level
-(0.00013 dB) for the convolution's float rounding, which is about 100 times the
-largest overshoot measured at the bound. The report gives the headroom, for
-example `no-clip gain -3.5314949508258078 dB (largest possible peak
+For integer output `no-clip` reserves the headroom in the table and
+another 2^−16 of the level (0.00013 dB) for float rounding. With input
+within full scale, Convolver also checks the actual samples before
+conversion. If a sample would leave too little headroom, the render
+stops. Discard the incomplete file, render to `wav-float` to check the
+peak and set a lower numeric gain.
+
+The report gives the headroom, for example
+`no-clip gain -3.5314949508258078 dB (peak bound
 1.5000, including 0.0097 dB of headroom for 16-bit output with dither and
 noise shaping)` for a filter whose taps add up to 1.5 in `wav-pcm16` with
 `--noise-shaping ninth-order`. A numeric `--gain-db` is applied exactly as given.

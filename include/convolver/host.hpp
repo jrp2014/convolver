@@ -1425,7 +1425,7 @@ class HostFilter {
     // takes off it under `now` on `inputs` channels, so an adapter whose window
     // follows files gives both; the defaults do for any other.
     HostSnapshot snapshot(const HostSettings& now = {}, std::size_t inputs = 0) const;
-    // worst_case_peak() of filter(), found when it was accepted; 0 without one.
+    // Static peak bound used for Clip-safe and manual gain advice. Zero without a filter.
     double filter_peak() const noexcept {
         return held_.chosen.peak;
     }
