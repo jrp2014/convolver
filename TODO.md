@@ -435,6 +435,9 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **ROBUST-77 — Preserve cancellation at Clip-safe gain.**
+  1 January 2027, PR #994
+  ([gain](docs/use/command-line.md#gain-and-attenuation)).
 - [x] **PLUG-140 — Keep a blind round silent across a host reset.**
   1 January 2027, PR #993
   ([plug-in contract](docs/develop/plugin-contract.md#comparing-from-the-window)).

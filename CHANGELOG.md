@@ -97,6 +97,16 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Fixed
 
+- Plug-ins and command line (ROBUST-77). When several routes from the same
+  input to the same output nearly cancelled, Clip-safe and
+  [`--gain-db no-clip`](docs/use/command-line.md#gain-and-attenuation)
+  could amplify the rounding error enough to clip a full-scale signal.
+  Convolver now combines cancelling paths before processing where they
+  fit. When they must stay separate, both automatic gain modes allow
+  for their full levels. A shared multichannel filter may play quieter.
+  A `no-clip` render to whole-number samples now stops with a message
+  instead of clipping, if the input stays within full scale and the output
+  would not.
 - Plug-ins (PLUG-140). If the host resets playback while a
   [blind comparison](docs/use/compare-two-filters.md#3-choose-without-knowing-which-is-which)
   is being prepared, the previous filter no longer plays briefly and

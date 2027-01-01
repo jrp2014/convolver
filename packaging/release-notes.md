@@ -100,6 +100,14 @@ pre-commit runs it whenever the file changes.
   which]({docs}/compare-two-filters.md#3-choose-without-knowing-which-is-which)).
 - **Less work for large matrices.** A filter that sends several inputs to the
   same speaker, such as a room-correction matrix, can use less processor time.
+- **Clip-safe keeps its promise when paths nearly cancel.** With a filter whose
+  paths from one input to one output almost cancel each other, **Clip-safe
+  (Static)** and the command line's `no-clip` could make the output clip,
+  because they also raised a tiny rounding error. Ordinary filters were not
+  affected. A few shared multichannel filters now play quieter in both
+  automatic gain modes. A `no-clip` render to 16-bit or 24-bit samples stops
+  with a message where it would still clip
+  ([gain]({docs}/command-line.md#gain-and-attenuation)).
 - Smaller faults put right: two files such as `Old.wav + Hall L.wav` and its
   right-hand partner are read as the pair they are; in Response, the decay
   times of a silent filter say that it is silent, the arrow keys move all the
