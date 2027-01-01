@@ -362,7 +362,7 @@ struct Engine::Impl {
     // whose impulse holds the same bits up to its last nonzero tap, such as a
     // mono filter played on each channel (on_each_channel()). The spectra of
     // equal taps are equal, so sharing them changes no output bit; each path
-    // keeps its own routes and accumulates and transforms on its own.
+    // keeps its own routes. Inverse sharing depends on the output plan.
     struct Filter {
         std::vector<float> head; // Taps summed directly.
         std::vector<FilterStage> stages;
@@ -372,13 +372,26 @@ struct Engine::Impl {
         std::size_t mix;
         std::size_t filter; // Index into filters.
     };
+    // PERF-89: only paths with partitions in this stage. The first path
+    // starts the sum, the last transforms and routes it. Both for a single path.
+    struct Contribution {
+        std::size_t path;
+        float scale = 1;
+        bool first = true, last = true;
+        bool shared() const noexcept {
+            return scale != 1;
+        }
+    };
     struct Stage {
+        std::vector<Contribution> terms;
         std::size_t block = 0, bins = 0, offset = 0;
         std::unique_ptr<detail::RealFft> fft;
         // The split sum (bins real, then bins imaginary). After its last
         // use, the same storage holds an early inverse until the original
         // boundary for adding it to the output rings.
         detail::AlignedFloats sum;
+        std::vector<double> group;
+        double merge_cost = 0;
         bool inverse_ready = false;
 
         double due(std::size_t step) const noexcept {
@@ -391,7 +404,7 @@ struct Engine::Impl {
         // The block being computed, and how far the work has gone.
         bool whole = false, active = false;
         std::size_t job = 0, boundaries = 0, boundary = 0;
-        std::size_t next_mix = 0, next_path = 0, next_partition = 0;
+        std::size_t next_mix = 0, next_term = 0, next_partition = 0;
         double total = 0, done = 0;
     };
     std::size_t inputs, outputs, latency, tail, first, planned, ring_mask, recent_mask;
@@ -498,6 +511,8 @@ struct Engine::Impl {
                     std::max(mix.stages[s].partitions, filter.stages[s].partitions);
             paths.push_back({source.outputs, m, f});
         }
+        for (std::size_t s = 0; s < stages.size(); ++s)
+            plan_outputs(stages[s], s);
         for (auto& mix : mixes) {
             mix.recent.assign(layout.input_ring, 0.f);
             if (mix.head)
@@ -507,6 +522,53 @@ struct Engine::Impl {
         }
         idle_after = finite && !idle_disabled ? quiet_frames(c, layout)
                                               : std::numeric_limits<std::uint64_t>::max();
+    }
+    // Group by speaker, even for an input-major matrix. Keep all
+    // contributions to a speaker separate if any is scaled or feeds
+    // several outputs: rounding a partial sum to float before it meets
+    // the other routes can lose quiet signals through cancellation.
+    void plan_outputs(Stage& stage, std::size_t s) const {
+        // Admission (including the host bank limit) reserves one input
+        // history per path. A double spectrum fits in two float spectra
+        // saved by sharing histories. Otherwise keep the ordinary plan.
+        std::size_t reserved = 0, used_history = 0;
+        std::vector<bool> plain(outputs, true);
+        for (const auto& path : paths) {
+            const auto count = filters[path.filter].stages[s].partitions;
+            reserved += count;
+            if (count && (path.outputs.size() != 1 || path.outputs.front().gain != 1.f))
+                for (const auto& route : path.outputs)
+                    plain[route.channel] = false;
+        }
+        for (const auto& mix : mixes)
+            used_history += mix.stages[s].partitions;
+        static_assert(sizeof(double) == 2 * sizeof(float));
+        const bool room = reserved >= used_history + 2;
+        stage.terms.reserve(paths.size());
+        std::vector<std::vector<std::size_t>> groups(room ? outputs : 0);
+        for (std::size_t i = 0; i < paths.size(); ++i) {
+            const auto& path = paths[i];
+            if (!filters[path.filter].stages[s].partitions)
+                continue;
+            const auto channel = path.outputs.front().channel;
+            if (room && plain[channel])
+                groups[channel].push_back(i);
+            else
+                stage.terms.push_back({i});
+        }
+        // The groups are disjoint from each other and every ungrouped
+        // output. Within a group the paths stay in configuration order.
+        for (const auto& group : groups) {
+            if (group.size() > 1 && stage.group.empty()) {
+                stage.group.resize(2 * stage.bins);
+                // Per bin: one addition for each path after the first
+                // and one scaling of the sum, spread over the group.
+                stage.merge_cost = 2.0 * static_cast<double>(stage.bins);
+            }
+            const auto scale = static_cast<float>(std::bit_ceil(group.size()));
+            for (const auto i : group)
+                stage.terms.push_back({i, scale, i == group.front(), i == group.back()});
+        }
     }
     // PERF-78: sort only the keys. Each borrows the active taps from the
     // configuration during preparation and remembers the first-use index.
@@ -588,8 +650,8 @@ struct Engine::Impl {
 
     // Unit work of a stage's block `job`: the forward transform of one mix,
     // a run of partitions' multiply-adds for one path (the kernel's
-    // accumulate), or one path's inverse transform and its addition to the
-    // output rings.
+    // accumulate), a path's addition to the group, or one group's inverse
+    // transform and its addition to the output rings.
     void forward(Stage& stage, std::size_t s, Mix& mix, std::size_t job) noexcept {
         auto& own = mix.stages[s];
         float* data = stage.fft->time();
@@ -604,10 +666,15 @@ struct Engine::Impl {
         if (own.valid < own.partitions)
             ++own.valid;
     }
+    // begin() and look-ahead may precede the input's forward transform.
+    // Its new block will be in history when this path runs.
     std::size_t used(std::size_t s, const Path& path) const noexcept {
-        return std::min(filters[path.filter].stages[s].partitions, mixes[path.mix].stages[s].valid);
+        const auto& own = mixes[path.mix].stages[s];
+        const auto pending = path.mix >= stages[s].next_mix ? 1U : 0U;
+        return std::min(filters[path.filter].stages[s].partitions, own.valid + pending);
     }
-    void add_output(const Path& path, std::size_t at, std::span<const float> data) noexcept {
+    void add_output(const Path& path, std::size_t at, std::span<const float> data,
+                    double scale = 1) noexcept {
         const std::size_t ring = ring_mask + 1;
         for (const auto& route : path.outputs) {
             float* out = output_rings.data() + route.channel * ring;
@@ -615,8 +682,17 @@ struct Engine::Impl {
             while (i < data.size()) {
                 const auto position = (at + i) & ring_mask;
                 const auto count = std::min(data.size() - i, ring - position);
-                for (std::size_t j = 0; j < count; ++j)
-                    out[position + j] += data[i + j] * route.gain;
+                if (scale == 1) {
+                    for (std::size_t j = 0; j < count; ++j)
+                        out[position + j] += data[i + j] * route.gain;
+                } else {
+                    // Only unity routes share. Restore the group's scale in
+                    // double: its contribution alone may exceed float range
+                    // even though the result in the ring fits.
+                    for (std::size_t j = 0; j < count; ++j)
+                        out[position + j] =
+                            static_cast<float>(out[position + j] + data[i + j] * scale);
+                }
                 i += count;
             }
         }
@@ -631,19 +707,20 @@ struct Engine::Impl {
         stage.job = job;
         stage.boundaries = boundaries;
         stage.boundary = 0;
-        stage.next_mix = stage.next_path = stage.next_partition = 0;
+        stage.next_mix = stage.next_term = stage.next_partition = 0;
         stage.done = 0;
         stage.total = 0;
         for (const auto& mix : mixes)
             if (mix.stages[s].partitions)
                 stage.total += stage.transform_cost;
-        for (const auto& path : paths) {
-            const auto& own = mixes[path.mix].stages[s];
-            const auto count = std::min(filters[path.filter].stages[s].partitions,
-                                        std::min(own.valid + 1, own.partitions));
-            if (count)
-                stage.total +=
-                    static_cast<double>(count) * stage.partition_cost + stage.transform_cost;
+        for (const auto& term : stage.terms) {
+            const auto& path = paths[term.path];
+            const auto count = used(s, path);
+            stage.total += static_cast<double>(count) * stage.partition_cost;
+            if (term.shared())
+                stage.total += stage.merge_cost;
+            if (term.last)
+                stage.total += stage.transform_cost;
         }
     }
     // PERF-68: the work advance() would do on the next boundary, in cost
@@ -665,14 +742,17 @@ struct Engine::Impl {
         for (auto m = stage.next_mix; m < mixes.size(); ++m)
             if (mixes[m].stages[s].partitions && !take(stage.transform_cost, 1))
                 return done - stage.done;
-        for (auto p = stage.next_path; p < paths.size(); ++p) {
-            const auto count = used(s, paths[p]);
-            const auto from = p == stage.next_path ? stage.next_partition : 0;
+        for (auto p = stage.next_term; p < stage.terms.size(); ++p) {
+            const auto& term = stage.terms[p];
+            const auto count = used(s, paths[term.path]);
+            const auto from = p == stage.next_term ? stage.next_partition : 0;
             if (!take(stage.partition_cost, count - std::min(count, from)))
+                return done - stage.done;
+            if (term.shared() && from <= count && !take(stage.merge_cost, 1))
                 return done - stage.done;
             // No inverse is saved here: a move needs done == before, and an
             // early inverse leaves done past the target until the next job.
-            if (count && !take(stage.transform_cost, 1))
+            if (term.last && !take(stage.transform_cost, 1))
                 return done - stage.done;
         }
         return done - stage.done;
@@ -695,6 +775,23 @@ struct Engine::Impl {
         const auto next = static_cast<std::size_t>((time / first + 1) % other_work.size());
         return other_now + stage.transform_cost < other_work[next] + next_share(stage, s);
     }
+    // Sum completed paths in double, keeping quiet bins through
+    // cancellation. Divide by a power of two at least as large as the
+    // group so the float inverse gets at most the mean absolute level.
+    static void merge(Stage& stage, const Contribution& term) noexcept {
+        auto* const bins = stage.sum.data();
+        auto& group = stage.group;
+        if (term.first) {
+            std::copy_n(bins, group.size(), group.begin());
+        } else if (term.last) {
+            const double factor = 1.0 / term.scale;
+            for (std::size_t i = 0; i < group.size(); ++i)
+                bins[i] = static_cast<float>((group[i] + bins[i]) * factor);
+        } else {
+            for (std::size_t i = 0; i < group.size(); ++i)
+                group[i] += bins[i];
+        }
+    }
     // One boundary's share. An early transform puts done ahead of the
     // target so no other unit can run on this stage until the next call.
     void advance(Stage& stage, std::size_t s) noexcept {
@@ -713,8 +810,9 @@ struct Engine::Impl {
             }
             ++stage.next_mix;
         }
-        while (stage.next_path < paths.size()) {
-            const auto& path = paths[stage.next_path];
+        while (stage.next_term < stage.terms.size()) {
+            const auto& term = stage.terms[stage.next_term];
+            const auto& path = paths[term.path];
             const auto count = used(s, path);
             float* const re = stage.sum.data();
             float* const im = re + stage.bins;
@@ -735,7 +833,14 @@ struct Engine::Impl {
                 stage.next_partition = to;
                 continue;
             }
-            if (count) {
+            if (term.shared() && stage.next_partition == count) {
+                if (!fits(stage.merge_cost))
+                    return;
+                merge(stage, term);
+                stage.done += stage.merge_cost;
+                ++stage.next_partition; // A deferred inverse must not merge twice.
+            }
+            if (term.last) {
                 const auto at = stage.job * stage.block + stage.offset;
                 if (!stage.inverse_ready) {
                     const bool early = !fits(stage.transform_cost);
@@ -751,10 +856,11 @@ struct Engine::Impl {
                     }
                 }
                 add_output(path, at,
-                           {stage.inverse_ready ? re : stage.fft->time(), 2 * stage.block});
+                           {stage.inverse_ready ? re : stage.fft->time(), 2 * stage.block},
+                           term.scale);
                 stage.inverse_ready = false;
             }
-            ++stage.next_path;
+            ++stage.next_term;
             stage.next_partition = 0;
         }
         stage.active = false;
@@ -1023,7 +1129,7 @@ void detail::EngineAccess::look_ahead(Engine& e, bool on) noexcept {
 }
 // The units begin() counts, over one of the largest blocks, and the direct sum.
 // In whole numbers, so that every machine and compiler gives the same.
-std::size_t detail::EngineAccess::work_per_frame(const Engine& e) noexcept {
+std::size_t detail::EngineAccess::work_per_frame(const Engine& e, Work kind) noexcept {
     if (!e.impl_)
         return 0;
     const auto& s = *e.impl_;
@@ -1037,9 +1143,15 @@ std::size_t detail::EngineAccess::work_per_frame(const Engine& e) noexcept {
         std::uint64_t block = 0;
         for (const auto& mix : s.mixes)
             block += mix.stages[i].partitions ? transform : 0;
-        for (const auto& path : s.paths)
-            if (const std::uint64_t count = s.filters[path.filter].stages[i].partitions)
-                block += count * 8 * (n + 1) + transform;
+        for (const auto& term : s.stages[i].terms) {
+            const auto& path = s.paths[term.path];
+            const std::uint64_t count = s.filters[path.filter].stages[i].partitions;
+            block += count * 8 * (n + 1);
+            if (term.last || kind == Work::replay_budget)
+                block += transform;
+            if (term.shared() && kind == Work::scheduled)
+                block += 2 * (n + 1);
+        }
         work += period / n * block;
     }
     return static_cast<std::size_t>((work + period - 1) / period);
