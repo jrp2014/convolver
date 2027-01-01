@@ -18,9 +18,10 @@ namespace {
 // be, against the whole, in energy: -40 dB. A 16-bit file with dither is at
 // about -43 dB, a minimum-phase filter at -18 dB or more.
 constexpr double largest_uneven_share = 1e-4;
-// Shares this close are equal. How the same filter is written changes its
-// rounding by less, and half a sample the share of a 2 s response by more.
-constexpr double same_share = 1e-12;
+// Shares this close are equal. Rounding, and so how the same filter is written,
+// changes them by less (at most 3e-16 was seen), and half a sample by more
+// even in the slowest responses of 2 s.
+constexpr double same_share = 1e-14;
 constexpr double no_middle = std::numeric_limits<double>::infinity();
 // About which middles, in half samples, a response mirrors, and how well: the
 // share of its energy that does not mirror about `first` + i, or no_middle if

@@ -1176,7 +1176,7 @@ frequency: one middle about which each response, with its channels' delays,
 mirrors. What does not mirror may hold −40 dB of a route's energy, which a
 dithered 16-bit file meets and a minimum-phase filter does not by far. A route
 with at most −40 dB of its output's energy, such as the dither in an unused
-cell of a matrix, does not count and changes nothing.
+cell of a matrix, does not count towards the delay.
 
 A response that changes slowly mirrors about several middles nearly as well, so
 the best of each route are not compared. Of the middles that suit every route,

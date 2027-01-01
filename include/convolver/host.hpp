@@ -136,7 +136,7 @@ struct FilterDelay {
     }
     bool operator==(const FilterDelay&) const = default;
 };
-// Reads every tap a few times: not for the audio thread.
+// Reads every tap and transforms them: not for the audio thread.
 FilterDelay filter_delay(const Configuration&);
 // PLUG-52, DIAG-31: whether a filter's bound (`peak`, the largest sum of
 // absolute taps) is more than 21 dB over its gain for steady noise (`noise`),

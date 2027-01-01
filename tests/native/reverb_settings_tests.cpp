@@ -283,6 +283,8 @@ void delay_decided_by_the_filter() {
         // A whole frame apart, each slow enough to mirror about both.
         same(routed({{linear_phase(1000, .0005), a, a}, {linear_phase(1001, .0005), b, b}}, 2, 2),
              {Kind::shared, 1000, 1000}, "two slow ones a frame apart");
+        same(routed({{linear_phase(1000, .0005), a, a}, {linear_phase(1002, .0005), b, b}}, 2, 2),
+             {Kind::shared, 1001, 1000}, "halfway between two slow ones");
         same(routed({{linear_phase(1000), a, a}, {linear_phase(1001), b, b}}, 2, 2),
              {Kind::routes_differ, 0, 1000}, "two sharp ones a frame apart");
         same(routed({{linear_phase(1000), a, a}, {reverb(4000, 2), b, b}}, 2, 2),
@@ -290,6 +292,23 @@ void delay_decided_by_the_filter() {
               filter_delay(straight({linear_phase(1000), reverb(4000, 2)})).loudest},
              "a reverb on one side");
     }
+    // Two middles exactly as good, whatever the rounding at each place: the
+    // earlier one.
+    for (std::size_t n = 1400; n < 5000; n += 2)
+        for (const std::size_t late : {0U, 1U, 17U, 333U}) {
+            Taps flat(late + n, .37f);
+            std::fill_n(flat.begin(), late, 0.f);
+            flat[late] /= 2;
+            same(routed({{flat, 0, 0}}, 1, 1), {Kind::shared, late + (n - 1) / 2, late + 1},
+                 "two middles as good, " + std::to_string(n) + " taps");
+        }
+    // A slow response at the highest rate, whose middles differ least.
+    Taps slowest(3000001);
+    for (std::size_t t = 0; t < slowest.size(); ++t)
+        slowest[t] = static_cast<float>(
+            .5 - .5 * std::cos(2 * std::numbers::pi * static_cast<double>(t + 1) / 3000002));
+    const auto slow_one = filter_delay(straight({slowest}, 768000));
+    require(slow_one.kind == Kind::shared && slow_one.frames == 1500000, "a slow response");
     // One that takes long to search, and does not count, before one whose
     // middle its energies alone do not show.
     Taps slow(400000), wanted(36001);
