@@ -2390,7 +2390,7 @@ class CarryForward(unittest.TestCase):
 
 
 class SameCode(unittest.TestCase):
-    """CI-147: what passed on identical code in the last day is not run again."""
+    """CI-147: what passed on identical code shortly before is not run again."""
 
     REPOSITORY = 'owner/name'
     MATRIX = json.dumps(
@@ -2497,8 +2497,8 @@ class SameCode(unittest.TestCase):
                 self.assertEqual((written['build'], written['package']), ('false', 'false'))
                 # A later push compares with this commit, whose code passed.
                 self.assertEqual(written['proving'], 'true')
-                # Only a run that tests the code is recorded, so that results
-                # are never more than a day old.
+                # Only a run that tests the code is recorded, so that a
+                # result cannot stand day after day.
                 self.assertNotIn('code', written)
                 self.assertIn('::notice title=CI-147 reused::run 5 passed in full', printed)
 
@@ -2523,16 +2523,37 @@ class SameCode(unittest.TestCase):
 
     def test_main_runs_after_a_failure_on_main(self):
         self.add(5, proving=True)
-        self.on_main = [{'id': 8, 'conclusion': 'cancelled'}, {'id': 7, 'conclusion': 'failure'}]
-        written, printed = self.answer('push')
-        self.assertEqual(written['build'], 'true')
-        self.assertIn('run 7 on main failed', printed)
-        self.on_main.insert(0, {'id': 9, 'conclusion': 'success'})
+        # A night's run, which is started by hand, counts like a merge's.
+        for event in ('push', 'workflow_dispatch', 'schedule'):
+            self.on_main = [
+                {'id': 8, 'conclusion': 'cancelled', 'event': 'push'},
+                {'id': 7, 'conclusion': 'failure', 'event': event},
+            ]
+            written, printed = self.answer('push')
+            self.assertEqual(written['build'], 'true')
+            self.assertIn('run 7 on main failed', printed)
+        self.assertTrue(any('/runs?branch=main&status=completed' in path for path in self.requests))
+        # A merge of documentation skips its jobs, so it ends no failure.
+        self.add(9, event='push', hours=30)
+        self.on_main.insert(0, self.runs[9])
+        self.assertEqual(self.answer('push')[0]['build'], 'true')
+        self.runs[9]['proving'] = True
+        self.assertEqual(self.answer('push')[0]['build'], 'false')
+        # A fork's branch called main says nothing about main.
+        self.on_main = [{'id': 7, 'conclusion': 'failure', 'event': 'pull_request'}]
         self.assertEqual(self.answer('push')[0]['build'], 'false')
 
     def test_runs_that_do_not_stand(self):
         cases = {
             'failed since': lambda: (self.add(5, proving=True), self.add(6, conclusion='failure')),
+            'a job failed since, in a cancelled run': lambda: (
+                self.add(5, proving=True),
+                self.add(6, conclusion='cancelled', jobs={'linux': 'failure'}),
+            ),
+            'a job failed since, in an unfinished run': lambda: (
+                self.add(5, proving=True),
+                self.add(6, conclusion=None, jobs={'linux': 'failure'}),
+            ),
             'too old': lambda: self.add(5, proving=True, hours=25),
             'a fork': lambda: self.add(5, proving=True, fork=True),
             'expired': lambda: self.add(5, proving=True, expired=True),
@@ -2552,8 +2573,14 @@ class SameCode(unittest.TestCase):
         self.add(5, proving=True)
         with mock.patch.dict(os.environ, {'GITHUB_RUN_ATTEMPT': '2'}):
             self.assertEqual(self.answer()[0]['build'], 'true')
-        for error in (OSError('refused'), KeyError('artifacts'), ValueError('not JSON')):
-            with mock.patch.object(ci_scope, 'github', side_effect=error):
+        for answer in (
+            OSError('refused'),
+            ValueError('not JSON'),
+            [{}],
+            [{'workflow_runs': []}, {'artifacts': None}],
+            [None],
+        ):
+            with mock.patch.object(ci_scope, 'github', side_effect=answer):
                 written, printed = self.answer('push')
                 self.assertEqual(written['build'], 'true')
                 self.assertIn('could not look up', printed)
@@ -2586,8 +2613,8 @@ class SameCode(unittest.TestCase):
         self.assertEqual(self.answer()[0]['entries'], ['linux'])
 
     def test_the_code_a_run_tests(self):
-        """The name changes with any file but VERSION and documentation;
-        the candidates package documentation, so theirs changes with it."""
+        """The name changes with any file but documentation, which the
+        candidates alone package, and the version bot's VERSION."""
         with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(os.environ, CLEAN, clear=True):
             root = Path(temporary)
 
@@ -2607,8 +2634,12 @@ class SameCode(unittest.TestCase):
                     os.chdir(here)
 
             git('init', '-q')
-            first = names(a_cpp='1', TODO_md='1', VERSION='1')
-            self.assertEqual(names(VERSION='2'), first)
+            names(a_cpp='1', TODO_md='1', VERSION='1')
+            first = names()
+            # A commit that changes VERSION itself (a pull request's merge
+            # commit, say) counts it; one on top of the bot's does not.
+            self.assertNotEqual(names(VERSION='2')[0], first[0])
+            self.assertEqual(names(), first)
             documented = names(TODO_md='2')
             self.assertEqual(documented[0], first[0])
             self.assertNotEqual(documented[1], first[1])

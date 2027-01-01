@@ -81,6 +81,7 @@ jobs:
         run: echo "$CODE" > "$RUNNER_TEMP/tested-code.txt"
       - uses: actions/upload-artifact@v7
         if: steps.scope.outputs.code != ''
+        continue-on-error: true  # It only saves later runs work.
         with:
           name: ${{ steps.scope.outputs.code }}
           path: ${{ runner.temp }}/tested-code.txt

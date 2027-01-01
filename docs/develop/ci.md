@@ -14,7 +14,7 @@ ready are in the [workflow guide](workflow.md#full-ci-runs).
 
 - Collect the evidence a failed run leaves before retrying it, and retry a
   recognised intermittent failure once on the same commit.
-- A job that passed on identical code in the last day is not run again, on a
+- A job that passed on identical code shortly before is not run again, on a
   pull request or after the merge; nights and release tags run everything.
 - A draft runs Lint and the Linux jobs. A ready portable pull request adds
   Apple silicon VST3 and, for FFT and convolution changes, the Audio Unit
@@ -346,8 +346,9 @@ preview also passes every workflow started by hand on its tag
 
 ### Identical code
 
-A job that passed on exactly the same code in the last 24 hours is not run
-again (CI-147). Two cases repeated most of them:
+A job that passed on exactly the same code in a run of the last 24 hours is
+not run again (CI-147). That run may itself have reused jobs, so a job's own
+result can be up to two days old. Two cases repeated most of them:
 
 | Case | What is reused |
 | --- | --- |
@@ -358,8 +359,8 @@ again (CI-147). Two cases repeated most of them:
 builds leaves a small artifact for a day, named `tested-WORKFLOW-DIGEST`.
 The digest covers every file the run checked out, so for a pull request it
 covers the branch merged into `main` as it was then. It leaves out
-`VERSION`, which the version bot changes after each merge, and
-documentation that no build test reads. The candidates package that
+documentation that no build test reads, and `VERSION`, which the version bot
+changes after each merge, unless the commit itself changes it. The candidates package that
 documentation, so theirs covers it. One changed byte anywhere else, or
 another `main` under the pull request, gives another digest, and the jobs
 run.
@@ -373,8 +374,9 @@ run.
   Windows and most Mac jobs out. Its Linux jobs run again too, because only
   `main` saves the [compiler cache](#compiler-cache) that pull requests
   build from.
-- A workflow whose newest run on that code failed, or, for a merge, whose
-  newest run on `main` failed. On a pull request, only the jobs that did not
+- A workflow with a job that failed on that code since it passed, or, for a
+  merge, a workflow that failed on `main`, at night included, and has not
+  passed there since. On a pull request, only the jobs that did not
   pass run again.
 - A run that someone re-runs, and any run whose look-up fails.
 - The Audio Unit workflow on `main` when the pull request left out the
@@ -726,7 +728,7 @@ unlisted header.
 | Pull request that changes a file in `FUZZED` or `fuzz.yml` | Run | 60 |
 | Other pull request | Skipped; the `scope` job says why | — |
 | Pull request whose changed files cannot be listed, or that changes nothing | Run | 60 |
-| Pull request or push to `main` whose [identical code](#identical-code) passed in the last day | Skipped; the `scope` job names that run | — |
+| Pull request or push to `main` whose [identical code](#identical-code) just passed | Skipped; the `scope` job names that run | — |
 | Later push to a pull request, when nothing it needs changed since the last full run that passed | Skipped; the `scope` job names that run ([CI-53](#drafts-and-later-pushes)) | — |
 | Push to `main` that changes anything but documentation since the last full run | Run | 60 |
 | Each Monday at 06:23 UTC | Run | 600 |

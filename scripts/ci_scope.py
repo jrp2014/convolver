@@ -101,17 +101,19 @@ Windows jobs wait for main's post-merge run. A change to a file one
 platform alone builds or runs, to the build configuration, the toolchain,
 CI or anything that builds the candidates runs every platform as before.
 
-Jobs that passed on identical code in the last day do not run again (CI-147).
+Jobs that passed on identical code shortly before do not run again (CI-147).
 Every pull request and main run that builds leaves an artifact named after
-its code: a digest of every file it checked out but VERSION and, for every
-workflow except the candidates, documentation (tested_code()). A later run
-with the same digest looks those runs up. When one passed in full, its
+its code: a digest of every file it checked out but the version bot's
+VERSION and, for every workflow except the candidates, documentation
+(tested_code()). A later run with the same digest looks up those of the last
+day. When one passed in full, its
 result stands for the whole workflow, on a pull request and after a merge
 to main alike. Otherwise a pull request leaves out the jobs in RERUN_SKIPS
 that passed, as when a draft whose Linux jobs passed is marked ready. A
 newer failure on the same code hides an older pass, and on main so does a
-newest run that failed. Scheduled and manual runs, and so the overnight full
-CI and a release's tag, never look.
+failure of the workflow there since it last passed, at night included.
+Scheduled and manual runs, and so the overnight full CI and a release's tag,
+never look.
 
 Other pushes to main that change code (the candidates as above), scheduled
 and manual runs get everything, and so does a pull request whose changed
@@ -602,8 +604,10 @@ COMPARE_LIMIT = 300
 REUSED_TITLE = 'CI-147 reused'
 # Conclusions that hide an older pass.
 FAILED = ('failure', 'timed_out', 'startup_failure')
-# CI-147: how long a result stands for identical code. CI fetches the newest
-# tools and SDKs as it runs, so an older result may have used other ones.
+# CI-147: how old a run may be to stand for identical code. CI fetches the
+# newest tools and SDKs as it runs, so an older result may have used other
+# ones. A run that reused jobs stands too, so a job's own result can be up to
+# twice as old, but no older: a run reused whole leaves no artifact.
 SAME_CODE_HOURS = 24
 # Earlier runs of the same code inspected, newest first.
 SAME_CODE_RUNS = 10
@@ -1073,7 +1077,16 @@ def full_run(event, payload):
 
 def proving(run, repository):
     """A run's scope job if it reached PROVING_STEP, else None."""
-    jobs = github(f'/repos/{repository}/actions/runs/{run["id"]}/jobs?filter=latest&per_page=100')['jobs']
+    return proving_job(latest_jobs(run, repository))
+
+
+def latest_jobs(run, repository):
+    """The jobs of a run, each as its latest attempt left it."""
+    return github(f'/repos/{repository}/actions/runs/{run["id"]}/jobs?filter=latest&per_page=100')['jobs']
+
+
+def proving_job(jobs):
+    """The scope job among these if it reached PROVING_STEP, else None."""
     for job in jobs:
         if job.get('name') == 'scope':
             reached = any(
@@ -1194,8 +1207,9 @@ def changed_between(repository, old, new, *, api=None):
 def tested_code(workflow, *, pffft=True):
     """The artifact name that stands for the code this run tests (CI-147): a
     digest of every file checked out (its mode, content and path) but
-    VERSION, which the version bot changes after each merge, and
-    documentation, which only the candidates package. A page that a build
+    documentation, which only the candidates package, and VERSION, which
+    the version bot changes after each merge. A commit that changes VERSION
+    itself counts it, as does one whose parent's cannot be read. A page that a build
     test reads is code (classify()). The Audio Unit workflow's name says when
     the run leaves the PFFFT suite out (CI-115), so that such a run never
     stands for one that needs it. None when the files cannot be listed."""
@@ -1203,10 +1217,15 @@ def tested_code(workflow, *, pffft=True):
         listing = git('-c', 'core.quotePath=false', 'ls-tree', '-r', 'HEAD')
     except (OSError, GitError):
         return None
+    try:
+        # HEAD^1 is main, for a pull request's merge commit and on main.
+        bots = not git('diff', '--name-only', 'HEAD^1', 'HEAD', '--', 'VERSION').strip()
+    except (OSError, GitError):
+        bots = False
     digest = hashlib.sha256()
     for line in listing.splitlines():
         path = line.partition('\t')[2]
-        if path == 'VERSION' or (workflow != 'release' and classify(path) in ('documentation', 'packaged')):
+        if (path == 'VERSION' and bots) or (workflow != 'release' and classify(path) in ('documentation', 'packaged')):
             continue
         digest.update(line.encode('utf-8', 'surrogateescape') + b'\n')
     return f'tested-{workflow}{"" if pffft else "-without-pffft"}-{digest.hexdigest()}'
@@ -1240,13 +1259,30 @@ def same_code_runs(workflow, code):
     return runs
 
 
+def red_on_main(workflow, repository):
+    """The run that leaves this workflow failed on main, or None: the newest
+    with a verdict, whatever started it (a merge, the night, a schedule or a
+    person). A pass that skipped its jobs is no verdict (CI-147)."""
+    query = urllib.parse.urlencode({'branch': 'main', 'status': 'completed', 'per_page': CARRY_RUNS})
+    for run in github(f'/repos/{repository}/actions/workflows/{workflow}.yml/runs?{query}')['workflow_runs']:
+        if run.get('event') == 'pull_request':
+            continue  # Of a fork whose branch is called main.
+        if run.get('conclusion') in FAILED:
+            return run
+        if run.get('conclusion') == 'success' and proving(run, repository):
+            return None
+    return None
+
+
 def already_passed(workflow, event, code):
     """What passed on the same code already (CI-147): (run, {}, why) when an
     earlier run passed in full, so that the whole workflow need not run;
     else (None, {job name: run}, why) with the jobs that did, for a pull
     request. On main only a full run counts: a merge whose pull request ran
     part of the workflow runs it all, which also refreshes the compiler
-    cache that pull requests build from."""
+    cache that pull requests build from. A job that failed since on the same
+    code, in a run that has not finished or was cancelled too, hides the
+    older passes of the workflow and its own."""
     repository = os.environ.get('GITHUB_REPOSITORY', '')
     if not os.environ.get('GITHUB_TOKEN') or not repository:
         return None, {}, 'no token to look up earlier runs'
@@ -1254,31 +1290,26 @@ def already_passed(workflow, event, code):
         return None, {}, 'a person re-ran this run'
     try:
         if event == 'push':
-            query = urllib.parse.urlencode(
-                {'event': 'push', 'branch': 'main', 'status': 'completed', 'per_page': CARRY_RUNS}
-            )
-            recent = github(f'/repos/{repository}/actions/workflows/{workflow}.yml/runs?{query}')['workflow_runs']
             # As in newest_full_pass(): after a failure on main, the
             # workflow must pass there again before another result stands.
-            newest = next((run for run in recent if run.get('conclusion') in ('success', *FAILED)), None)
-            if newest and newest['conclusion'] in FAILED:
-                return None, {}, f'run {newest["id"]} on main failed, so main runs everything'
-        runs = same_code_runs(workflow, code)
-        for run in runs:
-            if run.get('conclusion') in FAILED:
-                break
-            if run.get('conclusion') == 'success' and proving(run, repository):
-                return run, {}, ''
-        if event == 'push':
-            return None, {}, 'no full passed run of this code in the last day'
+            red = red_on_main(workflow, repository)
+            if red:
+                return None, {}, f'run {red["id"]} on main failed, so main runs everything'
         verdicts = {}
-        for run in runs:
-            answer = github(f'/repos/{repository}/actions/runs/{run["id"]}/jobs?filter=latest&per_page=100')
-            for job in answer['jobs']:
+        failed = False
+        for run in same_code_runs(workflow, code):
+            jobs = latest_jobs(run, repository)
+            if not failed and run.get('conclusion') == 'success' and proving_job(jobs):
+                return run, {}, ''
+            for job in jobs:
                 if job.get('conclusion') in ('success', *FAILED):
                     verdicts.setdefault(job['name'], (job['conclusion'], run))
-    except (OSError, KeyError, ValueError) as error:
+                    failed = failed or job['conclusion'] in FAILED
+            failed = failed or run.get('conclusion') in FAILED
+    except (OSError, KeyError, ValueError, TypeError, AttributeError) as error:
         return None, {}, f'could not look up earlier runs of this code ({error})'
+    if event == 'push':
+        return None, {}, 'no full passed run of this code in the last day, or a job failed on it since'
     passed = {name: run for name, (conclusion, run) in verdicts.items() if conclusion == 'success'}
     return None, passed, '' if passed else 'no job passed on this code in the last day'
 
