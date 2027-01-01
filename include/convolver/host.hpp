@@ -2216,6 +2216,8 @@ class HostProcessor {
     void pause(std::size_t frames) noexcept;
     // Control thread, serialized with publication. Keep a blind round silent
     // through preparation, including if it takes longer than half a second.
+    // Unlike pause(), a queued or active blind pause survives reset().
+    // Its guard can finish before the audio thread takes the draw.
     class BlindPause {
       public:
         explicit BlindPause(HostProcessor* processor) noexcept;

@@ -630,7 +630,12 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   including a longer history arriving during a switch. Check the first
   audible sample for both blind draws during either turn, after silence,
   at the end of a fade and when a new speaker delay arrives with a late
-  draw. The window repeats the comparison through `native.blind_comparison`
+  draw. `reset_during_draw` checks the return frame for two idle filters
+  in either order after a host reset. `reset_blind_pause` checks repeated
+  resets before and during the pause, including cancellation.
+  `overlapping_pauses` checks that only the blind pause survives a reset
+  and that half a second rounds up to a whole frame (PLUG-140).
+  The window repeats the comparison through `native.blind_comparison`
   (`draw_while_busy`, PERF-88).
   The tests also cover requests at random during waits and crossfades, giving
   the same output at every callback size; what the host may choose and what it
