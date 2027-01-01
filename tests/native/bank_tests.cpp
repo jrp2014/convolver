@@ -511,11 +511,12 @@ void overlapping_pauses() {
     constexpr std::size_t minimum = 5513;
     for (const auto extra : {0u, 2000u}) {
         HostProcessor host(playback(filter), 64);
-        if (extra)
-            host.pause(minimum + extra);
+        host.pause(minimum + extra);
         {
             HostProcessor::BlindPause preparing(&host);
         }
+        if (!extra)
+            host.pause(0); // Withdraw only the ordinary request.
         const auto silent = play(host, std::vector<float>(minimum, 1), 64);
         require(std::ranges::all_of(silent, [](float v) { return v == 0; }),
                 "blind minimum rounded down");

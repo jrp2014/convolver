@@ -127,6 +127,10 @@ void paused() {
                 "a pause at the start");
         host.reset();
         require(play(host, input, callback, {}) == pa, "a pause outlived a reset");
+        host.reset();
+        host.pause(silent);
+        host.pause(0);
+        require(play(host, input, callback, {}) == pa, "a withdrawn pause faded in" + what);
     }
 }
 

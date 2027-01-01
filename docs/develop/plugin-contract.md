@@ -1895,7 +1895,9 @@ draws it.
     silent frames survive, even if preparation has just finished. Playback
     starts in silence and uses the new history to cover both draw orders.
     An ordinary `HostProcessor::pause()` still ends on reset, even if it
-    overlaps the blind pause.
+    overlaps the blind pause. `pause(0)` withdraws only an ordinary request
+    that the audio thread has yet to take. It leaves playback at its current
+    level and any blind pause in place.
   - **Either draw reserves the same silence** (PERF-88). Before changing
     either filter, `blind_wait()` works out both orders from the same
     history, including any turns and crossfades. The longer time wins.

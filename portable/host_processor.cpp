@@ -1921,6 +1921,21 @@ struct HostProcessor::Impl {
         return pause_asked.load(std::memory_order_acquire) ||
                blind_asked.load(std::memory_order_acquire);
     }
+    void take_pause() noexcept {
+        if (!pause_pending())
+            return;
+        const auto silence = pause_asked.exchange(0, std::memory_order_acquire);
+        const bool blind = blind_asked.exchange(false, std::memory_order_acquire);
+        // pause(0) can withdraw the request between the load and the exchange.
+        if (!silence && !blind)
+            return;
+        pause_left.ordinary = std::max(pause_left.ordinary, silence);
+        if (blind)
+            pause_left.blind = std::max(pause_left.blind, frames_at(rate, reference_rate / 2));
+        covered.reset();
+        if (!started)
+            pause_level = 0;
+    }
     // EDGE-4, audio thread: whether what plays is on its way to a pause()'s
     // silence. Nothing newer is taken until it has got there.
     bool pausing() const noexcept {
@@ -2292,15 +2307,7 @@ struct HostProcessor::Impl {
         if (!started)
             playing.store(true, std::memory_order_relaxed);
         // EDGE-4: before what was asked for after it.
-        if (pause_pending()) {
-            const auto silence = pause_asked.exchange(0, std::memory_order_acquire);
-            pause_left.ordinary = std::max(pause_left.ordinary, silence);
-            if (blind_asked.exchange(false, std::memory_order_acquire))
-                pause_left.blind = std::max(pause_left.blind, frames_at(rate, reference_rate / 2));
-            covered.reset();
-            if (!started)
-                pause_level = 0;
-        }
+        take_pause();
         bool deferred = !can_take();
         apply_requests(frames);
         auto allowed_after = unfiltered_after.load(std::memory_order_relaxed);
