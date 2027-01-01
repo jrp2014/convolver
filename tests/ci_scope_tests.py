@@ -928,6 +928,10 @@ class Workflows(unittest.TestCase):
                 self.assertEqual('      passed: ${{ steps.scope.outputs.passed }}\n' in found['scope'], bool(skips))
                 asking = {job for job, body in found.items() if 'outputs.passed' in body and job != 'scope'}
                 self.assertEqual(asking, set(skips))
+                if skips:  # Every job a pull request runs: main() relies on it.
+                    by_hand = {job for file, job in BY_HAND | OVERNIGHT | ADVISORY if file == f'{name}.yml'}
+                    others = {'regression': {'windows'}}.get(name, set())
+                    self.assertEqual(set(found) - {'scope'} - by_hand - others, set(skips))
             for job, names in skips.items():
                 with self.subTest(workflow=name, job=job):
                     self.assertIn(f"!contains(needs.scope.outputs.passed, '{job}')", found[job])
@@ -1824,7 +1828,8 @@ class CarryForward(unittest.TestCase):
             steps = [{'name': 'Run actions/checkout@v7', 'conclusion': 'success'}]
             steps.append({'name': ci_scope.PROVING_STEP, 'conclusion': conclusion})
             scope = {'name': 'scope', 'id': number * 10, 'steps': steps}
-            return {'jobs': [{'name': 'sdk', 'id': 1, 'steps': []}, scope]}
+            built = 'skipped' if run.get('reused') else 'success'
+            return {'jobs': [{'name': 'sdk', 'id': 1, 'conclusion': built, 'steps': []}, scope]}
         return {'workflow_runs': self.runs}
 
     def pull_request(self, *, draft=False, repository=REPOSITORY):
@@ -1875,6 +1880,19 @@ class CarryForward(unittest.TestCase):
         # A pass that did not run in full (carried, or a draft's) does not.
         self.runs[1]['proving'] = False
         self.assertIn('run 8 on', ci_scope.carried_from('vst3', 'pull_request', self.pull_request())[1])
+
+    def test_a_reused_pass_hides_no_failure_that_ended_after_it(self):
+        """CI-147: run 9 reused a full pass in seconds while the older run 8
+        was still going, which then failed."""
+        self.runs.insert(1, dict(self.run_record(9, self.HEAD), reused=True))
+        self.assertEqual(ci_scope.carried_from('vst3', 'push', {})[1]['id'], 9)
+        self.runs.insert(2, self.run_record(8, self.HEAD, conclusion='failure'))
+        paths, reason = ci_scope.carried_from('vst3', 'push', {})
+        self.assertIsNone(paths)
+        self.assertIn('run 8 on main failed', reason)
+        # A draft's run that ran its jobs after the failure ends it.
+        self.runs.insert(2, self.run_record(10, self.HEAD, proving=False))
+        self.assertEqual(ci_scope.carried_from('vst3', 'push', {})[1]['id'], 9)
 
     def test_renames_count_both_names(self):
         self.comparison['files'] = [{'filename': 'docs/new.md', 'previous_filename': 'portable/old.cpp'}]
@@ -2533,11 +2551,14 @@ class SameCode(unittest.TestCase):
             self.assertEqual(written['build'], 'true')
             self.assertIn('run 7 on main failed', printed)
         self.assertTrue(any('/runs?branch=main&status=completed' in path for path in self.requests))
-        # A merge of documentation skips its jobs, so it ends no failure.
+        # A merge of documentation, or one that reused a full pass while the
+        # failing run was still going, skips its jobs, so it ends no failure.
         self.add(9, event='push', hours=30)
         self.on_main.insert(0, self.runs[9])
-        self.assertEqual(self.answer('push')[0]['build'], 'true')
-        self.runs[9]['proving'] = True
+        for proving in (False, True):
+            self.runs[9]['proving'] = proving
+            self.assertEqual(self.answer('push')[0]['build'], 'true')
+        self.runs[9]['jobs'] = {'linux': 'success'}
         self.assertEqual(self.answer('push')[0]['build'], 'false')
         # A fork's branch called main says nothing about main.
         self.on_main = [{'id': 7, 'conclusion': 'failure', 'event': 'pull_request'}]
@@ -2606,6 +2627,27 @@ class SameCode(unittest.TestCase):
         # an empty one.
         written, _ = self.answer(draft=True)
         self.assertEqual((written['entries'], written['passed'].split()), ([], ['ardour', 'vst3']))
+
+    def test_a_run_with_no_job_left(self):
+        """It prepares nothing for them (the VST3 SDK), and is recorded only
+        when it completes a full pass, for main to find."""
+        passed = dict.fromkeys(('linux', 'mac', 'windows', 'Ardour (headless)', *self.SANITIZERS), 'success')
+        self.add(5, jobs=passed)
+        written, printed = self.answer(draft=True)
+        self.assertEqual((written['build'], written['proving']), ('false', 'false'))
+        self.assertNotIn('code', written)
+        self.assertIn('This workflow (vst3) is skipped.', printed)
+        written, _ = self.answer()
+        self.assertEqual((written['build'], written['proving']), ('false', 'true'))
+        self.assertIn('code', written)
+        # The native Windows job is not among those left out one by one.
+        self.runs[5]['path'] = '.github/workflows/regression.yml'
+        for draft, build in ((True, 'false'), (False, 'true')):
+            with mock.patch.dict(ci_scope.RERUN_SKIPS, {'regression': {'regression': None}}):
+                self.assertEqual(self.answer(workflow='regression', draft=draft)[0]['build'], build)
+        # An Audio Unit run without a Mac job.
+        for draft, changed in ((True, 'portable/audio_toolbox.cpp'), (False, 'portable/host_report.cpp')):
+            self.assertNotIn('code', self.answer(changed=[changed], workflow='au', draft=draft)[0])
 
     def test_the_newest_verdict_of_a_job_counts(self):
         self.add(5, jobs={'linux': 'success', 'mac': 'success', 'windows': 'failure'}, conclusion='failure')

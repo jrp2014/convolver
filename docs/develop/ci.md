@@ -356,7 +356,8 @@ result can be up to two days old. Two cases repeated most of them:
 | A draft whose Linux jobs passed is marked ready, or the same code is pushed again | The jobs that passed, one by one; the rest run |
 
 **What counts as the same code.** Each pull request or `main` run that
-builds leaves a small artifact for a day, named `tested-WORKFLOW-DIGEST`.
+builds, or completes a full pass from reused jobs, leaves a small artifact
+for a day, named `tested-WORKFLOW-DIGEST`.
 The digest covers every file the run checked out, so for a pull request it
 covers the branch merged into `main` as it was then. It leaves out
 documentation that no build test reads, and `VERSION`, which the version bot
