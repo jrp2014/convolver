@@ -1617,11 +1617,13 @@ are given no input until one is asked for.
 - **Two take turns** (PERF-87). When neither of two filters asked for together
   runs, the one to be heard catches up first. The other starts once the one
   before has faded out (`start_beside()`), and one that was already catching up
-  makes room and starts again. It reads the input kept until then, which is
-  always as long as the longest tail, so no wait can overwrite what it needs.
-  A longer history starts at the frame after the last that either reads of
-  the one before, so no wait depends on the callback's size. Filters
-  just loaded run from the start at their own speed and take no turns.
+  makes room and starts again. Selecting the second during its turn keeps
+  its progress. A longer history starts empty. Before each chunk, including
+  the first of a callback, the processor applies requests, plans any blind
+  pause against the same input, then changes history if no filter still
+  needs the old input (`begin_chunk()`). Cancelling the last reader
+  frees the history on that very frame. A filter just loaded runs at its own
+  speed from the start and takes no turns.
 - **The input kept goes** when fewer than three filters that can play are left.
 - **The one that played becomes the partner,** so going back is immediate.
   A request during a wait replaces the one waiting, and the wait starts
@@ -1889,9 +1891,11 @@ draws it.
     reaches silence, even midway through a callback. For either draw the
     silence covers the longer of the two filters' remaining waits, or both if
     they [take turns](#a-bank-of-up-to-eight), in whichever order is longer,
-    with the crossfades and the longest speaker delay. `cover_switch()` works
-    out both orders once, at the silence, as the waits themselves are
-    (`start_in()`, PERF-87). Both filters wait for their
+    with the crossfades and the longest speaker delay. At silence,
+    `cover_switch()` works out both orders using the same waits as playback
+    (`start_in()`, PERF-87). It does this once per request and pair of filters,
+    including a draw that arrives during silence and keeps both slots or
+    replaces a filter in place. Both filters wait for their
     full tails here, even past the usual three-second limit for a replacement.
     Choosing **Match** on entry keeps both histories when only the levels
     change. If Match timing changes a delay, only the filters that need

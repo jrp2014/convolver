@@ -621,7 +621,11 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   `native.pair` is; it prints the worst error. Every idle filter in turn, one
   of 64 paths and one of 128 too; two asked for together, which take turns
   (PERF-87: `take_turns`, `work_in_turns` with the engines' own count of their
-  work, `blind_turns`, `after_a_silent_turn`, `longer_added_meanwhile`);
+  work, `after_a_silent_turn`), a draw arriving during silence with both
+  filters kept or one replaced (`blind_turns`, `late_draw`), the same pause
+  when only one draw retains the old input (`draw_with_history`), and a
+  longer history waiting for a reader that finishes or is interrupted
+  (`longer_added_meanwhile`);
   requests that interrupt each other's waits and crossfades against a small
   model of its own of what each filter has heard (`as_modelled`); and
   requests at random, giving the same output at every callback size; what the host may choose and what it
