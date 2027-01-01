@@ -243,6 +243,141 @@ void delay_found() {
             "the reasons");
 }
 
+// ROBUST-75: what the delay does not depend on. Each filter has the same one
+// however its channels are numbered, its paths ordered and written, and
+// whatever a route that does not count (own_input_share) holds.
+void delay_decided_by_the_filter() {
+    struct Route {
+        Taps taps;
+        std::size_t input, output;
+    };
+    const auto routed = [](const std::vector<Route>& routes, std::size_t inputs,
+                           std::size_t outputs) {
+        Configuration c{48000, inputs, outputs, 0, {}, {}, {}};
+        for (const auto& r : routes)
+            c.paths.push_back({r.taps, {{r.input, 1}}, {{r.output, 1}}});
+        return c;
+    };
+    const auto same = [](const Configuration& c, const FilterDelay& d, const std::string& what) {
+        const auto found = filter_delay(c);
+        require(found == d, what + ": " + std::to_string(static_cast<int>(found.kind)) + ", " +
+                                std::to_string(found.frames) + " frames, loudest at " +
+                                std::to_string(found.loudest));
+    };
+    // `either` mirrors as well about 1,023.5 frames as about 1,024; `first`
+    // only about 1,023.5 and `second` only about 1,024.
+    Taps either(2048, 1);
+    either[0] = .5f;
+    const Taps first(2048, 1);
+    Taps second(2049, 1);
+    const Taps quiet(2048, 1e-4f);
+    same(routed({{either, 0, 0}}, 1, 1), {Kind::shared, 1023, 1}, "the earlier of two as good");
+    for (const bool swapped : {false, true}) {
+        const std::size_t a = swapped, b = !swapped;
+        same(routed({{either, a, 0}, {first, b, 0}}, 2, 1), {Kind::shared, 1023, 0},
+             "the middle that suits both");
+        same(routed({{either, a, 0}, {second, b, 0}}, 2, 1), {Kind::shared, 1024, 0},
+             "the later middle, as only that suits both");
+        same(routed({{either, a, 0}, {quiet, b, 0}}, 2, 1), {Kind::shared, 1023, 1},
+             "a quiet route beside it");
+        // A whole frame apart, each slow enough to mirror about both.
+        same(routed({{linear_phase(1000, .0005), a, a}, {linear_phase(1001, .0005), b, b}}, 2, 2),
+             {Kind::shared, 1000, 1000}, "two slow ones a frame apart");
+        same(routed({{linear_phase(1000), a, a}, {linear_phase(1001), b, b}}, 2, 2),
+             {Kind::routes_differ, 0, 1000}, "two sharp ones a frame apart");
+        same(routed({{linear_phase(1000), a, a}, {reverb(4000, 2), b, b}}, 2, 2),
+             {Kind::uneven, 0,
+              filter_delay(straight({linear_phase(1000), reverb(4000, 2)})).loudest},
+             "a reverb on one side");
+    }
+    // One that takes long to search, and does not count, before one whose
+    // middle its energies alone do not show.
+    Taps slow(400000), wanted(36001);
+    std::mt19937 random(4);
+    std::uniform_real_distribution<double> sample(-1, 1);
+    for (std::size_t t = 0; t < slow.size(); ++t) {
+        const double x = (static_cast<double>(t) - 200000) / 20000;
+        slow[t] = static_cast<float>(1e-5 * (std::exp(-x * x / 2) + 1.5e-3 * sample(random)));
+    }
+    for (std::size_t t = 0; t <= 18000; ++t)
+        wanted[t] = wanted[36000 - t] = static_cast<float>(sample(random));
+    for (std::size_t t = 0; t < 9000; ++t)
+        wanted[t] += wanted[t] > 0 ? .015f : -.015f;
+    const auto alone = filter_delay(routed({{wanted, 0, 0}}, 1, 1));
+    require(alone.kind == Kind::shared && alone.frames == 18000, "a filter alone");
+    same(routed({{slow, 0, 0}, {wanted, 1, 0}}, 2, 1), alone, "after one that takes long");
+    same(routed({{wanted, 0, 0}, {slow, 1, 0}}, 2, 1), alone, "before one that takes long");
+
+    // Any filter: its channels in another order, its paths in another order and
+    // each written as two, its delays at the other end or as silence, and quiet
+    // routes in the cells it does not use.
+    unsigned kinds = 0;
+    const auto below = [&](std::size_t n) {
+        return std::uniform_int_distribution<std::size_t>(0, n - 1)(random);
+    };
+    for (unsigned round = 0; round < 150; ++round) {
+        const std::size_t channels = 2 + below(3), half = 40 + below(400);
+        std::vector<Route> routes;
+        for (std::size_t o = 0; o < channels; ++o) {
+            auto taps = linear_phase(half + (round % 3 == 0 ? below(2) : 0),
+                                     .002 * static_cast<double>(1 + below(100)));
+            if (below(3) == 0) // About a middle half a sample earlier.
+                taps.erase(taps.begin());
+            if (round % 5 == 0 && o == 0)
+                taps = reverb(300, round);
+            routes.push_back({std::move(taps), o, o});
+        }
+        const std::size_t late = below(50);
+        auto c = routed(routes, channels, channels);
+        c.input_delays.assign(channels, late);
+        const auto expected = filter_delay(c);
+        kinds |= 1U << static_cast<unsigned>(expected.kind);
+        const auto name = "round " + std::to_string(round) + ", ";
+
+        std::vector<std::size_t> to(channels);
+        for (std::size_t i = 0; i < channels; ++i)
+            to[i] = i;
+        std::ranges::shuffle(to, random);
+        auto moved = c;
+        for (auto& p : moved.paths) {
+            p.inputs[0].channel = to[p.inputs[0].channel];
+            p.outputs[0].channel = to[p.outputs[0].channel];
+        }
+        std::ranges::shuffle(moved.paths, random);
+        same(moved, expected, name + "channels in another order");
+
+        auto written = c;
+        written.input_delays.clear();
+        written.output_delays.assign(channels, late);
+        for (std::size_t i = 0; i < channels; ++i) {
+            written.paths[i].inputs[0].gain = .25f;
+            auto rest = written.paths[i];
+            rest.inputs[0].gain = -.75f;
+            rest.outputs[0].gain = -1;
+            written.paths.push_back(std::move(rest));
+        }
+        same(written, expected, name + "each path as two");
+        auto padded = c;
+        padded.input_delays.clear();
+        for (auto& p : padded.paths) {
+            p.impulse.insert(p.impulse.begin(), late, 0.f);
+            p.impulse.insert(p.impulse.end(), below(300), 0.f);
+        }
+        same(padded, expected, name + "delays as silence");
+
+        auto matrix = c;
+        for (std::size_t o = 0; o < channels; ++o)
+            for (std::size_t i = 0; i < channels; ++i)
+                if (i != o)
+                    matrix.paths.push_back({reverb(500, round, 1e-6), {{i, 1}}, {{o, 1}}});
+        same(matrix, expected, name + "quiet routes in the other cells");
+    }
+    require(kinds == (1U << static_cast<unsigned>(Kind::shared) |
+                      1U << static_cast<unsigned>(Kind::uneven) |
+                      1U << static_cast<unsigned>(Kind::routes_differ)),
+            "the random filters do not reach every answer");
+}
+
 void which_are_matched() {
     require(plays_a_sound_file(straight({{1.f}})) && plays_a_sound_file(straight({{1.f}, {1.f}})) &&
                 plays_a_sound_file(true_stereo({{1.f}, {.1f}, {.1f}, {1.f}})),
@@ -1195,6 +1330,7 @@ void window_notes() {
 int main(int argc, char** argv) {
     const auto failed = ::convolver::test::run_selected(
         {{"delay_found", delay_found},
+         {"delay_decided_by_the_filter", delay_decided_by_the_filter},
          {"which_are_matched", which_are_matched},
          {"match_played", match_played},
          {"match_from_the_window", match_from_the_window},

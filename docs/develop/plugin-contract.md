@@ -1172,11 +1172,21 @@ towards 100% Width without losing the user's Width setting.
 #### Report filter delay
 
 `filter_delay()` looks for one delay that every route of the filter has at every
-frequency: each response, with its channels' delays, mirrors about its middle,
-and all the middles come at the same time. What does not mirror may hold −40 dB
-of a route's energy, which a dithered 16-bit file meets and a minimum-phase
-filter does not by far. The middle is the one about which the response mirrors
-best, wherever in it such quiet taps are. Half a sample is left out, and a delay beyond 2 seconds
+frequency: one middle about which each response, with its channels' delays,
+mirrors. What does not mirror may hold −40 dB of a route's energy, which a
+dithered 16-bit file meets and a minimum-phase filter does not by far. A route
+with at most −40 dB of its output's energy, such as the dither in an unused
+cell of a matrix, does not count and changes nothing.
+
+A response that changes slowly mirrors about several middles nearly as well, so
+the best of each route are not compared. Of the middles that suit every route,
+the one whose worst route mirrors best is taken, and the earliest of several as
+good. Every possible middle is measured, without a limit on the search. So the
+answer depends neither on the order of the channels and paths nor on how the
+same filter is written. `uneven` means that some route mirrors about no middle,
+and `routes_differ` that each does, but none suits them all.
+
+Half a sample is left out, and a delay beyond 2 seconds
 is not reported. Where several filters are held, to compare or for the host to
 choose among, all that suit the host must have the same delay once **Match
 timing** has delayed them (`HostFilter::delay()`), as switching among them gives
