@@ -147,8 +147,9 @@ positive values amplify. Two offline estimates are also available:
 When paths almost cancel, a small rounding error can be louder than the
 signal left over. Convolver combines paths before processing an output
 when their separate levels add up to more than 64 times the remaining
-level (about 36 dB of cancellation). If
-splitting a shared filter into individual channel pairs would cost more
+level (about 36 dB of cancellation). It also combines long sums when
+rounding alone could use up the available headroom. If splitting a
+shared filter into individual channel pairs would cost more
 storage than the original routing allows, Convolver keeps the paths
 separate and allows for their full levels. Auto and no-clip then turn
 down by the same number of decibels. Convolver reports the extra

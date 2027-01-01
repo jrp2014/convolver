@@ -266,10 +266,12 @@ Test programs link what they test; `convolver_native_test()` in
    therefore turn down by 20 log₁₀(A/B) dB. A zero estimate gets no
    boost. The peak fields in `AttenuationEstimate` describe the ideal
    filter, while the gain fields account for the rendering plan. Both plans
-   account for long sums of like-signed routes. With unit roundoff u,
+   account for the accumulation of routing errors. With unit roundoff u,
    n successive rounded additions can inflate a sum of magnitudes by
-   at most a factor (1 + u)ⁿ in the normal range. This tests routing
-   alone. FFT and convolution rounding still depend on the backend.
+   at most a factor (1 + u)ⁿ in the normal range. Also combine when
+   ((1 + u)ⁿ − 1) times the gross sum exceeds 2⁻¹⁶ of the net sum.
+   This covers long sums even with little or no cancellation.
+   FFT and convolution rounding still depend on the backend.
    For bounded input the CLI checks the quantizer headroom on the
    computed samples as well.
 

@@ -1497,6 +1497,20 @@ void cancelling_paths() {
                 plan->paths[0].outputs.front().channel == 0 && plan->paths[1].impulse[0] == -63 &&
                 plan->paths[2].impulse[0] == 1,
             "did not isolate cancellation to the affected output");
+
+    // Near 64:1 the small magnitudes disappear if added separately
+    // to 1. The two outputs share one path, so its bound matters.
+    Configuration shared{48000, 1, 2, 0, {}, {}, {}};
+    shared.paths = {{{1},
+                     {{0, 65.f / 128}, {0, -63.f / 128}, {0, 0x1p-53f}, {0, -0x1p-53f}},
+                     {{0, 1}, {1, 1}}}};
+    auto& inputs = shared.paths.front().inputs;
+    for (int order = 0; order != 2; ++order) {
+        const auto peak = worst_case_peak(shared);
+        require(peak == 1. / 64 && detail::clip_safe_peak(shared, peak) == 1 + 0x1p-52,
+                "route order changed the shared path bound");
+        std::ranges::reverse(inputs);
+    }
 }
 // GAIN-1: the no-clip gain, rounded to float as the CLI applies it, keeps the
 // input that reaches the bound (each input the sign of its time-reversed

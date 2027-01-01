@@ -894,6 +894,17 @@ void cancelling_gain() {
         settings);
     require(std::abs(play(host, {1}, 1, 1, 1).front() - 1.f) < 1e-6f, "lost small positive routes");
 
+    // Neither 200 additions nor a 49:1 ratio alone crosses the limit.
+    // Together they amplify the accumulated rounding above full scale.
+    auto& routes = many.paths.front().outputs;
+    routes.resize(201);
+    routes.push_back({0, -.96f});
+    HostProcessor partial(
+        HostPlayback{std::make_shared<const Configuration>(many), true, filter_gains(many)}, 64,
+        settings);
+    require(std::abs(play(partial, {1}, 1, 1, 1).front() - 1.f) < 1e-6f,
+            "partial cancellation amplified a long sum");
+
     // One path represents four pairs. Expanding the matrix would exceed
     // the admitted path count. Reserve all magnitudes in both the report
     // and the actual gain. Preserve the ideal peak and Auto’s relative level.

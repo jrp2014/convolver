@@ -391,7 +391,9 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   conservative gain of a matrix that stays factored. The engine case
   `cancelling_paths` checks both orders for 1, 48 and 5,000 taps, with
   residuals down to 2⁻⁴⁵ and the input that reaches the bound. It checks
-  the 64:1 threshold separately for each output.
+  the 64:1 threshold separately for each output and the effect of
+  reordering routes at that boundary. The stream test switches to
+  Clip-safe during playback and checks the output level.
 - `native.torture` (ROBUST-10): filters that real IRs rarely reach, generated
   by the test rather than kept as files. A 60 s noise tail (2,880,000 taps)
   under three impulses reproduces every frame of the shifted filter, its last

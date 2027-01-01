@@ -130,20 +130,24 @@ Reduction reduction(const Configuration& c) {
     if (overlap.none())
         return plan;
 
-    std::array<double, max_channel_count> gross{};
+    // A one-bit change at the threshold can switch a shared matrix
+    // between two very different gains. Sum routes independently of order.
+    std::array<detail::Expansion, max_channel_count> magnitudes{};
     std::array<std::size_t, max_channel_count> additions{}, fan_in{};
     for (const auto& path : c.paths) {
         if (std::ranges::none_of(path.outputs,
                                  [&](const auto& r) { return overlap.test(r.channel); }))
             continue;
-        double inputs = 0, taps = 0;
+        detail::Expansion inputs;
         for (const auto& in : path.inputs)
-            inputs += std::abs(detail::played(in.gain));
+            inputs.add(std::abs(detail::played(in.gain)));
+        double taps = 0;
         for (const float x : path.impulse)
             taps += std::abs(detail::played(x));
+        const double level = inputs.value() * taps;
         for (const auto& out : path.outputs) {
             const auto o = out.channel;
-            gross[o] += inputs * taps * std::abs(detail::played(out.gain));
+            magnitudes[o].product(level, std::abs(detail::played(out.gain)));
             ++additions[o];
             fan_in[o] = std::max(fan_in[o], path.inputs.size());
         }
@@ -159,17 +163,19 @@ Reduction reduction(const Configuration& c) {
                     for (std::size_t n = 0; n < length; ++n)
                         net += std::abs(tap(n));
                 });
-        // 64:1 (about 36 dB) is a conditioning threshold, not an error
-        // bound. A long sum can also exhaust the PCM allowance on its
-        // own, even for like-signed routes. Each addition costs at most
-        // a factor 1 + u in the normal range.
+        // 64:1 (about 36 dB) is a conditioning threshold. Also
+        // reduce when routing alone could consume the PCM allowance.
+        // Each rounded multiply-add costs up to a factor 1 + u per
+        // term in the normal range. Its error scales with the gross
+        // contributions, but the allowance scales with the residual.
         constexpr double u = std::numeric_limits<float>::epsilon() / 2;
         const auto count = static_cast<double>(fan_in[o] + additions[o]);
         const double factor = std::pow(1 + u, count);
-        const bool many = factor > 1 + detail::no_clip_rounding;
-        if (gross[o] > 64 * net || many) {
+        const double gross = magnitudes[o].value();
+        if (gross > 64 * net || (factor - 1) * gross > detail::no_clip_rounding * net) {
             plan.outputs.set(o);
-            plan.separate_peak = std::max(plan.separate_peak, gross[o] * (many ? factor : 1));
+            const double bound = factor > 1 + detail::no_clip_rounding ? gross * factor : gross;
+            plan.separate_peak = std::max(plan.separate_peak, bound);
         }
     }
     return plan;

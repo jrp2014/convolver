@@ -650,6 +650,14 @@ def no_clip_cancellation_tests(d):
     call(['--filter', cfg, '--input', src, '--output', dst, '--gain-db', 'no-clip'])
     near(floats(dst)[2], [1.0, -0.25])
 
+    # A shared input mix is cancelled by two single-input paths.
+    paths = ''.join(
+        f'one.wav\n0\n{ins}\n{out}\n' for ins, out in [('0 1', '0'), ('0', '6e-8'), ('0', '-0'), ('1', '-0')]
+    )
+    cfg.write_text('48000 2 1 0\n0 0\n0\n' + paths, encoding='ascii')
+    call(['--filter', cfg, '--input', src, '--output', dst, '--gain-db', 'no-clip'])
+    near(floats(dst)[2], [1.0])
+
     # The tiny residual of a factored matrix cannot safely be normalized
     # on its own. Auto keeps its margin relative to Clip-safe.
     cfg.write_text('48000 1 2 0\n0\n0 0\none.wav\n0\n0 0.00000006 1e-30 -0 -0.00000006\n0 1\n', encoding='ascii')
