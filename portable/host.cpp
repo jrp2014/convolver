@@ -454,7 +454,7 @@ FilterGains gains_for(const Configuration& c, const detail::KernelSums& sums, do
                            : std::nullopt;
     try {
         g.estimate_db =
-            playable_db(detail::estimate_attenuation(c, sums.peak).noise_attenuation_db);
+            playable_db(detail::estimate_attenuation(c, sums, safe).noise_attenuation_db);
         g.estimate_failed = !g.estimate_db;
     } catch (const std::overflow_error&) {
         g.estimate_db.reset();
@@ -491,7 +491,7 @@ bool plays_a_sound_file(const Configuration& c) noexcept {
 FilterGains filter_gains(const Configuration& c) {
     validate_configuration(c);
     const auto sums = detail::kernel_sums(c);
-    return gains_for(c, sums, detail::clip_safe_peak(c, sums.peak));
+    return gains_for(c, sums, detail::clip_safe_peak(c, sums));
 }
 
 void HostFilter::AcceptedFilter::find_figures(std::size_t nonfinite_path) {
@@ -514,7 +514,7 @@ void HostFilter::AcceptedFilter::find_figures(std::size_t nonfinite_path) {
     bytes = size.bytes;
     // PERF-27: the peak, and the noise gain for gains_for(), from one pass.
     const auto sums = detail::kernel_sums(*filter);
-    peak = detail::clip_safe_peak(*filter, sums.peak);
+    peak = detail::clip_safe_peak(*filter, sums);
     gains = gains_for(*filter, sums, peak);
     silent = detail::plays_silence(*filter); // PLUG-69: once per accepted filter.
     dry = own_dry(*filter, sums.own_inputs);

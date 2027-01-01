@@ -1108,9 +1108,10 @@ int run(int argc, char** argv) {
             // filters noise. A zero peak (silent routing) gives 0 dB.
             double peak = 0, db = 0;
             if (safe) {
-                const auto ideal = convolver::worst_case_peak(config); // Validates first.
-                peak = convolver::detail::clip_safe_peak(config, ideal);
-                if (peak > ideal)
+                convolver::validate_configuration(config);
+                const auto sums = convolver::detail::kernel_sums(config);
+                peak = convolver::detail::clip_safe_peak(config, sums);
+                if (peak > sums.peak)
                     std::cerr
                         << "convolver: no-clip reserves headroom for routes mixed separately\n";
                 // As estimate_attenuation() refuses a noise peak beyond the

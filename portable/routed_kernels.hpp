@@ -3,8 +3,10 @@
 #include "convolver/engine.hpp"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <bitset>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <limits>
 #include <span>
@@ -129,16 +131,75 @@ class Expansion {
     std::size_t count_ = 0;
 };
 
+struct KernelTerm {
+    std::span<const float> taps;
+    Expansion gain;
+    double multiplier = 0;
+};
+
+// A single 29-bit gain times a 24-bit tap fits in a 53-bit double.
+// Wider gains of equal magnitude can share one final multiplication.
+// In either case all the products inside the sum are exact.
+inline double kernel_scale(std::span<KernelTerm> terms) {
+    constexpr auto tap_bits = std::numeric_limits<float>::digits;
+    constexpr auto mask = (std::uint64_t{1} << tap_bits) - 1;
+    bool narrow = true, common = true;
+    const double scale = std::abs(terms.front().gain.value());
+    for (auto& term : terms) {
+        const auto parts = term.gain.parts();
+        if (parts.size() != 1)
+            return 0;
+        term.multiplier = parts.front();
+        narrow &= (std::bit_cast<std::uint64_t>(term.multiplier) & mask) == 0;
+        common &= std::abs(term.multiplier) == scale;
+    }
+    if (narrow)
+        return 1;
+    if (!common)
+        return 0;
+    for (auto& term : terms)
+        term.multiplier = std::copysign(1., term.multiplier);
+    return scale;
+}
+
+inline double expanded_tap(std::span<const KernelTerm> terms, std::size_t n) {
+    Expansion sum;
+    for (const auto& term : terms) {
+        const double h = played(term.taps[n]);
+        for (double gain : term.gain.parts())
+            sum.product(gain, h);
+    }
+    return sum.value();
+}
+
+inline double kernel_tap(std::span<const KernelTerm> terms, std::size_t n, double scale) {
+    if (scale == 0)
+        return expanded_tap(terms, n);
+    const auto product = [n](const KernelTerm& t) { return t.multiplier * played(t.taps[n]); };
+    // Only the final operation may round. FastTwoSum recovers the low
+    // part of every earlier addition. Recompute just this tap if any
+    // intermediate result lost a bit, even if the sum looks well conditioned.
+    double sum = product(terms.front());
+    for (const auto& term : terms.subspan(1)) {
+        double x = product(term);
+        if (scale == 1 && &term == &terms.back())
+            return sum + x;
+        if (std::abs(sum) < std::abs(x))
+            std::swap(sum, x);
+        const double next = sum + x;
+        if (next - sum != x)
+            return expanded_tap(terms, n);
+        sum = next;
+    }
+    return scale * sum;
+}
+
 // Calls visit(length, tap) if input i feeds output o. Form each combined
 // coefficient before reducing it to a single double. For one path keep
 // reading the taps in place, without allocating a kernel.
 template <class Visit>
 void visit_kernel(const Configuration& c, std::size_t o, std::size_t i, std::vector<double>& kernel,
                   Visit&& visit) {
-    struct Term {
-        std::span<const float> taps;
-        Expansion gain;
-    };
     const auto routes = [](const auto& list, std::size_t channel) {
         Expansion sum;
         for (const auto& r : list)
@@ -146,8 +207,8 @@ void visit_kernel(const Configuration& c, std::size_t o, std::size_t i, std::vec
                 sum.add(played(r.gain));
         return sum;
     };
-    Term first;
-    std::vector<Term> terms;
+    KernelTerm first;
+    std::vector<KernelTerm> terms;
     for (const auto& p : c.paths) {
         const auto in = routes(p.inputs, i);
         if (in.parts().empty())
@@ -155,7 +216,7 @@ void visit_kernel(const Configuration& c, std::size_t o, std::size_t i, std::vec
         const auto out = routes(p.outputs, o);
         if (out.parts().empty())
             continue;
-        Term term{p.impulse, {}};
+        KernelTerm term{p.impulse, {}};
         for (double x : in.parts())
             for (double y : out.parts())
                 term.gain.product(x, y);
@@ -181,16 +242,22 @@ void visit_kernel(const Configuration& c, std::size_t o, std::size_t i, std::vec
     if (length > kernel.capacity())
         std::vector<double>().swap(kernel);
     kernel.resize(length);
-    for (std::size_t n = 0; n < length; ++n) {
-        while (terms.back().taps.size() <= n)
-            terms.pop_back();
-        Expansion sum;
-        for (const auto& term : terms) {
-            const double h = played(term.taps[n]);
-            for (double gain : term.gain.parts())
-                sum.product(gain, h);
+    const double scale = kernel_scale(terms);
+    if (scale == 1 && terms.size() == 2) {
+        // Two exact products require only one rounding. Keeping the
+        // length check out of this loop lets the compiler vectorise it.
+        const auto& a = terms[0];
+        const auto& b = terms[1];
+        for (std::size_t n = 0; n < b.taps.size(); ++n)
+            kernel[n] = a.multiplier * played(a.taps[n]) + b.multiplier * played(b.taps[n]);
+        for (std::size_t n = b.taps.size(); n < length; ++n)
+            kernel[n] = a.multiplier * played(a.taps[n]);
+    } else {
+        for (std::size_t n = 0; n < length; ++n) {
+            while (terms.back().taps.size() <= n)
+                terms.pop_back();
+            kernel[n] = kernel_tap(terms, n, scale);
         }
-        kernel[n] = sum.value();
     }
     const double* taps = kernel.data();
     visit(length, [taps](std::size_t n) { return taps[n]; });

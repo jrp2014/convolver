@@ -244,8 +244,16 @@ Test programs link what they test; `convolver_native_test()` in
    time-reversed H attain it. This is the ideal `worst_case_peak()`.
 
    [The kernel traversal](../../portable/routed_kernels.hpp) retains the
-   low parts of products and sums through cancellation. An output is
-   a candidate for reduction when its gross sum of absolute contributions
+   low parts of products and sums through cancellation. On a shared pair,
+   a 24-bit tap times a gain of at most 29 significant bits fits exactly in
+   a 53-bit double. Two such products need just one rounded addition.
+   Equal gains up to sign can also be factored out of the sum. If an
+   intermediate addition loses a bit or the products cannot be made
+   exact this way, the traversal uses the full expansion for that tap.
+   The first pass records each output's absolute sum and largest absolute
+   tap. The routing decision and Auto reuse those figures.
+
+   An output is a candidate for reduction when its gross sum of absolute contributions
    exceeds 64 times its net sum (about 36 dB). This is a conditioning
    threshold. Unaffected outputs keep their original routes. Preparing one
    response per pair rounds the residual to float only after combining

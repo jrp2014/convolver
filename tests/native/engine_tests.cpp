@@ -1428,10 +1428,49 @@ void kernel_sums_one_pass() {
                 detail::kernel_sums(partly).noise_gain == std::sqrt(tail_energy),
             "partly cancelling: the cancelled head was counted");
     const auto whole = estimate_attenuation(stereo);
-    const auto given = detail::estimate_attenuation(stereo, worst_case_peak(stereo));
+    const auto given = detail::estimate_attenuation(stereo, detail::kernel_sums(stereo));
     require(whole.noise_peak == given.noise_peak && whole.worst_case_peak == given.worst_case_peak,
             "the estimate given the bound differs from the public one");
 }
+// Shared taps may round only once. Check the fast sums and the exact
+// fallback against known binary values in both path orders.
+void shared_tap_precision() {
+    constexpr float u = 0x1p-23f;
+    const auto check = [](std::vector<FilterPath> paths, double expected) {
+        Configuration c{48000, 1, 1, 0, {}, {}, std::move(paths)};
+        for (int order = 0; order != 2; ++order) {
+            const auto sums = detail::kernel_sums(c);
+            require(sums.peak == expected && sums.outputs[0].largest == expected,
+                    "shared tap rounded before the last operation");
+            std::ranges::reverse(c.paths);
+        }
+    };
+    // A common wide multiplier. Rounding 1 + 2^-53 to one before
+    // multiplying would discard just over half an ulp of the result.
+    const double g = (1. + u) * (1. + u);
+    check({{{1}, {{0, 1 + u}}, {{0, 1 + u}}}, {{-0x1p-53f}, {{0, 1 + u}}, {{0, -1 - u}}}},
+          std::nextafter(g, 2.));
+    // Different gains. The bottom bit of the cube is lost if its
+    // product is rounded first.
+    check({{{1 + u}, {{0, 1 + u}}, {{0, 1 + u}}}, {{-1}, {{0, 1 + 3 * u}}, {{0, 1}}}},
+          (3. + u) * u * u);
+    // No cancellation, but a lost bit would change the final rounding.
+    check({{{1}, {{0, 1}}, {{0, 1}}},
+           {{0x1p-53f}, {{0, 1}}, {{0, 1}}},
+           {{0x1p-110f}, {{0, 1}}, {{0, 1}}}},
+          std::nextafter(1., 2.));
+
+    // The loudest tap and the absolute sum can belong to different
+    // outputs. A disconnected output between them must stay silent.
+    const Configuration sparse{
+        48000, 1, 3, 0, {}, {}, {{{1, -2, 3}, {{0, 1}}, {{0, 1}}}, {{4}, {{0, 1}}, {{2, 1}}}}};
+    const auto sums = detail::kernel_sums(sparse);
+    require(sums.outputs[0].net == 6 && sums.outputs[0].largest == 3 && sums.outputs[1].net == 0 &&
+                sums.outputs[1].largest == 0 && sums.outputs[2].net == 4 &&
+                sums.outputs[2].largest == 4,
+            "per-output figures crossed a silent channel");
+}
+
 // ROBUST-77: the known residual is a better reference than a second
 // path sum here. Even double addition can lose some of the quiet taps.
 void cancelling_paths() {
@@ -1506,8 +1545,8 @@ void cancelling_paths() {
                      {{0, 1}, {1, 1}}}};
     auto& inputs = shared.paths.front().inputs;
     for (int order = 0; order != 2; ++order) {
-        const auto peak = worst_case_peak(shared);
-        require(peak == 1. / 64 && detail::clip_safe_peak(shared, peak) == 1 + 0x1p-52,
+        const auto sums = detail::kernel_sums(shared);
+        require(sums.peak == 1. / 64 && detail::clip_safe_peak(shared, sums) == 1 + 0x1p-52,
                 "route order changed the shared path bound");
         std::ranges::reverse(inputs);
     }
@@ -2265,6 +2304,7 @@ int main(int argc, char** argv) {
     list.push_back({"kernels_agree", with_defaults(kernels_agree)});
     list.push_back({"trailing_zero_trimming", with_defaults(trailing_zero_trimming)});
     list.push_back({"attenuation", with_defaults(attenuation)});
+    list.push_back({"shared_tap_precision", with_defaults(shared_tap_precision)});
     list.push_back({"cancelling_paths", with_defaults(cancelling_paths)});
     list.push_back({"kernel_sums_one_pass", with_defaults(kernel_sums_one_pass)});
     list.push_back({"estimate_against_noise", with_defaults(estimate_against_noise)});
