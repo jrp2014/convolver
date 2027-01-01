@@ -4,21 +4,21 @@
 [Using Convolver](README.md) · [Plug-in settings](plugin-settings.md) · [Check a crossover in a host](check-a-crossover-in-a-host.md)
 
 For anyone who uses the Convolver plug-in as an active crossover: why sound
-that has not been through the filter can damage a tweeter, when Bypass, Mix and
-Width let bass through, and how to stay safe.
+that has not been through the filter can damage a tweeter, when Bypass and Mix
+let it through, and how to stay safe.
 
 **In short:**
 
 - When each of Convolver's outputs feeds its own amplifier and speaker driver,
   the filter is what keeps bass out of the tweeter. Bypass, and Mix below
-  100%, can play the input without it. Width away from 100% can mix the
-  woofer's sound into the tweeter's.
+  100%, can play the input without it. Even at 100% wet, Width can mix bass
+  into the tweeter's channel.
 - For the crossovers it recognises, Convolver plays silence under Bypass and
   only the filtered sound at any Mix, and Width does nothing.
 - It cannot recognise them all. **With any filter that protects a driver, tick
   [Never play unfiltered sound](#never-play-unfiltered-sound)** in Convolver's
-  window. Where you can't, as in LV2, keep **Bypass off, Mix at 100% and Width
-  at 100%**. To stop the sound, use the host's mute.
+  window. Without it, keep **Bypass off**, **Mix at 100%** and **Width at
+  100%** (As recorded). To stop the sound, use the host's mute.
 - A host that switches the effect off can still send the music around
   Convolver, straight to the amplifiers.
 
@@ -67,10 +67,11 @@ lets through.
 
 Width does it another way. It mixes a filter's two outputs, which for a reverb
 makes the sound narrower or wider. Where one output is a woofer's and the other
-a tweeter's, it puts the woofer's bass into the tweeter. With a mono two-way
-crossover of 2 inputs and 2 outputs, a 60 Hz tone that the tweeter's output
-did not play at Width 100% came out of it at half the woofer's level at Width
-0%, and at a quarter of it at 200%.
+a tweeter's, it puts the woofer's bass into the tweeter. Measured in REAPER
+with a mono two-way crossover of 2 inputs and 2 outputs, Bypass off and Mix at
+100%: a 60 Hz tone that the tweeter's output did not play at Width 100% came
+out of it at half the woofer's level at Width 0%, and at a quarter of it at
+200%.
 
 With room correction or a reverb none of this matters: the input is ordinary
 music, on its way to ordinary speakers.
@@ -117,14 +118,16 @@ routes out of the `.cfg`.
 
 Convolver reads the filter, not your wiring. These filters feed every output
 from its own input, exactly as room correction does, so **Bypass, and Mix below
-100%, send full-range sound to their outputs**. With two outputs, **Width away
-from 100% mixes each into the other** too:
+100%, send full-range sound to their outputs**:
 
 | Filter | Example | Why it looks harmless |
 | --- | --- | --- |
 | A crossover that sums several inputs into every output | A mono two-way with 2 inputs and 2 outputs | Output 2, the tweeter, is fed by input 2 as well as input 1 |
 | One driver's filter by itself | A tweeter's filter with 1 input and 1 output, or a pair's with 2 and 2 | It is a filter from input 1 to output 1, like any equaliser |
 | A filter that feeds each driver from its own input | 4 inputs and 4 outputs, on a track that already copies left and right to channels 3 and 4 | Every output has its own input. An IR file with several channels, chosen without a `.cfg`, plays this way too |
+
+On a two-input, two-output crossover, Width can also mix the low band
+into the high output. This can happen at 100% wet with Bypass off.
 
 A guess from the filter's sound would not settle it: a tweeter's filter and an
 effect that removes bass on purpose can hold the same numbers.
@@ -173,15 +176,15 @@ plug-in shows neither. For it, run
 [`convolver --inspect filter.cfg`](command-line-checks.md), which lists each
 path's `in` and `out`, counted from 0. If the counts are the same and every
 output has a path from its own number (`in: 0  out: 0`, `in: 1  out: 1` and so
-on), take it that Convolver does not recognise the filter: keep to
-[the three settings](#stay-safe).
+on), take it that Convolver does not recognise the filter.
 
 ## Stay safe
 
 - Tick **Never play unfiltered sound**. It also turns
-  [Width](plugin-settings.md#width) off.
-- Where you can't tick it, as in LV2, keep **Bypass off, Mix at 100% and Width
-  at 100%**. Don't automate any of the three or put them on a control surface.
+  [Width](plugin-settings.md#width) off, which could mix one speaker's sound
+  into another's. If the box is unavailable, keep **Bypass off**, **Mix at
+  100%** and **Width at 100%**. Keep all three out of automation and off
+  control surfaces.
 - To silence the speakers, mute the track or turn the amplifiers down. Don't
   switch the effect off or take it offline: some hosts then route the music
   around Convolver ([two kinds of bypass](plugin-settings.md#two-kinds-of-bypass)).

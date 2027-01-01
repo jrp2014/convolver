@@ -6133,7 +6133,7 @@ void Editor::choose_match_loudness(bool on) {
         if (gain_mode_ != SIZE_MAX && gain_mode_ > 0)
             edits_.drop_typing(gain_mode_ - 1); // Older than this Gain.
         owner().manual_from_window(*chosen.gain_db, on);
-    } else {
+    } else if (!chosen.refused) {
         tick(match_loudness_id, on);
     }
 }

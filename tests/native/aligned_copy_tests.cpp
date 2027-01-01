@@ -274,6 +274,7 @@ Sound play(Instance& i, const Sound& input, std::size_t callback, std::size_t be
         host->set_gain_mode(i.settings.gain_mode);
         host->set_gain_db(i.settings.gain_db);
         host->set_mix(i.settings.mix);
+        host->set_width(i.settings.width);
         audio_thread = true;
         const bool ok = host->process(in, out, n);
         audio_thread = false;
@@ -791,6 +792,84 @@ void other_ways(const Folder& f) {
     }
 }
 
+// Width mixes the channels before the output settings, but after any
+// alignment written into a copy. In mono opposite polarities would cancel.
+void width_and_alignment(const Folder& f) {
+    write(f.path / "pair.cfg", "48000 2 2 0\n0 0\n0 0\nleft.wav\n0\n0\n0\nleft.wav\n0\n1\n1\n");
+    const Sound input(2, std::vector<float>(4096, .25f));
+    int number = 0;
+    const auto check = [&](Outputs outputs, double width, bool protect, bool allowed) {
+        Instance i;
+        i.settings.width = width;
+        i.start();
+        require(i.choose(f.at("pair.cfg")).empty(), "stereo filter refused");
+        require(i.core.set_never_unfiltered(protect).empty() && i.core.set_outputs(outputs).empty(),
+                "alignment refused");
+        const auto before = play(i, input, 128);
+        const auto path = f.at("pair-" + std::to_string(++number) + ".cfg");
+        require(i.save(path).empty(), "Width prevented export");
+        const auto why = i.choose(path);
+        if (allowed) {
+            require(why.empty() && i.core.filter.accepted().aligned, "safe copy refused");
+        } else {
+            require_refused(why, "Width to 100%");
+            require(i.core.filter.outputs().settings == outputs &&
+                        i.core.filter.accepted().path == f.at("pair.cfg"),
+                    "refusal changed the original");
+        }
+        const auto after = play(i, input, 128);
+        for (std::size_t c = 0; c < 2; ++c)
+            require(std::abs(before[c].back()) > .01f &&
+                        std::abs(after[c].back() - before[c].back()) < 1e-6f,
+                    "choosing the copy changed the sound");
+    };
+    Outputs pair(2);
+    pair[1].inverted = true;
+    for (double width : {0., 1., 2.}) {
+        check(pair, width, false, width == 1);
+        check(pair, width, true, true);
+    }
+    pair[1].inverted = false;
+    pair[1].delay_ms = 1;
+    check(pair, 0, false, false);
+    pair[1].delay_ms = 0;
+    pair[1].trim_db = -6;
+    check(pair, 2, false, false);
+    pair[0].trim_db = -6;
+    check(pair, 2, false, true);
+}
+
+// The second inversion makes this copy look like a directly loaded IR.
+// Matching it would turn both channels up, even at the default Width.
+void copy_would_be_matched(const Folder& f) {
+    write(f.path / "inverted.cfg",
+          "48000 2 2 0\n0 0\n0 0\nleft.wav\n0\n0\n0\nleft.wav\n0\n1\n-1\n");
+    Instance i;
+    i.settings.match_loudness = true;
+    i.start();
+    require(i.choose(f.at("inverted.cfg")).empty(), "inverted filter refused");
+    Outputs pair(2);
+    pair[1].inverted = true;
+    require(i.core.set_outputs(pair).empty(), "polarity refused");
+    const Sound input(2, std::vector<float>(4096, .25f));
+    const auto before = play(i, input, 128);
+    const auto copy = f.at("straight.cfg");
+    require(i.save(copy).empty(), "export refused");
+    require_refused(i.choose(copy), "Clear Match loudness");
+    require(i.settings.match_loudness && i.core.filter.outputs().settings == pair,
+            "the refusal changed settings");
+    const auto kept = play(i, input, 128);
+    i.settings.match_loudness = false;
+    i.core.host()->set_match_loudness(false);
+    require(i.choose(copy).empty(), "copy refused after clearing the match");
+    const auto after = play(i, input, 128);
+    for (std::size_t c = 0; c < 2; ++c)
+        require(std::abs(before[c].back() - .0625f) < 1e-6f &&
+                    std::abs(kept[c].back() - before[c].back()) < 1e-6f &&
+                    std::abs(after[c].back() - before[c].back()) < 1e-6f,
+                "copy changed the level");
+}
+
 void refuses(const Folder& f) {
     const auto copy = f.at("main aligned.cfg");
     const auto ready = [&](Instance& i) {
@@ -869,6 +948,8 @@ int main() {
              for (std::size_t stopped = 0; stopped <= 512; stopped += 64)
                  a_mute_not_seen(f, stopped);
              other_ways(f);
+             width_and_alignment(f);
+             copy_would_be_matched(f);
              refuses(f);
          }},
     });

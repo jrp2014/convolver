@@ -565,6 +565,32 @@ void wider_bus(const fs::path& dir) {
     require(has(mismatch, "2 input channels, not 6"), "CLI channel refusal: " + mismatch);
 }
 
+// Only a retained list knows that its entry came from a configuration.
+// Check the same routes after reopening and when reusing a running filter.
+void match_file_kind(const fs::path& dir) {
+    const HostLayout stereo{48000, 2, 2};
+    impulse(dir / "match.wav", 48000, 2);
+    impulse(dir / "slow-match.wav", 44100, 2);
+    std::ofstream(dir / "match.cfg")
+        << "48000 2 2 0\n0 0\n0 0\nmatch.wav\n0\n0\n0\nmatch.wav\n1\n1\n1\n";
+    std::ofstream(dir / "single.txt") << "match.cfg\n";
+    std::ofstream(dir / "rates.txt") << "match.cfg\nslow-match.wav\n";
+    HostFilter filter(8);
+    for (const std::string name : {"match.wav", "match.cfg", "rates.txt", "single.txt"}) {
+        FilterFileFailure why;
+        const auto state = read_filter_file(detail::utf8_string(dir / name), stereo,
+                                            detail::libsndfile_files(), why);
+        require(state.has_value(), detail::advice_text(why.message));
+        const double expected = name == "rates.txt" ? 0 : 6.0206;
+        filter.load(*state, stereo);
+        HostFilter reopened(8);
+        reopened.load(decode_host_state(encode_host_state(*state)), stereo);
+        for (const auto* f : {&filter, &reopened})
+            require(std::abs(match_loudness_db(f->gains()) - expected) < .001,
+                    name + ": wrong loudness correction");
+    }
+}
+
 // ROBUST-31: change a source between selection and decoding, keeping the
 // rate and channel counts the same. No timing or concurrent writer needed.
 void list_changes(const fs::path& dir) {
@@ -1399,6 +1425,7 @@ int main() {
         {"non_ansi_names", [&] { non_ansi_names(dir); }},
         {"wider_bus", [&] { wider_bus(dir); }},
         {"list_import", [&] { list_import(dir); }},
+        {"match_file_kind", [&] { match_file_kind(dir); }},
         {"list_changes", [&] { list_changes(dir); }},
         {"list_labels", [&] { list_labels(dir); }},
         {"before_host_settles", [&] { before_host_settles(dir); }},

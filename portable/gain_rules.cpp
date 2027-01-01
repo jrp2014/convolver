@@ -50,6 +50,10 @@ std::optional<double> too_loud_db(const HostSettings& s, const FilterGains& gain
 HostSettings with_match_loudness(HostSettings s, const MatchGain& match, bool on) noexcept {
     if (on == s.match_loudness)
         return s;
+    // Removing more attenuation than Manual can take over would raise
+    // the level. Keep both the match and Gain as they were.
+    if (!on && s.gain_mode == GainMode::set && s.gain_db + match.keeps_db < min_gain_db)
+        return s;
     s.match_loudness = on;
     if (on && match.sets) {
         s.gain_mode = GainMode::set;
@@ -57,7 +61,7 @@ HostSettings with_match_loudness(HostSettings s, const MatchGain& match, bool on
     } else if (on && match.lowers && s.gain_mode == GainMode::set) {
         s.gain_db = std::min(s.gain_db, 0.);
     } else if (!on && s.gain_mode == GainMode::set) {
-        s.gain_db = std::clamp(s.gain_db + match.keeps_db, min_gain_db, max_gain_db);
+        s.gain_db = std::min(s.gain_db + match.keeps_db, max_gain_db);
     }
     return s;
 }
@@ -119,6 +123,8 @@ namespace {
 std::string matched_note(GainMode before, double before_db) {
     return "Match loudness set Gain to 0 dB." + it_was(before, before_db);
 }
+constexpr const char* match_kept =
+    "Match loudness stays on. Keeping this level would need Gain below −100 dB.";
 std::string unmatched_note(double gain_db, double off_db, double before_db, bool same_level) {
     if (!same_level)
         return "Gain is " + decibels(gain_db, min_gain_db) +
@@ -139,6 +145,7 @@ std::vector<std::string> gain_rule_texts() {
             manual_gain(GainMode::no_clipping, 199.9, -99.9).note,
             kept_gain_note(-99.9, GainMode::no_clipping, 0),
             matched_note(GainMode::no_clipping, 0),
+            match_kept,
             unmatched_note(-99.9, 0, -99.9, true),
             unmatched_note(-99.9, 0, -99.9, false),
             unmatched_note(max_gain_db, -23.9, max_gain_db, true)};
@@ -191,13 +198,22 @@ ManualGain ManualGainNote::match_loudness(const MatchGain& match, bool on) {
     before.gain_db = now_.gain_db;
     before.match_loudness = !on;
     const auto after = with_match_loudness(before, match, on);
-    if (after.gain_mode == before.gain_mode && same_gain(after.gain_db, before.gain_db))
+    if (after.match_loudness != on) {
+        chosen.refused = true;
+        chosen.note = match_kept;
+        note_ = chosen.note;
+        for_ = now_;
+        return chosen;
+    }
+    // At the upper limit the box can change the sound even if Gain
+    // already reads +24 dB. Leave automatic modes alone.
+    const double off_db = after.gain_db - before.gain_db - match.keeps_db;
+    if (after.gain_mode == before.gain_mode && same_gain(after.gain_db, before.gain_db) &&
+        (on || after.gain_mode != GainMode::set || std::abs(off_db) < .05))
         return chosen;
     chosen.gain_db = after.gain_db;
-    chosen.note =
-        on ? matched_note(before.gain_mode, before.gain_db)
-           : unmatched_note(after.gain_db, after.gain_db - before.gain_db - match.keeps_db,
-                            before.gain_db, match.same_level);
+    chosen.note = on ? matched_note(before.gain_mode, before.gain_db)
+                     : unmatched_note(after.gain_db, off_db, before.gain_db, match.same_level);
     note_ = chosen.note;
     for_ = {now_.filter, static_cast<double>(after.gain_mode), after.gain_db, on};
     return chosen;

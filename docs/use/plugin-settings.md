@@ -27,8 +27,8 @@ suits a filter, and what plays when Convolver is bypassed.
   some output none of its own input, as most crossovers do, or no filter
   suits the track, bypass plays silence instead.
 - **Convolver cannot recognise every filter that protects a speaker driver.**
-  With one, tick **Never play unfiltered sound** in the window. Where you
-  can't, keep Bypass off, Mix at 100% and Width at 100%
+  Tick **Never play unfiltered sound**. If you can't, leave **Bypass off**
+  and **Mix and Width at 100%**
   ([crossovers, Bypass and Mix](crossovers-and-bypass.md)).
 - Each output's mute, trim, delay and polarity are set in the window
   ([line up speakers while listening](line-up-speakers.md)).
@@ -142,28 +142,39 @@ exactly at it. The match turns a file up by at most 24 dB.
 - It works in Gain mode **Manual** only. Auto (Estimated) and Clip-safe
   (Static) already work out a gain for each filter, for another purpose:
   avoiding clipping.
-- It is for a sound file you load directly. A configuration file (`.cfg`) is
-  left as it was designed: levelling one part of a crossover or a room
-  correction would spoil it.
+- It matches a sound file loaded directly. A `.cfg` also qualifies if it
+  routes the sound as a direct load would, with no gain changes or delays.
+  This includes a list that keeps just that entry. In a list with several
+  entries, Convolver leaves `.cfg` entries at their designed level. Check
+  the level before switching between the file and a list.
 - It does not stop clipping. Use Clip-safe (Static) for that.
 
 In Convolver's window:
 
 - Ticking it sets Gain mode to Manual and Gain to 0 dB, so the file plays as
   loud as the sound going in. A note says what they were. A filter it does not
-  match, such as a `.cfg`, keeps its Gain and Gain mode. Only a Manual Gain
+  match keeps its Gain and Gain mode. Only a Manual Gain
   above 0 dB becomes 0 dB while a file it does match is held beside that one,
   or during a blind test, so that neither becomes that much louder.
-- Clearing it keeps the level you were hearing: the amount moves into Gain.
+- Clearing it in Manual moves the adjustment into Gain to keep the same level.
+  If that would take Gain below −100 dB, **Match loudness stays on** to
+  avoid a jump in volume. If it would take Gain above +24 dB, Gain stops
+  there and the note under Gain reports the drop in level.
   During a [blind test](compare-two-filters.md#3-choose-without-knowing-which-is-which)
   with Match levels off, Gain moves so that neither filter gets louder.
 - Choosing Manual while it is on keeps the level you were hearing too.
 
-The host's own control only turns it on and off, as in LV2.
+The host's own control, including in LV2, switches matching on or off
+without adjusting Gain. Turn down the volume before using it.
+
+<img src="images/window-reverb.png" alt="Windows VST3 Reverb view with Match loudness on, Manual Gain at 0 dB and Width at 100%." width="560">
+
+Here the filter is turned down 30.2 dB before Gain. On Linux VST3, look
+beside Gain mode for Match loudness and below Mix for Width.
 
 **Which match?** Use **Match loudness** to bring a reverb close to the
 input level. Use [Match levels](compare-two-filters.md#2-switch-between-them)
-to bring the filters you are comparing down to the quietest of them.
+to bring the filters you are comparing down to the quietest for pink noise.
 
 ### Width
 
@@ -172,26 +183,20 @@ same sound (mono), at 100% the filter plays as recorded, and at 200% only the
 difference between left and right keeps its level. The dry sound is not
 changed, so a narrowed reverb can sit behind a wide track.
 
-Convolver widens by turning the middle down, not the sides up, so no Width
-raises the filtered sound's peak. With Mix at 100%, a sound that did not clip
-at Width 100% does not clip at another. Below 100%, the input is added after
-Width, and a filtered sound that is over full scale by itself can then clip
-where the two used to cancel: turn Gain down if it does. What left and right
-share is 6 dB quieter at 200%; raise Gain if the reverb then sounds too quiet.
+At 200% the part common to both channels is 6 dB quieter. Width cannot
+raise the peak of the filtered pair. With Mix below 100%, the filtered
+and dry signals can cancel less, so the final output can clip. Check
+the output peaks again after changing Width.
 
-It works for a filter that plays two inputs to two outputs, each output fed by
-the input of its own number, as stereo and true-stereo reverbs are. For any
-other filter, such as most crossovers, it does nothing, because it would mix one
-speaker's sound into another's. For the same reason it does nothing while
-[Never play unfiltered sound](crossovers-and-bypass.md#never-play-unfiltered-sound)
-is ticked. The window says which applies.
-
-**Leave Width at 100% with a filter that protects a speaker driver,** or tick
-that box. Convolver
-[cannot recognise every crossover](crossovers-and-bypass.md#what-convolver-cannot-recognise),
-and with one of 2 inputs and 2 outputs Width would send bass to the tweeter.
+Width works with two inputs and two outputs when each input feeds its
+own output. Some crossovers also meet that test. **If the filter protects
+a driver**, tick [Never play unfiltered sound](crossovers-and-bypass.md#stay-safe)
+to disable Width. If you can't, keep Width and Mix at 100% and Bypass off.
 
 ### Report filter delay
+
+The checkbox beside Latency is **Report filter's delay**. The host calls it
+**Report filter delay**.
 
 Some correction filters delay the sound themselves. A linear-phase filter
 delays every frequency by the same time, usually half its length: 85 ms for
@@ -268,8 +273,10 @@ Which settings a host can automate, and how a change sounds:
 | **Filter Slot** | Yes, in every format: which of [several filters](compare-two-filters.md#switch-from-the-host-or-among-more-than-two) plays | Crossfades over 5.3 ms: at once to the filter heard before, otherwise after a short wait, the same in every export |
 | **Status** | No: it only reports | None |
 
-The fades last 1.3 ms at every sample rate (64 frames at 48 kHz, 128 at
-96 kHz), so automation does not click, in playback or in an export.
+Gain, Mix and Width fade over about 1.3 ms (64 frames at 48 kHz,
+128 at 96 kHz). Switching filters takes about 5.3 ms once the next filter
+is ready. An idle filter may first need to
+[catch up](compare-two-filters.md#switch-from-the-host-or-among-more-than-two).
 
 The host hands Convolver audio in blocks, and Gain, Mix and Width change at
 block boundaries:
@@ -425,8 +432,8 @@ counts is the filter, not the track.
 
 **Convolver cannot recognise every filter that protects a driver.** With one,
 tick [Never play unfiltered sound](crossovers-and-bypass.md#never-play-unfiltered-sound)
-in the window: nothing then has a dry signal. Otherwise keep Bypass off and Mix
-at 100%. [Crossovers, Bypass and
+in the window. This also disables Width. Otherwise keep Bypass off and
+both Mix and Width at 100%. [Crossovers, Bypass and
 Mix](crossovers-and-bypass.md) explains the danger, the filters Convolver
 misses, how to check yours, and what changed for projects saved with releases
 up to 1.4.99.

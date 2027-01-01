@@ -5,8 +5,6 @@
 
 Load two filters on the same track and switch between them while the music
 plays. **Match levels** turns the louder one down so you can judge the sound.
-(**Match loudness** is another setting: it brings one reverb near the level of
-your track, [with or without a comparison](plugin-settings.md#match-loudness).)
 Your project keeps both until you remove one.
 
 | I want to… | Where to start |
@@ -149,6 +147,11 @@ Once you compare two filters, **Add Filter to Compare…** in the **Choose
 Filter** menu adds another, up to eight, with the letters **A** to **H**. The
 one that plays stays on its side, and the new one takes the other. The rest are
 held, ready to be compared.
+
+<img src="images/window-compare.png" alt="Three filters in VST3 on macOS. A plays while C is ready on the other side. Compare with opens the list." width="560">
+
+Here **A** keeps playing until you press **Play C**. Use **Compare with…**
+to put B beside A without changing what you hear.
 
 - **Choose what to compare with.** Press **Compare with…**, under the filter
   that does not play, and choose one: it takes that side. The filter you hear

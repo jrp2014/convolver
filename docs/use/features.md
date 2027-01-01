@@ -39,17 +39,16 @@ host's controls.
    Convolver plays it, saves the version you settle on in the project and,
    with `convolver --compare`, checks a host's render against the
    command-line tool's.
-3. **Play a 30-second reverb.** On the maintainer's Apple M5 Max, a
+3. **Play a 30-second reverb.** Open a stereo WAV, turn on
+   [Match loudness](plugin-settings.md#match-loudness) and adjust
+   [Width](plugin-settings.md#width) while the dry track plays.
+   On the maintainer's Apple M5 Max, a
    30-second stereo reverb took 0.54% of one processor core at 48 kHz in
    64-sample buffers, with no added delay, measured with 1.5.12
    ([measured load](#measured-load)).
    VST® 3 and the Audio Unit tell the host how long the tail is, so an export
    can include all of it
    ([latency and tail](plugin-settings.md#latency-and-tail)).
-   To try reverbs recorded at different levels, tick
-   [Match loudness](plugin-settings.md#match-loudness): each plays about as
-   loud as your track. [Width](plugin-settings.md#width) makes the reverb
-   narrower or wider and leaves the dry sound alone.
 4. **Build a six-output crossover.** One `.cfg` splits stereo into low,
    mid and high bands for each side, with each driver's gain and delay, in
    a single plug-in instance. The window shows which input feeds which

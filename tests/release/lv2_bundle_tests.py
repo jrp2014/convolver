@@ -69,6 +69,14 @@ class Lv2BundleTests(unittest.TestCase):
     def test_the_generated_bundle_passes(self):
         self.assertIn(f'its {len(URIS)} plug-ins match', self.check())
 
+    def test_each_maintainer_belongs_to_a_project(self):
+        text = self.turtle.read_text(encoding='utf-8')
+        for uri in URIS:
+            with self.subTest(uri=uri):
+                plugin = text.split(f'<{uri}>\n', 1)[1].split(' .\n', 1)[0]
+                self.assertIn('doap:maintainer', plugin)
+                self.assertIn('doap:Project', plugin.split(';', 1)[0])
+
     def test_a_library_without_a_listed_plugin_fails(self):
         for uris in ([], URIS[:-1], [*URIS, URIS[0]]):
             with self.subTest(described=len(uris)), self.assertRaisesRegex(AssertionError, 'convolver.so describes'):

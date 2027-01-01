@@ -34,12 +34,9 @@ when you add the effect or click its name in the effects list. Both formats
 show the same window, and the VST3 plug-in on Windows shows it too, with the
 differences listed after the description.
 
-<img src="images/garageband-generic-controls.jpg" alt="GarageBand showing its own generic controls for Convolver instead of Convolver's window: Gain, Gain mode, Mix and Latency, and a Status line reading Filter loaded: 44100 Hz, 2 in, 2 out." width="470">
-
-A host's generic controls, as above in GarageBand, set the same Gain, Gain
-mode, Mix and Latency, and show the Status parameter, but not the filter's
-description, the problems area or Choose Filter: switch to the plug-in's own
-view to choose a filter.
+If you see the host's generic controls, you can change settings such as
+Gain and Mix there. Switch to the plug-in's own view for **Choose Filter**,
+the filter description and any messages about loading it.
 
 The first window opens 560 points wide and 640 tall (on Windows, units of
 1/96 inch, larger at higher display scaling); later windows open at the
@@ -84,12 +81,10 @@ remembered for the next one.
 
 ## What the window shows
 
-<img src="images/window-reaper-stereo.jpg" alt="Convolver 1.4.53's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz: on the top line Choose Filter, the list's name, Active with a green tick, and Bypass; under it 2 in to 2 out, 48000 Hz, 900.0 ms long; Show: Speakers selected, with Peak −24.1 dBFS on Out 1 in 11 s; no samples over full scale, and Clear Peaks; Out 1, Front left, fed by In 1, and Out 2, Front right, fed by In 2, each at −24.8 dBFS now, peak −24.1 dBFS; then Gain Manual at 0 dB, Mix at 100% wet, and Latency 0 frames with no added delay" width="560">
+<img src="images/window-response.png" alt="Convolver Audio Unit showing the echo filter at 48 kHz. The Decay plot shows three 300 ms steps ending at 900 ms." width="560">
 
-The picture shows 1.4.53's window. Since then the bar under the filter's name
-has gained **Response** and **Reverb**, **Previous** and **Next** have joined
-the top line, Speakers has more controls, and Latency has become a small grey
-line with **Report filter's delay** beside it. From the top, the window has:
+The Audio Unit here shows the echo's decay. The three steps are 0.3 seconds
+apart. In VST3 the top line also has a **Bypass** box.
 
 - **The top line**: **Choose Filter** (below), the filter's name, the
   status, and in VST3 the **Bypass** checkbox at the end. The name: for a named preset, such as one
@@ -417,9 +412,11 @@ line with **Report filter's delay** beside it. From the top, the window has:
   details** line) and routing alternatives, or use **Copy Diagnostics**. Accepting another filter clears the refusal in
   that window. Other instances keep their own selection and messages.
 
-  <img src="images/window-refused-rate.jpg" alt="Convolver 1.4.53's window in REAPER after choosing a 44100 Hz filter.cfg at 48000 Hz while the configuration list echo-48k-repeat-96k.txt plays: the badge stays Active, and a red box reads Could not load “echo-44100-stereo/filter.cfg”. Still playing “echo-48000-stereo/filter.cfg” From “echo-48k-repeat-96k.txt”. The new filter is for 44100 Hz. REAPER is running at 48000 Hz. Fix: Choose a filter made for 48000 Hz, with a Choose File… button; Speakers shows both outputs with their peaks" width="560">
+  <img src="images/window-refused-rate.png" alt="Could not load the 44.1 kHz echo. Still playing names the 48 kHz echo and the fix asks for a 48 kHz filter." width="560">
 
-  The badge stays Active because the list’s 48 kHz entry keeps playing.
+  Here the Audio Unit keeps playing the 48 kHz file. The badge stays
+  **Loaded** (**Active** in VST3). The message names the host running
+  the plug-in, here the test host.
 
   On a mono track in GarageBand, a stereo preset needs two channels but
   gets one. Convolver stays silent and offers **Choose File…**.
@@ -604,12 +601,11 @@ line with **Report filter's delay** beside it. From the top, the window has:
 - **Reverb**, for two settings that suit a reverb rather than a correction:
   - **Match loudness**, a tick box, and under it what it does to the filter that
     plays: "Old church.wav is turned down 27.9 dB to play as loud as the sound
-    going in". A second line says what follows for Gain. Ticking it sets Gain
-    mode to Manual and Gain to 0 dB, where the filter is as loud as its input;
-    clearing it in Manual moves what it added into Gain, so that the sound stays
-    as loud as it was. The note under Gain then says what Gain was. A filter that
-    it does not match, such as a `.cfg`, keeps its Gain and Gain mode
-    ([settings](plugin-settings.md#match-loudness)).
+    going in". A second line says what follows for Gain. For a matching file,
+    ticking it sets Gain mode to Manual and Gain to 0 dB. Clearing it in
+    Manual transfers the adjustment into Gain. The note under
+    Gain explains when a limit prevents this. See [which filters are matched
+    and what happens at the limits](plugin-settings.md#match-loudness).
   - **Width**, a slider and a box like Mix's, labelled Mono, As recorded and Wide
     at 0, 100 and 200%. For a filter that it does nothing to, the row is dimmed
     and the line under it says why ([settings](plugin-settings.md#width)).
@@ -898,11 +894,6 @@ time: a left and a right file, or a folder of sample rates, need a `.cfg` or a
 [Convolver log](plugin-status.md#the-convolver-log) has what Details
 shows, and [`convolver --inspect FILTER --response`](command-line-checks.md#what-a-filter-does)
 says what a filter does. The LV2 plug-in has no window.
-
-<img src="images/window-linux.png" alt="Convolver's Qt 6 window on Linux playing echo.txt: on the top line Choose Filter, the arrow for its menu, the list's name, Active with a green tick, and Bypass; under it 2 in to 2 out, 48000 Hz, 1 of 4 rates, 900.0 ms long; then Gain 0 dB, Gain mode Manual with Match loudness unticked, Mix 100% wet, Width 100% between Mono and Wide, Latency 0 frames with no added delay and Report filter's delay unticked; Speakers says No speaker is adjusted; at the bottom Never play unfiltered sound, unticked, and Reset All Alignment, dimmed" width="560">
-
-The picture shows version 1.7's window with Qt 6, in REAPER. The GTK 4 one
-has the same controls.
 
 - **What it needs.** Qt 6 (6.2 or later) or GTK 4 (4.6 or later) on the
   computer ([install](install.md#linux) names the packages). A small

@@ -138,6 +138,14 @@ These still apply to new work:
   `RESOURCE_LOCK` named `keyboard_focus`, as `plugins/vst3/CMakeLists.txt`
   does. The Plot options step of `vst3.editor` names the active window's
   program when it finds the focus gone.
+- Now and then macOS loses the last line that a package's preinstall or
+  postinstall writes just before it ends: it never reaches
+  `/var/log/install.log`, however long a check waits, and the installation
+  is otherwise complete. On CI's Macs 1 of 1,169 small installations lost
+  it. With macOS's reader (`package_script_service`) held back as the script
+  ended, 8 of 525 scripts lost it, and none of 525 that then stayed for a
+  second (31 December 2026). A script whose last line matters stays that
+  long after it, as the tidy script does (REL-69).
 - A Python script that must end on a signal cannot rely on it to wake a wait
   without a limit: Python acts on a signal only when its main thread runs
   again, and the signal can go to another thread or come just before the

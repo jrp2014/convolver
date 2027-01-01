@@ -31,7 +31,7 @@ them ([limitations and open work](../../TODO.md#documented-limitations)).
 
 1. Turn the amplifiers down. Load the crossover, and check that Convolver's
    window names it and reports no problem.
-2. Choose **Show: Speakers**.
+2. Choose **Speakers** (or **Outputs** if the speakers have no names yet).
 3. If any driver is connected directly to its amplifier, tick **Never play
    unfiltered sound**. Bypass is then silent and Mix adds nothing
    unfiltered, whatever the filter
@@ -39,6 +39,8 @@ them ([limitations and open work](../../TODO.md#documented-limitations)).
    alone: it can go round Convolver.
 
 ## 1. Find each speaker
+
+<img src="images/window-outputs.png" alt="Outputs in the Audio Unit. Out 1 is selected and its meter is moving. Mute and Solo sit beside each output." width="560">
 
 1. Play music quietly and tick **Solo** on one row. Only that output plays.
 2. Hear which speaker it is. If nothing plays, look at the row's level: when it
@@ -110,6 +112,16 @@ reads `.cfg` files, or in another project, put it in a `.cfg`:
 The copy is the original text with only the output delays and gains changed, so
 its comments and layout stay. A `.cfg` cannot hold a mute, so a muted speaker
 plays when the copy is used elsewhere, and the message names it.
+
+If left and right have different trims, delays or polarities and
+[Width](plugin-settings.md#width) is active, set it to **100% (As recorded)**
+before choosing the copy. Otherwise Width would mix the channels after the
+adjustments instead of before them. Convolver lets you save the file but
+keeps the original playing until you can switch without changing the sound.
+
+If an inversion cancels one in the original, the copy may now qualify
+for [Match loudness](plugin-settings.md#match-loudness). If prompted,
+clear Match loudness before choosing the copy so its level stays the same.
 
 **Use the Copy** sounds the same, but for a short fade out and in. The copy
 holds the alignment, so **Trim**, **Delay** and **Polarity** go back to

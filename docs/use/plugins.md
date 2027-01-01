@@ -154,8 +154,7 @@ shows Active and does not warn.
 Nothing yet promises that a project or preset saved by one version opens
 in another ([old and new versions](presets.md#old-and-new-versions)).
 So far every published release's projects open in this one, with the
-differences and the one exception below. The other way round is less certain:
-see [opening a project in an earlier version](#a-project-from-this-version-in-an-earlier-one).
+differences and the one exception below:
 
 - **Latency.** Earlier versions had no 0 in the Latency menu and used 256
   frames by default. A project or preset saved with one of them opens at
@@ -190,23 +189,9 @@ see [opening a project in an earlier version](#a-project-from-this-version-in-an
   low or high. Manual and
   Clip-safe play as before.
 
-### A project from this version in an earlier one
-
-It may not open, or may play differently. What matters is what the project
-holds:
-
-| The project holds | In an earlier version |
-| --- | --- |
-| [Match loudness, Width or Report filter delay](plugin-settings.md#settings) away from its default | VST3 up to 1.6.19 refuses it and plays silence. The Audio Unit and LV2 up to 1.6.19 open it without the setting, so a reverb can play **much louder**: turn the volume down first |
-| More than two [filters to compare](compare-two-filters.md#compare-more-than-two) | Refused up to 1.6.19 |
-| Two filters to compare, or the one kept after you removed A | Refused up to 1.5.0 |
-| A filter that fits only as 16-bit or 24-bit samples | Refused up to 1.5.0 |
-| A [speaker's setting](line-up-speakers.md#when-the-filter-changes) or name, or **Never play unfiltered sound** | Refused up to 1.4.99 |
-
-Where an earlier version refuses a project's filter, don't save the project
-there: that saves it without the filter.
-
-With none of these, the limits are older:
+**Going back to 1.6.19 or earlier?** Check [what each version refuses or plays
+louder](presets.md#old-and-new-versions) before reopening or saving a project.
+Versions up to 1.3.32 have these limits as well:
 
 - VST3 and the Audio Unit up to 1.3.22, and LV2 up to 1.3.32, take at
   most eight inputs and eight outputs, so they refuse a project or preset
@@ -219,10 +204,8 @@ With none of these, the limits are older:
   2→6, 2→8, 6→6 and 8→8, so an LV2 session that uses one of the
   [newer layouts](plugin-lv2.md#lv2-channel-layouts) (4→4, 9→9, 12→12,
   16→16 or an Ambisonic one) cannot find that plug-in there.
-- A project or preset that holds a preset's own name is refused by the
-  previews up to 0.18.29, as saved by a newer version.
-- In VST3, every published preview from 0.13 on reads Gain, Mix and Latency.
-  The first preview, 0.12.12, had no Latency 0, so it refuses a project
+- Previews up to 0.18.29 refuse projects and presets that store a preset name.
+- The first VST3 preview, 0.12.12, had no Latency 0, so it refuses a project
   saved at Latency 0 (the default) as damaged, plays silence and says so in
   the log; a build from before the settings existed refuses any such
   project as saved by a newer version.

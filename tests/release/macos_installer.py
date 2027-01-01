@@ -312,11 +312,14 @@ def check_choices(installer, target, version):
     return notice
 
 
+def install_log():
+    return Path('/var/log/install.log').read_text(encoding='utf-8', errors='replace').splitlines()
+
+
 def tidy_report(version):
     """What the tidy script wrote to the installation log, one step a line."""
-    log = Path('/var/log/install.log').read_text(encoding='utf-8', errors='replace').splitlines()
     marker = f'Convolver {version}: '
-    return [line.split(marker, 1)[1] for line in log if marker in line]
+    return [line.split(marker, 1)[1] for line in install_log() if marker in line]
 
 
 def home_tidy(installer, identities, version):
@@ -364,9 +367,11 @@ def home_tidy(installer, identities, version):
         receipts = listed.stdout.split()
         assert not set(receipts) & set(identities.values()), f'home receipts left: {receipts}'
         # The script alone decides, so its log is the account of what it did.
-        # The system's logger writes install.log and can still hold the
-        # script's last line when installer returns: once (15 December 2026)
-        # the tools were gone but their line was not yet there (TEST-12).
+        # The system's logger writes install.log a moment after the script, so
+        # the last line can still be on its way when installer returns. A line
+        # that never comes is lost: macOS does that now and then to a line
+        # written just before a script ends, so the script stays for a second
+        # after its last one (REL-69).
         report = tidy_report(version)
         waited = time.monotonic() + 10
         while not any(line.startswith('removed the tools') for line in report) and time.monotonic() < waited:
@@ -377,6 +382,8 @@ def home_tidy(installer, identities, version):
         assert any(line.startswith('removed the tools') for line in report), report
     except AssertionError:
         print('\n'.join(tidy_report(version)[-30:]))
+        print('The end of /var/log/install.log:')
+        print('\n'.join(install_log()[-80:]))
         raise
     finally:
         for path in moved:

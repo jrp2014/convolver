@@ -50,15 +50,15 @@ pre-commit runs it whenever the file changes.
   ([presets]({docs}/presets.md#two-or-more-filters-in-one-preset)).
 - **Try reverbs at one level.** With **Match loudness** ticked and Gain mode at
   Manual, a reverb file plays about as loud as the sound going in, whatever
-  level it was recorded at, and Gain is added on top. It leaves a `.cfg` as it
-  was designed. On macOS and Windows it is in the window's new **Reverb** view,
-  with Width ([Match
-  loudness]({docs}/plugin-settings.md#match-loudness)).
+  level it was recorded at, and Gain is added on top. A `.cfg` that routes the
+  sound like a direct load also qualifies, except in a multi-entry list.
+  On macOS and Windows it is in the window's new **Reverb** view, with Width
+  ([Match loudness]({docs}/plugin-settings.md#match-loudness)).
 - **Make a reverb narrower or wider.** **Width** goes from mono at 0% to 200%.
-  It leaves the dry sound alone and can be automated. It does nothing to a
-  crossover that Convolver recognises. With any filter that protects a speaker
-  driver, tick **Never play unfiltered sound**, which also turns Width off. In
-  LV2, which cannot tick it, keep Bypass off and both Mix and Width at 100%
+  It leaves the dry sound alone and can be automated. With any filter that
+  protects a speaker driver, tick **Never play unfiltered sound**, which also
+  turns Width off. Where you can't, as in LV2, leave Width and Mix at 100% and
+  Bypass off: Width can otherwise send bass to a tweeter
   ([Width]({docs}/plugin-settings.md#width), [crossovers, Bypass and
   Mix]({docs}/crossovers-and-bypass.md#stay-safe)).
 - **Line up other tracks with a linear-phase filter.** **Report filter

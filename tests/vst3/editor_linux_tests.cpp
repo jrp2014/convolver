@@ -2997,11 +2997,11 @@ void reverb_settings() {
     Host host;
     Files files;
     const auto turn = [&] { host.turn(); };
-    const auto preset = [&](const char* name, bool crossed) {
+    const auto preset = [&](const char* name, bool crossed, float tap = .25f) {
         convolver::HostState state;
         state.configuration = convolver::Configuration{48000, 2, 2, 0, {}, {}, {}};
         for (std::size_t i = 0; i < 2; ++i)
-            state.configuration->paths.push_back({{0.25F}, {{i, 1}}, {{crossed ? 1 - i : i, 1}}});
+            state.configuration->paths.push_back({{tap}, {{i, 1}}, {{crossed ? 1 - i : i, 1}}});
         const auto bytes = convolver::presets::vst3_preset(state);
         const fs::path path = files.folder / name;
         std::ofstream out(path, std::ios::binary);
@@ -3021,7 +3021,12 @@ void reverb_settings() {
                     "edit report_filter_delay tick\nuntil delay=1\nnote wide\n"
                     "gate crossed\nload " +
                     crossed +
-                    "\nuntil Width is off\nedit width move 250000\nexpect summary\nnote off\n");
+                    "\nuntil Width is off\nedit width move 250000\nexpect summary\nnote off\n"
+                    "gate limit\nedit gain reset\nuntil gain=0@\nload " +
+                    preset("loud.vstpreset", false, 10.f) +
+                    "\nuntil too loud\nedit match_loudness tick\nuntil takes off 20.0 dB first\n"
+                    "edit gain typed -100\nuntil gain=-100@\nedit match_loudness untick\n"
+                    "until Match loudness stays on\nnote kept\n");
     IPlugView* view = open(plug, host);
     require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
     script.wait_for("noted loaded", 1, turn);
@@ -3061,6 +3066,11 @@ void reverb_settings() {
     require(script.last("reverb ").find("width=100@500000! ") != std::string::npos &&
                 edits_of(plug, width_id) == "bpebpe",
             "Width took a change where it does nothing: " + script.last("reverb "));
+    script.open("limit");
+    script.wait_for("noted kept", 1, turn);
+    require(plain(plug, match_loudness_id) == 1.0 && plain(plug, gain_id) == -100 &&
+                edits_of(plug, match_loudness_id) == "bpebpebpe",
+            "clearing the match at minimum Gain sent an edit to the host");
     shut(view, host);
 }
 

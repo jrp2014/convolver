@@ -61,7 +61,7 @@ number.
 
 | Index | Symbol | Kind | Meaning |
 | --- | --- | --- | --- |
-| 0 | `enabled` | Control input | 1 processes, 0 bypasses (a 1.3 ms fade); leave it at 1, `mix` at 100 and `width` at 100 with a filter that protects a speaker driver ([crossovers, Bypass and Mix](crossovers-and-bypass.md)) |
+| 0 | `enabled` | Control input | 1 processes, 0 bypasses (a 1.3 ms fade); leave it at 1 with a filter that protects a speaker driver ([crossovers, Bypass and Mix](crossovers-and-bypass.md)) |
 | 1 | `latency` | Control output | The latency that plays, in frames (the Latency setting, and the filter's own delay while Report filter delay is on); hosts show it as Reported latency |
 | 2 | `status` | Control output | 0 Active, 1 No filter, 2 Load failed, 3 Loading, 4 Audio fault, 5 Mismatch |
 | 3… | `in_1` … `in_N` | Audio input | Input channels in order |
@@ -76,7 +76,7 @@ number.
 | then | `overs` | Control output | Samples over full scale on any output since the filter or the Latency changed or the host started the plug-in |
 | then | `filter_slot` | Control input | Filter Slot: which filter plays where a preset or session holds [several to compare](compare-two-filters.md#switch-from-the-host-or-among-more-than-two). 0 As saved (default), 1 to 8 for A to H |
 | then | `match_loudness` | Control input | [Match loudness](plugin-settings.md#match-loudness): 0 off, 1 on (default 0) |
-| then | `width` | Control input | [Width](plugin-settings.md#width), 0 to 200% (default 100) |
+| then | `width` | Control input | [Width](plugin-settings.md#width), 0 to 200% (default 100). For a [driver protection filter](crossovers-and-bypass.md#stay-safe), leave Width and Mix at 100% and enabled at 1. LV2 has no protection switch |
 | last | `report_filter_delay` | Control input | [Report filter delay](plugin-settings.md#report-filter-delay): 0 off, 1 on (default 0) |
 
 The LV2 plug-in has no window, so its two meter ports take the place of the
