@@ -295,10 +295,10 @@ Test programs link what they test; `convolver_native_test()` in
 
    **Sharing an inverse** (PERF-89) uses linearity. In each stage,
    `plan_outputs` groups active paths feeding the same single output at
-   unity gain, even when paths to other speakers intervene. A scaled or
-   multi-output path runs on its own and ends each group it touches.
-   This keeps the additions to each speaker in path order and avoids
-   delaying attenuation until after a sum that could overflow.
+   unity gain, even when paths to other speakers intervene. If a scaled
+   or multi-output path touches a speaker in this stage, all paths to
+   that speaker keep separate inverses. This keeps their additions in
+   path order without rounding a partial group before cancellation.
 
    Each path finishes its partition sum separately. The stage adds the
    completed spectra in double precision to retain quiet contributions

@@ -523,44 +523,40 @@ struct Engine::Impl {
         idle_after = finite && !idle_disabled ? quiet_frames(c, layout)
                                               : std::numeric_limits<std::uint64_t>::max();
     }
-    // Group by speaker, even for an input-major matrix. A path may
-    // pass an intervening path only if their outputs are disjoint.
+    // Group by speaker, even for an input-major matrix. Keep all
+    // contributions to a speaker separate if any is scaled or feeds
+    // several outputs: rounding a partial sum to float before it meets
+    // the other routes can lose quiet signals through cancellation.
     void plan_outputs(Stage& stage, std::size_t s) const {
         // Admission (including the host bank limit) reserves one input
         // history per path. A double spectrum fits in two float spectra
         // saved by sharing histories. Otherwise keep the ordinary plan.
         std::size_t reserved = 0, used_history = 0;
-        for (const auto& path : paths)
-            reserved += filters[path.filter].stages[s].partitions;
+        std::vector<bool> plain(outputs, true);
+        for (const auto& path : paths) {
+            const auto count = filters[path.filter].stages[s].partitions;
+            reserved += count;
+            if (count && (path.outputs.size() != 1 || path.outputs.front().gain != 1.f))
+                for (const auto& route : path.outputs)
+                    plain[route.channel] = false;
+        }
         for (const auto& mix : mixes)
             used_history += mix.stages[s].partitions;
+        const bool room = reserved >= used_history + 2;
         stage.terms.reserve(paths.size());
-        if (reserved < used_history + 2) {
-            for (std::size_t i = 0; i < paths.size(); ++i)
-                if (filters[paths[i].filter].stages[s].partitions)
-                    stage.terms.push_back({i});
-            return;
-        }
-        std::vector<std::vector<std::size_t>> groups;
-        const auto none = paths.size();
-        std::vector<std::size_t> latest(outputs, none);
+        std::vector<std::vector<std::size_t>> groups(room ? outputs : 0);
         for (std::size_t i = 0; i < paths.size(); ++i) {
             const auto& path = paths[i];
             if (!filters[path.filter].stages[s].partitions)
                 continue;
-            if (path.outputs.size() == 1 && path.outputs.front().gain == 1.f) {
-                auto& group = latest[path.outputs.front().channel];
-                if (group == none) {
-                    group = groups.size();
-                    groups.emplace_back();
-                }
-                groups[group].push_back(i);
-            } else {
-                groups.push_back({i});
-                for (const auto& route : path.outputs)
-                    latest[route.channel] = none;
-            }
+            const auto channel = path.outputs.front().channel;
+            if (room && plain[channel])
+                groups[channel].push_back(i);
+            else
+                stage.terms.push_back({i});
         }
+        // The groups are disjoint from each other and every ungrouped
+        // output. Within a group the paths stay in configuration order.
         for (const auto& group : groups) {
             if (group.size() > 1 && stage.group.empty()) {
                 stage.group.resize(2 * stage.bins);

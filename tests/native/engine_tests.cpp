@@ -340,7 +340,7 @@ void shared_outputs() {
     const auto first = detail::partition_layout().first;
     std::mt19937 random(89);
     std::uniform_real_distribution<float> sample(-.25f, .25f);
-    Configuration c{48000, 3, 3, 0, {4, 0, 1}, {0, 5, 2}, {}};
+    Configuration c{48000, 3, 4, 0, {4, 0, 1}, {0, 5, 2, 3}, {}};
     const auto add = [&](std::size_t input, std::size_t taps, std::vector<Route> outputs) {
         std::vector<float> h(taps);
         for (auto& x : h)
@@ -358,8 +358,8 @@ void shared_outputs() {
     add(2, first + 3, {{1, 1}});
     add(2, first * 9, {{2, .5f}});
     add(1, first * 13, pair);
-    add(1, first * 40, {{0, 1}});
-    add(2, first * 42, {{0, 1}});
+    add(1, first * 40, {{3, 1}});
+    add(2, first * 42, {{3, 1}});
     std::vector<float> in(32 * first * c.input_channels);
     for (auto& x : in)
         x = sample(random);
@@ -423,8 +423,18 @@ void inverse_cancellation() {
     require(std::ranges::all_of(zero, [](float x) { return std::abs(x) < 1e-6f; }),
             "lost quiet bins at a different delay");
 
+    // Sharing only the middle pair would round away the quieter tap
+    // before cancellation with the contributions from scaled routes.
+    c.paths.clear();
+    append(1, 64, 32768, -1);
+    append(1, 64, 32768, 1);
+    append(1, 64, 0x1p-10f, 1);
+    append(1, 64, 0x1p-10f, -1);
+    Engine mixed(c);
+    require(run(mixed, {1}, 129, {64})[64] == 0, "lost quiet tap between scaled routes");
+
     // The middle group alone exceeds float range, but adding it to
-    // the previous route's contribution fits. Restore scale in double.
+    // the previous route's contribution fits.
     c.paths.clear();
     append(1, 64, 0x1p124f, -8);
     append(16, 64, 0x1p124f, 1);
