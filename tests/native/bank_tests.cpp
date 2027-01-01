@@ -440,6 +440,64 @@ void choice_while_prepared() {
     }
 }
 
+// Moving a filter between slots keeps the engine in place. All eight
+// letters and the host's permission to choose them move together.
+void remap_slots() {
+    constexpr auto last = eight - 1;
+    std::vector<Configuration> filters;
+    for (std::size_t i = 0; i < eight; ++i)
+        filters.push_back(mono({static_cast<float>(i + 1) / 8}));
+    const std::vector<float> ones(1024, 1.f);
+    auto next = bank_of(filters);
+    HostProcessor host(next, 64);
+    play(host, ones, 64);
+    auto partner = *next.partner;
+    next.held = 0;
+    partner.held = 1;
+    next.partner = std::make_shared<const HostPlayback>(partner);
+    for (std::size_t i = 2; i < eight; ++i)
+        next.idle[i - 2].held = i;
+
+    const auto before = host.requests();
+    auto invalid = filter_playback(filters.front());
+    invalid.slot = eight;
+    try {
+        HostProcessor past_h(invalid, 64);
+        require(false, "a slot past H was treated as A");
+    } catch (const std::invalid_argument&) {
+    }
+    invalid = next;
+    invalid.idle.back().slot = 0;
+    require(!host.keep(invalid), "two held filters were given the same slot");
+    invalid = next;
+    invalid.held = eight;
+    require(!host.keep(invalid), "a missing filter was kept as A");
+    require(host.requests() == before && host.slots() == HostProcessor::Slots{0, 1},
+            "refusing a bank changed what plays");
+
+    next.slot = last;
+    partner.slot = 0;
+    next.partner = std::make_shared<const HostPlayback>(partner);
+    for (auto& p : next.idle)
+        --p.slot;
+    next.idle.back().guarded = true;
+    require(host.keep(next) && host.slots() == HostProcessor::Slots{last, 0},
+            "the pair did not move with the filters");
+    host.withhold_unfiltered(true);
+    require(!host.host_select(last - 1) && host.host_select(last),
+            "protection followed the old slot");
+    host.withhold_unfiltered(false);
+    for (std::size_t i = 0; i < eight; ++i) {
+        const auto slot = (i + last) % eight;
+        require(host.host_select(slot) && host.chosen_slot() == slot &&
+                    play(host, ones, 64).back() == static_cast<float>(i + 1) / 8 &&
+                    host.playing_slot() == slot,
+                "wrong filter after moving slot " + std::to_string(i));
+    }
+    require(host.remove(0) && !host.host_select(0) && !host.select(0) && host.host_select(last),
+            "removing a moved slot");
+}
+
 // A load that changes which slots the host may choose asks again for what plays,
 // so that a choice in the same moment is ordered against it, and a filter the
 // host chose while it was prepared waits as long as one the load chooses.
@@ -1102,6 +1160,7 @@ int main(int argc, char** argv) {
         {"nothing_keeps_a_filter", nothing_keeps_a_filter},
         {"input_kept", input_kept},
         {"choice_while_prepared", choice_while_prepared},
+        {"remap_slots", remap_slots},
         {"asked_anew", asked_anew},
         {"gain_of_a_project_opened", gain_of_a_project_opened},
         {"host_choices", host_choices},

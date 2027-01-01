@@ -538,34 +538,45 @@ void width_left_alone() {
 // A unit filter on the left alone makes both the wet and dry shares known.
 void interrupted_ramps() {
     const auto c = straight({{1.f}, {1.f}});
-    for (const std::size_t block : {1U, 17U, 128U}) {
-        HostProcessor p(playback(c), 128, plain());
-        const auto hear = [&](std::size_t n) {
-            return play(p, {std::vector<float>(n, .5f), std::vector<float>(n, 0.f)}, 2, block);
-        };
-        (void)hear(128);
-        p.set_gain_db(20 * std::log10(.5));
-        p.set_mix(.25);
-        p.set_width(0);
-        const auto first = hear(20);
-        p.set_gain_db(0);
-        p.set_mix(.75);
-        p.set_width(2);
-        const auto second = hear(80);
-        for (std::size_t t = 0; t < 100; ++t) {
-            const auto value = [t](double to, double then) {
-                const double at = 1 + (to - 1) * double(std::min(t + 1, std::size_t{20})) / 64;
-                return t < 20 ? at : std::lerp(at, then, std::min(1., double(t - 19) / 64));
+    const auto other = straight({reverb(500, 1), reverb(500, 2)});
+    for (const std::size_t block : {1U, 17U, 128U})
+        for (const bool cancel : {false, true}) {
+            HostProcessor p(playback(c), 128, plain());
+            const auto hear = [&](std::size_t n) {
+                return play(p, {std::vector<float>(n, .5f), std::vector<float>(n, 0.f)}, 2, block);
             };
-            const double gain = value(.5, 1), mix = value(.25, .75), width = value(0, 2);
-            const double mid = .25 / std::max(1., width), side = .25 * std::min(1., width);
-            const auto& out = t < 20 ? first : second;
-            const auto frame = t < 20 ? t : t - 20;
-            require(std::abs(out[0][frame] - (.5 * (1 - mix) + mix * gain * (mid + side))) < 1e-6 &&
-                        std::abs(out[1][frame] - mix * gain * (mid - side)) < 1e-6,
-                    "interrupted Gain, Mix and Width at frame " + std::to_string(t));
+            (void)hear(128);
+            p.set_gain_db(20 * std::log10(.5));
+            p.set_mix(.25);
+            p.set_width(0);
+            // Also try a switch that never becomes audible. Cancelling
+            // it must restore all three ramps where they have reached.
+            if (cancel) {
+                p.replace(playback(other), 1);
+                require(p.select(1), "select the filter that must wait");
+            }
+            const auto first = hear(20);
+            if (cancel)
+                require(p.waiting_frames() && p.select(0), "cancel the pending switch");
+            p.set_gain_db(0);
+            p.set_mix(.75);
+            p.set_width(2);
+            const auto second = hear(80);
+            for (std::size_t t = 0; t < 100; ++t) {
+                const auto value = [t](double to, double then) {
+                    const double at = 1 + (to - 1) * double(std::min(t + 1, std::size_t{20})) / 64;
+                    return t < 20 ? at : std::lerp(at, then, std::min(1., double(t - 19) / 64));
+                };
+                const double gain = value(.5, 1), mix = value(.25, .75), width = value(0, 2);
+                const double mid = .25 / std::max(1., width), side = .25 * std::min(1., width);
+                const auto& out = t < 20 ? first : second;
+                const auto frame = t < 20 ? t : t - 20;
+                require(std::abs(out[0][frame] - (.5 * (1 - mix) + mix * gain * (mid + side))) <
+                                1e-6 &&
+                            std::abs(out[1][frame] - mix * gain * (mid - side)) < 1e-6,
+                        "interrupted Gain, Mix and Width at frame " + std::to_string(t));
+            }
         }
-    }
 }
 
 void width_ramps() {
@@ -905,6 +916,34 @@ void bank_reports_a_shared_delay() {
     i.core.stop(true);
 }
 
+// The same mono file plays on every channel. The window and log must
+// agree with the sound on the actual track, including a wider one.
+void width_on_track() {
+    for (const auto layout : {stereo, HostLayout{48000, 4, 4}}) {
+        HostFilter filter(8);
+        HostReportFacts facts;
+        facts.host = layout;
+        facts.running = true;
+        facts.settings.width = 0;
+        Sound input(layout.inputs, std::vector<float>(32));
+        input[0][0] = 1;
+        Sound output;
+        filter.load(HostState{straight({{1.f}})}, layout, [&](const HostPlayback& p) {
+            HostProcessor host(p, 128, facts.settings);
+            output = play(host, input, layout.outputs);
+        });
+        const bool active = layout.inputs == 2;
+        if (active)
+            input[0][0] = input[1][0] = .5f;
+        require(output == input, "Width on a mono file copied to the track");
+        const auto report = host_report(filter, facts);
+        require(report.reverb.width.has_value() == active &&
+                    report.reverb.width_note.empty() == active &&
+                    has(report.settings, "no effect") != active,
+                report.settings.c_str());
+    }
+}
+
 void said_in_words() {
     const auto c = straight({reverb(2000, 1, .5), reverb(2000, 2, .5)});
     HostFilter f(8);
@@ -1069,6 +1108,7 @@ int main(int argc, char** argv) {
          {"no_filter_beside_reports_a_delay", no_filter_beside_reports_a_delay},
          {"silence_beside_reports_a_delay", silence_beside_reports_a_delay},
          {"bank_reports_a_shared_delay", bank_reports_a_shared_delay},
+         {"width_on_track", width_on_track},
          {"said_in_words", said_in_words},
          {"window_notes", window_notes}},
         argc, argv);

@@ -793,25 +793,19 @@ std::string settings_words(const HostSettings& s, HostDrySignal dry, const Filte
            latency;
 }
 
-std::string no_width_reason(const HostFilter& filter, const std::optional<HostLayout>& host) {
-    const auto& c = filter.filter();
-    if (!c || filter.slot().kind == HostSlotHead::Kind::no_filter)
-        return {};
-    if (const auto dry = dry_signal_rule(filter, host); dry != HostDrySignal::present)
-        return no_dry_reason(dry);
-    const bool each = host && plays_on_each_channel(*c, *host);
-    return (each ? host->inputs : c->input_channels) == 2 ? std::string()
-                                                          : "it is for two channels";
-}
-
 std::string settings_words(const HostSettings& s, const HostFilter& filter,
                            const std::optional<HostLayout>& host) {
-    auto words = settings_words(s, dry_signal_rule(filter, host),
-                                filter.filter() ? &filter.gains() : nullptr);
+    const auto dry = dry_signal_rule(filter, host);
+    const auto& c = filter.filter();
+    auto words = settings_words(s, dry, c ? &filter.gains() : nullptr);
     if (const double width = detail::clamp_width(s.width); width != 1) {
         words += ", width " + setting_text(100 * width, 0, 100 * max_width) + "%";
-        if (const auto why = no_width_reason(filter, host); !why.empty())
-            words += " (no effect: " + why + ")";
+        if (c && filter.slot().kind != HostSlotHead::Kind::no_filter &&
+            !detail::width_rule(*c, dry == HostDrySignal::present, host).applies()) {
+            const auto why =
+                dry == HostDrySignal::present ? "it is for two channels" : no_dry_reason(dry);
+            words += std::string(" (no effect: ") + why + ")";
+        }
     }
     if (s.report_filter_delay) {
         const auto delay = filter.delay();

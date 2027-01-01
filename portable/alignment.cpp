@@ -160,8 +160,7 @@ AlignmentTaken take_alignment(const HostFilter& filter, const HostState& next,
                                       : "Set Mix to 100% wet, then choose the copy again.");
     // Width mixes the two channels before the output settings. In the
     // copy it mixes them afterwards. Only equal settings commute with it.
-    if (dry && one->input_channels == 2 && one->output_channels == 2 &&
-        detail::clamp_width(now.width) != 1) {
+    if (detail::width_rule(*one, dry, host).applies() && detail::clamp_width(now.width) != 1) {
         const auto plays = alignment_of(filter.outputs(), 2, one->sample_rate);
         if (plays[0] != plays[1])
             return refuse("Width would mix the channels after their different speaker settings "

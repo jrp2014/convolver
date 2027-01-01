@@ -167,10 +167,6 @@ class OutputStage {
     std::uint64_t awaited() const noexcept {
         return sets_[front_].after;
     }
-    // Whether any set was taken, so that a filter's last frame matters.
-    bool used() const noexcept {
-        return writing_;
-    }
     // Whether the longest delay reads nothing from before the filter that
     // plays alone.
     bool clear() const noexcept {

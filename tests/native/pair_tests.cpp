@@ -79,7 +79,7 @@ void switches_at_once() {
 // output is the same until the silence, which hides every change, and then what
 // was asked for plays with its whole history.
 void paused() {
-    constexpr std::size_t at = 2003, silent = 5000;
+    constexpr std::size_t at = 2003, silent = rate / 2;
     const auto a = decay(700, 2), b = decay(2500, 3);
     const auto input = noise(20000);
     const auto pa = uninterrupted({a}, input), pb = uninterrupted({b}, input);
