@@ -39,8 +39,9 @@ pre-commit runs it whenever the file changes.
   **Compare with…** chooses which of the others to hear next (on Linux, both
   are in the menu). **Match levels** makes them all equally loud. Two filters
   run at a time, so once playback is steady a third and later ones take memory
-  and no more processor time. Switching to one of them takes much more for a
-  moment, while it catches up. On macOS and Windows, **Before** and **Now** work while you compare
+  and no more processor time. Switching to a filter that was idle can take more
+  for a moment, while it catches up. Two idle filters catch up one after the
+  other, so the second is ready later. On macOS and Windows, **Before** and **Now** work while you compare
   several ([compare more than
   two]({docs}/compare-two-filters.md#compare-more-than-two)).
 - **Switch filters from the host.** A new control, **Filter Slot**, chooses
@@ -92,9 +93,13 @@ pre-commit runs it whenever the file changes.
   options it says what is wrong and how to fix it, not the whole manual.
 - **The blind test gives nothing away.** Started while a filter was still
   catching up, it could let one side begin sooner than the other, or play a
-  moment of the previous filter. Now the pause is the same whichever filter is
-  drawn first ([choose without knowing which is
+  moment of the previous filter. Now it stays silent until both filters are
+  ready, also when you stop and restart playback meanwhile, so the pause is
+  the same whichever is drawn first. It can last longer than half a second
+  ([choose without knowing which is
   which]({docs}/compare-two-filters.md#3-choose-without-knowing-which-is-which)).
+- **Less work for large matrices.** A filter that sends several inputs to the
+  same speaker, such as a room-correction matrix, can use less processor time.
 - Smaller faults put right: two files such as `Old.wav + Hall L.wav` and its
   right-hand partner are read as the pair they are; in Response, the decay
   times of a silent filter say that it is silent, the arrow keys move all the

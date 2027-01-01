@@ -67,12 +67,26 @@ yet folded in are in [`changes/`](changes/README.md).
   eight filters to compare, not two. `convolver-preset --bank` takes two to
   eight `--slot` options. Convolver's window shows two of them, and Filter
   Slot reaches them all. Two run at a time, so in steady playback more take
-  memory but no processor time. Switching to one takes much more for a moment,
-  while it catches up. Convolver 1.6 and earlier refuse a preset of more than two.
+  memory but no processor time. Switching to an idle one can take more for a
+  moment, while it catches up. Convolver 1.6 and earlier refuse a preset of more than two.
   See [presets](docs/use/presets.md#two-or-more-filters-in-one-preset).
 
 ### Changed
 
+- Matrices (PERF-89). When a matrix shares inputs and several paths feed
+  the same output at unity gain, Convolver can combine their results
+  before transforming them back to samples. This reduces processing work
+  during playback and filter changes. The wait when switching filters
+  stays the same.
+- Plug-ins (PERF-88). When you [choose two idle filters](docs/use/compare-two-filters.md#switch-from-the-host-or-among-more-than-two),
+  they catch up one at a time. This reduces the peak processing load.
+  You hear the first after its usual wait. The second is ready later.
+- Plug-ins (PERF-87). [Switching to another filter of several](docs/use/compare-two-filters.md#switch-from-the-host-or-among-more-than-two)
+  with many channels or impulse responses takes less processing time when that
+  filter is long. A shorter one may take more for a moment, and is ready
+  sooner. At Latency 0, an 8 × 8 matrix can start from the current input and wait
+  for its tail without replaying earlier input. A 16-channel correction of
+  1.4 seconds waits 0.27 seconds instead of 0.20 on the measured setup.
 - Guide (ROBUST-71). [First sound](docs/use/first-sound-in-a-host.md)
   shows how to start on each system. New pictures show the window,
   comparison, Reverb, output settings and sample-rate messages.
@@ -83,6 +97,14 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Fixed
 
+- Plug-ins (PLUG-140). If the host resets playback while a
+  [blind comparison](docs/use/compare-two-filters.md#3-choose-without-knowing-which-is-which)
+  is being prepared, the previous filter no longer plays briefly and
+  gives away the draw.
+- Plug-ins (PERF-88). A blind round keeps the music silent until both
+  filters are ready, even when preparing the comparison takes longer than
+  half a second. The pause can therefore last longer than before. A switch that interrupts another while a longer filter
+  loads takes effect at the same sample whatever the host's block size.
 - Plug-ins (ROBUST-76). When a route was right at the −40 dB threshold,
   reordering the other inputs could change both the
   [reported delay](docs/use/plugin-settings.md#report-filter-delay)
@@ -169,6 +191,9 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Plug-ins (PERF-87). An idle filter catches up within a budget of operations
+  counted from its engine's partitions
+  ([measurements](docs/archive/reviews/2027-01-01-catching-up.md)).
 - Tests (ROBUST-76). Check which routes count either side of the threshold
   and compare the delay with a direct measurement at every half sample.
 - Tests (ROBUST-75). Check that the delay stays the same when channels and

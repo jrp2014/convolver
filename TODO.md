@@ -132,8 +132,7 @@ Cosmetic deduplication stays frozen (jrp, 26 December 2026).
 | Item | What remains | Waits for |
 | --- | --- | --- |
 | **HOST-2** | CLAP adapter (#766) | EDGE-4 to settle the window and shared model |
-| **PERF-87** | What a dense 8 × 8 matrix costs a callback while it catches up | The feature release with the filter banks |
-| **TEST-7**, **TEST-9**, **TEST-13**, **TEST-28**, **TEST-31**, **TEST-33** | Nothing to do unless one comes back: a 32-bit Windows window test's exit, 32-bit VSTHost's silent time limit, Ardour 9.11's startup crashes, Linux `vst3.editor` stopped at its time limit, a slow call in macOS `vst3.load_timing`, an Audio Unit window test with no result | Close at the end of March 2027 if none recurs with its new diagnostics |
+| **TEST-7**, **TEST-9**, **TEST-13**, **TEST-28**, **TEST-31**, **TEST-33** | Nothing to do unless one comes back: a 32-bit Windows window test's exit, 32-bit VSTHost's silent time limit, Ardour 9.11's startup crashes, Linux `vst3.editor` stopped at its time limit, a slow call in macOS load timing, an Audio Unit window test with no result | Close at the end of March 2027 if none recurs with its new diagnostics |
 
 ### Parked
 
@@ -314,17 +313,6 @@ and in [load timing](docs/develop/load-timing.md).
   lands, then carried through windows, packages and REAPER checks
   ([CLAP plan](docs/project/plans/2026-12-21-clap-adapter.md)).
 
-- [ ] **PERF-87 — A cheaper catch-up for dense matrices.** After a switch by
-  the host, an 8 × 8 matrix of 64 paths catches up at two frames for each it
-  plays, the slowest pace, and one callback of 64 frames in a hundred still
-  took 1.28 ms of the 1.33 ms available on the slower Linux machine (at rest
-  0.98 ms, [measurements](docs/archive/reviews/2026-12-28-banks-of-filters.md#switching)).
-  Neither a limit on length nor a smaller memory budget solves it (jrp,
-  28 December 2026). **Done when** profiles say where the time goes, at rest
-  and catching up, and either a change with a measured gain and the same
-  output leaves clear room at 32 and 64 frames, or the reason nothing helps
-  is recorded with the measurements.
-
 ## Engineering hygiene and CI watches
 
 <a id="outside-engineering-review-of-19-december-2026"></a>
@@ -356,13 +344,18 @@ plus active CI checks and passive flake watches.
   ([the record](docs/archive/test-results/2026-12-26-linux-window-ubuntu-vm/README.md#the-stopped-test-what-is-known));
   the test now ends itself first, naming the case and what each of its
   processes waits in. Close if not seen again by the end of March 2027.
-- [ ] **TEST-31 — Watch: a slow call in macOS `vst3.load_timing`.** Once on
-  GitHub's Apple silicon runner (27 December 2026, "1 s setState"): callback
-  40 of 124 of the first load took 12.33 ms, 12.31 ms of it counted as CPU
-  time, in a 10.67 ms period. The test's bare probe had been late once with
+- [ ] **TEST-31 — Watch: a slow call in macOS load timing.** Once on
+  GitHub's Apple silicon runner (27 December 2026, `vst3.load_timing`, "1 s
+  setState"): callback 40 of 124 of the first load took 12.33 ms, 12.31 ms of
+  it counted as CPU time, in a 10.67 ms period. The test's bare probe had been late once with
   no plug-in loaded. The one retry passed (0.21 ms), as did two runs on jrp's
   Mac; the cause is not shown
   ([evidence](https://github.com/jrp2014/convolver/pull/892#issuecomment-8128552371)).
+  Twice in one job on GitHub's Mac runner (1 January 2027, `au.load_timing`,
+  "30 s RestoreState", first load), callbacks 99 of 315 and 231 of 313 took
+  5.46 and 5.34 ms, all of it counted as CPU time, over the 5.33 ms limit; the
+  re-run's longest was 0.51 ms
+  ([evidence](https://github.com/jrp2014/convolver/pull/991#issuecomment-8290556518)).
   jrp keeps the limits. Look further if the slow call comes back at the same
   point; close if not seen again by the end of March 2027.
 - [ ] **TEST-33 — Watch: an Audio Unit window test with no result.** On
@@ -442,6 +435,18 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **PLUG-140 — Keep a blind round silent across a host reset.**
+  1 January 2027, PR #993
+  ([plug-in contract](docs/develop/plugin-contract.md#comparing-from-the-window)).
+- [x] **PERF-89 — Share inverse transforms in matrix filters.**
+  1 January 2027, PR #992
+  ([engine](docs/develop/architecture.md#processing-data-flow)).
+- [x] **PERF-88 — Take turns catching up and hide both waits in a blind round.**
+  1 January 2027, PR #991
+  ([plug-in contract](docs/develop/plugin-contract.md#a-bank-of-up-to-eight)).
+- [x] **PERF-87 — A cheaper catch-up for dense matrices.**
+  1 January 2027, PR #990
+  ([plug-in contract](docs/develop/plugin-contract.md#a-bank-of-up-to-eight)).
 - [x] **ROBUST-76 — Count the same feeds for delay and Bypass in any input order.**
   1 January 2027, PR #989
   ([plug-in contract](docs/develop/plugin-contract.md#report-filter-delay)).
