@@ -152,6 +152,15 @@ class Stream(unittest.TestCase):
                 self.assertAlmostEqual(out[-1], -0.5, places=6)
             self.assertEqual(self.ask(status=True)['gain_mode'], mode)
 
+    def test_clip_safe_cancellation(self):
+        cfg = self.files[0].with_suffix('.cfg')
+        paths = ''.join(f'half.wav\n0\n0\n{g}\n' for g in ('0', '0.00000006', '-0'))
+        cfg.write_text('48000 1 1 0\n0\n0\n' + paths, encoding='ascii')
+        self.args = ['48000', '1', '1', cfg]
+        self.start()
+        self.assertTrue(self.ask(gain_mode='clip-safe')['ok'])
+        self.assertAlmostEqual(self.last(2), 0.5, places=6)
+
     def test_refusal_is_atomic(self):
         self.start()
         self.assertFalse(self.ask(load=2, mix=0, bypass=True)['ok'])

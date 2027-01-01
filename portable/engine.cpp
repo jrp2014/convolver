@@ -273,7 +273,11 @@ ConfigurationAnalysis analyze_configuration(const Configuration& c, std::size_t 
     result.latency_frames = latency;
     result.tail_frames = resources.tail_frames;
     result.accounted_buffer_bytes = resources.accounted_buffer_bytes;
-    result.fft_frames = plan.layout.fft_frames();
+    const auto combined = detail::combined_routes(c);
+    if (combined)
+        (void)validate(*combined, latency, fitted.sizes);
+    result.fft_frames = combined ? active_plan(*combined, latency, fitted.sizes).layout.fft_frames()
+                                 : plan.layout.fft_frames();
     result.partitions_per_path.reserve(plan.taps.size());
     for (const auto taps : plan.taps) {
         std::size_t count = 0;
@@ -1121,7 +1125,11 @@ Engine::Engine(const Configuration& c, std::size_t b, FftOptions options)
           const detail::ScopedFlushDenormals flush;
           const auto fitted = fit(c, b);
           detail::check_fft_options(options);
-          return std::make_unique<Impl>(c, b, fitted.resources, options, fitted.sizes);
+          const auto combined = detail::combined_routes(c);
+          if (combined)
+              (void)validate(*combined, b, fitted.sizes);
+          return std::make_unique<Impl>(combined ? *combined : c, b, fitted.resources, options,
+                                        fitted.sizes);
       }()) {}
 void detail::EngineAccess::look_ahead(Engine& e, bool on) noexcept {
     if (e.impl_)

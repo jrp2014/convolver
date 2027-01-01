@@ -187,20 +187,19 @@ std::string exact_decimal(double value) {
 // relative to the bound: 2^-16 (0.00013 dB), about 100 times the largest
 // overshoot measured at the bound (1.2e-7 of full scale, with 65,536 and
 // 262,144 random taps at blocks of 64 to 16,384 frames).
-constexpr double no_clip_rounding = 1.0 / 65536;
+using convolver::detail::no_clip_rounding;
 // DIAG-5: after a render, what went beyond full scale, as BruteFIR has
 // reported overflows since 0.99. For integer output, `counts` are the samples
 // the quantizer clipped (AudioWriter::clipped_samples()); for float output,
 // the samples above full scale, which the file keeps but a later conversion
 // to integer samples clips. `peaks` are each channel's largest magnitude
 // after --gain-db and `frames` the frames written; `no_clip` says the gain
-// came from --gain-db no-clip, so only input beyond full scale can take a
-// sample beyond it. Empty when nothing went beyond full scale, so a clean
-// render prints nothing.
+// came from --gain-db no-clip. Measure input overload independently. Empty when nothing went beyond
+// full scale, so a clean render prints nothing.
 std::string clip_report(const std::string& name, unsigned significant_bits,
                         const convolver::QuantizationOptions& quantization,
                         const std::vector<float>& peaks, const std::vector<std::uint64_t>& counts,
-                        std::uint64_t frames, bool no_clip) {
+                        std::uint64_t frames, bool no_clip, bool input_over) {
     const bool integer = significant_bits != 0;
     std::uint64_t total = 0;
     std::size_t affected = 0;
@@ -231,8 +230,7 @@ std::string clip_report(const std::string& name, unsigned significant_bits,
     // With no-clip, float output keeps the bound alone (GAIN-3), so the
     // convolution's float rounding can take full-scale input up to
     // no_clip_rounding over full scale (ROBUST-10: a full-scale DC filter
-    // under full-scale DC input reaches about 1.0000001); only more than that
-    // means the input went beyond it.
+    // under full-scale DC input reaches about 1.0000001).
     const bool beyond =
         largest > (no_clip && !integer ? static_cast<float>(1 + no_clip_rounding) : 1.f);
     const double loudest = 20 * std::log10(static_cast<double>(largest));
@@ -251,9 +249,10 @@ std::string clip_report(const std::string& name, unsigned significant_bits,
                       depth +
                       " cannot hold them, so each was written as the nearest value they can "
                       "hold, which distorts the sound. " +
-                      (no_clip ? std::string("The input goes beyond full scale.")
-                               : std::string("The filter's gain, --gain-db or the input's level "
-                                             "is too high."));
+                      (no_clip && input_over
+                           ? std::string("The input goes beyond full scale.")
+                           : std::string("The filter's gain, --gain-db or the input's level "
+                                         "is too high."));
         } else {
             const bool dithered = quantization.dither != convolver::Dither::none;
             const bool shaped = quantization.noise_shaping != convolver::NoiseShaping::none;
@@ -277,7 +276,10 @@ std::string clip_report(const std::string& name, unsigned significant_bits,
                        "scale, which no-clip allows for only in integer output, so they need "
                        "not mean that the input went beyond full scale.";
     }
-    if (no_clip && beyond)
+    if (no_clip && beyond && !input_over)
+        a.fix = "Lower --gain-db below the no-clip figure reported above" + lower +
+                ". The computed output exceeded the filter bound despite input within full scale.";
+    else if (no_clip && beyond)
         a.fix = "Lower --gain-db below the no-clip figure reported above" + lower +
                 ": no-clip keeps full-scale input within full scale, and this input goes beyond "
                 "full scale.";
@@ -1093,6 +1095,8 @@ int run(int argc, char** argv) {
         for (const auto& note : plan.notes)
             std::cerr << "convolver: " << note << '\n';
         const auto& quantization = plan.options;
+        double integer_limit = 0;
+        bool input_over = false;
         if (automatic_gain && silent) {
             std::cerr << "convolver: --gain-db " << *automatic_gain
                       << " gives no figure for a filter that plays as silence, so the gain "
@@ -1102,9 +1106,14 @@ int run(int argc, char** argv) {
             // GAIN-2: no-clip needs only the bound, which takes no convolution
             // (about 0.4 ms rather than 70 ms for 65,536 stereo taps); auto
             // filters noise. A zero peak (silent routing) gives 0 dB.
-            double peak = 0;
+            double peak = 0, db = 0;
             if (safe) {
-                peak = convolver::worst_case_peak(config); // Validates first.
+                convolver::validate_configuration(config);
+                const auto sums = convolver::detail::kernel_sums(config);
+                peak = convolver::detail::clip_safe_peak(config, sums);
+                if (peak > sums.peak)
+                    std::cerr
+                        << "convolver: no-clip reserves headroom for routes mixed separately\n";
                 // As estimate_attenuation() refuses a noise peak beyond the
                 // largest float.
                 if (!(peak <= std::numeric_limits<float>::max()))
@@ -1114,20 +1123,24 @@ int run(int argc, char** argv) {
                              "is too large for single-precision processing",
                          .cause = "The filter coefficients are far above full scale.",
                          .fix = "Check how the IR files are scaled."});
+                db = peak > 0 ? -20 * std::log10(peak) : 0.;
             } else {
-                peak = convolver::estimate_attenuation(config).noise_peak;
+                const auto estimate = convolver::estimate_attenuation(config);
+                peak = estimate.noise_peak;
+                db = estimate.noise_attenuation_db;
+                if (db < (peak > 0 ? -20 * std::log10(peak) : 0.))
+                    std::cerr << "convolver: auto reserves headroom for routes mixed separately\n";
             }
-            auto db = peak > 0 ? -20 * std::log10(peak) : 0.;
             // GAIN-3: for integer output, no-clip also leaves room for
             // rounding, dither and noise shaping (H steps, io.hpp) and for the
             // convolution's float rounding, so input within full scale never
             // clips. Float output keeps the bound alone.
             double headroom_db = 0;
             const unsigned significant = quantization.valid_bits ? quantization.valid_bits : bits;
-            if (safe && bits && peak > 0) {
-                const double limit = 1 - convolver::quantization_headroom(quantization) /
-                                             std::ldexp(1.0, static_cast<int>(significant) - 1);
-                headroom_db = -20 * std::log10(limit / (1 + no_clip_rounding));
+            if (safe && bits) {
+                integer_limit = 1 - convolver::quantization_headroom(quantization) /
+                                        std::ldexp(1.0, static_cast<int>(significant) - 1);
+                headroom_db = -20 * std::log10(integer_limit / (1 + no_clip_rounding));
                 db -= headroom_db;
             }
             gain = static_cast<float>(std::pow(10., db / 20.));
@@ -1143,8 +1156,9 @@ int run(int argc, char** argv) {
             // same gain and the same file.
             std::cerr << "convolver: " << (safe ? "no-clip" : "optimum") << " gain "
                       << exact_decimal(db) << " dB ("
-                      << (safe ? "largest possible peak " : "white-noise peak ") << std::fixed
-                      << std::setprecision(4) << peak;
+                      << (safe ? "peak bound " : "white-noise peak ")
+                      << (peak > 0 && peak < 0.01 ? std::scientific : std::fixed)
+                      << std::setprecision(4) << peak << std::fixed;
             if (headroom_db > 0) {
                 const bool dithered = quantization.dither != convolver::Dither::none;
                 const bool shaped = quantization.noise_shaping != convolver::NoiseShaping::none;
@@ -1236,6 +1250,17 @@ int run(int argc, char** argv) {
                                  .fix = "Lower --gain-db, or use '--gain-db no-clip', which keeps "
                                         "full-scale input within full scale."});
                         const auto magnitude = std::abs(kept[i]);
+                        // The allowance is empirical. Check the quantizer's actual
+                        // precondition before handing over any sample of this chunk.
+                        if (integer_limit > 0 && !input_over && magnitude > integer_limit)
+                            throw convolver::detail::AdvisedError<std::runtime_error>(
+                                {.problem = "no-clip cannot keep the required integer headroom " +
+                                            convolver::detail::sample_position(
+                                                written + frame, c + 1, info.sample_rate),
+                                 .cause = "The computed output exceeded the filter bound despite "
+                                          "input within full scale.",
+                                 .fix = "Render to wav-float to check the peak, then choose a "
+                                        "lower numeric --gain-db."});
                         auto& peak = peaks[c];
                         peak = std::max(peak, magnitude);
                         if (magnitude > 1)
@@ -1248,8 +1273,12 @@ int run(int argc, char** argv) {
             bool any = false;
             while (const auto frames = reader.read(in)) {
                 any = true;
-                engine.process(std::span<const float>(in).first(frames * engine.input_channels()),
-                               out, frames);
+                const auto input_chunk =
+                    std::span<const float>(in).first(frames * engine.input_channels());
+                if (!input_over && automatic_gain == "no-clip")
+                    input_over =
+                        std::ranges::any_of(input_chunk, [](float x) { return std::abs(x) > 1; });
+                engine.process(input_chunk, out, frames);
                 emit(frames);
             }
             if (any) {
@@ -1267,7 +1296,7 @@ int run(int argc, char** argv) {
                 output == "-" ? std::string("standard output") : utf8_string(output),
                 bits ? (quantization.valid_bits ? quantization.valid_bits : bits) : 0, quantization,
                 peaks, bits ? writer.clipped_samples() : above, written,
-                automatic_gain == "no-clip");
+                automatic_gain == "no-clip", input_over);
         } catch (const std::exception& error) {
             auto advice = convolver::detail::advice_of(error);
             const auto incomplete =

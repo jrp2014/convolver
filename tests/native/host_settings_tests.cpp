@@ -766,10 +766,175 @@ void diagnostics_follow_settings() {
             "unknown host, defaults: " + host_status(unknown, std::nullopt).text);
 }
 
+// ROBUST-77: the same small response, however the cancelling terms are
+// routed. The expected answer follows directly from the surviving tap.
+void cancelling_gain() {
+    constexpr float quiet = 6e-8f;
+    for (const std::size_t tap : {0u, 64u, 513u}) {
+        for (const auto large : {1.f, 0x1p60f}) {
+            for (int side = 0; side != 3; ++side) {
+                Configuration c{48000, 2, 2, 0, {2, 0}, {0, 3}, {}};
+                std::vector<float> h(tap + 1);
+                h.back() = 1;
+                if (side == 0) {
+                    for (float g : {large, quiet, -large})
+                        c.paths.push_back({h, {{0, 1}}, {{1, g}}});
+                } else {
+                    c.paths.push_back({h, {{0, 1}}, {{1, 1}}});
+                    auto& p = c.paths.front();
+                    auto& routes = side == 1 ? p.inputs : p.outputs;
+                    const auto ch = routes.front().channel;
+                    routes = {{ch, large}, {ch, quiet}, {ch, -large}};
+                }
+                for (int order = 0; order != 2; ++order) {
+                    require(worst_case_peak(c) == quiet, "lost the residual in the peak");
+                    HostSettings s;
+                    s.gain_mode = GainMode::no_clipping;
+                    for (std::size_t latency : {0u, 128u}) {
+                        s.latency = latency;
+                        HostFilter f;
+                        f.load(HostState{c}, HostLayout{48000, 2, 2}, [&](const HostPlayback& p) {
+                            HostProcessor host(p, 61, s);
+                            std::vector<float> in(2048);
+                            in[0] = 1;
+                            in[2] = -.375f;
+                            const auto out = play(host, in, 2, 2, 61);
+                            const auto at = (latency + tap + 5) * 2 + 1;
+                            for (std::size_t i = 0; i < out.size(); ++i)
+                                require(std::abs(out[i] - (i == at       ? 1.f
+                                                           : i == at + 2 ? -.375f
+                                                                         : 0.f)) < 1e-5f,
+                                        "Clip-safe amplified path rounding");
+                        });
+                    }
+                    if (side == 0)
+                        std::swap(c.paths[1], c.paths[2]);
+                    else {
+                        auto& p = c.paths.front();
+                        auto& routes = side == 1 ? p.inputs : p.outputs;
+                        std::swap(routes[1], routes[2]);
+                    }
+                }
+            }
+        }
+    }
+    // A product can contain more significant bits than a double. The
+    // binomial expansion leaves exactly u cubed after cancellation.
+    constexpr float u = 0x1p-23f;
+    Configuration triple{48000,
+                         1,
+                         1,
+                         0,
+                         {},
+                         {},
+                         {{{1 + u}, {{0, 1 + u}}, {{0, 1 + u}}},
+                          {{-1}, {{0, 1}}, {{0, 1}}},
+                          {{-3 * u}, {{0, 1}}, {{0, 1}}},
+                          {{-3 * u * u}, {{0, 1}}, {{0, 1}}}}};
+    const auto tap_of = [](const FilterPath& p) { return p.impulse[0]; };
+    std::ranges::sort(triple.paths, {}, tap_of);
+    do {
+        require(worst_case_peak(triple) == u * u * u, "lost the low bits of a routed product");
+    } while (std::ranges::next_permutation(triple.paths, {}, tap_of).found);
+
+    // Just past the halfway point between adjacent doubles. Rounding the
+    // two smaller terms together first would round the result down to one.
+    const Configuration halfway{
+        48000, 1, 1, 0, {}, {}, {{{1}, {{0, 1}, {0, 0x1p-53f}, {0, 0x1p-110f}}, {{0, 1}}}}};
+    require(worst_case_peak(halfway) == std::nextafter(1., 2.), "rounded a residual twice");
+
+    // The retained parts can be only one bit wide. A limit obtained by
+    // dividing the exponent range by 53 can run out of room.
+    std::mt19937 rng(77);
+    const auto factor = [&]() {
+        const auto bits = static_cast<float>(1 + rng() % 0xffffffu);
+        const auto shift = static_cast<int>(rng() % 200) - 124;
+        return std::ldexp(bits, shift) * (rng() % 2 ? -1.f : 1.f);
+    };
+    for (int trial = 0; trial < 32; ++trial) {
+        Configuration spread{48000, 1, 1, 0, {}, {}, {}};
+        for (int n = 0; n < 12; ++n) {
+            FilterPath pair{{factor()},
+                            {{0, factor()}, {0, factor()}, {0, factor()}},
+                            {{0, factor()}, {0, factor()}, {0, factor()}}};
+            spread.paths.push_back(pair);
+            pair.impulse.front() *= -1;
+            spread.paths.push_back(pair);
+        }
+        spread.paths.push_back({{quiet}, {{0, 1}}, {{0, 1}}});
+        std::shuffle(spread.paths.begin(), spread.paths.end(), rng);
+        require(worst_case_peak(spread) == quiet, "lost a widely separated route contribution");
+    }
+
+    // The one-tap example through both automatic modes. Auto uses a
+    // statistical estimate, so compare it with the ideal one-tap response.
+    Configuration cancels{48000, 1, 1, 0, {}, {}, {}};
+    for (const float g : {1.f, quiet, -1.f})
+        cancels.paths.push_back({{1}, {{0, 1}}, {{0, g}}});
+    const auto gains = filter_gains(cancels);
+    for (const auto mode : {GainMode::estimate, GainMode::no_clipping}) {
+        HostSettings s;
+        s.gain_mode = mode;
+        HostProcessor p(HostPlayback{std::make_shared<const Configuration>(cancels), true, gains},
+                        64, s);
+        std::vector<float> input(512);
+        input[0] = 1;
+        const auto out = play(p, input, 1, 1, 64);
+        const double expected = quiet * std::pow(10., *applied_gain_db(s, gains) / 20);
+        require(std::abs(out[0] - expected) < 1e-6 && std::abs(out[0] - 1.f) < 2e-5f,
+                "wrong automatic gain on a near null");
+    }
+    // Like-signed routes can also lose a whole float step per addition.
+    Configuration many{48000, 1, 1, 0, {}, {}, {{{1}, {{0, 1}}, {{0, 1}}}}};
+    many.paths.front().outputs.resize(4096, {0, quiet});
+    HostSettings settings;
+    settings.gain_mode = GainMode::no_clipping;
+    HostProcessor host(
+        HostPlayback{std::make_shared<const Configuration>(many), true, filter_gains(many)}, 64,
+        settings);
+    require(std::abs(play(host, {1}, 1, 1, 1).front() - 1.f) < 1e-6f, "lost small positive routes");
+
+    // Neither 200 additions nor a 49:1 ratio alone crosses the limit.
+    // Together they amplify the accumulated rounding above full scale.
+    auto& routes = many.paths.front().outputs;
+    routes.resize(201);
+    routes.push_back({0, -.96f});
+    HostProcessor partial(
+        HostPlayback{std::make_shared<const Configuration>(many), true, filter_gains(many)}, 64,
+        settings);
+    require(std::abs(play(partial, {1}, 1, 1, 1).front() - 1.f) < 1e-6f,
+            "partial cancellation amplified a long sum");
+
+    // One path represents four pairs. Expanding the matrix would exceed
+    // the admitted path count. Reserve all magnitudes in both the report
+    // and the actual gain. Preserve the ideal peak and Auto’s relative level.
+    Configuration wide{48000,
+                       2,
+                       2,
+                       0,
+                       {},
+                       {},
+                       {{{1}, {{0, 1}, {0, quiet}, {0, -1}, {1, quiet}}, {{0, 1}, {1, -1}}}}};
+    const auto bound = 2 + 2 * static_cast<double>(quiet);
+    HostFilter filter;
+    filter.load(HostState{wide}, HostLayout{48000, 2, 2});
+    const auto estimate = estimate_attenuation(wide);
+    require(estimate.worst_case_peak == 2 * quiet && filter.filter_peak() == bound &&
+                filter.gains().no_clipping_db == estimate.worst_case_attenuation_db &&
+                filter.gains().estimate_db == estimate.noise_attenuation_db &&
+                estimate.noise_attenuation_db < 0 && !filter.gains().bound_far_above_music &&
+                std::abs(estimate.noise_attenuation_db - estimate.worst_case_attenuation_db +
+                         20 * std::log10(estimate.noise_peak / estimate.worst_case_peak)) < 1e-10 &&
+                std::abs(estimate.worst_case_attenuation_db + 20 * std::log10(bound)) < 1e-10 &&
+                estimate.noise_peak <= estimate.worst_case_peak,
+            "factored matrix lost Clip-safe headroom");
+}
+
 // PLUG-10: Estimated and Clip-safe play the filter's own figures, as the
 // CLI's --gain-db auto and no-clip choose them, and leave the Gain setting
 // alone; each filter of a replacement plays at its own figure.
 void gain_modes() {
+    cancelling_gain();
     // The figures are estimate_attenuation()'s.
     std::mt19937 random(0x9a1e);
     const auto c = random_filter(random, 2, 2, 700);

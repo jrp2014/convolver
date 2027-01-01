@@ -136,6 +136,7 @@ std::optional<std::ptrdiff_t> lag_frames(const Configuration& first, const Confi
     // Where each has its largest sample, over the routes they share. The two
     // can belong to different drivers or echoes, so this only places the
     // window that is searched, a second either way.
+    const detail::Routing a_routes(first), b_routes(other);
     std::vector<double> kernel, others;
     struct Peak {
         double size = 0;
@@ -144,11 +145,13 @@ std::optional<std::ptrdiff_t> lag_frames(const Configuration& first, const Confi
     const auto each_route = [&](auto&& use) {
         for (std::size_t o = 0; o < first.output_channels; ++o)
             for (std::size_t i = 0; i < first.input_channels; ++i)
-                detail::visit_kernel(first, o, i, kernel, [&](std::size_t n, const auto& x) {
-                    detail::visit_kernel(other, o, i, others, [&](std::size_t m, const auto& y) {
-                        use(delay(first, o, i), n, x, delay(other, o, i), m, y);
+                if (a_routes.connects(o, i) && b_routes.connects(o, i))
+                    detail::visit_kernel(first, o, i, kernel, [&](std::size_t n, const auto& x) {
+                        detail::visit_kernel(
+                            other, o, i, others, [&](std::size_t m, const auto& y) {
+                                use(delay(first, o, i), n, x, delay(other, o, i), m, y);
+                            });
                     });
-                });
     };
     const auto look = [](Peak& peak, std::size_t late, std::size_t n, const auto& tap) {
         for (std::size_t i = 0; i < n; ++i)
