@@ -103,8 +103,8 @@ pre-commit runs it whenever the file changes.
 - **Clip-safe keeps its promise when paths nearly cancel.** With a filter whose
   paths from one input to one output almost cancel each other, **Clip-safe
   (Static)** and the command line's `no-clip` could make the output clip,
-  because they also raised a tiny rounding error. Ordinary filters were not
-  affected. A few shared multichannel filters now play quieter in both
+  because they also raised a tiny rounding error. None of the ordinary
+  filters tried came near this. A few shared multichannel filters now play quieter in both
   automatic gain modes. A `no-clip` render to 16-bit or 24-bit samples stops
   with a message where it would still clip
   ([gain]({docs}/command-line.md#gain-and-attenuation)).
