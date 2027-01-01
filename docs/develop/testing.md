@@ -383,6 +383,12 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   split as the page says (four paths, the largest block), renders at three
   latencies match the reference within 1e-5 of the output's peak, and one
   0.01 dB too quiet does not.
+- ROBUST-77. The CLI case `no_clip_cancellation` renders the same residual
+  in both path orders to float and 24-bit PCM. The `gain_modes` case in
+  `native.host_settings` also checks duplicate input and output routes,
+  unequal channel delays, direct and FFT taps, a residual too small to
+  survive ordinary double summation, many positive routes and the
+  conservative gain of a matrix that stays factored.
 - `native.torture` (ROBUST-10): filters that real IRs rarely reach, generated
   by the test rather than kept as files. A 60 s noise tail (2,880,000 taps)
   under three impulses reproduces every frame of the shifted filter, its last

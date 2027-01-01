@@ -236,6 +236,40 @@ Test programs link what they test; `convolver_native_test()` in
    uniformly partitioned overlap-add convolution whose output starts at a
    fixed offset after its input block.
 
+   **Cancelling routes (ROBUST-77).** For input i, output o and tap k,
+   let H be the sum of input gain × impulse[k] × output gain over all
+   routes joining them. The channel delays are common to those terms.
+   For inputs bounded by one, the largest possible absolute output is
+   the sum of |H| over i and k. Input samples with the signs of the
+   time-reversed H attain it. This is the ideal `worst_case_peak()`.
+
+   [The kernel traversal](../../portable/routed_kernels.hpp) retains the
+   low parts of products and sums through cancellation. Preparing one
+   response per pair rounds the residual to float only after combining
+   paths. A power-of-two scale keeps the taps near unity. This also applies
+   to Manual and Auto because the host can change gain mode during playback.
+   The original configuration determines saved state, admission, tail and
+   partition counts per declared path. The effective plan determines the FFT
+   size. No reduction or allocation runs in a callback.
+
+   [The routing decision](../../portable/attenuation.cpp) matches each
+   combined path to a distinct declared path at least as long. If that
+   fails, the static gain uses the triangle inequality before cancellation.
+   Each path contributes the product of its absolute input gain sum, tap
+   sum in absolute values and absolute gain sum to this output. This
+   avoids expanding a short routing list into a large matrix. If the
+   bound rises from B to A, Auto estimates the noise peak N from H as
+   usual but chooses its gain for A × (N/B). Both automatic modes
+   therefore turn down by 20 log₁₀(A/B) dB. A zero estimate gets no
+   boost. The peak fields in `AttenuationEstimate` describe the ideal
+   filter, while the gain fields account for the rendering plan. Both plans
+   account for long sums of like-signed routes. With unit roundoff u,
+   n successive rounded additions can inflate a sum of magnitudes by
+   at most a factor (1 + u)ⁿ in the normal range. This tests routing
+   alone. FFT and convolution rounding still depend on the backend.
+   For bounded input the CLI checks the quantizer headroom on the
+   computed samples as well.
+
    **How to check a plan.** Tap `k` must play at frame `t + L + k` for
    input frame `t`, plus the route's input and output delays. The direct
    sum and the FFT partitions must cover each path's taps exactly once.

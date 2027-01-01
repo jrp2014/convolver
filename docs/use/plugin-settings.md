@@ -66,9 +66,12 @@ defaults Convolver plays the filter as it is, with no added delay.
   can.
 - **Clip-safe (Static)** plays the gain at which no input within full
   scale can clip (up to the float rounding of the convolution), found from
-  the filter's taps as `--gain-db no-clip` does. It is usually quieter
-  than Auto (Estimated), and louder than 0 dB for a filter that can only
-  make input quieter.
+  the filter's taps as [`--gain-db no-clip`](command-line.md#gain-and-attenuation)
+  does. It is usually quieter than Auto (Estimated). When several paths
+  nearly cancel, Convolver combines them before playback where they fit.
+  If they have to play separately, Clip-safe reserves room for each path.
+  Auto makes the same adjustment in dB. This can make a shared
+  multichannel filter quieter.
 
 In Auto (Estimated) and Clip-safe (Static), each filter gets its own gain
 when it loads, so loading another filter changes the level to suit it. Gain

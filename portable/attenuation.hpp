@@ -6,6 +6,7 @@
 #include "convolver/engine.hpp"
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <span>
 
 namespace convolver::detail {
@@ -25,6 +26,13 @@ struct KernelSums {
     bool own_inputs = false;
 };
 KernelSums kernel_sums(const Configuration&);
+// Validated configurations only. Keep the declared tail and admission
+// budget. The static gain must use the same routing decision as the engine.
+std::optional<Configuration> combined_routes(const Configuration&);
+double clip_safe_peak(const Configuration&, double peak);
+// Float allowance used for PCM output. The quantizer precondition is also
+// checked on the actual samples before writing.
+inline constexpr double no_clip_rounding = 0x1p-16;
 // -40 dB (jrp, 26 December 2026). 24-bit dither in an unused cell of a
 // crossover's matrix, or gains that almost cancel, are not a feed: counting
 // them would let bypass send the tweeter full-range sound.

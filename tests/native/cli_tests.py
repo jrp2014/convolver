@@ -626,6 +626,39 @@ def no_clip_cancellation_tests(d):
                 else:
                     assert 0.9999 * 2**23 < samples[0] < 2**23 - 1, (gains, block, samples[0])
 
+    # A null test subtracts almost identical IRs. One small tap at a
+    # different delay remains. Compare every sample, including the tail.
+    impulse = [(((i * 379) % 8191 - 4095) / 8192,) for i in range(4097)]
+    float_wave(d / 'first.wav', impulse)
+    impulse[201] = (impulse[201][0] + 2**-18,)
+    float_wave(d / 'second.wav', impulse)
+    cfg.write_text('48000 1 1 0\n0\n0\nfirst.wav\n0\n0\n0\nsecond.wav\n0\n0\n-0\n', encoding='ascii')
+    float_wave(src, [(1.0,)] * 4097)
+    for block in ('0', '256'):
+        for mode in ('no-clip', 'auto'):
+            err = call(['--filter', cfg, '--input', src, '--output', dst, '--gain-db', mode, '--block-size', block])
+            db = float(re.search(rb'gain ([-0-9.]+) dB', err.stderr).group(1))
+            _, _, actual = floats(dst)
+            if mode == 'no-clip':
+                assert abs(db - 20 * math.log10(2**18)) < 1e-8
+            near(actual, [0.0] * 201 + [-(2**-18) * 10 ** (db / 20)] * 4097 + [0.0] * (4096 - 201))
+
+    # Decoding mid and side reconstructs stereo. Two of the four
+    # possible input/output pairs cancel completely and use no storage.
+    cfg.write_text('48000 2 2 0\n0 0\n0 0\none.wav\n0\n0.5 1.5\n0 1\none.wav\n0\n0.5 -1.5\n0 -1\n', encoding='ascii')
+    float_wave(src, [(1.0, -0.25)], channels=2)
+    call(['--filter', cfg, '--input', src, '--output', dst, '--gain-db', 'no-clip'])
+    near(floats(dst)[2], [1.0, -0.25])
+
+    # The tiny residual of a factored matrix cannot safely be normalized
+    # on its own. Auto keeps its margin relative to Clip-safe.
+    cfg.write_text('48000 1 2 0\n0\n0 0\none.wav\n0\n0 0.00000006 1e-30 -0 -0.00000006\n0 1\n', encoding='ascii')
+    float_wave(src, [(1.0,)])
+    for mode in ('auto', 'no-clip'):
+        err = call(['--filter', cfg, '--input', src, '--output', dst, '--gain-db', mode]).stderr
+        assert max(abs(v) for v in floats(dst)[2]) <= 1.0, err
+        assert b'routes mixed separately' in err, err
+
 
 def no_clip_headroom_tests(d):
     """GAIN-3: for integer output no-clip also reserves the quantizer's headroom.

@@ -2,8 +2,11 @@
 #pragma once
 #include "convolver/engine.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <functional>
 #include <limits>
+#include <span>
 #include <utility>
 #include <vector>
 namespace convolver::detail {
@@ -15,60 +18,118 @@ namespace convolver::detail {
 inline float played(float tap) noexcept {
     return std::abs(tap) < std::numeric_limits<float>::min() ? 0.f : tap;
 }
-// Calls visit(length, tap) if input i feeds output o: tap(n), n < length, is
-// the combined input-to-output response k_oi[n], the sum over paths of
-// out_gain * in_gain * h[n], taps below the smallest normal float counting as
-// zero. Shared paths are summed in file order, so cancellation is preserved.
-// `kernel` is storage to reuse; tap may read it.
+// ROBUST-77: a residual can be smaller than one double step at the
+// magnitude of another path. Keep the non-overlapping parts of the sum
+// (FastTwoSum, smallest first), including the low part of each product.
+// All inputs are binary32. Three factors and at most 4096 choices for
+// each give exponents from -447 to below 420, safely inside binary64.
+class Expansion {
+  public:
+    void add(double x) {
+        std::size_t kept = 0;
+        for (double y : parts()) {
+            if (std::abs(x) < std::abs(y))
+                std::swap(x, y);
+            const double sum = x + y;
+            const double low = y - (sum - x);
+            if (low != 0)
+                values_[kept++] = low;
+            x = sum;
+        }
+        if (x != 0)
+            values_.at(kept++) = x;
+        count_ = kept;
+    }
+    void product(double a, double b) {
+        const double high = a * b;
+        add(std::fma(a, b, -high));
+        add(high);
+    }
+    std::span<const double> parts() const {
+        return {values_.data(), count_};
+    }
+    double value() const {
+        double result = 0;
+        for (double x : parts())
+            result += x;
+        return result;
+    }
+
+  private:
+    // Each retained low part is at most half an ulp of the next sum.
+    std::array<double, 20> values_{};
+    std::size_t count_ = 0;
+};
+
+// Calls visit(length, tap) if input i feeds output o. Form each combined
+// coefficient before reducing it to a single double. For one path keep
+// reading the taps in place, without allocating a kernel.
 template <class Visit>
 void visit_kernel(const Configuration& c, std::size_t o, std::size_t i, std::vector<double>& kernel,
-                  Visit&& visit) {
-    const FilterPath* first = nullptr;
-    double first_gain = 0;
-    std::size_t length = 0;
-    std::vector<std::pair<const FilterPath*, double>> others;
+                  Visit&& visit, bool* cancellation = nullptr) {
+    struct Term {
+        std::span<const float> taps;
+        Expansion gain;
+    };
+    const auto routes = [cancellation](const auto& list, std::size_t channel) {
+        Expansion sum;
+        for (const auto& r : list)
+            if (r.channel == channel) {
+                const double g = played(r.gain);
+                if (cancellation && g * sum.value() < 0)
+                    *cancellation = true;
+                sum.add(g);
+            }
+        return sum;
+    };
+    Term first;
+    std::vector<Term> terms;
     for (const auto& p : c.paths) {
-        double gain_in = 0, gain_out = 0;
-        for (const auto& r : p.inputs)
-            if (r.channel == i)
-                gain_in += r.gain;
-        if (gain_in == 0)
+        const auto in = routes(p.inputs, i);
+        if (in.parts().empty())
             continue;
-        for (const auto& r : p.outputs)
-            if (r.channel == o)
-                gain_out += r.gain;
-        const double gain = gain_in * gain_out;
-        if (gain == 0)
+        const auto out = routes(p.outputs, o);
+        if (out.parts().empty())
             continue;
-        length = std::max(length, p.impulse.size());
-        if (first) {
-            others.emplace_back(&p, gain);
+        Term term{p.impulse, {}};
+        for (double x : in.parts())
+            for (double y : out.parts())
+                term.gain.product(x, y);
+        if (first.taps.empty()) {
+            first = term;
         } else {
-            first = &p;
-            first_gain = gain;
+            if (terms.empty())
+                terms.push_back(first);
+            terms.push_back(term);
         }
     }
-    if (!first)
+    if (first.taps.empty())
         return;
-    // PERF-31: the usual one-path pair needs no temporary kernel.
-    if (others.empty()) {
-        const float* taps = first->impulse.data();
-        visit(first->impulse.size(),
-              [taps, first_gain](std::size_t n) { return first_gain * played(taps[n]); });
+    if (terms.empty()) {
+        const double gain = first.gain.value();
+        visit(first.taps.size(), [&](std::size_t n) { return gain * played(first.taps[n]); });
         return;
     }
-    // Release the previous pair's storage before growing: retaining
-    // it during reallocation can double the peak scratch requirement.
+    // Short paths drop out as soon as their taps run out. Work follows
+    // the sum of path lengths even with a single very long tail.
+    std::ranges::sort(terms, std::greater{}, [](const auto& term) { return term.taps.size(); });
+    const auto length = terms.front().taps.size();
     if (length > kernel.capacity())
         std::vector<double>().swap(kernel);
-    kernel.assign(length, 0.0);
-    const auto add = [&](const FilterPath& p, double gain) {
-        for (std::size_t n = 0; n < p.impulse.size(); ++n)
-            kernel[n] += gain * played(p.impulse[n]);
-    };
-    add(*first, first_gain);
-    for (const auto& [path, gain] : others)
-        add(*path, gain);
+    kernel.resize(length);
+    for (std::size_t n = 0; n < length; ++n) {
+        while (terms.back().taps.size() <= n)
+            terms.pop_back();
+        Expansion sum;
+        for (const auto& term : terms) {
+            const double h = played(term.taps[n]);
+            if (cancellation && h * term.gain.value() * sum.value() < 0)
+                *cancellation = true;
+            for (double gain : term.gain.parts())
+                sum.product(gain, h);
+        }
+        kernel[n] = sum.value();
+    }
     const double* taps = kernel.data();
     visit(length, [taps](std::size_t n) { return taps[n]; });
 }

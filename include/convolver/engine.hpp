@@ -56,7 +56,7 @@ struct ConfigurationAnalysis {
     // The budget includes declared zero padding and counts shared histories and
     // shared filter spectra (paths with the same taps) per path.
     std::size_t accounted_buffer_bytes = 0;
-    // Each path's partitions, summed over the stages it reaches.
+    // Per declared path, before merging cancelling paths at preparation.
     std::vector<std::size_t> partitions_per_path;
 };
 [[nodiscard]] ConfigurationAnalysis analyze_configuration(const Configuration&,
@@ -89,9 +89,11 @@ struct AttenuationEstimate {
     // The largest |output| any input within full scale can produce: for each
     // output, the sum over inputs of the absolute taps of the combined
     // input-to-output response (route gains included, delays irrelevant),
-    // taps below the smallest normal float counting as zero. Applying worst_case_attenuation_db
-    // guarantees no clipping.
+    // taps below the smallest normal float counting as zero.
     double worst_case_peak = 0;
+    // Static gain for full-scale input, up to float rounding. For paths that
+    // must remain separate to fit the storage budget, this uses the sum of
+    // their absolute contributions before cancellation.
     double worst_case_attenuation_db = 0;
 };
 // Validates like the Engine. A zero peak (silent routing) gives 0 dB;

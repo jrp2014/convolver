@@ -435,8 +435,7 @@ namespace {
 // PLUG-10: a filter's figure in decibels for a peak, as the CLI's --gain-db
 // auto and no-clip choose it for float output; absent when the gain to play
 // is not a finite float.
-std::optional<double> figure_db(double peak) {
-    const double db = peak > 0 ? -20 * std::log10(peak) : 0.0;
+std::optional<double> playable_db(double db) {
     if (!std::isfinite(db) || !std::isfinite(static_cast<float>(std::pow(10.0, db / 20))))
         return std::nullopt;
     return db;
@@ -446,14 +445,16 @@ constexpr int lowest_loudness_rate = 1000;
 // has them, so it is valid). The estimate is absent, with estimate_failed set, when the
 // noise peaks beyond the largest float; FFT-5: only a filter whose bound
 // does too, so it has no figure at all.
-FilterGains gains_for(const Configuration& c, double worst_peak, double noise_gain) {
+FilterGains gains_for(const Configuration& c, const detail::KernelSums& sums, double safe) {
     FilterGains g;
-    g.bound_far_above_music = bound_far_above_music(worst_peak, noise_gain);
+    g.bound_far_above_music = bound_far_above_music(sums.peak, sums.noise_gain);
     // As the CLI's no-clip refuses a bound beyond the largest float.
-    g.no_clipping_db =
-        worst_peak <= std::numeric_limits<float>::max() ? figure_db(worst_peak) : std::nullopt;
+    g.no_clipping_db = safe <= std::numeric_limits<float>::max()
+                           ? playable_db(safe > 0 ? -20 * std::log10(safe) : 0)
+                           : std::nullopt;
     try {
-        g.estimate_db = figure_db(detail::estimate_attenuation(c, worst_peak).noise_peak);
+        g.estimate_db =
+            playable_db(detail::estimate_attenuation(c, sums.peak).noise_attenuation_db);
         g.estimate_failed = !g.estimate_db;
     } catch (const std::overflow_error&) {
         g.estimate_db.reset();
@@ -490,7 +491,7 @@ bool plays_a_sound_file(const Configuration& c) noexcept {
 FilterGains filter_gains(const Configuration& c) {
     validate_configuration(c);
     const auto sums = detail::kernel_sums(c);
-    return gains_for(c, sums.peak, sums.noise_gain);
+    return gains_for(c, sums, detail::clip_safe_peak(c, sums.peak));
 }
 
 void HostFilter::AcceptedFilter::find_figures(std::size_t nonfinite_path) {
@@ -513,8 +514,8 @@ void HostFilter::AcceptedFilter::find_figures(std::size_t nonfinite_path) {
     bytes = size.bytes;
     // PERF-27: the peak, and the noise gain for gains_for(), from one pass.
     const auto sums = detail::kernel_sums(*filter);
-    peak = sums.peak;
-    gains = gains_for(*filter, peak, sums.noise_gain);
+    peak = detail::clip_safe_peak(*filter, sums.peak);
+    gains = gains_for(*filter, sums, peak);
     silent = detail::plays_silence(*filter); // PLUG-69: once per accepted filter.
     dry = own_dry(*filter, sums.own_inputs);
     file_level_db = gains.level_db;
