@@ -320,7 +320,8 @@ const char* const match_loudness_help =
     "Plays each reverb file as loud as the sound going in, so that trying one after another "
     "compares their sound and not their level. Convolver works the gain out from the file when it "
     "loads, and it stays the same however loud the music is. A configuration (.cfg) plays as it "
-    "was designed.";
+    "was designed, unless it is chosen on its own and only plays sound files as choosing them "
+    "directly would.";
 const char* const report_filter_delay_help =
     "Tells the host the filter's own delay as well as Latency, so it can keep other tracks in time "
     "with this one. It works for a filter that delays every frequency by the same time, such as a "

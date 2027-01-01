@@ -410,6 +410,36 @@ void match_note_under_gain() {
         note.read(3, GainMode::set, {}, 0, db, false);
         require(note.text().empty(), "the refusal outlived the match");
     }
+    // ROBUST-72: at the minimum the box still clears for a filter that is as
+    // loud as its input, whose figure may be a rounding error below 0.
+    for (float tap : {1.f, 1.0001f}) {
+        const auto c = straight({{tap}, {tap}});
+        HostFilter f(8);
+        f.load(HostState{c}, stereo, {}, {});
+        HostSettings s;
+        s.match_loudness = true;
+        s.gain_db = min_gain_db;
+        const auto match = match_gain(f, s, 2);
+        require(match.sets && match.keeps_db < 0 && match.keeps_db > -.001,
+                "not a filter as loud as its input");
+        const auto off = with_match_loudness(s, match, false);
+        require(!off.match_loudness && off.gain_db == min_gain_db, "the box would not clear");
+        require(!ticked(GainMode::set, min_gain_db, match.keeps_db, false).gain_db,
+                "a change of Gain that changes nothing");
+    }
+    // In a blind comparison the note says how far both dropped, but not
+    // which filter dropped further.
+    for (double db : {24., 10., -6.}) {
+        ManualGainNote note;
+        note.read(3, GainMode::set, {}, 0, db, true);
+        const auto blind = note.match_loudness({.keeps_db = 20, .same_level = false}, false);
+        says(blind, std::min(db + 20, max_gain_db),
+             db == 24 ? "Stopped at 24.0 dB: filters play at least 20.0 dB quieter. It was 24.0 dB."
+             : db == 10
+                 ? "Stopped at 24.0 dB: filters play at least 6.0 dB quieter. It was 10.0 dB."
+                 : "Gain is 14.0 dB, so that neither filter gets louder. It was "
+                   "\u22126.0 dB.");
+    }
     says(ticked(GainMode::set, -80, -20, false), -100,
          "Gain is \u2212100.0 dB, which keeps the level you heard. It was \u221280.0 dB.");
     // Nothing to change: Gain is there already, Auto sets it, the filter is
