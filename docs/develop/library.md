@@ -231,7 +231,10 @@ writes [speaker labels](../use/command-line-formats.md#speaker-labels); the defa
 [engine.hpp](../../include/convolver/engine.hpp) is the calculation behind
 `--gain-db auto` and `no-clip` ([attenuation.cpp](../../portable/attenuation.cpp)).
 `worst_case_peak` gives `no-clip`'s bound alone, without running the
-convolution, and validates the configuration as the engine does (IO-21); the
+convolution, and validates the configuration as the engine does (IO-21). Both
+include [room for rounding](../use/command-line.md#paths-that-cancel-each-other)
+where paths cancel (`cancellation_allowance()` in
+[routed_kernels.hpp](../../portable/routed_kernels.hpp)). The
 plug-ins' windows show it as the Theoretical peak.
 `quantization_headroom` in [io.hpp](../../include/convolver/io.hpp) gives H,
 the steps that rounding, dither and noise shaping can add to an integer

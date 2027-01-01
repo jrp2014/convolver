@@ -607,6 +607,23 @@ def automatic_gain_tests(d):
         assert b'single-precision' in p.stderr, (mode, p.stderr)
 
 
+def no_clip_cancelling_tests(d):
+    """GAIN-7: paths that cancel leave rounding beside a tiny rest. no-clip leaves room for it, in
+    either order of the paths, and shows a small peak as more than 0.0000."""
+    ir, src, dst, cfg = d / 'cp-ir.wav', d / 'cp-in.wav', d / 'cp-out.wav', d / 'cp.cfg'
+    float_wave(ir, [(1.0,)])
+    float_wave(src, [(1.0,)] + [(0.0,)] * 511)
+    for rest in ('0.00000006', '0.0001', '0.001'):
+        for outputs in (('0', rest, '-0'), ('0', '-0', rest)):
+            paths = ''.join(f'cp-ir.wav\n0\n0\n{o}\n' for o in outputs)
+            cfg.write_text('48000 1 1 0\n0\n0\n' + paths, encoding='ascii')
+            for fmt in ('wav-float', 'wav-pcm24'):
+                args = ['--filter', cfg, '--input', src, '--output', dst, '--output-format', fmt]
+                err = stderr_text(call([*args, '--gain-db', 'no-clip']).stderr)
+                assert 'clipped' not in err and 'above full scale' not in err, (rest, outputs, fmt, err)
+                assert re.search(r'largest possible peak [1-9]\.\d{4}e-0[3-5]', err), err
+
+
 def no_clip_headroom_tests(d):
     """GAIN-3: for integer output no-clip also reserves the quantizer's headroom.
 
@@ -1864,6 +1881,7 @@ CASES = {
         'integer_format',
         'automatic_gain',
         'no_clip_headroom',
+        'no_clip_cancelling',
         'clip_report',
         'offline_latency',
         'piped_path',

@@ -194,13 +194,14 @@ constexpr double no_clip_rounding = 1.0 / 65536;
 // the samples above full scale, which the file keeps but a later conversion
 // to integer samples clips. `peaks` are each channel's largest magnitude
 // after --gain-db and `frames` the frames written; `no_clip` says the gain
-// came from --gain-db no-clip, so only input beyond full scale can take a
-// sample beyond it. Empty when nothing went beyond full scale, so a clean
-// render prints nothing.
+// came from --gain-db no-clip, which keeps full-scale input within it, and
+// `input_peak` is then the input's largest magnitude, so the input is blamed
+// only when it did go beyond full scale (GAIN-7). Empty when nothing went beyond full scale, so a
+// clean render prints nothing.
 std::string clip_report(const std::string& name, unsigned significant_bits,
                         const convolver::QuantizationOptions& quantization,
                         const std::vector<float>& peaks, const std::vector<std::uint64_t>& counts,
-                        std::uint64_t frames, bool no_clip) {
+                        std::uint64_t frames, bool no_clip, float input_peak) {
     const bool integer = significant_bits != 0;
     std::uint64_t total = 0;
     std::size_t affected = 0;
@@ -235,6 +236,7 @@ std::string clip_report(const std::string& name, unsigned significant_bits,
     // means the input went beyond it.
     const bool beyond =
         largest > (no_clip && !integer ? static_cast<float>(1 + no_clip_rounding) : 1.f);
+    const bool loud_input = input_peak > 1;
     const double loudest = 20 * std::log10(static_cast<double>(largest));
     std::ostringstream peak;
     peak.imbue(std::locale::classic());
@@ -251,9 +253,12 @@ std::string clip_report(const std::string& name, unsigned significant_bits,
                       depth +
                       " cannot hold them, so each was written as the nearest value they can "
                       "hold, which distorts the sound. " +
-                      (no_clip ? std::string("The input goes beyond full scale.")
-                               : std::string("The filter's gain, --gain-db or the input's level "
-                                             "is too high."));
+                      (no_clip && loud_input ? std::string("The input goes beyond full scale.")
+                       : no_clip ? std::string("The input stays within full scale, so this is the "
+                                               "convolution's rounding, which no-clip should have "
+                                               "left room for.")
+                                 : std::string("The filter's gain, --gain-db or the input's level "
+                                               "is too high."));
         } else {
             const bool dithered = quantization.dither != convolver::Dither::none;
             const bool shaped = quantization.noise_shaping != convolver::NoiseShaping::none;
@@ -279,8 +284,10 @@ std::string clip_report(const std::string& name, unsigned significant_bits,
     }
     if (no_clip && beyond)
         a.fix = "Lower --gain-db below the no-clip figure reported above" + lower +
-                ": no-clip keeps full-scale input within full scale, and this input goes beyond "
-                "full scale.";
+                (loud_input ? ": no-clip keeps full-scale input within full scale, and this input "
+                              "goes beyond full scale."
+                            : ". This input stays within full scale, so please report it as a "
+                              "fault in Convolver.");
     else if (no_clip && !integer)
         a.fix = "Lower --gain-db a little below the no-clip figure reported above; 0.001 dB "
                 "more attenuation is enough.";
@@ -1143,8 +1150,10 @@ int run(int argc, char** argv) {
             // same gain and the same file.
             std::cerr << "convolver: " << (safe ? "no-clip" : "optimum") << " gain "
                       << exact_decimal(db) << " dB ("
-                      << (safe ? "largest possible peak " : "white-noise peak ") << std::fixed
-                      << std::setprecision(4) << peak;
+                      << (safe ? "largest possible peak " : "white-noise peak ")
+                      // Four decimals would show a small peak as 0.0000.
+                      << (peak > 0 && peak < 0.01 ? std::scientific : std::fixed)
+                      << std::setprecision(4) << peak << std::fixed;
             if (headroom_db > 0) {
                 const bool dithered = quantization.dither != convolver::Dither::none;
                 const bool shaped = quantization.noise_shaping != convolver::NoiseShaping::none;
@@ -1215,6 +1224,8 @@ int run(int argc, char** argv) {
             // above full scale, for clip_report().
             std::vector<float> peaks(channels);
             std::vector<std::uint64_t> above(channels);
+            const bool no_clip = automatic_gain == "no-clip";
+            float input_peak = 0; // For no-clip's report alone.
             auto emit = [&](std::size_t frames) {
                 const auto drop = std::min(skip, frames);
                 skip -= drop;
@@ -1248,6 +1259,9 @@ int run(int argc, char** argv) {
             bool any = false;
             while (const auto frames = reader.read(in)) {
                 any = true;
+                if (no_clip)
+                    for (const float v : std::span(in).first(frames * engine.input_channels()))
+                        input_peak = std::max(input_peak, std::abs(v));
                 engine.process(std::span<const float>(in).first(frames * engine.input_channels()),
                                out, frames);
                 emit(frames);
@@ -1266,8 +1280,7 @@ int run(int argc, char** argv) {
             std::cerr << clip_report(
                 output == "-" ? std::string("standard output") : utf8_string(output),
                 bits ? (quantization.valid_bits ? quantization.valid_bits : bits) : 0, quantization,
-                peaks, bits ? writer.clipped_samples() : above, written,
-                automatic_gain == "no-clip");
+                peaks, bits ? writer.clipped_samples() : above, written, no_clip, input_peak);
         } catch (const std::exception& error) {
             auto advice = convolver::detail::advice_of(error);
             const auto incomplete =

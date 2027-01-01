@@ -70,6 +70,10 @@ defaults Convolver plays the filter as it is, with no added delay.
   than Auto (Estimated), and louder than 0 dB for a filter that can only
   make input quieter.
 
+Both automatic modes turn a filter down a little further if its paths almost
+cancel each other, as in a null test, to leave
+[room for rounding](command-line.md#paths-that-cancel-each-other).
+
 In Auto (Estimated) and Clip-safe (Static), each filter gets its own gain
 when it loads, so loading another filter changes the level to suit it. Gain
 keeps its value for Manual, and the host's own Gain mode control returns to

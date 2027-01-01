@@ -52,8 +52,9 @@ std::span<const detail::OutputFeeds::Feed> detail::OutputFeeds::significant() {
     return {first, feeds.end()};
 }
 
-// Exact peak bound: output o is sum_i (k_oi * x_i) with k_oi the sum over paths of
-// out_gain * in_gain * h. Its largest magnitude for |x| <= 1 is sum_i sum_n |k_oi[n]|.
+// Peak bound: output o is sum_i (k_oi * x_i) with k_oi the sum over paths of
+// out_gain * in_gain * h. Its largest magnitude for |x| <= 1 is sum_i sum_n |k_oi[n]|,
+// and cancellation_allowance() covers processing's rounding where paths cancel (GAIN-7).
 // PERF-27: the noise gain's squares are summed in the same traversal, each
 // total in its own order (native.engine checks both exactly).
 detail::KernelSums detail::kernel_sums(const Configuration& c) {
@@ -61,9 +62,10 @@ detail::KernelSums detail::kernel_sums(const Configuration& c) {
     double loudest = 0; // The largest output's sum of squares.
     std::size_t current = 0, fed_by_own = 0;
     OutputFeeds feeds;
-    double total = 0, energy = 0;
+    double total = 0, energy = 0, net = 0;
     const auto finish = [&] {
-        sums.peak = std::max(sums.peak, total);
+        net = std::max(net, total);
+        sums.peak = std::max(sums.peak, total + cancellation_allowance(c, current, total));
         loudest = std::max(loudest, energy);
         fed_by_own += std::ranges::any_of(feeds.significant(),
                                           [&](const auto& feed) { return feed.input == current; });
@@ -71,9 +73,9 @@ detail::KernelSums detail::kernel_sums(const Configuration& c) {
         total = energy = 0;
     };
     visit_kernels(c, [&](std::size_t o, std::size_t i, std::size_t length, const auto& tap) {
-        if (o != current) {
+        while (current != o) { // Also past outputs whose routes cancel.
             finish();
-            current = o;
+            ++current;
         }
         double squares = 0; // This input's alone.
         for (std::size_t n = 0; n < length; ++n) {
@@ -84,7 +86,11 @@ detail::KernelSums detail::kernel_sums(const Configuration& c) {
         }
         feeds.add(i, squares);
     });
-    finish();
+    for (; current < c.output_channels; ++current)
+        finish();
+    // A filter that cancels to silence is never turned up.
+    if (net == 0 && sums.peak < 1)
+        sums.peak = 0;
     sums.noise_gain = std::sqrt(loudest);
     sums.own_inputs = fed_by_own == c.output_channels;
     return sums;
@@ -158,6 +164,7 @@ constexpr double pi = std::numbers::pi;
 // What the figure needs of one output, its taps relative to the largest.
 struct OutputShape {
     double largest = 0;
+    double sum = 0;       // Of absolute taps, as they are.
     std::size_t taps = 0; // Nonzero.
     std::array<double, few_taps> few{};
     std::size_t few_count = 0;
@@ -444,8 +451,11 @@ double noise_peak(const Configuration& c, double worst_peak) {
     const auto frames = static_cast<double>(std::max(10 * longest, minimum_frames) + longest);
     std::vector<OutputShape> shapes(c.output_channels);
     visit_kernels(c, [&](std::size_t o, std::size_t, std::size_t length, const auto& tap) {
-        for (std::size_t n = 0; n < length; ++n)
-            shapes[o].largest = std::max(shapes[o].largest, std::abs(tap(n)));
+        for (std::size_t n = 0; n < length; ++n) {
+            const double v = std::abs(tap(n));
+            shapes[o].largest = std::max(shapes[o].largest, v);
+            shapes[o].sum += v;
+        }
     });
     // The spectrum's transforms carry relative taps, so a tap's own size,
     // up to the largest float times a gain, cannot overflow them.
@@ -481,7 +491,11 @@ double noise_peak(const Configuration& c, double worst_peak) {
         const double mid = 0.5 * (lo + hi);
         (count(mid) > target ? lo : hi) = mid;
     }
-    return std::min(lo, worst_peak);
+    // GAIN-7: the rounding that cancelling paths leave is heard too.
+    double rounding = 0;
+    for (std::size_t o = 0; o < shapes.size(); ++o)
+        rounding = std::max(rounding, detail::cancellation_allowance(c, o, shapes[o].sum));
+    return std::min(lo + rounding, worst_peak);
 }
 } // namespace
 AttenuationEstimate detail::estimate_attenuation(const Configuration& c, double worst_peak) {

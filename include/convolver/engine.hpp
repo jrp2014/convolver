@@ -70,7 +70,9 @@ std::size_t configuration_tail_frames(const Configuration&, std::size_t block_fr
 // (AttenuationEstimate::worst_case_peak), without running the convolution:
 // its cost follows the number of taps. 0 for silent routing, and for a
 // filter whose taps are all below the smallest normal float: taps that small
-// count as zero, as processing reads them (ROBUST-11). Allocates the
+// count as zero, as processing reads them (ROBUST-11). Where paths cancel by
+// more than 36 dB, this includes room for processing's rounding (GAIN-7), and
+// a filter that cancels to silence gives 0 unless that room reaches 1. Allocates the
 // longest impulse's length in doubles: not for the audio thread. Throws as
 // validate_configuration does (IO-21).
 [[nodiscard]] double worst_case_peak(const Configuration&);
@@ -89,8 +91,10 @@ struct AttenuationEstimate {
     // The largest |output| any input within full scale can produce: for each
     // output, the sum over inputs of the absolute taps of the combined
     // input-to-output response (route gains included, delays irrelevant),
-    // taps below the smallest normal float counting as zero. Applying worst_case_attenuation_db
-    // guarantees no clipping.
+    // taps below the smallest normal float counting as zero, and room for
+    // rounding where paths cancel (worst_case_peak()). Applying
+    // worst_case_attenuation_db keeps full-scale input within full scale, up to
+    // float rounding.
     double worst_case_peak = 0;
     double worst_case_attenuation_db = 0;
 };

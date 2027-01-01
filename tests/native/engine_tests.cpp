@@ -18,6 +18,7 @@
 #include <limits>
 #include <new>
 #include <numbers>
+#include <numeric>
 #include <random>
 #include <sstream>
 #include <stdexcept>
@@ -1432,6 +1433,87 @@ void kernel_sums_one_pass() {
     require(whole.noise_peak == given.noise_peak && whole.worst_case_peak == given.worst_case_peak,
             "the estimate given the bound differs from the public one");
 }
+// GAIN-7: paths that cancel leave processing's rounding beside the little that
+// remains. At either automatic gain, the input that reaches the bound, and
+// full-scale noise, stay within full scale and the 2^-16 that no-clip allows
+// for rounding, however much cancels and in whichever order the paths come.
+void cancelling_paths() {
+    std::mt19937 random(7);
+    std::normal_distribution<float> normal(0, .1f);
+    const auto noise = [&](std::size_t n) {
+        std::vector<float> h(n);
+        for (std::size_t t = 0; t < n; ++t)
+            h[t] = normal(random) * std::exp(-5 * static_cast<float>(t) / static_cast<float>(n));
+        return h;
+    };
+    // The largest output at both gains, and processing's own part of it
+    // relative to what the paths carry.
+    const auto check = [&](const Configuration& c, double carried, const std::string& what) {
+        const auto k = two_pass::kernel(c, 0, 0);
+        const double net = std::accumulate(k.begin(), k.end(), 0.0,
+                                           [](double a, double v) { return a + std::abs(v); });
+        const auto figures = estimate_attenuation(c);
+        require(figures.noise_peak <= figures.worst_case_peak, what + ": estimate above the bound");
+        std::vector<float> in(3 * k.size() + 512);
+        for (std::size_t t = 0; t < in.size(); ++t)
+            in[t] =
+                t < k.size() ? (k[k.size() - 1 - t] > 0 ? 1.f : -1.f) : (random() & 1 ? 1.f : -1.f);
+        Engine engine(c);
+        const auto out = run(engine, in, in.size(), {64});
+        double largest = 0;
+        for (const float v : out)
+            largest = std::max(largest, static_cast<double>(std::abs(v)));
+        require(largest <= figures.worst_case_peak * (1 + 1.0 / 65536),
+                what + ": beyond the bound");
+        // The estimate may let the signal itself over, not its rounding.
+        require(largest - net <= figures.noise_peak, what + ": the estimate raises rounding");
+        return std::max(0.0, largest - net) / carried;
+    };
+    double worst = 0;
+    for (const std::size_t taps : {1u, 48u, 5000u})
+        for (int bits = 0; bits <= 45; bits += 5)
+            for (std::size_t last = 0; last < 2; ++last) {
+                auto h = noise(taps), rest = noise(taps);
+                double carried = 0;
+                for (const float v : h)
+                    carried += std::abs(static_cast<double>(v));
+                for (auto& v : rest)
+                    v = std::ldexp(v, -bits);
+                Configuration c{48000, 1, 1, 0, {}, {}, {}};
+                c.paths = {{h, {{0, 1}}, {{0, .75f}}},
+                           {rest, {{0, 1}}, {{0, 1}}},
+                           {h, {{0, .5f}}, {{0, -1.5f}}}};
+                if (last)
+                    std::swap(c.paths[1], c.paths[2]);
+                worst = std::max(worst, check(c, 1.5 * carried,
+                                              std::to_string(taps) + " taps, residual 2^-" +
+                                                  std::to_string(bits)));
+            }
+    std::cout << "cancelling paths: rounding at most " << worst << " of what they carry\n";
+    // jrp's case: a unit tap three times, +1, 6e-8 and -1.
+    Configuration tiny{48000, 1, 1, 0, {}, {}, {}};
+    for (const float g : {1.f, 6e-8f, -1.f})
+        tiny.paths.push_back({{1}, {{0, 1}}, {{0, g}}});
+    (void)check(tiny, 2, "a unit tap less itself");
+    require(worst_case_peak(tiny) > 2.0 / 65537, "no room for the rounding of cancelling paths");
+    // Cancelling to silence never turns a filter up, nor does it hide
+    // rounding that is itself beyond full scale.
+    tiny.paths.erase(tiny.paths.begin() + 1);
+    require(worst_case_peak(tiny) == 0, "a null filter was given a figure");
+    for (auto& p : tiny.paths)
+        p.outputs[0].gain *= 0x1p20f;
+    require(worst_case_peak(tiny) == 32, "a loud null filter has no figure");
+    // Nor does one quiet output change a figure that another decides.
+    tiny.output_channels = 2;
+    for (auto& p : tiny.paths)
+        p.outputs[0].gain /= 0x1p20f;
+    tiny.paths.push_back({{.5f}, {{0, 1}}, {{1, 1}}});
+    require(worst_case_peak(tiny) == .5, "a null output changed another's bound");
+    // 36 dB of cancellation or less keeps the plain sum, to the last bit.
+    Configuration mild{48000, 1, 1, 0, {}, {}, {}};
+    mild.paths = {{{1, .25f}, {{0, 1}}, {{0, 1}}}, {{-.96875f, .125f}, {{0, 1}}, {{0, 1}}}};
+    require(worst_case_peak(mild) == .03125 + .375, "ordinary cancellation changed the bound");
+}
 // GAIN-1: the no-clip gain, rounded to float as the CLI applies it, keeps the
 // input that reaches the bound (each input the sign of its time-reversed
 // kernel) within full scale up to the convolution's float rounding. Prints
@@ -1547,7 +1629,8 @@ void estimate_at_any_level(const Configuration& c) {
     // it, so the path that is left still sounds (Codex's review of PR #286:
     // a shared scale had flushed the quiet path's gain, giving 0 dB). Output
     // routes of +-1e38 on one path and 1.5 on another, then the same on the
-    // input side: the noise peak is the quiet path's.
+    // input side: the noise gain is the quiet path's. The peaks also leave
+    // room for the rounding of routes that loud (GAIN-7), which is far more.
     for (const bool input_side : {false, true}) {
         Configuration cancel;
         cancel.sample_rate = 48000;
@@ -1560,7 +1643,10 @@ void estimate_at_any_level(const Configuration& c) {
             cancel.paths.push_back({{1}, {{0, 1}}, {{0, 1.5f}}});
         }
         const auto k = estimate_attenuation(cancel);
-        require(k.worst_case_peak == 1.5 && k.noise_peak > 1.49 && k.noise_peak <= 1.5,
+        const double carried = 2 * static_cast<double>(1e38f) + 1.5;
+        require(detail::kernel_sums(cancel).noise_gain == 1.5 &&
+                    k.worst_case_peak == 1.5 + (carried - 64 * 1.5) / 65536 &&
+                    k.noise_peak > 1.49 && k.noise_peak <= k.worst_case_peak,
                 input_side ? "a quiet input route beside cancelling loud ones is kept"
                            : "a quiet path beside cancelling loud routes is kept");
     }
@@ -2185,6 +2271,7 @@ int main(int argc, char** argv) {
     list.push_back({"kernels_agree", with_defaults(kernels_agree)});
     list.push_back({"trailing_zero_trimming", with_defaults(trailing_zero_trimming)});
     list.push_back({"attenuation", with_defaults(attenuation)});
+    list.push_back({"cancelling_paths", with_defaults(cancelling_paths)});
     list.push_back({"kernel_sums_one_pass", with_defaults(kernel_sums_one_pass)});
     list.push_back({"estimate_against_noise", with_defaults(estimate_against_noise)});
     list.push_back({"shared_filter_memory", with_defaults(shared_filter_memory)});

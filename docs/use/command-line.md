@@ -140,7 +140,9 @@ positive values amplify. Two offline estimates are also available:
 - `--gain-db no-clip` calculates a mathematical filter bound: for each output,
   combine the paths from each input, sum the absolute values of their taps,
   then take the largest output sum. The gain is `-20 log10(bound)`, or 0 dB for
-  silent routing. It assumes every input sample has magnitude at most 1. For
+  silent routing. It assumes every input sample has magnitude at most 1. If
+  paths cancel each other by more than 36 dB, it leaves
+  [room for rounding](#paths-that-cancel-each-other) too. For
   integer output it is lowered a little further, so that rounding, dither and
   noise shaping cannot clip either ([integer formats](command-line-formats.md#integer-formats-dither-and-noise-shaping)).
 
@@ -183,7 +185,8 @@ shaper's coefficient magnitudes: 0 without shaping, 1 for `simple`, 2.13 for
 For integer output `no-clip` keeps every sample within that range: it lowers
 the gain by the headroom in the table, and by another 2^−16 of the level
 (0.00013 dB) for the convolution's float rounding, which is about 100 times the
-largest overshoot measured at the bound. The report gives the headroom, for
+largest overshoot measured at the bound. That allowance comes from
+measurements, not from a proof. The report gives the headroom, for
 example `no-clip gain -3.5314949508258078 dB (largest possible peak
 1.5000, including 0.0097 dB of headroom for 16-bit output with dither and
 noise shaping)` for a filter whose taps add up to 1.5 in `wav-pcm16` with
@@ -202,6 +205,19 @@ bound does not clip either. Without dither or shaping the exact limit is that
 half step: a sample from 1 − 2^−B up rounds to 2^(B−1) and clips by one step,
 since the largest positive integer is one step short of full scale, while −1
 does not clip.
+
+#### Paths that cancel each other
+
+A configuration can send one input to one output by several paths that almost
+cancel, as when one filter is subtracted from another to hear the difference.
+What is left can be far quieter than the paths, and raising it to full scale
+raises their rounding errors with it. So once they cancel by more than 36 dB
+(their absolute taps add up to over 64 times those of the combined filter),
+both options add 2^−16 of the excess to the peak they work from. Such a filter
+plays below full scale: 0.01 dB quieter at 42 dB of cancellation, about 6 dB at
+96 dB, and ever more beyond that. Crossovers, mid/side and true-stereo filters
+cancel by far less and keep the plain figure. Paths that cancel to silence stay
+at 0 dB, unless their rounding alone could reach full scale.
 
 ### Output safety
 

@@ -2,6 +2,7 @@
 #pragma once
 #include "convolver/engine.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -80,5 +81,40 @@ template <class Visit> void visit_kernels(const Configuration& c, Visit&& visit)
         for (std::size_t i = 0; i < c.input_channels; ++i)
             visit_kernel(c, o, i, kernel,
                          [&](std::size_t length, const auto& tap) { visit(o, i, length, tap); });
+}
+// GAIN-7: processing adds paths in single precision, so where paths cancel,
+// its error follows what they carry and not the little that is left. What to
+// add to the sum of output o's absolute combined taps, `net`, to cover it:
+// 2^-16 of what the paths carry beyond 64 times `net` (36 dB of cancellation;
+// under that the error is at most a tenth of net * 2^-16). 2^-16 is well over
+// the largest error measured, about 2^-23 of what they carry (`native.engine`'s
+// cancelling_paths). Exactly 0 for an output that no input reaches twice, and
+// reads no taps for it.
+inline double cancellation_allowance(const Configuration& c, std::size_t o, double net) {
+    std::array<bool, max_channel_count> reached{};
+    bool twice = false;
+    for (const auto& p : c.paths)
+        for (const auto& out : p.outputs)
+            if (out.channel == o && out.gain != 0)
+                for (const auto& in : p.inputs)
+                    if (in.gain != 0)
+                        twice |= std::exchange(reached[in.channel], true);
+    if (!twice)
+        return 0;
+    double carried = 0;
+    for (const auto& p : c.paths) {
+        double in = 0, out = 0, taps = 0;
+        for (const auto& r : p.inputs)
+            in += std::abs(static_cast<double>(r.gain));
+        for (const auto& r : p.outputs)
+            if (r.channel == o)
+                out += std::abs(static_cast<double>(r.gain));
+        if (in * out == 0)
+            continue;
+        for (const float tap : p.impulse)
+            taps += std::abs(static_cast<double>(played(tap)));
+        carried += in * out * taps;
+    }
+    return std::max(0.0, carried - 64 * net) / 65536;
 }
 } // namespace convolver::detail

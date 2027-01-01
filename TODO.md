@@ -86,13 +86,14 @@ request open at a time (jrp, 24 December 2026).
 
 ### Decisions that start the next groups
 
-jrp has answered every row ([decisions](docs/project/decisions.md)). Each
+jrp has answered every row but GAIN-7's ([decisions](docs/project/decisions.md)). Each
 group is its own pull request; a new setting is built once its one-page
 design is agreed.
 
 | Group | Items | What jrp decided |
 | --- | --- | --- |
 | Banks of three to eight, switched by the host | **EDGE-4** | Built as designed, before the pair had been heard in a real host: the host's part (#932) and the windows' part (#945) are on `main`. All the filters of an instance, prepared, take at most 256 MiB, from measurements he confirmed. For the release after 1.6.19 |
+| Automatic gain where paths cancel | **GAIN-7** | Waits for his choice: fix it in the release after 1.6.19, or document the limit |
 | Reverb shaping | **EDGE-6** | Waits for the week of 4 January 2027, with pictures of the window agreed first |
 | Evidence | **EDGE-5** | The guides make two measured claims, and the timings beside other open-source convolvers wait |
 
@@ -334,6 +335,10 @@ Remaining genuine boundary and lifetime items from the
 (cosmetic deduplication is frozen after #857 to #866, jrp, 26 December 2026),
 plus active CI checks and passive flake watches.
 
+- [ ] **GAIN-7 — Room for rounding where paths cancel.** Clip-safe and
+  `--gain-db no-clip` can go over full scale when a filter's paths cancel by
+  about 100 dB or more, because the gain raises the convolution's rounding
+  with what is left.
 - [ ] **TEST-7 — Watch: 32-bit Windows `vst3.editor` exit `0xc0000409`.**
   Seen once on `main` (22 December 2026); test now logs step, listener start
   time and `std::terminate`. Close if not seen again by the end of March 2027.

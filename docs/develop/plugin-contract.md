@@ -871,7 +871,8 @@ Processing time figures (EDGE-23).
   *Manual* plays Gain; *Estimated* and *Clip-safe* play the filter's own
   figure from `estimate_attenuation()`, its noise estimate and its
   no-clipping bound, the figures `convolver --gain-db auto` and `no-clip`
-  apply. The bound holds for input within full scale; Clip-safe is not a
+  apply. Both leave room for rounding where paths cancel (GAIN-7). The bound
+  holds for input within full scale; Clip-safe is not a
   limiter, so floating-point input above full scale can still clip. Gain keeps
   its value meanwhile and plays again in Manual mode; only Manual chosen in
   Convolver's own window sets it

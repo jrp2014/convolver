@@ -778,6 +778,21 @@ void gain_modes() {
     require(gains.estimate_db == figures.noise_attenuation_db &&
                 gains.no_clipping_db == figures.worst_case_attenuation_db && !gains.estimate_failed,
             "filter_gains differs from estimate_attenuation");
+    // GAIN-7: the rounding of paths that cancel stays within full scale.
+    Configuration cancels{48000, 1, 1, 0, {}, {}, {}};
+    for (const float g : {1.f, 6e-8f, -1.f})
+        cancels.paths.push_back({{1}, {{0, 1}}, {{0, g}}});
+    for (const auto mode : {GainMode::estimate, GainMode::no_clipping}) {
+        HostSettings s;
+        s.gain_mode = mode;
+        HostProcessor host(HostPlayback{std::make_shared<const Configuration>(cancels), true,
+                                        filter_gains(cancels)},
+                           64, s);
+        std::vector<float> input(512);
+        input[0] = 1;
+        for (const float v : play(host, input, 1, 1, 64))
+            require(std::abs(v) <= 1, "cancelling paths clip at an automatic gain");
+    }
     // Against the oracle: the filter times its figure, whatever Gain holds.
     for (const auto mode : {GainMode::estimate, GainMode::no_clipping}) {
         HostSettings s;
