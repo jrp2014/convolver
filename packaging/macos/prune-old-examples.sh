@@ -60,6 +60,10 @@ for my $dir (glob('{identity,echo,repeat}-{44100,48000,96000}-{mono,stereo}')) {
 if ($removed) {
     chdir '..' or exit 0;
     rmdir 'presets';  # Only if empty.
+    # Write the line at once, then stay for a moment: macOS can lose what a
+    # script writes just before it ends (REL-69).
+    $| = 1;
     print "Convolver: removed $removed unchanged example files from $support/presets\n";
+    sleep 1;
 }
 PERL

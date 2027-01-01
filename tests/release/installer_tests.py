@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -569,6 +570,38 @@ class InstallerTests(unittest.TestCase):
                     ['sh', script], capture_output=True, text=True, check=True, env={'PATH': '/usr/bin:/bin', **env}
                 )
                 self.assertIn('tidied no account', result.stdout, env)
+
+    @unittest.skipUnless(os.name == 'posix' and Path('/usr/bin/perl').exists(), 'uses the system Perl and sh')
+    def test_scripts_stay_after_their_last_line(self):
+        # REL-69: now and then macOS loses the line written just before a
+        # script ends.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tidy = root / 'postinstall'
+            self.installers.write_tidy_script(
+                tidy, '1.2.3', self.BUNDLES, 'org.example.pkg.tools', 'org.example.pkg.examples'
+            )
+            # Stands in for id, so that the script goes on without root.
+            write_lf(root / 'id', '#!/bin/sh\necho 0\n')
+            (root / 'id').chmod(0o755)
+            support = root / 'Library/Application Support/Convolver'
+            example = support / 'presets/README.md'
+            example.parent.mkdir(parents=True)
+            example.write_bytes(b'old')
+            record = {'files': {'presets/README.md': hashlib.sha256(b'old').hexdigest()}}
+            (support / 'artifact-manifest.json').write_text(json.dumps(record), encoding='utf-8')
+            for command, line in (
+                (['sh', tidy], 'tidied no account'),
+                (['sh', ROOT / 'packaging/macos/prune-old-examples.sh', 'package.pkg', support], 'removed 1 unchanged'),
+            ):
+                with self.subTest(line=line):
+                    environment = {'PATH': f'{root}:/usr/bin:/bin', 'USER': 'root'}
+                    with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=environment) as script:
+                        self.assertIn(line, script.stdout.readline())
+                        written = time.monotonic()
+                        self.assertEqual(script.stdout.read(), '')
+                        self.assertEqual(script.wait(), 0)
+                        self.assertGreater(time.monotonic() - written, 0.5)
 
     def test_tidy_names_never_collide_in_the_trash(self):
         with tempfile.TemporaryDirectory() as temporary:
