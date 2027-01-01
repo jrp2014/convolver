@@ -45,27 +45,35 @@ incomplete.
 
 ## The host does not list Convolver
 
-| Cause | Fix |
-| --- | --- |
-| The bundle is in a folder the host does not scan, or only part of it was copied | Copy the whole bundle to a [plug-in folder](install.md#where-each-plug-in-goes) and rescan |
-| macOS quarantined the downloaded, unsigned bundle | Clear the quarantine for the Convolver bundle only ([unsigned downloads](install.md#unsigned-downloads)) |
-| The package is for another processor or system | Use the package for your processor (Intel or Apple silicon, x64) and system; on Windows, the `windows-x86` package for a 32-bit host and the x64 one otherwise ([32-bit hosts](install.md#32-bit-windows-hosts)) |
-| A runtime library is missing (Windows) | Install the Microsoft Visual C++ 2015–2022 runtime: x64, or x86 for the 32-bit package |
-| The Audio Unit was not noticed | Run `killall -9 AudioComponentRegistrar`, then `auval -v aufx Conv CONV` |
+Read the host's scan log. Check that you copied the **whole bundle** into
+[a folder the host scans](install.md#where-each-plug-in-goes). If the host
+finds an older version, check your own account's folder first.
+[Keep one copy](install.md#replace-or-remove) and [rescan](add-to-a-track.md#in-some-common-hosts)
+after the fix. Leave system security checks on.
 
-The host's scan log names the reason. Follow the host's rescan steps
-([in common hosts](add-to-a-track.md#in-some-common-hosts)) after the
-fix. Do not turn off the system's security checks.
+### macOS
 
-If the host lists an older version than the one you installed, an older
-copy is in your own account's plug-in folder, which hosts search first.
-Keep one copy ([replace or remove](install.md#replace-or-remove)); the
-installers move such a copy for you when you install for all users
-([macOS](install.md#older-copies-on-macos), [Windows](install.md#windows)).
-If it lists the 2006 Windows Convolver (`convolverVST.dll`, a VST® 2
-plug-in), that is a different plug-in: insert Convolver from the host's
-VST3 plug-ins, `Convolver.vst3`
-([from the 2006 Windows Convolver](install.md#from-the-2006-windows-convolver)).
+- Match the [package](install.md#macos) to the processor running the host.
+- For an [unsigned download](install.md#unsigned-downloads), clear quarantine
+  only for the Convolver bundle.
+- For a missing Audio Unit, [refresh the list of units](install.md#macos).
+  Check for [older copies](install.md#older-copies-on-macos).
+
+### Windows
+
+[Convolver Doctor](report-a-problem.md#convolver-doctor) shows which copy
+each host can find and which libraries are missing. Match the package and
+[Visual C++ runtime](install.md#windows) to the host, x64 or
+[x86 for a 32-bit host](install.md#32-bit-windows-hosts).
+
+If the host lists `convolverVST.dll`, that is the [2006 plug-in](install.md#from-the-2006-windows-convolver).
+Insert `Convolver.vst3` from the host's VST® 3 list.
+
+### Linux
+
+Check the [package architecture and search paths](install.md#linux).
+If VST3 appears in the host but its window does not open, check for
+[Qt 6 or GTK 4](plugin-window.md#on-linux). LV2 has no window of its own.
 
 ## A plug-in plays silence
 
@@ -95,12 +103,14 @@ is ticked, while checking the [routing](plugin-settings.md#bypass).
 | The project was saved after its first filter failed | Choose or load a matching filter |
 | Bypass is on, and the filter's input and output counts differ or it does not feed every output from its own input | Switch bypass off ([bypass](plugin-settings.md#bypass)) |
 | Bypass is on, or no filter is loaded, and **Never play unfiltered sound** is ticked | Switch bypass off or choose a filter ([that box](crossovers-and-bypass.md#never-play-unfiltered-sound)) |
-| Only some speakers are silent: one is muted, or another is soloed | In Convolver's window on macOS or Windows choose **Show: Speakers**, untick **Mute** or press **Clear Solo** ([line up speakers](line-up-speakers.md)). Its window on Linux says which: **Reset All Alignment…** there unmutes every speaker, and clears their trims, delays and polarities too. For a solo on Linux, or where Convolver has no window, load the filter in a new instance |
+| Only some speakers are silent: one is muted, or another is soloed | In Convolver's window on macOS or Windows choose **Speakers** (or **Outputs**), untick **Mute** or press **Clear Solo** ([line up speakers](line-up-speakers.md)). Its window on Linux says which: **Reset All Alignment…** there unmutes every speaker, and clears their trims, delays and polarities too. For a solo on Linux, or where Convolver has no window, load the filter in a new instance |
 | Bypass is on (or Mix below 100%) after a load failed and no earlier filter is kept, or with a kept filter that does not suit the host (Mismatch), such as a filter at the wrong rate | Fix the load as above, or set the host to the filter's rate and channels. Bypass passes nothing here on purpose: a crossover must never send full-range audio, and a mismatch should not hide behind Mix. The host's own effect bypass still passes the track ([bypass](plugin-settings.md#bypass)) |
 | The host runs at a rate that is not a whole number of hertz, such as a video project's pull-down rate of about 47952.048 Hz (VST3) | Set the project or audio device to a whole-number rate: filters are made for whole numbers of hertz ([rates that are not a whole number](plugin-filters.md#when-a-filter-does-not-fit)) |
 | The window says “The filter produces no sound” or Status says “The filter plays as silence” | Every tap of the filter's IRs is zero or too small to play (below about 1.2e-38). Check that the `.cfg` names the right IR files, and how they were exported or scaled |
 | A reverb is almost silent in Gain mode Clip-safe | Clip-safe turns a filter down by its worst case, which for a long reverb can be 30 to 40 dB below what music needs; the note under the Gain row says so. Choose Auto (Estimated), or Manual with a Gain a few decibels below Estimated's gain ([settings](plugin-settings.md#settings)) |
 | Gain mode changed to Auto when you chose a file | The file would have played more than 12 dB too loud at a Gain of 0 dB, so Convolver turned it down; the note under the Gain row says by how much. Choose Manual to set the level yourself, starting from the gain that plays ([a file that would play far too loud](plugin-settings.md#a-file-that-would-play-far-too-loud)) |
+| A project opens silently or much louder on another computer | Turn down the volume and check [both plug-in versions](presets.md#old-and-new-versions) before saving again |
+| Match loudness stays on when you clear it | Transferring the adjustment to Manual Gain would make the filter louder at the minimum Gain. See [Match loudness](plugin-settings.md#match-loudness) |
 | Choosing Manual changed your Gain | In Convolver's window Manual takes over the gain that Auto or Clip-safe was playing, so the level does not jump. The note under the Gain row gives your earlier Gain: type it in the box to have it back, or use the host's own Gain mode control, which leaves Gain alone ([choosing Manual](plugin-settings.md#choosing-manual-in-the-window)) |
 | Status is Silent and says "Silent: the Gain mode has no gain for this filter." | Gain mode is Estimated or Clip-safe, and the filter's taps are so large that no gain can be worked out for it; Convolver's window says so in an orange box. Check how the IR files were exported or scaled, and export them again at a sensible level. In Clip-safe, the box names Auto (Estimated) when that mode has a gain for the filter ([settings](plugin-settings.md#settings)) |
 | The filter plays but some channels are missing, and Status ends "plug-in inputs … ignored" | The track gives more inputs than the filter reads: it reads the first ones only. Put the source on those inputs ([channels](plugins.md#channels)) |
@@ -114,7 +124,7 @@ Audio Unit), then the
 differs and what to change. The LV2 plug-in shows Mismatch or Load failed on its `status`
 output and writes the reason to the host's log.
 
-<img src="images/window-rate-mismatch.jpg" alt="Convolver 1.4.53 in REAPER shows Mismatch for echo-48k-repeat-96k.txt. The host runs at 44100 Hz with two inputs and two outputs. The orange box says No entry in the list fits 44100 Hz with 2 inputs and 2 outputs. Convolver plays silence. This track can use 48000 or 96000 Hz, and its Fix is to set the host's project or audio device to 48000 Hz to play echo-48000-stereo/filter.cfg. Details shows Host sample rate 44100 Hz, flagged: the filter is for 48000 or 96000 Hz." width="560">
+<img src="images/window-rate-mismatch.png" alt="Mismatch at 44.1 kHz. The saved list needs 48 or 96 kHz. Convolver keeps it and plays silence." width="560">
 
 At 44.1 kHz neither entry in this list fits the project. Convolver keeps
 the list and plays silence. Set the project and audio device to 48 or

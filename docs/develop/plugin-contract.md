@@ -626,6 +626,7 @@ place.
 | Gain, Mix, Gain mode or a calculated gain; bypass | Updates the value and ramps: `set_gain_db()`, `set_mix()`, `set_gain_mode()`, `update_gains()`, `set_bypass()` | The filter, its history, the latency and the tail |
 | An output's trim, polarity, mute, solo or delay; **Never play unfiltered sound** | Gives the processor a new set and ramps, or crossfades a delay: `set_outputs()`, `set_never_unfiltered()` ([output settings](#output-settings)) | The filter, its history, the latency, the settings and every other output |
 | Filter name, diagnostics, the window | Updates what is shown only | Everything the audio thread uses |
+| Another filter held, by the host's Filter Slot (EDGE-4) | [Switches to it](#the-hosts-filter-slot) at the frame the format gives, after a wait if it did not run | Every filter, the latency, the settings, the meters and the tail reported |
 | The other filter of the pair that is held, in restored state or a preset (EDGE-4) | Switches to it, a 5.33 ms crossfade: `keep()` without a slot | Both filters, their histories, the latency and the settings |
 | A different filter | Prepares it off the audio thread, lets it hear the music while the old one plays on, and crossfades (`HostProcessor::replace`, [replacement and threads](#replacement-and-threads)) | The settings and the latency |
 | The filter already playing, in restored state or a preset | Keeps the processor (`HostProcessor::keep()`, below); the state's settings take their rows | The filter, its history, the latency and the tail |
@@ -946,6 +947,8 @@ Processing time figures (EDGE-23).
   The host is told the new latency when the new processor is handed over.
   Not automatable. Processing time figures beside it are shown in Details
   (EDGE-23).
+- **Match loudness, Width and Report filter delay** have
+  [their own section](#match-loudness-width-and-report-filter-delay).
 - **Saved form:** each format's own way. The Audio Unit's parameters are
   saved by `AUBase::SaveState` in `ClassInfo` ("data"); VST3 saves them in
   host state versions 3 to 7, defaults included since PLUG-35 (VST3-4,
@@ -1112,7 +1115,8 @@ Processing time figures (EDGE-23).
   (`gain_reduction_db()`). It is 0 for a boost, while the plug-in is
   inactive (`setActive(false)`; a transport stop still reports it) or
   bypassed, without an accepted filter that suits the host, when the mode
-  has no figure for the filter, and while unpaired. It is 0 too at Mix 0
+  has no figure for the filter, and while unpaired. It is 0 during a blind
+  comparison, whose filters it would tell apart. It is 0 too at Mix 0
   where there is a dry signal (`dry_signal_rule()`), since only that plays,
   as under bypass; any other Mix keeps the cut, which applies to the
   filtered share. Mix is read as the Status reads it (`show_mix()`).
@@ -1122,6 +1126,107 @@ Processing time figures (EDGE-23).
   from its own thread and a load preparing a filter must not hold it up;
   while another call holds the lock, it returns the value it last read
   ([calls that do not wait](#calls-that-do-not-wait-for-the-control-lock)).
+
+### Match loudness, Width and Report filter delay
+
+EDGE-14, EDGE-26 and EDGE-13 (jrp, 28 December 2026;
+[design](../project/plans/2026-12-28-loudness-width-and-delay.md)). Off, 100%
+and off are the defaults, at which every output sample is as it was before they
+existed. `native.reverb_settings` checks what follows on the shared code.
+
+**Match loudness** adds the filter's own figure to Gain in Manual:
+`match_loudness_db()`, which plays pink noise through the filter as loud as
+the same inputs unfiltered (`FilterGains::level_db`, from `pink_level_db()`),
+turning a filter up by 24 dB at most. The other Gain modes are left alone. It
+has a figure only for a sound file used directly: `plays_a_sound_file()` tells
+one by its routes, as a saved filter does not say where it came from, and a
+list's entry by its kind. A directly loaded `.cfg` with the same routing
+qualifies, as does one kept alone when a list collapses to one filter.
+A retained list preserves the distinction. The figure is
+found once for an accepted filter and kept with its others. The gain that plays
+(`applied_gain_db()`) includes it, and so do the log, the report, the predicted
+peak and the gain reduction a host is given; the settings, and a level kept
+from a comparison (`into_gain()`), hold Gain without it. A file is not
+[turned to Auto](#gain-from-the-window) for being too loud when it is matched.
+
+**Width** acts on the filtered signal after Gain and before Mix. With the middle
+M = (L + R) / 2 and the side S = (L − R) / 2, below 100% S is multiplied by the
+width, and above it M is divided by it, so that no width raises an output's
+bound and Clip-safe holds. It needs two inputs, two outputs and a
+[dry signal](#bypass), which is how Convolver tells a stereo filter from a
+crossover, and is 100% for any other filter, for No filter and while **Never
+play unfiltered sound** is on (`no_width_reason()`). It ramps as Gain does.
+
+#### Report filter delay
+
+`filter_delay()` looks for one delay that every route of the filter has at every
+frequency: each response, with its channels' delays, mirrors about its middle,
+and all the middles come at the same time. What does not mirror may hold −40 dB
+of a route's energy, which a dithered 16-bit file meets and a minimum-phase
+filter does not by far. The middle is the one about which the response mirrors
+best, wherever in it such quiet taps are. Half a sample is left out, and a delay beyond 2 seconds
+is not reported. Where several filters are held, to compare or for the host to
+choose among, all that suit the host must have the same delay once **Match
+timing** has delayed them (`HostFilter::delay()`), as switching among them gives
+the host no new latency. A silent one plays nothing that could be late, so it is
+left out. While the one chosen does not suit the host, the others still decide,
+as the host may switch to one of them.
+`no_filter_delay_reason()` says why there is none.
+
+During a [blind comparison](#comparing-from-the-window) the three go on acting,
+and the report says of them only what is the same whichever filter plays
+(`blind_notes()`): the delay the two share, and neither what Match loudness adds
+nor why Width does nothing or there is no delay.
+
+What the window's box does to Gain is worked out from every filter held
+(`match_gain()`), as choosing Manual is: cleared, all are heard as before, or in
+a blind comparison without Match levels neither gets louder. Below the Manual
+minimum the window refuses to clear the box. At the maximum it reports any
+level loss even if Gain already reads +24 dB. Ticked during a
+blind comparison, or while a filter it does not match plays beside one it does,
+it only lowers a Manual Gain above 0 dB to 0 dB (`MatchGain::lowers`): so no
+filter gets up to 24 dB louder than its input, and the change is the same
+whichever plays.
+
+While it is on, `HostProcessor` delays the dry signal by that much beside the
+Latency, for Mix and Bypass, and an adapter tells its host
+`reported_latency_frames()`, the two together. `latency_frames()` stays the
+Latency chosen. As the length of the dry signal's delay cannot change while a
+processor plays, a filter with another delay, or the setting itself when there is
+a delay to add or take away, needs a new processor, with the same pause as a new
+Latency: `HostProcessor::same_filter_delay()` says when,
+`HostInstance::install()` and `edit_comparison()` build it with the filter they
+accept, and `HostInstance::change_latency()` builds it for the setting. A filter
+with the same delay crossfades in as any other. The speakers' delays
+([output settings](#output-settings)) are not reported.
+
+#### Their controls in each format
+
+**VST3** has Match loudness (1006), Width (1007) and Report filter delay (1008)
+after Filter Slot. Width is automatable and arrives in `process()` as Mix does.
+The other two are not, and go from the controller to the processor at once, as
+Gain mode and Latency do (`Controller::chosen_ids`). `getLatencySamples()`
+includes the filter's delay while the setting is on; before the first start, and
+after a stop, that is the accepted filter's own (`HostFilter::delay()`). The
+window ticks and clears Match loudness with `manual_from_window()`, one step for
+the host, as [choosing Manual](#gain-from-the-window) is.
+
+**LV2** has them as its last three control inputs, `match_loudness`, `width` (in
+percent) and `report_filter_delay`, all optional to connect. `run()` plays Match
+loudness and Width as it plays Gain; the worker logs a new Match loudness with
+the Gain mode (`apply_level()`) and builds a processor for a new Report filter
+delay as for a new Latency (`apply_timing()`). The `latency` port adds the delay
+of the processor that plays. A file, a session or a preset with another delay is
+prepared in a processor of its own (`built_for_delay()`), which is offered once
+the load is accepted; a refused or overtaken one leaves what plays alone.
+
+The **Audio Unit** has them under VST3's IDs, Match loudness and Report filter
+delay as Boolean parameters flagged `kAudioUnitParameterFlag_NonRealTime`. Its
+Latency queue logs a new Match loudness with the Gain mode and applies a new
+Report filter delay as a new Latency. `kAudioUnitProperty_Latency` includes the
+delay (`publish_timing()`), uninitialized too. A project saved without the three
+restores their defaults. The window changes Gain, Match loudness and Gain mode
+together through `manual_level_property`.
 
 ### Gain from the window
 
@@ -1166,9 +1271,9 @@ and words its notes alike.
   reaches a VST3 processor through the host's parameter queue, a block or more
   after the mode, which the controller hands over directly. So the controller
   gives the host the Gain edit, then calls
-  `ProcessorLink::chosen_manual_gain()`, which stores Gain and then the mode,
-  while the audio thread reads the mode and then Gain. Then the host gets the
-  mode edit, in one group with Gain's, and the queue brings the same Gain
+  `ProcessorLink::chosen_manual_gain()`, which stores Gain, the mode and Match
+  loudness as one change (`change_level()`): a block that reads them while they
+  change plays on as the one before. Then the host gets the mode edit, in one group with Gain's, and the queue brings the same Gain
   later. A host's redo of that group is the host's own change: its mode can
   arrive a block before its Gain. The Audio Unit sets its Gain parameter, then
   its mode parameter, and `Render` reads them the other way round.
@@ -1257,7 +1362,9 @@ the VST3 plug-in and the Audio Unit also take their window's edits
   its own settings. A state that records output settings is obeyed instead.
 - **A chosen copy is refused,** and what plays stays, beside or with a second
   filter, inside a list or a preset of two filters (whose others may need the
-  settings), where unfiltered sound is heard, where the gain is out of Gain's
+  settings), where unfiltered sound is heard, where non-neutral Width would
+  mix differently aligned channels, where the copy would receive its own
+  loudness correction on top of the retained gain, where the gain is out of Gain's
   range, and in LV2, whose host cannot be given a new Gain
   (`HostRequest::before` is empty). A preset from the host is never refused for
   this, so one that holds the copy in a list or beside another filter leaves
@@ -1422,8 +1529,9 @@ again (PLUG-39 step 6).
 
 ### Two filters in one processor
 
-A comparison (EDGE-4) keeps two filters in one `HostProcessor`, in slots 0
-and 1. Both engines hear every sample all the
+A comparison (EDGE-4) keeps two to eight filters in one `HostProcessor`, each
+in a slot. These are the rules for the two that run, and
+[the next section](#a-bank-of-up-to-eight) has those for the others. Both engines hear every sample all the
 time and one is heard, so `select()` crossfades between them in 5.33 ms from
 the frame it is taken, with each filter's own gain, dry signal and history.
 One filter alone runs one engine, and its output is unchanged.
@@ -1446,14 +1554,120 @@ One filter alone runs one engine, and its output is unchanged.
   Gain mode and Mix, and is silent while unfiltered sound may not play.
 - **Match timing** (`HostPlayback::delay_frames`) is a delay of the filter's
   outputs, so changing it replaces that filter.
-- **Slot 1's schedule of large blocks** is half a period from slot 0's, so
+- **The second slot's schedule of large blocks** is half a period from slot 0's, so
   the pair's largest work is not in one callback (PERF-55). Its output
   differs from the same filter's in slot 0 by float rounding only.
+
+### A bank of up to eight
+
+EDGE-4. A bank's filters beyond the two that run (`HostPlayback::idle`) are
+prepared with the load, so a render started at once finds them ready, and
+are given no input until one is asked for.
+
+- **An idle filter catches up.** `HostProcessor` keeps the last input, as long
+  as the longest tail held. A filter asked for is reset (in a time that does
+  not depend on its length), hears that input oldest first, faster than real
+  time, while the one before plays on, and is then heard as if it had always
+  run. It hears 16 frames for each it plays, or fewer if it has more than
+  eight paths, down to 2 from 64 on (`catch_up_of()`), as its cost grows with
+  its paths: a switch then costs a callback about as much whatever the filter
+  ([measurements](../archive/reviews/2026-12-28-banks-of-filters.md)). The
+  wait is a number of frames that the filter, the Latency and the input heard
+  so far decide, never the callback size or the machine. A bank loaded while
+  music plays has kept no input from before it: a filter asked for then waits
+  until everything it missed has left its tail. A load is taken at the start of
+  a callback, after any crossfade or catching up, so the waits just after one
+  can depend on the callback size.
+- **The input kept goes** when fewer than three filters that can play are left.
+- **The one that played becomes the partner,** so going back is immediate.
+  A request during a wait replaces the one waiting, and the wait starts
+  again (jrp, 26 December 2026).
+- **Only filters that suit the host are prepared.** One that does not is kept
+  and saved, and cannot be asked for.
+- **Which banks the host may switch** follows from their size
+  (`HostFilter::host_switching()`): at most `max_switched_bytes`, 256 MiB an
+  instance, for every filter prepared and the kept input, worked out at no
+  Latency, so that a change of Latency never turns it off. It is the only
+  limit, on neither length nor what a switch resets, and it bounds that
+  prepared memory, not all that the instance uses. In a larger bank only the two that
+  run are prepared, and a choice in the window prepares the one chosen, as a
+  load does.
+- **Lags** ([Match timing](#comparing-from-the-window)) are measured for the
+  two that run, and for a new pair by the control side after a switch
+  (`HostFilter::measure_lags()`), as measuring every filter took most of the
+  time a saved bank needed to open. Match timing itself measures them all.
+  A filter that does not suit the host is not measured or delayed, and the
+  delays are then saved as not worked out, so that a host it suits works them
+  all out again.
+
+### The host's Filter Slot
+
+EDGE-4, VST3-2. The host chooses what plays by a parameter whose values stand
+for the letters A to H, always all eight, so automation keeps its meaning when
+filters come and go.
+
+- **There is one record of what was asked for:** the host's parameter, kept in
+  `HostInstance` (`asked_slot()`). A restored project's own slot decides what
+  plays, and the parameter then follows it, as it does after a load or an edit
+  in the window that is accepted. Only a later change by the host switches,
+  and choosing the slot it was at before the load is such a change: requests
+  are counted.
+- **A choice made while a load is prepared stands** if the new bank has that
+  slot and the host may choose it. Otherwise the slot the load says plays, and
+  the choice is refused as below. The load's settings are for whichever of its
+  filters is heard, so what plays keeps its own Gain until then. Where what
+  plays goes with the load, the slot chosen waits as long as the load's own
+  would: [3 seconds at most](#settings-during-a-wait), or not at all in a
+  project the host opens.
+- **The audio thread chooses** (`HostProcessor::host_select()`), and the
+  control side follows at the next control call (`HostFilter::follow()`),
+  which moves the names, the report, the log and what is saved. A project
+  saved in between holds the new filter, as saving is a control call.
+- **When it takes effect:** in VST3 at the sample of the parameter's point, in
+  the Audio Unit from the next render call, and in LV2 from the next `run()`.
+- **A slot that cannot play is refused**: an empty one, one that does not suit
+  the host, or any other in a bank too large. What plays goes on and stays
+  what is saved. The report's note and the log say so once
+  (`slot_refusal()`), and the parameter stays where the host put it.
+- **No filter while Never play unfiltered sound is ticked is refused too**, as
+  in the window (`withheld()`). The box that counts is the one accepted: a load
+  brings its own with its filters (`HostPlayback::never_unfiltered`), and
+  `withhold_unfiltered()` follows the user's, without preparing anything again.
+  Ticked while No filter plays, it silences that, and the host can switch away
+  from it. Unticked, it starts no sound by itself: a control left at the No
+  filter it was refused goes back to what plays. LV2's port stays a level. A
+  blind comparison that has begun goes on, its No filter silent.
+- **VST3** makes the parameter the program change of one program list,
+  **Filter Bank**, in the root unit, whose programs are named after the
+  filters. The Audio Unit gives the names as the parameter's value strings.
+  Both tell the host when the names change.
+- **LV2's `filter_slot`** has 0, **As saved**, as its default, because a host
+  hands over every port's value whether or not anyone chose it. Any other
+  value is a level: it holds as long as the port has it, after a restore too.
+- **The slot the host knows is not always the filter's letter.** `slot_number()`
+  turns one into the other, and the processor holds the host's.
+  - The [two versions](#comparing-from-the-window) that Auto-Reload keeps are one
+    slot to the host, the one the file was chosen for (`shown_slot()`,
+    `shown_number()`). Repeating it chooses neither version over the other, and
+    choosing it from elsewhere plays the one that played last.
+  - In a blind comparison the filter called 1 has the first of the two slots,
+    and the names say `Blind 1` and `Blind 2` (`Blind comparison` for two versions
+    of a file), so the host's control tells no more than the window. No other slot may be chosen until Reveal
+    (`host_may_choose()`), which gives the letters back.
+  - One word (`Impl::slot_map`) holds the place of each slot and which the host may
+    choose. A load that changes it then makes a request of its own, and a choice of
+    the host's counts only if nothing was asked for since it read the word, so the
+    load decides or the choice is looked up again (`Impl::select()`).
+- A switch by the host keeps the meters and the count of faults.
+
+Tests: `native.bank`, `in_a_bank` in `native.blind_comparison`,
+`one_filter_slot` in `native.file_versions`, `filter_slot*` in `vst3.adapter`, `lv2.adapter` and
+`au.adapter`, and `fuzz_host_transitions`.
 
 ### Restoring and saving a pair
 
 `HostFilter` holds the filter that plays and, beside it, its **partner**
-(`partner()`), each with the letter of its slot, its name, its own offset and
+(`partner()`), and any others of a [bank](#a-bank-of-up-to-eight), each with the letter of its slot, its name, its own offset and
 its timing delay (`HostSlotHead`), and what is matched (`HostBankHead`). A
 state from a project, preset or `convolver-preset` brings both, and
 [the window](#comparing-from-the-window) adds, chooses and removes one
@@ -1497,8 +1711,9 @@ state from a project, preset or `convolver-preset` brings both, and
   partner.
 
 - **Two versions of one file are never saved** (jrp, 26 December 2026).
-  `snapshot()` writes the version that plays, alone, in the slot both stand
-  for, with what Match levels takes off it as its own offset, so an adapter
+  `snapshot()` writes the version that played last, in the slot both stand
+  for, alone or with the bank's other filters, each as loud as it is heard
+  (`saved_with()`), with what Match levels takes off it as its own offset, so an adapter
   gives it the settings and the host's inputs. A host that restores either of
   them while they are compared, as an undo of something else does, gets the
   comparison back with that one playing (`restored_version()`), unless the state
@@ -1516,8 +1731,8 @@ EDGE-4. What a window shows and what an action there means are shared
 (`portable/comparison_view.*`, `portable/comparison_edit.*`); each window only
 draws it.
 
-- **A window sends what the user did** (`ComparisonEdit`: play, match, rename,
-  mark, remove, compare with No filter, put back, and the steps of a blind
+- **A window sends what the user did** (`ComparisonEdit`: play, compare with,
+  match, rename, mark, remove, compare with No filter, put back, and the steps of a blind
   comparison), as it does for
   [the outputs](#output-settings), and `HostInstance::edit_comparison()` works
   the new state out from the filters held when it arrives (`edited()`). It goes
@@ -1532,7 +1747,8 @@ draws it.
   do not count.
 - **A file to compare with is a load of its own** (`HostRequest::beside`,
   `Controller::load_file()`'s third argument, `compare_property` in the Audio
-  Unit). It takes the place of the filter that does not play. Without a
+  Unit). It takes the first free letter and becomes the partner, and the partner
+  before it stays held. A ninth is refused. Without a
   filter it is an ordinary load. Unlike a file that replaces the one that
   plays, one that does not suit the track is refused, once the host has given its
   layout. A preset brings its filter and name, and what it records of the
@@ -1540,14 +1756,35 @@ draws it.
   after a comparison ended holds a bank of one, which
   [is taken as its filter](#restoring-and-saving-a-pair); one of two filters is
   refused.
+- **Which side a filter is on** is the control side's to keep, since letters no
+  longer say it once more than two are held: `HostFilter` remembers whether the
+  one that plays is on the second side (`plays_second()`), so neither a switch nor
+  a new partner moves the filter that plays under the pointer. It is in no state;
+  a restored bank puts the lower letter first.
+- **Compare with…** (`Kind::compare`) puts another held filter beside the one that
+  plays. It is not heard until Play, and catches up then, as
+  [any idle filter](#a-bank-of-up-to-eight). When a side empties, by a removal,
+  the reference takes it, else the next letter (`next_slot()`).
 - **Auto-Reload keeps the version before** (`HostRequest::followed`,
   `FileLoad::follow`, `follow_property` in the Audio Unit). The accepted filter
   becomes the partner, `HostBankHead::before` names its slot, and the new
   version plays. Each later save or Reload replaces the version now, silently
   when the one before plays. `keeps_versions()` holds the conditions: the same
-  path, a filter whose taps or routes have changed, one filter held, and
+  path, a filter whose taps or routes have changed, and
   nothing in the request but the filter. Otherwise the file is reloaded as
   before.
+  - **In a bank** the two stand in one of its slots, the letter the file had
+    (`HostBankHead::before`, `is_version()`), and the version now takes a free
+    slot nobody is shown (`HostBankHead::now`). `HostFilter::shown_number()`, `slot_number()` and
+    `numbered_slot()` turn between the letters held and those shown, for the
+    host's Filter Slot and the window alike, so the host sees one filter there:
+    the version that played last (`HostBankHead::before_chosen`), which is also
+    the one a project holds. The reference mark of either is both's.
+    One file at a time has a version before. None is kept with eight held, or
+    where the bank would grow past what the
+    [host may switch](#a-bank-of-up-to-eight).
+  - **Before is on the first side and Now on the second,** while they are
+    compared. The one kept stays on that side, beside another filter.
   - The window follows the version now, whichever plays
     (`HostReport::filter_watched`), so listening to Before does not hide a
     save. A switch, Match levels or a Keep reads nothing again
@@ -1559,7 +1796,7 @@ draws it.
     `HostRequest::stamps` its files' state, so Auto-Reload takes it as seen, and
     Reload compares it again.
   - The two are named by when their files were changed (`version_names()`), and
-    carry no letters. A third filter to compare with is refused while there
+    carry no letters unless others are held. A third filter to compare with is refused while there
     are two versions, and the menu offers no name or reference mark.
 - **An edit is a load too,** of a state with the kind
   `HostRequestKind::edited`, so it reaches the processor, the project, the log
@@ -1584,7 +1821,10 @@ draws it.
 - **Choosing Manual while two filters play** takes over the Gain at which both
   play as they do now (`manual_takeover_db()`), as
   [for one filter](#gain-from-the-window).
-- **Put Back** restores the filters, Gain and Gain mode from before the last
+- **A filter removed from a bank that keeps two or more** leaves Gain as it
+  is. If it was the quietest that the others were matched to, each of them
+  takes the difference into its own offset, so none gets louder.
+- **Put Back** restores the filters, Gain, Gain mode and Match loudness from before the last
   removal, until any other filter is accepted. It is never saved.
 - **A blind comparison** (`portable/blind_comparison.cpp`) is kept with the
   filters held (`HostFilter::blind()`) and is in no saved state. The two slots
@@ -1799,6 +2039,12 @@ How each adapter meets the contract where its format differs:
   marked silent only once the tail has decayed. Rejections are returned to the
   host as errors, shown by the Status parameter and written to the Convolver
   log and the unified log.
+- **Accessibility names on macOS (PLUG-138, PLUG-139).** AppKit's
+  accessibility tree holds a control's cell. A program outside, such as
+  VoiceOver, is given the view's label too, but the tree the window's own process
+  reads is not, and a view left out of the tree leaves its cell in it. So
+  `name_control()` and `leave_out_picture()` in
+  `plugins/editor/mac/view_layout.h` tell both.
 - **VST3 window on macOS (VST3-11).** Reached as the SDK documents an
   editor without VSTGUI: `Controller::createView(ViewType::kEditor)` returns
   the SDK's `EditorView` for `kPlatformTypeNSView` only, sized to the
@@ -1827,7 +2073,13 @@ How each adapter meets the contract where its format differs:
   down to what it keeps (what still plays, why, the Fix, at least three
   lines; a reason too long to leave the shortest workspace keeps only
   the three lines, so content never forces the window), then the plot down to its least, then the workspace scrolls as
-  one, with no scroll view inside it and its scroller in sight (PLUG-109);
+  one; a plot that the workspace's edge or its fade would then cut gives up
+  more height, down to `shortest_plot_height()`, or starts under the edge with
+  `words::plot_below` over it (`FrameNeeds::plot_whole`, PLUG-134, PLUG-136),
+  low enough to stand whole between the fades at both edges once scrolled to
+  (they are lower where there is no room for both, `FrameLayout::fade`),
+  and its level labels are thinned where they would touch (`level_labels()`);
+  there is no scroll view inside the workspace, and its scroller is in sight (PLUG-109);
   the height is shared out so when the size, the problem or the workspace
   shown changes, or Response gets its first filter or first draws an
   analysis, and any other change
@@ -1835,7 +2087,9 @@ How each adapter meets the contract where its format differs:
   (`FrameNeeds::held`; `frame_change()` names the kind of change,
   PLUG-117), so a disclosure never moves, except that another
   View or Input, chosen above the plot, or the words under the plot coming
-  or going (PLUG-119), lets the plot fill its room again;
+  or going (PLUG-119), lets the plot fill its room again, as does Show
+  Difference where the plot has too little height for it or stands under the
+  workspace's edge (PLUG-134);
   the cursor's readout keeps its line under the plot while it is hidden, so
   neither Show Cursor nor the focus on the plot moves anything;
   below the least height the body under the top line scrolls, and
@@ -1929,7 +2183,7 @@ How each adapter meets the contract where its format differs:
   controls, laid out once for what they show; scrolling moves the sheet,
   as an `NSScrollView` moves its document, and lays nothing out.
   `Editor::arrange()` is the frame: `measure_layout()` measures, then each
-  pass lays out the top line, the top of the body, the three workspaces
+  pass lays out the top line, the top of the body, the four workspaces
   and playback, each from its top (PLUG-121). A control that takes the focus from the
   keyboard is scrolled into view, never one clicked (nothing moves under
   the pointer); in Technical details and Speakers' rows the pane follows

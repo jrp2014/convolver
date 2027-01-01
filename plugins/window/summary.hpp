@@ -17,6 +17,7 @@
 #include "messages.hpp"
 #include "outputs_view.hpp"
 #include "window_model.hpp"
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -31,8 +32,19 @@ struct SettingNow {
     std::vector<std::string> entries;
 };
 struct SettingsNow {
-    SettingNow gain, gain_mode, mix, latency;
+    SettingNow gain, gain_mode, mix, latency, width;
+    // On from 0.5, as every host reads a switch.
+    SettingNow match_loudness, report_filter_delay;
 };
+// Each of them, in Setting's order.
+inline constexpr std::array<SettingNow SettingsNow::*, setting_count> each_setting{
+    &SettingsNow::gain,
+    &SettingsNow::gain_mode,
+    &SettingsNow::mix,
+    &SettingsNow::latency,
+    &SettingsNow::width,
+    &SettingsNow::match_loudness,
+    &SettingsNow::report_filter_delay};
 // The summary for `report` (none: the plug-in has no report to give),
 // `settings` and Bypass; `waiting` is HostMeters::waiting, while a filter
 // asked for is still to be heard. The caller sets `request`, `since` and what
@@ -111,6 +123,6 @@ class Said {
     std::uint32_t count_ = 0;
 };
 // The value a slider's position (0 to `whole`) stands for: Gain along the
-// window's taper, Mix evenly between its ends.
+// window's taper, Mix and Width evenly between their ends.
 double value_at(Setting setting, std::uint32_t position, const SettingNow& now);
 } // namespace convolver::window

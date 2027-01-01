@@ -179,7 +179,8 @@ void OutputsList::show(const view::OutputsContent& content, std::size_t selected
         Row& row = rows_[i];
         const auto& o = content_.rows[i];
         const bool fresh = i >= before.rows.size() || row.described.empty();
-        if (fresh || before.rows[i].title != o.title) {
+        const bool renamed = fresh || before.rows[i].title != o.title;
+        if (renamed) {
             SetWindowTextW(row.select, wide(o.title).c_str());
             hooks_.describe(row.mute, wide(o.mute_label), wide(view::mute_help));
             hooks_.describe(row.solo, wide(o.solo_label), wide(view::solo_help));
@@ -187,7 +188,7 @@ void OutputsList::show(const view::OutputsContent& content, std::size_t selected
         // What is painted beside it, for screen readers and its tooltip.
         const std::wstring more =
             wide(o.level + (o.level.empty() || o.details.empty() ? "" : "\n") + o.details);
-        if (fresh || more != row.described)
+        if (renamed || more != row.described)
             hooks_.describe(row.select, wide(o.title), more);
         row.described = more;
         if ((SendMessageW(row.select, BM_GETCHECK, 0, 0) == BST_CHECKED) != (i == selected_)) {

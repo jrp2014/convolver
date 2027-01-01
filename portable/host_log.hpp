@@ -105,6 +105,10 @@ std::string accepted_line(const HostFilter&, const std::optional<HostLayout>& kn
 // silent, what is matched, and each slot's own offset and delay; empty for a
 // filter alone that its slot says nothing of. For the log and the report.
 std::string comparison_words(const HostFilter&);
+// EDGE-4: whether the host may switch the filters compared, or why not; and what
+// its Filter Slot last did, or why it could not (HostFilter::refused_slot()).
+std::string host_switching_words(const HostFilter&, const HostLayout&);
+std::string slot_line(const HostFilter&);
 // PERF-16: " Preparing it took 41.3 ms (checks 0.3 ms, gain figures 15.0 ms,
 // building the playback 26.0 ms)." from HostFilter::load_times(), for the
 // line after an accepted load (accepted_line() ends with it); empty before
@@ -172,14 +176,25 @@ std::string either(const std::vector<std::string>&);
 // mix does not apply, and why. The gain is gain_words() for `gains`.
 std::string settings_words(const HostSettings&, HostDrySignal dry,
                            const FilterGains* gains = nullptr);
+// The same for what `filter` plays under `host`, with a Width other than 100%
+// and Report filter delay when they are chosen, and what keeps either from
+// doing anything (EDGE-26, EDGE-13).
+std::string settings_words(const HostSettings&, const HostFilter&,
+                           const std::optional<HostLayout>& host);
+// EDGE-26: why Width does nothing to what plays, as "the filter needs two
+// inputs and two outputs"; empty where it acts, or once a filter is loaded may.
+std::string no_width_reason(const HostFilter&, const std::optional<HostLayout>& host);
 // PLUG-10: the gain that plays: "gain -6 dB" in Manual mode, "gain -12.3 dB
-// (Estimated)" in the others, with the filter's figure from `gains`, and what
+// (Estimated)" in the others, "gain -27.9 dB (0 dB, and -27.9 dB from Match
+// loudness)" where that adds to it (EDGE-14), with the filter's figure from `gains`, and what
 // plays when that figure is unavailable. Without `gains`, the mode alone
 // ("gain by Estimated").
 std::string gain_words(const HostSettings&, const FilterGains* gains);
 // PLUG-10: logged when the Gain mode changes: the new mode and the gain it
 // plays for the filter (`has_filter`).
 std::string gain_mode_line(const HostSettings&, const FilterGains&, bool has_filter);
+// EDGE-14: the same for Match loudness turned on or off.
+std::string match_loudness_line(const HostSettings&, const FilterGains&, bool has_filter);
 // PLUG-64: a new Gain mode, the same in every format: the line
 // gain_mode_line() gives for `chosen`, and whether it reports a problem (the
 // mode has no figure for the filter, so it plays silence). Every figure was
@@ -197,34 +212,50 @@ GainModeChange change_gain_mode(const HostFilter&, const HostSettings& chosen) n
 // one, as an activation builds it (HostFilter::start()), and hands it to
 // `offer`, which must not fail, so that what plays, the latency the host
 // reads and the status change together (ROBUST-8). If it cannot be built,
-// the processor playing keeps playing at `before` frames. Then the line to
+// `playing`, the processor playing, goes on as it was. Then the line to
 // log, and whether it reports a problem (the Latency could not be applied).
 // Never throws: out of memory for the line leaves it empty. Each adapter
 // keeps its own scheduling, fault reports, status and host notifications
 // around it. `offer` is any callable taking the processor, declared
 // noexcept; it is passed by address, so passing it cannot throw (a
 // std::function might allocate).
+// EDGE-13: Report filter delay chosen while it plays is the same change, as
+// the delay the host is told and the dry signal's go with the Latency.
 struct LatencyChange {
     bool changed = false;
     std::string line;
     bool problem = false;
 };
 using ProcessorOffer = void (*)(const void* offer, std::unique_ptr<HostProcessor>) noexcept;
-// The line for a Latency that changed while a processor played: by
-// change_latency(), or by a restore that brought it (PERF-72,
+// What a processor keeps from its start to its end: its Latency and the
+// filter's own delay it reports.
+struct HostTiming {
+    std::size_t latency = 0, filter_delay = 0;
+    bool operator==(const HostTiming&) const = default;
+};
+HostTiming timing_of(const HostProcessor&) noexcept;
+// The line for a timing that changed while a processor played: by
+// change_latency(), or by a filter or settings that brought it (PERF-72,
 // HostInstance::install()).
-std::string latency_changed_line(std::size_t before, std::size_t after);
+std::string latency_changed_line(const HostTiming& before, const HostTiming& after);
+// EDGE-13: why a filter's delay is not reported, as "it is not the same at
+// every frequency"; empty for one that is.
+std::string no_filter_delay_reason(const FilterDelay&);
+// The line for Report filter delay chosen where nothing had to start again.
+std::string report_filter_delay_line(const HostFilter&, bool on);
 LatencyChange change_latency(HostFilter&, const HostLayout& host, std::size_t max_frames,
-                             const HostSettings& chosen, bool bypassed, std::size_t before,
-                             void (*prepare)(), ProcessorOffer, const void* offer) noexcept;
+                             const HostSettings& chosen, bool bypassed,
+                             const HostProcessor& playing, void (*prepare)(), ProcessorOffer,
+                             const void* offer) noexcept;
 template <class Offer>
 LatencyChange change_latency(HostFilter& filter, const HostLayout& host, std::size_t max_frames,
-                             const HostSettings& chosen, bool bypassed, std::size_t before,
-                             void (*prepare)(), const Offer& offer) noexcept {
+                             const HostSettings& chosen, bool bypassed,
+                             const HostProcessor& playing, void (*prepare)(),
+                             const Offer& offer) noexcept {
     static_assert(std::is_nothrow_invocable_v<const Offer&, std::unique_ptr<HostProcessor>>,
                   "handing the processor over must not fail (ROBUST-8)");
     return change_latency(
-        filter, host, max_frames, chosen, bypassed, before, prepare,
+        filter, host, max_frames, chosen, bypassed, playing, prepare,
         [](const void* o, std::unique_ptr<HostProcessor> next) noexcept {
             (*static_cast<const Offer*>(o))(std::move(next));
         },

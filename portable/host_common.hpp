@@ -58,6 +58,9 @@ inline double clamp_gain_db(double db) noexcept {
 inline double clamp_mix(double mix) noexcept {
     return std::isnan(mix) ? 1 : std::clamp(mix, 0.0, 1.0);
 }
+inline double clamp_width(double width) noexcept {
+    return std::isnan(width) ? 1 : std::clamp(width, 0.0, max_width);
+}
 // "2 inputs and 1 output".
 inline std::string counts(std::size_t inputs, std::size_t outputs) {
     const auto count = [](std::size_t n, const char* noun) {

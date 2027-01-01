@@ -62,7 +62,7 @@ number.
 | Index | Symbol | Kind | Meaning |
 | --- | --- | --- | --- |
 | 0 | `enabled` | Control input | 1 processes, 0 bypasses (a 1.3 ms fade); leave it at 1 with a filter that protects a speaker driver ([crossovers, Bypass and Mix](crossovers-and-bypass.md)) |
-| 1 | `latency` | Control output | The latency that plays, in frames (the Latency setting); hosts show it as Reported latency |
+| 1 | `latency` | Control output | The latency that plays, in frames (the Latency setting, and the filter's own delay while Report filter delay is on); hosts show it as Reported latency |
 | 2 | `status` | Control output | 0 Active, 1 No filter, 2 Load failed, 3 Loading, 4 Audio fault, 5 Mismatch |
 | 3… | `in_1` … `in_N` | Audio input | Input channels in order |
 | then | `out_1` … `out_M` | Audio output | Output channels in order |
@@ -73,12 +73,19 @@ number.
 | then | `latency_frames` | Control input | Latency, one of 0, 64, 128, 256, 512, 1024, 2048 and 4096 frames (default 0); another value counts as the nearest |
 | then | `gain_mode` | Control input | Gain mode: 0 Manual, 1 Auto (Estimated), 2 Clip-safe (Static) (default 0) |
 | then | `output_peak` | Control output | Output peak: the loudest output's level now, in dBFS, a peak meter that falls 20 dB a second, not the held Peak that Convolver's window shows; −100 for silence, at most +24 |
-| last | `overs` | Control output | Samples over full scale on any output since the filter or the Latency changed or the host started the plug-in |
+| then | `overs` | Control output | Samples over full scale on any output since the filter or the Latency changed or the host started the plug-in |
+| then | `filter_slot` | Control input | Filter Slot: which filter plays where a preset or session holds [several to compare](compare-two-filters.md#switch-from-the-host-or-among-more-than-two). 0 As saved (default), 1 to 8 for A to H |
+| then | `match_loudness` | Control input | [Match loudness](plugin-settings.md#match-loudness): 0 off, 1 on (default 0) |
+| then | `width` | Control input | [Width](plugin-settings.md#width), 0 to 200% (default 100). For a [driver protection filter](crossovers-and-bypass.md#stay-safe), leave Width and Mix at 100% and enabled at 1. LV2 has no protection switch |
+| last | `report_filter_delay` | Control input | [Report filter delay](plugin-settings.md#report-filter-delay): 0 off, 1 on (default 0) |
 
 The LV2 plug-in has no window, so its two meter ports take the place of the
 other formats' [Speakers levels](plugin-window.md#what-the-window-shows):
 hosts such as Ardour and Carla show output ports as meters or numbers. Both
 are optional: a host may leave them unconnected, and the audio is the same.
+So are `filter_slot`, which then plays the filter as saved, and
+`match_loudness`, `width` and `report_filter_delay`, which then stay at their
+defaults.
 
 Load failed stays shown until a filter loads successfully, also after the
 host reactivates the plug-in. Mismatch means nothing failed: Convolver has
@@ -158,7 +165,9 @@ Latency at 0 in Jalv: Jalv 1.6 and 1.8 tell JACK the plug-in's latency on
 the wrong ports, so other programs do not allow for it. Jalv 1.8.0
 (Ubuntu 26.04's package) and 1.10 play correctly but show no status, and
 Jalv 1.8.2 crashes as it starts Convolver; Jalv 1.6 (Ubuntu 24.04's
-package) works best. Jalv 1.8 and 1.10 also crash when given a filter file
-for Convolver (1 in, 2 out), a fault in Jalv: for that layout, make a
-[preset](presets.md) and start Jalv with it, such as
+package) works best. Jalv 1.8 and 1.10 can also crash when you choose a
+filter file, a fault in Jalv: after opening a preset that changes a
+setting, such as Gain, and, with Convolver 1.3.22 to 1.6.19, always for
+Convolver (1 in, 2 out). Instead, make a [preset](presets.md) of the filter
+and start Jalv with it, such as
 `jalv.gtk3 ~/.lv2/room.preset.lv2`.

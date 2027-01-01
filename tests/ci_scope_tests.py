@@ -82,6 +82,7 @@ OVERNIGHT = {
     ('regression.yml', 'next-compilers'),
     ('fuzz.yml', 'overnight'),
     ('release.yml', 'clean-machines'),
+    ('release.yml', 'smoke-rehearsal'),
 }
 OVERNIGHT_GATE = re.compile(
     r"^    if: needs\.scope\.outputs\.build == 'true' && "
@@ -801,7 +802,8 @@ class Workflows(unittest.TestCase):
         run started by hand sets the overnight input, which each workflow
         declares as a boolean that is off unless set. The clean machines also
         run on a release tag's manual candidate run (REL-47), and on nothing
-        else."""
+        else; the smoke test's rehearsal also runs when asked for by itself
+        (HOST-31)."""
         for workflow_name, job in sorted(OVERNIGHT):
             with self.subTest(workflow=workflow_name, job=job):
                 text = (WORKFLOWS / workflow_name).read_text(encoding='utf-8')
@@ -815,11 +817,52 @@ class Workflows(unittest.TestCase):
                         "(inputs.overnight || startsWith(github.ref, 'refs/tags/v'))",
                         condition,
                     )
+                elif (workflow_name, job) == ('release.yml', 'smoke-rehearsal'):
+                    # HOST-31: also when a run started by hand asks for the
+                    # rehearsal itself; never on a release tag, nor with
+                    # signing, whose packages have other names.
+                    self.assertIn(
+                        "github.event_name == 'workflow_dispatch' && "
+                        "(inputs.overnight || inputs.rehearse_smoke != 'no') && "
+                        "!startsWith(github.ref, 'refs/tags/') && !inputs.sign_macos",
+                        condition,
+                    )
+                    self.assertIn("        options: ['no', window, reaper]\n        default: 'no'\n", text)
+                    # REAPER's evaluation copy only when a run started by
+                    # hand asks for it, never in the night (jrp, 29 December
+                    # 2026): the night's rehearsal is the window alone.
+                    by_hand = "inputs.rehearse_smoke == 'reaper' && !inputs.overnight"
+                    installs = re.search(r'      - name: REAPER, [^\n]*\n        if: ([^\n]*)\n', body)
+                    self.assertIsNotNone(installs)
+                    self.assertEqual(installs.group(1), by_hand)
+                    self.assertIn(f"REAPER_FLAG: ${{{{ {by_hand} && '--reaper' || '' }}}}\n", body)
+                    self.assertEqual(body.count('--reaper'), 1, 'REAPER is named to the rehearsal in one place')
+                    self.assertEqual(len(re.findall(r'brew install[^\n]*reaper', body)), 1)
                 else:
                     self.assertIn("github.event_name == 'workflow_dispatch' && inputs.overnight", condition)
                 declared = text.split('  workflow_dispatch:\n', 1)[1].split('\n\n', 1)[0]
                 overnight = declared.split('      overnight:\n', 1)[1]
                 self.assertIn('        type: boolean\n        default: false', overnight)
+
+    def test_the_packages_in_reaper_are_played_by_hand_only(self):
+        """HOST-31, step 6: the Linux and Windows packages' upgrade in REAPER
+        runs only when a rehearsal with REAPER is started by hand, and not
+        in the overnight full CI or on a release tag (jrp, 29 December
+        2026: REAPER's evaluation copy on those machines by hand only).
+        The night's own request must not ask for REAPER either."""
+        text = (WORKFLOWS / 'release.yml').read_text(encoding='utf-8')
+        body = jobs(text)['package-in-reaper']
+        guard = re.search(r'^    if: >-\n      (.*(?:\n      .*)*)$', body, re.MULTILINE)
+        self.assertIsNotNone(guard)
+        self.assertEqual(
+            ' '.join(guard.group(1).split()),
+            "github.event_name == 'workflow_dispatch' && inputs.rehearse_smoke == 'reaper' && !inputs.overnight && "
+            "!startsWith(github.ref, 'refs/tags/') && needs.candidates.result == 'success' && !cancelled()",
+        )
+        self.assertIn('    needs: [scope, candidates]\n', body)
+        nightly = (ROOT / 'scripts' / 'nightly.py').read_text(encoding='utf-8')
+        self.assertIn("    'release': {'overnight': 'true'},\n", nightly)
+        self.assertNotIn('rehearse_smoke', nightly)
 
     def test_scope_jobs_carry_and_limit_drafts(self):
         """Every gated workflow's scope job can read earlier runs, marks a full
@@ -948,8 +991,8 @@ class Workflows(unittest.TestCase):
 
     def test_publish_dry_run_keeps_drafts_off_macos_and_windows(self):
         """CI-97: a draft's dry run runs the Linux clean machines alone, and
-        marking it ready, a release and the real run keep all nine (one
-        rehearsal found real failures on all nine)."""
+        marking it ready, a release and the real run keep them all (one
+        rehearsal found real failures on every one)."""
         text = (WORKFLOWS / 'publish.yml').read_text(encoding='utf-8')
         self.assertIn('    types: [opened, synchronize, reopened, ready_for_review]\n    paths:', text)
         workflow = jobs(text)
@@ -962,7 +1005,7 @@ class Workflows(unittest.TestCase):
         release = jobs((WORKFLOWS / 'release.yml').read_text(encoding='utf-8'))
         self.assertIn('jq -c . tests/release/clean_machines.json', release['collect'])
         self.assertIn('include: ${{ fromJSON(needs.collect.outputs.machines) }}', release['clean-machines'])
-        self.assertEqual(len(machines), 9)
+        self.assertEqual(len(machines), 13)
         self.assertEqual({machine['container'] != '' for machine in machines if 'ubuntu' in machine['os']}, {True})
         self.assertEqual({machine['container'] for machine in machines if 'ubuntu' not in machine['os']}, {''})
         self.assertIn("DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}", prepare)
@@ -970,7 +1013,7 @@ class Workflows(unittest.TestCase):
         script = '\n'.join(line[10:] for line in step.splitlines())
         if not shutil.which('jq'):
             self.skipTest('jq is not installed')
-        for draft, count in (('true', 4), ('false', 9)):
+        for draft, count in (('true', 8), ('false', 13)):
             with self.subTest(draft=draft), tempfile.TemporaryDirectory() as temporary:
                 output = Path(temporary) / 'output'
                 environment = dict(
@@ -1102,6 +1145,7 @@ FORMAT_REFERENCES = {
         '.github/workflows/vst3.yml': "builds and tests it in its Linux window job: the window's own workflow",
         'scripts/release/candidate.py': 'sets that option for a platform whose policy ships window programs; '
         "the window's files build the candidates (candidates())",
+        'cmake/ConvolverPluginPackaging.cmake': 'lists its programs among the packaged ones, in the candidates',
         'tests/release/candidate_tests.py': 'tests that; release files',
         'tests/release/source_build.py': 'sets that option for a rebuild of a system whose packages ship window '
         'programs; a release file',
@@ -1121,6 +1165,7 @@ FORMAT_REFERENCES = {
         'scripts/release/candidate.py': 'the candidates (CI-34: main, weekly, by hand)',
         'tests/release/source_build.py': 'a local check of the source archive; CI does not run it',
         'tests/release/lv2_bundle.py': "imports generate_ttl.py in the candidates' package checks",
+        'tests/release/lv2_bundle_tests.py': 'tests that; release files',
         '.github/workflows/publish.yml': 'a dry-run trigger path; runs only on its own paths and by hand from main',
         'tests/repository_checks_tests.py': 'made-up paths in its own test repository',
         'tests/identities_tests.py': 'a comment naming an LV2 specification file',
@@ -1226,6 +1271,9 @@ RELEASE_REFERENCES = {
     'scripts/maintenance/signing_secrets.py': "run by hand; Lint's pre-commit runs its tests for every pull request",
     'scripts/build_user_site.py': "Lint's pre-commit builds the user-guide website for every pull request (DOC-64)",
     '.github/workflows/site.yml': 'publishes the user-guide website from main; not gated by ci_scope.py',
+    'scripts/smoke/rehearsal.py': "reads the smoke test's results with evidence.py's own reader (HOST-31); "
+    "Lint's pre-commit runs its tests for every pull request",
+    'tests/smoke_trial_tests.py': "the rehearsal's tests, which Lint's pre-commit runs for every pull request",
 }
 
 

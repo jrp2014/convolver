@@ -75,7 +75,10 @@ ECHO = Path('examples/echo-48000-stereo')
 ECHO_44 = Path('examples/echo-44100-stereo')
 REPEAT = Path('examples/repeat-96000-stereo')
 CROSSOVER = Path('examples/first-use/crossover')
-CLI = Path('bin/convolver')
+# A program's file ends ".exe" on Windows.
+WINDOWS = os.name == 'nt'
+EXE = '.exe' if WINDOWS else ''
+CLI = Path(f'bin/convolver{EXE}')
 FX_NAMES = ('VST3:Convolver', 'VST3: Convolver')
 AU_CODES = 'aufx,Conv,CONV'
 INSTALLED_EXAMPLES = Path.home() / 'Library/Application Support/Convolver/examples'
@@ -90,11 +93,19 @@ BUNDLES = (
     Path.home() / '.vst3/Convolver.vst3',
     Path('/usr/local/lib/vst3/Convolver.vst3'),
     Path('/usr/lib/vst3/Convolver.vst3'),
+    # Windows: the account's own folder, then the one Convolver's installer
+    # uses. The names are those a 64-bit and a 32-bit program both see.
+    *(
+        Path(os.environ[name]) / folder / 'Convolver.vst3'
+        for name, folder in (('LOCALAPPDATA', 'Programs/Common/VST3'), ('COMMONPROGRAMW6432', 'VST3'))
+        if os.environ.get(name)
+    ),
 )
 # REAPER's vstfullstate: what a new installation holds (837, seen with
-# 7.86) and the two values REAPER adds once it has put its usual plug-in
-# folders in the path: 8192 (seen on Linux) and 32768 (on macOS).
-VST_SETTINGS = 837 | 8192 | 32768
+# 7.86) and the values REAPER adds once it has put its usual plug-in
+# folders in the path: 8192 (seen on Linux), 32768 (on macOS) and, on
+# Windows, 16384 as well (58181 after its first start there).
+VST_SETTINGS = 837 | 8192 | 32768 | (16384 if WINDOWS else 0)
 # The files Convolver's window keeps for every host: the Recent Filters list
 # and the Response view's choices and size.
 WINDOW_SETTINGS = ('recent-filters.txt', 'response-view.txt')
@@ -260,37 +271,72 @@ class KeptSound:
         self.before = self.read()
 
     def read(self):
-        """{device number: (output or input, rate in Hz, name)}."""
-        devices = {}
+        """[(output or input, device number, rate in Hz, name)]: a row for
+        the default output and one for the default input, which can be one
+        device, so the rows are kept apart by what the device is used for."""
+        rows = []
         if self.tool:
             status, text = run([self.tool, 'sound'], timeout=30)
             for line in text.splitlines() if status == 0 else ():
                 fields = line.split('\t')
                 if len(fields) >= 4:
-                    devices[fields[1]] = (fields[0], fields[2], fields[3])
-                    self.offered[fields[1]] = fields[4].split(',') if len(fields) > 4 and fields[4] else []
-        return devices
+                    rows.append(tuple(fields[:4]))
+                    offered = fields[4].split(',') if len(fields) > 4 else []
+                    self.offered[tuple(fields[:2])] = [entry for entry in offered if entry]
+        return rows
 
     def said(self):
-        return '; '.join(f'{role} "{name}" at {rate} Hz' for role, rate, name in self.before.values()) or 'not read'
+        return '; '.join(f'{role} "{name}" at {rate} Hz' for role, _, rate, name in self.before) or 'not read'
+
+    @staticmethod
+    def offers(offered, rate):
+        """Whether `rate` is among what a device offers: each entry is one
+        rate or, as Core Audio also gives them, a range written low-high.
+        None when no entry could be read as either."""
+        read = False
+        for entry in offered:
+            low, _, high = entry.partition('-')
+            if low.isdigit() and (high.isdigit() or not high):
+                read = True
+                if int(low) <= rate <= int(high or low):
+                    return True
+        return False if read else None
 
     def without(self, rate):
         """The output devices that say which rates they offer and do not offer `rate`."""
         return [
-            f'"{name}" offers {", ".join(self.offered[device])} Hz'
-            for device, (role, _, name) in self.before.items()
-            if role == 'output' and self.offered.get(device) and str(rate) not in self.offered[device]
+            f'"{name}" offers {", ".join(self.offered[(role, device)])} Hz'
+            for role, device, _, name in self.before
+            if role == 'output' and self.offers(self.offered.get((role, device), ()), rate) is False
         ]
 
     def restore(self):
         """Puts back each rate that changed: (what was put back, what could not be)."""
-        now, changed, failed = self.read(), [], []
-        for device, (_, rate, name) in self.before.items():
-            if now.get(device, ('', '', ''))[1] == rate:
+        now = {device: rate for _, device, rate, _ in self.read()}
+        changed, failed, done = [], [], set()
+        for _, device, rate, name in self.before:
+            # One device can be both the output and the input: set it once.
+            if device in done or now.get(device) == rate:
                 continue
+            done.add(device)
             status, text = run([self.tool, 'sound-rate', device, rate], timeout=30)
             (changed if status == 0 else failed).append(f'"{name}" to {rate} Hz ({text.strip()})')
         return changed, failed
+
+
+def link_folder(link, target):
+    """Makes `link` a folder that is `target`: a symbolic link, or a
+    junction where Windows does not let this account make one. Raises
+    OSError when the folder is not there afterwards."""
+    said = ''
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError as error:
+        said = str(error)
+    if not link.is_dir() and WINDOWS:
+        said = f'{said}; mklink /J: {run(["cmd", "/c", "mklink", "/J", link, target])[1]}'
+    if not link.is_dir():
+        raise OSError(f'no link to {target} could be made at {link}: {said or "nothing is there"}')
 
 
 def private_profile(folder, settings=()):
@@ -298,17 +344,25 @@ def private_profile(folder, settings=()):
     reaper.ini, the bundle REAPER is shown or None). The one folder REAPER
     scans for VST plug-ins holds a link to the installed Convolver.vst3, so
     that it loads the installed plug-in and looks at no other, and its
-    default folder for recordings is in there too. On a Mac the settings
+    default folder for recordings is in there too. Where Windows lets no
+    link be made, REAPER is shown the folder the bundle is installed in,
+    with whatever else that holds. On a Mac the settings
     name the sound devices (MAC_SOUND). `settings` are further
     KEY=VALUE lines (a sound device for a machine without one)."""
     profile = folder / 'reaper-profile'
     plug_ins = profile / 'vst3'
     plug_ins.mkdir(parents=True)
     bundle = next((path for path in BUNDLES if path.exists()), None)
+    scanned = plug_ins
     if bundle:
-        (plug_ins / bundle.name).symlink_to(bundle, target_is_directory=True)
+        try:
+            link_folder(plug_ins / bundle.name, bundle)
+        except OSError:
+            if not WINDOWS:
+                raise
+            scanned = bundle.parent
     # REAPER names the setting by processor; the others are ignored.
-    lines = [f'{key}={plug_ins}' for key in ('vstpath', 'vstpath64', 'vstpath_arm64')]
+    lines = [f'{key}={scanned}' for key in ('vstpath', 'vstpath64', 'vstpath_arm64')]
     # REAPER adds its usual plug-in folders to a path it has not yet added
     # them to, and would then scan every plug-in in them: this says it has.
     lines.append(f'vstfullstate={VST_SETTINGS}')
@@ -387,20 +441,32 @@ class Session:
             f'the last of its {len(lines)} start-up message(s): {lines[-1][:200]!r}' if lines else 'no start-up message'
         )
 
+    def answered(self, number):
+        """The values of the answer numbered `number`, or None while it is not there."""
+        try:
+            fields = self.answer.read_text(encoding='utf-8').rstrip('\n').split('\t')
+        except OSError:
+            # Not there yet, or, on Windows, being replaced at this moment.
+            return None
+        if not fields or fields[0] != str(number):
+            return None
+        values = [reaper_check.unescape(field) for field in fields[2:]]
+        if fields[1] != 'ok':
+            raise RefusedError('; '.join(values))
+        return values
+
     def wait(self, number, timeout):
         end = time.monotonic() + timeout
         while time.monotonic() < end:
-            try:
-                fields = self.answer.read_text(encoding='utf-8').rstrip('\n').split('\t')
-            except FileNotFoundError:
-                fields = []
-            if fields and fields[0] == str(number):
-                values = [reaper_check.unescape(field) for field in fields[2:]]
-                if fields[1] != 'ok':
-                    raise RefusedError('; '.join(values))
+            values = self.answered(number)
+            if values is None and self.process.poll() is not None:
+                # REAPER answers "quit" and is gone: it may have done both
+                # between that look and this one, so look once more.
+                values = self.answered(number)
+                if values is None:
+                    raise StoppedError(f'REAPER exited (status {self.process.returncode}) before answering')
+            if values is not None:
                 return values
-            if self.process.poll() is not None:
-                raise StoppedError(f'REAPER exited (status {self.process.returncode}) before answering')
             time.sleep(0.05)
         raise StoppedError(f'no answer within {timeout} s: REAPER did not run the script, or stopped at a dialog')
 
@@ -778,7 +844,7 @@ class OwnHost:
 
     def views(self):
         """Each view of the Show bar."""
-        for view in ('Speakers', 'Details', 'Response'):
+        for view in ('Speakers', 'Reverb', 'Details', 'Response'):
             names = (view, 'Outputs') if view == 'Speakers' else (view,)
             if self.act(f'show.{view}', 'choose', 'Show', *names):
                 time.sleep(0.5)
@@ -1212,11 +1278,16 @@ class Trial:
             # The same filter with the host at another rate: what the window then shows.
             if host.act('rate.48000', 'rate', 48000):
                 status = host.settled()
-                results.check(
-                    'host.wrong-rate',
-                    not status.startswith('Loaded'),
-                    f'the 44.1 kHz filter with the host at 48 kHz: Status: {status}',
-                )
+                said = f'the 44.1 kHz filter with the host at 48 kHz: Status: {status}'
+                if status.startswith('Mismatch'):
+                    results.add('host.wrong-rate', 'pass', said)
+                elif status.startswith('Waiting for host'):
+                    # This host plays nothing, and on a Mac the window then
+                    # waited (28 December 2026): no rate was compared, so
+                    # nothing is shown either way.
+                    results.add('host.wrong-rate', 'skip', f'{said}; the host plays nothing, so no rate was compared')
+                else:
+                    results.add('host.wrong-rate', 'fail', f'{said} (expected: Mismatch)')
                 host.picture('wrong-rate')
                 host.tree('wrong-rate')
 

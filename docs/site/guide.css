@@ -1,0 +1,26 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* The theme keeps each table cell on one line, even for whole paragraphs.
+   Wrap prose and file names, but keep wide data tables scrollable. */
+.rst-content .wy-table-responsive table.docutils :is(th, td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+  line-height: 1.45;
+  min-width: 6em;
+}
+/* Paths and command names are ordinary instructions, including in log tables. */
+.rst-content :not(pre) > code {
+  color: #273f56;
+  background: #f3f6f9;
+  font-size: 0.875em;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.rst-content a:link:not(.btn, .headerlink) {
+  color: #17689c;
+}
+@media (max-width: 40em) {
+  .rst-content .wy-table-responsive table.docutils :is(th, td) {
+    padding: 0.5em;
+  }
+}

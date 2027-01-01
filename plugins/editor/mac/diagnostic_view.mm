@@ -273,6 +273,21 @@ bool buttons_under(const TopMessage& m) {
 }
 @end
 
+#ifndef CONVOLVER_NOTE_CELL
+#error "CONVOLVER_NOTE_CELL names the watch note's cell; each format's CMakeLists.txt defines it."
+#endif
+// PLUG-137: the watch note's cell, which VoiceOver reads whole while the line
+// shows it with its file's name cut (fitted_note()).
+@interface CONVOLVER_NOTE_CELL : NSTextFieldCell
+@property(copy, nonatomic) NSString* whole;
+@end
+
+@implementation CONVOLVER_NOTE_CELL
+- (id)accessibilityValue {
+    return _whole ? _whole : self.stringValue;
+}
+@end
+
 #ifndef CONVOLVER_EDGE_CUE
 #error "CONVOLVER_EDGE_CUE names the scroll cue's class; each format's CMakeLists.txt defines it."
 #endif
@@ -349,6 +364,7 @@ bool buttons_under(const TopMessage& m) {
     NSLayoutConstraint* gainSlot_;        // The notes' slots under Gain and Mix
     NSLayoutConstraint* mixSlot_;         // and beside Latency, of fixed height
     NSLayoutConstraint* latencySlot_;     // (gain_note_texts()).
+    NSLayoutConstraint* delaySlot_;       // EDGE-13: the line over Latency.
     NSTextField* gainNoteField_;
     NSTextField* latencyNoteField_;
     // Each workspace's scroll position (-1: not shown yet) and the control it
@@ -412,11 +428,14 @@ bool buttons_under(const TopMessage& m) {
     CGFloat wordsWidth_; // The words' width beside a fix, at the width made.
     CONVOLVER_EDGE_CUE* cueAbove_;
     CONVOLVER_EDGE_CUE* cueBelow_;
+    NSArray<NSLayoutConstraint*>* cueHeights_;
     NSUInteger copies_; // ROBUST-14: which press of Copy Diagnostics "Copied" is for.
     CONVOLVER_SETTING_ROWS* settings_; // Gain, Mix and Latency, and what the user does to them.
     ChooseRequests choose_;            // The pending Choose File… request,
     BOOL chooseBeside_;                // which is for one to compare with (EDGE-4).
     ComparisonNote comparisonNote_;
+    StepNote note_; // The watch note, whole.
+    NSLayoutConstraint* watchNoteWidth_;
     std::vector<ComparisonItem> comparisonItems_; // As the menu lists them.
     NSSavePanel* panel_;                          // Its dialog, while one is open.
     // EDGE-19: Details' heading and table of a list's entries, and those shown.
@@ -575,7 +594,7 @@ bool buttons_under(const TopMessage& m) {
     _statusSymbol = [[NSImageView alloc] init];
     _statusSymbol.translatesAutoresizingMaskIntoConstraints = NO;
     _statusSymbol.imageScaling = NSImageScaleProportionallyUpOrDown;
-    _statusSymbol.accessibilityElement = NO; // The status word says it.
+    leave_out_picture(_statusSymbol); // The status word says it.
     [NSLayoutConstraint activateConstraints:@[
         [_statusSymbol.widthAnchor constraintEqualToConstant:symbol_size],
         [_statusSymbol.heightAnchor constraintEqualToConstant:symbol_size]
@@ -664,7 +683,7 @@ bool buttons_under(const TopMessage& m) {
     problemSymbol_ = [[NSImageView alloc] init];
     problemSymbol_.translatesAutoresizingMaskIntoConstraints = NO;
     problemSymbol_.imageScaling = NSImageScaleProportionallyUpOrDown;
-    problemSymbol_.accessibilityElement = NO; // The words say what it is.
+    leave_out_picture(problemSymbol_); // The words say what it is.
     [NSLayoutConstraint activateConstraints:@[
         [problemSymbol_.widthAnchor constraintEqualToConstant:symbol_size],
         [problemSymbol_.heightAnchor constraintEqualToConstant:symbol_size]
@@ -798,15 +817,19 @@ bool buttons_under(const TopMessage& m) {
     _descriptionField = label(body_font(), [NSColor labelColor]);
     _descriptionField.accessibilityLabel = @"Filter description";
     stretches(_descriptionField);
-    _watchNoteField = label(small_font(), secondary_text());
-    _watchNoteField.lineBreakMode = NSLineBreakByTruncatingMiddle;
-    _watchNoteField.usesSingleLineMode = YES;
-    _watchNoteField.maximumNumberOfLines = 1;
+    // A label (label()) with a cell of its own, whose words fitWatchNote cuts.
+    CONVOLVER_NOTE_CELL* noteCell = [[CONVOLVER_NOTE_CELL alloc] initTextCell:@""];
+    noteCell.font = small_font();
+    noteCell.textColor = secondary_text();
+    noteCell.selectable = YES;
+    noteCell.lineBreakMode = NSLineBreakByTruncatingTail;
+    noteCell.usesSingleLineMode = YES;
+    _watchNoteField = [[NSTextField alloc] initWithFrame:NSZeroRect];
+    _watchNoteField.cell = noteCell;
+    _watchNoteField.translatesAutoresizingMaskIntoConstraints = NO;
     _watchNoteField.accessibilityElement = NO;
-    [_watchNoteField
-        setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow - 1
-                                 forOrientation:NSLayoutConstraintOrientationHorizontal];
-    descriptionRow_ = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 10);
+    watchNoteWidth_ = [_watchNoteField.widthAnchor constraintEqualToConstant:0];
+    descriptionRow_ = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, note_gap);
     [descriptionRow_ addView:_descriptionField inGravity:NSStackViewGravityLeading];
     [descriptionRow_ addView:_watchNoteField inGravity:NSStackViewGravityTrailing];
     descriptionRow_.alignment = NSLayoutAttributeFirstBaseline;
@@ -829,7 +852,7 @@ bool buttons_under(const TopMessage& m) {
     [stack_ insertArrangedSubview:_comparisonRow atIndex:0];
 
     // The workspace bar (decision 22): "Show:" and a native segmented
-    // control, centred: Response, Speakers and Details (decision 24).
+    // control, centred: Response, Speakers, Reverb and Details (decision 24).
     // Each segment has the same fixed width, with room for the warning
     // symbol Speakers carries while samples have gone over full scale, so
     // the symbol coming and going moves nothing.
@@ -876,7 +899,7 @@ bool buttons_under(const TopMessage& m) {
     [stack_ insertArrangedSubview:bar atIndex:2];
     [stack_ setCustomSpacing:layout::under_bar afterView:bar];
 
-    // PLUG-110: the workspace, 12 points under the bar: one of the three,
+    // PLUG-110: the workspace, 12 points under the bar: one of the four,
     // whole, in a scroll view that has the height between the bar and
     // playback, so the bar stays where it is and the workspace scrolls as
     // one. Its scroll bar stands in the right margin and stays visible
@@ -914,13 +937,17 @@ bool buttons_under(const TopMessage& m) {
     cueAbove_ = [[CONVOLVER_EDGE_CUE alloc] initWithFrame:NSZeroRect];
     cueBelow_ = [[CONVOLVER_EDGE_CUE alloc] initWithFrame:NSZeroRect];
     cueAbove_.above = YES;
+    cueHeights_ = @[
+        [cueAbove_.heightAnchor constraintEqualToConstant:more_fade],
+        [cueBelow_.heightAnchor constraintEqualToConstant:more_fade]
+    ];
+    [NSLayoutConstraint activateConstraints:cueHeights_];
     for (CONVOLVER_EDGE_CUE* cue in @[ cueAbove_, cueBelow_ ]) {
         cue.hidden = YES;
         cue.accessibilityElement = NO; // The scroll bar says it.
         [bodyDocument_ addSubview:cue];
         widths_.view(cue, inner);
         [NSLayoutConstraint activateConstraints:@[
-            [cue.heightAnchor constraintEqualToConstant:more_fade],
             [cue.leadingAnchor constraintEqualToAnchor:workspaceScroll_.leadingAnchor],
             cue.above ? [cue.topAnchor constraintEqualToAnchor:workspaceScroll_.topAnchor]
                       : [cue.bottomAnchor constraintEqualToAnchor:workspaceScroll_.bottomAnchor]
@@ -945,6 +972,11 @@ bool buttons_under(const TopMessage& m) {
     };
     [workspaces_ addArrangedSubview:_responseWorkspace];
 
+    settings_ = [[CONVOLVER_SETTING_ROWS alloc] initWithSettings:settings
+                                                          chosen:^{
+                                                            [weakView choiceChanged];
+                                                          }];
+
     // Speakers (PLUG-10, PLUG-102, EDGE-20): the outputs with their levels
     // and the settings made here (outputs_workspace.h).
     _speakersWorkspace = [[CONVOLVER_OUTPUTS_WORKSPACE alloc] initWithWidth:inner];
@@ -965,6 +997,10 @@ bool buttons_under(const TopMessage& m) {
         speakersLeft_,
     ]];
     speakersLeast_ = _speakersWorkspace.leastWidth;
+
+    // Reverb (EDGE-14, EDGE-26): Match loudness and Width.
+    _reverbWorkspace = [[CONVOLVER_REVERB_WORKSPACE alloc] initWithWidth:inner rows:settings_];
+    [workspaces_ addArrangedSubview:_reverbWorkspace];
 
     // Details: which instance this is, Host and signal, and the folded
     // Technical details. The problem is in the problems area only.
@@ -1050,16 +1086,26 @@ bool buttons_under(const TopMessage& m) {
         widths_.view(line, inner);
         [playback_ addArrangedSubview:line];
     }
-    settings_ = [[CONVOLVER_SETTING_ROWS alloc] initWithSettings:settings
-                                                          chosen:^{
-                                                            [weakView choiceChanged];
-                                                          }];
     mix_ = NSNotFound;
     _mixNoteField = wrapping(small_font(), secondary_text(), layout::form_content);
     widths_.prose_text(_mixNoteField);
     for (NSUInteger i = 0; i < settings_.rows.count; ++i) {
         if ([settings_ joinsRowBefore:i])
             continue; // PLUG-50: Gain mode, already in the Gain row.
+        if (settings_.rows[i] == settings_.widthRow || settings_.rows[i] == settings_.matchButton)
+            continue; // In Reverb.
+        if (settings[i].kind == ConvolverSettingKind::latency && settings_.filterDelayNoteField) {
+            // EDGE-13: why the filter's delay is not reported, in a slot of
+            // its own over Latency that takes the place of the gap there.
+            NSTextField* note = settings_.filterDelayNoteField;
+            delaySlot_ = [note.heightAnchor constraintEqualToConstant:0];
+            delaySlot_.active = YES;
+            if (NSView* above = playback_.arrangedSubviews.lastObject)
+                [playback_ setCustomSpacing:2 afterView:above];
+            NSStackView* over = [self formRow:@"" content:note];
+            [playback_ addArrangedSubview:over];
+            [playback_ setCustomSpacing:2 afterView:over];
+        }
         NSStackView* row = [self formRow:settings[i].name content:settings_.rows[i]];
         [playback_ addArrangedSubview:row];
         if (settings[i].kind == ConvolverSettingKind::latency) {
@@ -1102,6 +1148,8 @@ bool buttons_under(const TopMessage& m) {
     for (NSTextField* value in settings_.values)
         if (value.preferredMaxLayoutWidth > 0)
             widths_.prose_text(value); // The notes under Gain and beside Latency.
+    if (settings_.filterDelayNoteField)
+        widths_.prose_text(settings_.filterDelayNoteField);
     [self setContentWidth:opening_width - 2 * margin];
 
     [self updateWorkspaces];
@@ -1180,6 +1228,7 @@ bool buttons_under(const TopMessage& m) {
         _problemFixCopiedField.hidden = YES;
     scrollHeight_.constant = 0;
     [stack_ layoutSubtreeIfNeeded]; // The texts at the width they now have.
+    [self fitWatchNote];
     const CGFloat top = ceil(stack_.fittingSize.height) + layout::above_workspace;
     if (explained && copied_was_shown)
         _problemFixCopiedField.hidden = NO;
@@ -1190,6 +1239,7 @@ bool buttons_under(const TopMessage& m) {
     // The workspace whole, its plot at its own height.
     const BOOL plot = !_responseWorkspace.hidden;
     _responseWorkspace.plotHeight = plot_height;
+    _responseWorkspace.beforePlot = 0;
     // EDGE-20: Speakers' list stands in the plot's place, its rows all in
     // view where there is room. It keeps its height here, as a list made
     // taller for a moment would lose the place the reader scrolled it to.
@@ -1201,6 +1251,10 @@ bool buttons_under(const TopMessage& m) {
     const CGFloat workspace =
         list ? ceil(_speakersWorkspace.fittingSize.height) + rows - _speakersWorkspace.listHeight
              : ceil(workspaces_.fittingSize.height);
+    const CGFloat above_plot =
+        plot ? NSMinY([_responseWorkspace.plot convertRect:_responseWorkspace.plot.bounds
+                                                    toView:workspaceDocument_])
+             : 0;
     const CGFloat playback = [self playbackHeight];
     const auto response = _responseWorkspace.content;
     const BOOL drawn = plot && response.message.empty();
@@ -1238,14 +1292,20 @@ bool buttons_under(const TopMessage& m) {
                                  .workspace = workspace,
                                  .plot = plot ? plot_height : rows,
                                  .plot_least = plot ? least_plot_height(response) : least_plot,
+                                 .above_plot = above_plot,
+                                 .plot_whole = plot ? _responseWorkspace.shortestPlot : 0,
                                  .list = list == YES,
                                  .playback = playback,
                                  .held = held ? &*laid_ : nullptr,
                                  .refill = refill == YES});
     scrollHeight_.constant = explained ? floor(f.explanation) : 0;
-    if (plot)
+    for (NSLayoutConstraint* cue in cueHeights_)
+        cue.constant = f.fade;
+    if (plot) {
         _responseWorkspace.plotHeight = floor(f.plot);
-    else if (list)
+        _responseWorkspace.fade = f.fade;
+        _responseWorkspace.beforePlot = ceil(f.before_plot);
+    } else if (list)
         _speakersWorkspace.listHeight = floor(f.plot);
     if (plot && f.forced)
         [self fitSpeakersBeside:0];
@@ -1292,6 +1352,7 @@ bool buttons_under(const TopMessage& m) {
     laid_->plot = plot       ? _responseWorkspace.plotHeight
                   : speakers ? _speakersWorkspace.listHeight
                              : 0;
+    laid_->before_plot = plot ? _responseWorkspace.beforePlot : 0;
     laidKey_ = key;
 }
 
@@ -1432,6 +1493,7 @@ bool buttons_under(const TopMessage& m) {
     [self measureSlot];
     [_comparisonRow setWidth:wide];
     [self setColumns];
+    [_reverbWorkspace setWidth:wide];
     if (shown_)
         [self showAudio:shown_->audio];
 }
@@ -1464,6 +1526,8 @@ bool buttons_under(const TopMessage& m) {
         gainSlot_.constant = tallest(gainNoteField_, gain_note_texts());
     if (mixSlot_)
         mixSlot_.constant = tallest(_mixNoteField, mix_note_texts());
+    if (delaySlot_)
+        delaySlot_.constant = tallest(settings_.filterDelayNoteField, filter_delay_note_texts());
     if (latencySlot_)
         latencySlot_.constant = std::max(tallest(latencyNoteField_, latency_note_texts()),
                                          ceil(_settingMenus.lastObject.fittingSize.height));
@@ -1640,6 +1704,7 @@ bool buttons_under(const TopMessage& m) {
     const BOOL leaving = !_responseWorkspace.hidden && !now.shows(Workspace::response);
     _responseWorkspace.hidden = !now.shows(Workspace::response);
     _speakersWorkspace.hidden = !now.shows(Workspace::speakers);
+    _reverbWorkspace.hidden = !now.shows(Workspace::reverb);
     _detailsWorkspace.hidden = !now.shows(Workspace::details);
     [self setColumns];
     if (leaving && _responseStop)
@@ -1725,6 +1790,8 @@ bool buttons_under(const TopMessage& m) {
         return _responseWorkspace;
     case Workspace::speakers:
         return _speakersWorkspace;
+    case Workspace::reverb:
+        return _reverbWorkspace;
     case Workspace::details:
         break;
     }
@@ -1923,9 +1990,13 @@ bool buttons_under(const TopMessage& m) {
             shown = scroll; // The problem's explanation, in the body.
             continue;
         }
-        // With room for its focus ring; the top of one taller than the room.
+        // With room for its focus ring, or the plot clear of the cues; the
+        // top of one taller than the room.
+        const CGFloat clear = shown == _responseWorkspace.plot && scroll == workspaceScroll_
+                                  ? cueHeights_.firstObject.constant
+                                  : 4;
         NSRect at =
-            NSInsetRect([scroll.documentView convertRect:shown.bounds fromView:shown], 0, -4);
+            NSInsetRect([scroll.documentView convertRect:shown.bounds fromView:shown], 0, -clear);
         at.size.height = std::min(NSHeight(at), NSHeight(scroll.contentView.bounds));
         [scroll.documentView scrollRectToVisible:at];
     }
@@ -2091,6 +2162,10 @@ bool buttons_under(const TopMessage& m) {
     }
     _audioLabels = labels;
     _audioValues = values;
+}
+
+- (CONVOLVER_SETTING_ROWS*)settingRows {
+    return settings_;
 }
 
 - (void)choiceChanged {
@@ -2366,6 +2441,8 @@ bool buttons_under(const TopMessage& m) {
     // whether the chosen Latency is in use yet; the Gain row, the gain
     // Estimated or Clip-safe plays (PLUG-50).
     [settings_ readSettings:c];
+    if ([_reverbWorkspace showReverb:c.reverb] && !_reverbWorkspace.hidden)
+        [self fit];
     [self readBypass];
     // Reading the settings enables every control again.
     [self showMixNote:ns(c.mix_note)];
@@ -2506,8 +2583,7 @@ bool buttons_under(const TopMessage& m) {
 
 // PLUG-76: at the end of the description's line while Auto-Reload While
 // Window Is Open is on, the single-line watch note ("Reloads when
-// room.cfg changes."), with the full text in its tooltip and accessibility
-// label.
+// room.cfg changes."), with the full text in its tooltip and for VoiceOver.
 - (void)showWatchNote {
     // EDGE-20: while Bypass is on, that the alignment made here still applies.
     const bool bypassed = bypass_ ? bypass_.readValue() >= 0.5
@@ -2519,23 +2595,46 @@ bool buttons_under(const TopMessage& m) {
     if (!comparisonNote_.text().empty())
         note = {};
     else if (!aligned.empty())
-        note = {aligned, aligned};
+        note.text = note.help = aligned;
     else if (shown_ && shown_->comparison.newer)
         note.text = note.help = newer_note(*shown_);
     else if (shown_ && shown_->step.position)
         note = step_note(*shown_);
     else
-        note.text = note.help = watch_note(watch_.path(), watch_.files(),
-                                           loader_ && _watchItem.state == NSControlStateValueOn);
-    NSString* shown = ns(note.text);
-    _watchNoteField.toolTip = shown.length ? ns(note.help) : nil;
-    if ([_watchNoteField.stringValue isEqualToString:shown])
+        note = watched_note(watch_.path(), watch_.files(),
+                            loader_ && _watchItem.state == NSControlStateValueOn);
+    _watchNoteField.toolTip = note.text.empty() ? nil : ns(note.help);
+    if (note == note_)
         return;
-    _watchNoteField.stringValue = shown;
+    note_ = std::move(note);
     // DIAG-30: VoiceOver reads its whole text once (the value); a label the
     // same as the value was read twice.
-    _watchNoteField.accessibilityElement = shown.length > 0;
+    static_cast<CONVOLVER_NOTE_CELL*>(_watchNoteField.cell).whole = ns(note_.text);
+    _watchNoteField.accessibilityElement = !note_.text.empty();
+    [self fitWatchNote];
     [self fit];
+}
+
+// PLUG-137: the watch note in the width its line has for it beside the
+// description, only its file's name cut.
+- (void)fitWatchNote {
+    const auto needs = [&](const std::string& text) {
+        // What the cell adds at its ends, and up to a whole point.
+        return ceil([ns(text) sizeWithAttributes:@{NSFontAttributeName : _watchNoteField.font}]
+                        .width) +
+               5;
+    };
+    const bool shown = !note_.text.empty();
+    const CGFloat room =
+        shown ? floor(note_width(NSWidth(descriptionRow_.frame),
+                                 ceil([_descriptionField.cell cellSize].width), needs(note_.text)))
+              : 0;
+    const auto fitted =
+        fitted_note(note_, [&](const std::string& text) { return needs(text) <= room; });
+    watchNoteWidth_.constant = shown ? std::max(std::min(needs(fitted), room), 0.0) : 0;
+    watchNoteWidth_.active = shown;
+    if (NSString* words = ns(fitted); ![_watchNoteField.stringValue isEqualToString:words])
+        _watchNoteField.stringValue = words;
 }
 
 // PLUG-23: Mix has no effect without a dry signal: its label and controls

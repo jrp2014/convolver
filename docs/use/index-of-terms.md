@@ -20,7 +20,7 @@ of their own.
 | `all-configurations` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
 | Audio Unit | [Formats](plugins.md#formats), [install](install.md) |
 | `auto` gain | [Gain and attenuation](command-line.md#gain-and-attenuation) |
-| `bank`, `slot` | [Two filters in one preset](presets.md#two-filters-in-one-preset) |
+| `bank`, `slot` | [Two or more filters in one preset](presets.md#two-or-more-filters-in-one-preset) |
 | Before and Now | [Compare a file before and after an edit](compare-two-filters.md#compare-a-file-before-and-after-an-edit) |
 | Blind test | [Choose without knowing which is which](compare-two-filters.md#3-choose-without-knowing-which-is-which) |
 | Block size, `block-size` | [File rendering](command-line.md#file-rendering), [latency and processor time](processing.md#latency-and-processor-time) |
@@ -32,7 +32,7 @@ of their own.
 | Clipping | [File rendering](command-line.md#file-rendering), [gain](command-line.md#gain-and-attenuation) |
 | Clocks | [Sample rates and clocks](processing.md#sample-rates-and-clocks) |
 | `combine`, filters in series | [Combining filters](command-line.md#combining-filters) |
-| Compare two filters | [Compare two filters by ear](compare-two-filters.md), [two filters in one preset](presets.md#two-filters-in-one-preset) |
+| Compare filters | [Compare two filters by ear](compare-two-filters.md), [more than two](compare-two-filters.md#compare-more-than-two), [two or more in one preset](presets.md#two-or-more-filters-in-one-preset) |
 | `compare` | [Comparing two files](command-line-checks.md#comparing-two-files) |
 | Configuration list | [Paths and configuration lists](configuration.md#paths-and-configuration-lists), [in a plug-in](plugin-filters.md#configuration-lists) |
 | Convolver log | [The Convolver log](plugin-status.md#the-convolver-log) |
@@ -53,6 +53,7 @@ of their own.
 | FFmpeg | [With FFmpeg](command-line.md#with-ffmpeg) |
 | FFT library | [FFT libraries](processing.md#fft-libraries) |
 | `fft-plan`, `fft-time-limit`, `fft-wisdom` | [FFTW plan tuning](command-line-fft-tuning.md) |
+| Filter Bank, Filter Slot | [Switch from the host, or among more than two](compare-two-filters.md#switch-from-the-host-or-among-more-than-two) |
 | FLAC and Ogg | [FLAC and Ogg](command-line-formats.md#flac-and-ogg) |
 | Folder of sample rates | [A folder of sample rates](plugin-filters.md#a-folder-of-sample-rates) |
 | Gain, `gain-db` | [Gain and attenuation](command-line.md#gain-and-attenuation), [plug-in settings](plugin-settings.md#settings) |
@@ -74,6 +75,7 @@ of their own.
 | Linux, the plug-in window on | [On Linux](plugin-window.md#on-linux), [what it needs](install.md#linux) |
 | LV2 | [The LV2 plug-in](plugin-lv2.md) |
 | Match levels, Match timing | [Switch between two filters](compare-two-filters.md#2-switch-between-them) |
+| Match loudness | [Match loudness](plugin-settings.md#match-loudness), [in the window](plugin-window.md#what-the-window-shows) |
 | Memory, what a filter takes | [What one plug-in can handle](supported-workloads.md) |
 | Mid and side | [Mid and side](configuration-examples.md#mid-and-side) |
 | Mix | [Settings](plugin-settings.md#settings) |
@@ -103,6 +105,7 @@ of their own.
 | Projects from earlier versions | [Projects from earlier versions](plugins.md#projects-from-earlier-versions) |
 | Raw filter (`.pcm`, `.raw`), `raw-filter-format` | [IR file formats](configuration.md#ir-file-formats) |
 | `raw-input`, `raw-format` | [RAW streams](command-line.md#raw-streams) |
+| Report filter delay | [Report filter delay](plugin-settings.md#report-filter-delay) |
 | `response`, Response tab | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations), [Convolver's window](plugin-window.md) |
 | Reverb | [Free impulse responses to try](free-impulse-responses.md), [settings](plugin-settings.md#settings) |
 | Route numbers | [Route numbers](configuration.md#route-numbers-combine-a-channel-and-a-gain) |
@@ -128,6 +131,7 @@ of their own.
 | `validate` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
 | VST® 3 | [Formats](plugins.md#formats), [install](install.md) |
 | `warnings-as-errors` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
+| Width | [Width](plugin-settings.md#width) |
 | Window | [Convolver's window](plugin-window.md) |
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->

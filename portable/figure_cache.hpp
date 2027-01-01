@@ -30,15 +30,17 @@ struct FilterKey {
 // Both hashes in one pass over the filter; `identity` equals
 // configuration_identity(c). PERF-61: `nonfinite_path`, when given, is set
 // to the first path holding a nonfinite tap, or c.paths.size() for none, for
-// detail::configuration_tail_frames(), which then reads no taps.
+// detail::configuration_size(), which then reads no taps.
 FilterKey filter_key(const Configuration& c, std::size_t* nonfinite_path = nullptr) noexcept;
 
 struct FilterFigures {
-    double peak = 0;      // worst_case_peak (kernel_sums)
-    std::size_t tail = 0; // configuration_tail_frames
-    bool silent = false;  // plays_silence
-    bool dry = false;     // own_dry
-    FilterGains gains;    // filter_gains()
+    double peak = 0;         // worst_case_peak (kernel_sums)
+    std::size_t tail = 0;    // configuration_size
+    std::uint64_t bytes = 0; // The same.
+    bool silent = false;     // plays_silence
+    bool dry = false;        // own_dry
+    FilterGains gains;       // filter_gains()
+    FilterDelay delay;       // filter_delay()
 };
 // The figures cached for `key`, if any. Does not throw.
 std::optional<FilterFigures> cached_figures(const FilterKey& key) noexcept;

@@ -219,6 +219,10 @@ Plugin::Plugin(World& world, const LilvPlugin* plugin, double rate, const Featur
     gain_mode_port_ = index("gain_mode");
     output_peak_port_ = index("output_peak");
     overs_port_ = index("overs");
+    slot_port_ = index("filter_slot");
+    match_loudness_port_ = index("match_loudness");
+    width_port_ = index("width");
+    report_filter_delay_port_ = index("report_filter_delay");
     control_.assign(lv2::atom_buffer_bytes / sizeof(std::uint64_t), 0);
     notify_.assign(lv2::atom_buffer_bytes / sizeof(std::uint64_t), 0);
     lilv_instance_connect_port(instance_, control_port_, control_.data());
@@ -242,6 +246,8 @@ Plugin::Plugin(World& world, const LilvPlugin* plugin, double rate, const Featur
     lilv_instance_connect_port(instance_, gain_mode_port_, &gain_mode);
     lilv_instance_connect_port(instance_, output_peak_port_, &output_peak);
     lilv_instance_connect_port(instance_, overs_port_, &overs);
+    connect_slot(false); // Some hosts leave an optional port alone; others connect null.
+    connect_choices(true);
     scratch_.assign(inputs_.size() + outputs_.size(), 0.f);
     if (mode_ == Worker::threaded)
         thread_ = std::thread([this] {
@@ -568,6 +574,17 @@ void Plugin::run(std::span<const float* const> in, std::span<float* const> out,
 void Plugin::connect_meters(bool connected) {
     lilv_instance_connect_port(instance_, output_peak_port_, connected ? &output_peak : nullptr);
     lilv_instance_connect_port(instance_, overs_port_, connected ? &overs : nullptr);
+}
+void Plugin::connect_slot(bool connected) {
+    lilv_instance_connect_port(instance_, slot_port_, connected ? &filter_slot : nullptr);
+}
+
+void Plugin::connect_choices(bool connected) {
+    lilv_instance_connect_port(instance_, match_loudness_port_,
+                               connected ? &match_loudness : nullptr);
+    lilv_instance_connect_port(instance_, width_port_, connected ? &width : nullptr);
+    lilv_instance_connect_port(instance_, report_filter_delay_port_,
+                               connected ? &report_filter_delay : nullptr);
 }
 
 void Plugin::run_empty() {

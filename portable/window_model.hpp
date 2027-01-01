@@ -158,10 +158,14 @@ WindowContent window_content(const HostReport* report, bool can_load, Examples e
 // ms"), and "pending: the previous latency still plays" while `waits`, or
 // "applies when the host next starts the plug-in" while `next_start` (the host has the plug-in
 // stopped, AU-19); "No added delay" for none (PLUG-52); empty when there is nothing to say (no rate
-// yet and neither).
-std::string latency_note(double frames, int sample_rate, bool waits, bool next_start);
+// yet and neither). EDGE-13: with `filter_ms`, the filter's own delay the host
+// is told too (HostReverb::delay_ms), the sum it is told instead: "Reports
+// 682.7 ms: the filter's own delay".
+std::string latency_note(double frames, int sample_rate, bool waits, bool next_start,
+                         const std::optional<double>& filter_ms = {});
 // The note for a window menu item, in the host's published latency order.
-std::string latency_choice_note(std::ptrdiff_t index, int sample_rate, bool waits, bool next_start);
+std::string latency_choice_note(std::ptrdiff_t index, int sample_rate, bool waits, bool next_start,
+                                const std::optional<double>& filter_ms = {});
 
 // PLUG-52: the window's Gain slider has a taper, so most of its travel is
 // between -30 and +12 dB where Gain is set, and the rest of min_gain_db to
@@ -206,6 +210,10 @@ inline constexpr double least_difference_plot = 160;
 inline constexpr double least_workspace = 120;
 inline constexpr double shortest_workspace = 48;
 
+// PLUG-119: the cue over the workspace's edge that has more beyond it: a
+// fade to the window's colour this high, or in high contrast a line.
+inline constexpr double more_fade = 20;
+
 struct FrameLayout;
 struct FrameNeeds {
     double height = 0;   // The window's height, as the user or the host gave it.
@@ -226,6 +234,14 @@ struct FrameNeeds {
     double workspace = 0;           // The shown workspace's whole height, its plot at `plot`.
     double plot = 0;                // The plot's own height in it (0: no plot).
     double plot_least = least_plot; // The height it gives up down to.
+    // PLUG-134, PLUG-136: what stands over the plot in the workspace, and the
+    // least height the plot can be drawn at (0: cut like the rest where the
+    // workspace scrolls). A plot that the workspace's edge would cut, or its
+    // cue fade (more_fade), gives up height down to this; with less room
+    // still, it starts under the edge, low enough to stand whole between the
+    // cues at both edges once scrolled to.
+    double above_plot = 0;
+    double plot_whole = 0; // Also while held, where the plot held is shorter.
     // EDGE-20: in Speakers, the list of outputs stands in the plot's place:
     // no taller than its rows, as it scrolls them itself. False for a plot,
     // which takes all the room there is.
@@ -247,6 +263,12 @@ struct FrameNeeds {
 struct FrameLayout {
     double explanation = 0; // Shorter than its text: the explanation scrolls.
     double plot = 0;
+    // PLUG-136: the room left over the plot, for words::plot_below, which puts
+    // all of the plot under the workspace's edge; 0 while it has room.
+    double before_plot = 0;
+    // The cues' height at the workspace's edges: lower where the plot, scrolled
+    // to, would leave no room for the whole of both beside it.
+    double fade = more_fade;
     double workspace = 0; // The workspace's visible height.
     double content = 0;   // Its whole height: taller than `workspace`, it scrolls.
     // Everything under the top line: taller than the window leaves it (a
@@ -396,14 +418,25 @@ bool host_keeps_window_size(std::string_view program);
 std::vector<std::string> gain_note_texts();
 std::vector<std::string> mix_note_texts();
 std::vector<std::string> latency_note_texts();
+// The same for the line over Latency (HostReverb::delay_note), and in Reverb
+// for the notes under Match loudness and Width. A filter's own name can be
+// longer than the one these have.
+std::vector<std::string> filter_delay_note_texts();
+std::vector<std::string> match_note_texts();
+std::vector<std::string> match_advice_texts();
+std::vector<std::string> match_brief_texts();
+std::vector<std::string> width_note_texts();
 
-// PLUG-52: tooltips both windows give. slider_help() is for the Gain or Mix
-// slider (`name`), with the click that puts its default back
+// PLUG-52: tooltips both windows give. slider_help() is for the Gain, Mix or
+// Width slider (`name`), with the click that puts its default back
 // ("Option-click", "Ctrl-click"); empty for another name.
 std::string slider_help(std::string_view name, std::string_view reset_click);
 // PLUG-65: the tooltip of the Gain mode or Latency menu (`name`), the same in
 // every window; empty for another name.
 std::string choice_help(std::string_view name);
+// EDGE-14, EDGE-13: the two tick boxes.
+extern const char* const match_loudness_help;
+extern const char* const report_filter_delay_help;
 // A setting's typed value box.
 extern const char* const value_box_help;
 
@@ -460,9 +493,25 @@ StepControls step_controls(const HostWindowFacts&);
 // tooltip; empty otherwise.
 struct StepNote {
     std::string text, help;
+    // PLUG-137: the file's or folder's name in `text`, from `name_at`, the only
+    // part a short line cuts; and the words where not even that fits.
+    std::string name;
+    std::size_t name_at = 0;
+    std::string brief;
     bool operator==(const StepNote&) const = default;
 };
 StepNote step_note(const HostWindowFacts&);
+// The watch note as such a note.
+StepNote watched_note(const std::string& path, const std::vector<std::string>& files,
+                      bool watching);
+// PLUG-137: the note as its line shows it: whole where it `fits`, else with its
+// name cut in the middle, else its brief words. `help` still has all of it.
+std::string fitted_note(const StepNote&, const std::function<bool(const std::string&)>& fits);
+// The width the note is given at the end of the description's line, `full`
+// wide: all it needs, but over half the line only where the description leaves
+// it. The description has the rest, less note_gap.
+inline constexpr double note_gap = 10;
+double note_width(double full, double description, double note);
 // Under Details' table: what its tick means; empty while no entry plays.
 std::string list_note(const HostWindowFacts&);
 // The host's settings, for choose_filter_files(); none before it starts.
@@ -602,6 +651,17 @@ inline constexpr const char* gain_unit = " dB";
 inline constexpr const char* mix_unit = "% wet";
 inline constexpr const char* dry = "Dry"; // Under Mix's ends, as reverbs label them.
 inline constexpr const char* wet = "Wet";
+// EDGE-14, EDGE-26 and EDGE-13: the Reverb workspace, and the box beside
+// Latency.
+inline constexpr const char* reverb = "Reverb";
+inline constexpr const char* match_loudness = "Match loudness";
+inline constexpr const char* width = "Width";
+inline constexpr const char* width_unit = "%";
+inline constexpr const char* mono = "Mono"; // Under Width's slider: 0, 100 and 200%.
+inline constexpr const char* as_recorded = "As recorded";
+inline constexpr const char* wide = "Wide";
+inline constexpr const char* dry_unchanged = "The dry sound does not change."; // Where Width acts.
+inline constexpr const char* report_filter_delay = "Report filter's delay";
 inline constexpr const char* speakers = "Speakers";
 inline constexpr const char* outputs = "Outputs";
 inline constexpr const char* choose_filter = "Choose Filter";
@@ -665,10 +725,6 @@ std::vector<RecentEntry> recent_entries(const std::vector<std::string>& files);
 // nothing loaded.
 inline constexpr const char* example_help =
     "Plays one of the filters that come with Convolver. They are also in the Choose Filter menu.";
-// PLUG-119: the cue over the workspace's edge that has more beyond it: a
-// fade to the window's colour this high, or in high contrast a line.
-inline constexpr double more_fade = 20;
-
 // PLUG-45 (jrp, 11 December 2026): Choose Filter's Try an Example submenu.
 // Each example is a configuration list of generated FIR files
 // (examples/try/generate.py, whose examples.json holds the
@@ -867,16 +923,19 @@ class OutputMeterReader {
 
 // PLUG-102: today's window in the Option E layout (step 1 of the filter
 // banks plan): the top line; the problems area; the filter described; the
-// bar, "Show: Response · Speakers · Details"; the workspace it shows;
+// bar, "Show: Response · Speakers · Reverb · Details"; the workspace it shows;
 // playback.
 //
 // The bar's workspaces, in order. EDGE-2 step 7 (decision 24): Response,
 // the plot and what it shows (response_view.hpp), joined them first, and
 // the window opens on it: listening is the default activity, and the
 // response is what the filter does to what is heard.
-enum class Workspace { response, speakers, details };
-inline constexpr std::array<Workspace, 3> workspaces{Workspace::response, Workspace::speakers,
-                                                     Workspace::details};
+//
+// EDGE-14, EDGE-26: Reverb, for what suits a reverb rather than a speaker's
+// filter, stands before Details.
+enum class Workspace { response, speakers, reverb, details };
+inline constexpr std::array<Workspace, 4> workspaces{Workspace::response, Workspace::speakers,
+                                                     Workspace::reverb, Workspace::details};
 // The Speakers workspace is named "Outputs" while no output has a
 // speaker's name, from the filter or the host (jrp's review of #675).
 const char* workspace_name(Workspace workspace, bool speakers_named);
@@ -886,7 +945,7 @@ Workspace& chosen_workspace();
 
 // EDGE-2 (decision 21): Speakers in a column of its own beside Response, where
 // the user asks for it (ResponsePreferences::beside) and both fit. The bar
-// then offers Response and Details. In a window too narrow for both, Speakers
+// then offers Response, Reverb and Details. In a window too narrow for both, Speakers
 // is a workspace again, and the user stays in the one they chose.
 struct ShownWorkspaces {
     Workspace workspace = Workspace::response; // The bar's button that is on.

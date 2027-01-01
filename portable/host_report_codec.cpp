@@ -15,7 +15,7 @@ namespace {
 // same order by the two classes below, so the encoding cannot drift from
 // the decoding. Numbers are 8 bytes, least significant first; a text is its
 // length then its bytes; a list is its count then its items.
-constexpr std::uint64_t report_encoding = 14; // The first number; bump on any change.
+constexpr std::uint64_t report_encoding = 18; // The first number; bump on any change.
 
 class ReportWriter {
   public:
@@ -30,6 +30,9 @@ class ReportWriter {
     }
     bool flag(bool b) {
         return number(b ? 1 : 0);
+    }
+    bool decibel(double db) {
+        return number(std::bit_cast<std::uint64_t>(db));
     }
     bool decibels(const std::optional<double>& db) {
         flag(db.has_value());
@@ -121,6 +124,19 @@ class ReportWriter {
         }
         return true;
     }
+    bool others(const std::vector<HostOther>& list) {
+        number(list.size());
+        for (const auto& o : list) {
+            number(o.letter);
+            number(o.slot);
+            text(o.title);
+            flag(o.none);
+            flag(o.reference);
+            flag(o.silent);
+            text(o.unavailable);
+        }
+        return true;
+    }
     bool pairs(const std::vector<std::pair<std::string, std::string>>& list) {
         number(list.size());
         for (const auto& [label, value] : list) {
@@ -156,6 +172,13 @@ class ReportReader {
             return false;
         b = n == 1;
         return true;
+    }
+    bool decibel(double& db) {
+        std::uint64_t bits = 0;
+        if (!number(bits))
+            return false;
+        db = std::bit_cast<double>(bits);
+        return std::isfinite(db);
     }
     bool decibels(std::optional<double>& db) {
         bool present = false;
@@ -281,6 +304,17 @@ class ReportReader {
                    flag(r.plays);
         });
     }
+    bool others(std::vector<HostOther>& list) {
+        std::uint64_t n = 0;
+        if (!number(n) || n > max_bank_slots - 2)
+            return false;
+        list.assign(static_cast<std::size_t>(n), {});
+        return std::ranges::all_of(list, [&](HostOther& o) {
+            return number(o.letter) && o.letter < max_bank_slots && number(o.slot) &&
+                   o.slot < max_bank_slots && text(o.title) && flag(o.none) && flag(o.reference) &&
+                   flag(o.silent) && text(o.unavailable);
+        });
+    }
     bool pairs(std::vector<std::pair<std::string, std::string>>& list) {
         std::uint64_t n = 0;
         if (!count(n, 2 * 8)) // Two lengths.
@@ -307,19 +341,30 @@ template <class Io, class Comparison> bool comparison_io(Io& io, Comparison& c) 
            std::ranges::all_of(c.sides,
                                [&](auto& s) {
                                    return io.number(s.letter) && s.letter < max_bank_slots &&
-                                          io.text(s.title) && io.flag(s.none) && io.flag(s.plays) &&
-                                          io.flag(s.reference) && io.flag(s.silent) &&
-                                          io.decibels(s.reduction_db) && io.decibels(s.total_db) &&
+                                          io.number(s.slot) && s.slot < max_bank_slots &&
+                                          io.text(s.title) && io.text(s.name) && io.flag(s.none) &&
+                                          io.flag(s.plays) && io.flag(s.reference) &&
+                                          io.flag(s.silent) && io.decibels(s.reduction_db) &&
+                                          io.decibels(s.total_db) &&
+                                          io.decibels(s.loudness_match_db) &&
                                           io.decibels(s.later_ms) && io.decibels(s.delay_ms) &&
                                           io.text(s.unavailable) && io.number(s.was) && s.was <= 2;
                                }) &&
-           io.flag(c.match_levels) && io.flag(c.match_timing) && io.flag(c.versions) &&
+           io.others(c.others) && io.flag(c.host_switches) && io.flag(c.match_levels) &&
+           io.flag(c.match_timing) && io.flag(c.versions) && io.flag(c.holds_versions) &&
            io.text(c.changed_at) && io.flag(c.newer) && io.text(c.kept_title) &&
            io.text(c.newer_at) && io.flag(c.can_compare) && io.text(c.no_filter_refused) &&
            io.text(c.reference_refused) && io.text(c.put_back) && io.decibels(c.own_offset_db) &&
            io.flag(c.clearing_is_louder) && io.text(c.blind_refused) && io.text(c.revealed) &&
            io.text(c.revealed_whole) && io.flag(c.blind) && io.flag(c.answered) &&
            io.number(c.rounds);
+}
+template <class Io, class Reverb> bool reverb_io(Io& io, Reverb& r) {
+    return io.flag(r.match_gain.sets) && io.flag(r.match_gain.lowers) &&
+           io.decibel(r.match_gain.keeps_db) && io.flag(r.match_gain.same_level) &&
+           io.decibels(r.adds_db) && io.decibels(r.width) && io.text(r.match) &&
+           io.text(r.match_advice) && io.text(r.match_brief) && io.text(r.width_note) &&
+           io.decibels(r.delay_ms) && io.text(r.delay_note);
 }
 // Every field, in one order, for either class. Report is HostReport or
 // const HostReport.
@@ -342,8 +387,9 @@ template <class Io, class Report> bool report_io(Io& io, Report& r) {
            io.text(r.gain_note) && io.text(r.gain_played) && io.decibels(r.gain_played_db) &&
            io.pairs(r.reference) && io.outputs(r.outputs) && io.speakers(r.speaker_settings) &&
            io.text(r.outputs_note) && comparison_io(io, r.comparison) &&
-           io.decibels(r.manual_gain_db) && io.text(r.log_path) && io.flag(r.log_written) &&
-           io.status(r.playback_status) && io.text(r.refusal_advice);
+           std::ranges::all_of(r.slot_labels, [&](auto& label) { return io.text(label); }) &&
+           reverb_io(io, r.reverb) && io.decibels(r.manual_gain_db) && io.text(r.log_path) &&
+           io.flag(r.log_written) && io.status(r.playback_status) && io.text(r.refusal_advice);
 }
 } // namespace
 

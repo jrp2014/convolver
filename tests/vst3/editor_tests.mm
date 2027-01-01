@@ -343,6 +343,17 @@ void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown, NSScrollView* scrolled) {
     }
 }
 
+// Whether all of the plot is in the workspace, clear of the cue at its lower
+// edge that there is more (PLUG-134).
+bool plot_in_view(CONVOLVER_RESPONSE_WORKSPACE* r) {
+    NSScrollView* pane = r.enclosingScrollView;
+    const NSRect room = pane.contentView.bounds;
+    const NSRect at = [r.plot convertRect:r.plot.bounds toView:pane.documentView];
+    const bool more = NSHeight(pane.documentView.frame) > NSMaxY(room) + 1;
+    return NSMinY(at) >= NSMinY(room) &&
+           NSMaxY(at) <= NSMaxY(room) - (more ? convolver::view::more_fade : 0) + 1;
+}
+
 void window(const std::filesystem::path& picture) {
     HostApplication context;
     Handler handler; // Outlive the controller and the view, which hold them.
@@ -1016,7 +1027,7 @@ void window(const std::filesystem::path& picture) {
     // PLUG-110: showing the reference lines (in Details) never changes the
     // view's size or asks the host for another; the workspace scrolls, with
     // a scroll bar in sight (PLUG-109), and nothing outside it moves.
-    [shown showWorkspace:2];
+    [shown showWorkspace:3];
     frame.asked.clear();
     const NSRect before_reference = shown.frame;
     const NSRect gain_before = [shown convertRect:shown.settingSliders[0].bounds
@@ -1286,7 +1297,8 @@ void window(const std::filesystem::path& picture) {
                     NSEqualRects(in_view(shown.descriptionField), described_then) &&
                     NSMinY(bar_then) >= NSMaxY(described_then) &&
                     NSMinY(in_view(shown.problemsArea)) >= NSMaxY(bar_then) &&
-                    NSHeight(response.plot.frame) >= convolver::view::least_plot - 1,
+                    NSHeight(response.plot.frame) >= response.shortestPlot - 1 &&
+                    plot_in_view(response),
                 "a refusal at 560 x 640: the bar " + text(NSStringFromRect(bar_then)) + " then " +
                     text(NSStringFromRect(in_view(shown.workspaceBar))) + ", the problem " +
                     text(NSStringFromRect(in_view(shown.problemsArea))) + ", plot " +
@@ -1753,6 +1765,28 @@ void mix_note() {
                 "Mix not dimmed with a note, refresh " + std::to_string(i) + ": " +
                     text(shown.mixNoteField.stringValue));
     }
+    // EDGE-26, EDGE-13: nor does Width do anything here, and Reverb says why;
+    // and an impulse has no delay to report.
+    [shown showWorkspace:2];
+    CONVOLVER_SETTING_ROWS* reverb = shown.settingRows;
+    require(!shown.reverbWorkspace.hidden && !reverb.widthSlider.enabled &&
+                !reverb.widthField.enabled &&
+                text(shown.reverbWorkspace.widthNoteField.stringValue)
+                    .starts_with("Width is off for this filter") &&
+                [reverb.matchNoteField.stringValue hasSuffix:@"so it plays as it was designed."],
+            "Reverb for a crossover: " + text(shown.reverbWorkspace.widthNoteField.stringValue) +
+                " | " + text(reverb.matchNoteField.stringValue));
+    [reverb.reportDelayButton performClick:nil];
+    [shown refresh];
+    require(text(reverb.filterDelayNoteField.stringValue) ==
+                    "This filter has no delay of its own to report." &&
+                NSMaxY([shown convertRect:reverb.filterDelayNoteField.bounds
+                                 fromView:reverb.filterDelayNoteField]) <=
+                    NSMinY([shown convertRect:shown.settingMenus[1].bounds
+                                     fromView:shown.settingMenus[1]]) +
+                        1,
+            "the line over Latency: " + text(reverb.filterDelayNoteField.stringValue));
+    [reverb.reportDelayButton performClick:nil];
     bool ignored = false;
     for (NSTextField* value in shown.audioValues)
         ignored = ignored ||
@@ -2178,7 +2212,7 @@ void outputs_panel(const std::filesystem::path& picture) {
             "outputs: Solo: " + line());
     keep("-outputs");
     // Every other view says so in the problems area, with its button.
-    [shown showWorkspace:2];
+    [shown showWorkspace:3];
     require(!shown.problemsArea.hidden &&
                 contains(text(shown.problemHeadlineField.stringValue), "Out 6 is soloed") &&
                 text(shown.problemFixButton.title) == "Clear Solo",
@@ -2461,7 +2495,7 @@ void speakers_beside(const std::filesystem::path& picture) {
     [shown showWorkspace:0];
     resize(560, 760);
     analysed();
-    require(shown.besideButton.hidden && labels() == "Response* Outputs Details ",
+    require(shown.besideButton.hidden && labels() == "Response* Outputs Reverb Details ",
             "beside: offered at 560 points: " + labels());
     resize(1200, 760);
     require(!shown.besideButton.hidden && !on(shown.besideButton) && !r.hidden && s.hidden,
@@ -2475,7 +2509,7 @@ void speakers_beside(const std::filesystem::path& picture) {
     // Ticked: both, each in its own column; the bar without Speakers; the box
     // where it was.
     [shown.besideButton performClick:nil];
-    require(on(shown.besideButton) && both() && labels() == "Response* Details " &&
+    require(on(shown.besideButton) && both() && labels() == "Response* Reverb Details " &&
                 NSEqualRects(at(shown.besideButton), box),
             "beside: ticked: " + labels() + text(NSStringFromRect(at(shown.besideButton))));
     play(session.p, .25f, 3, 6);
@@ -2582,11 +2616,11 @@ void speakers_beside(const std::filesystem::path& picture) {
     require([host makeFirstResponder:s.trimField], "beside: Trim took no focus");
     resize(700, 760);
     require(!r.hidden && s.hidden && shown.besideButton.hidden &&
-                labels() == "Response* Outputs Details " && !focused(s.trimField),
+                labels() == "Response* Outputs Reverb Details " && !focused(s.trimField),
             "beside: too narrow for both: " + labels());
     require(focused(shown.workspaceBar), "beside: the focus did not wait on the bar");
     resize(1200, 760);
-    require(both() && labels() == "Response* Details " && focused(s.trimField) &&
+    require(both() && labels() == "Response* Reverb Details " && focused(s.trimField) &&
                 NSEqualRects(at(shown.besideButton), box) &&
                 text(s.adjustField.stringValue) == "Adjust Out 3",
             "beside: wide again: " + labels());
@@ -2616,15 +2650,21 @@ void speakers_beside(const std::filesystem::path& picture) {
             "beside: the end out of reach");
     resize(1200, 760);
 
-    // Details has the workspace to itself, and the bar stays as it was; the
-    // sign Speakers' segment carries is on Response's meanwhile.
-    [shown showWorkspace:2];
+    // Reverb and Details have the workspace to themselves, and the bar stays as
+    // it was; the sign Speakers' segment carries is on Response's meanwhile.
+    shown.workspaceBar.selectedSegment = 1;
+    [shown.workspaceBar sendAction:shown.workspaceBar.action to:shown.workspaceBar.target];
+    require(r.hidden && s.hidden && !shown.reverbWorkspace.hidden &&
+                NSEqualRects(at(shown.besideButton), box) &&
+                labels() == "Response Reverb* Details ",
+            "beside: Reverb: " + labels());
+    [shown showWorkspace:3];
     require(r.hidden && s.hidden && NSEqualRects(at(shown.besideButton), box) &&
-                labels() == "Response Details* ",
+                labels() == "Response Reverb Details* ",
             "beside: Details: " + labels());
     play(session.p, 4.f, 3, 6);
     [shown refresh];
-    require(labels() == "\u26a0\ufe0e Response Details* " &&
+    require(labels() == "\u26a0\ufe0e Response Reverb Details* " &&
                 [[shown.workspaceBar toolTipForSegment:0] containsString:@"over full scale"],
             "beside: the sign: " + labels());
     shown.workspaceBar.selectedSegment = 0;
@@ -2657,7 +2697,7 @@ void speakers_beside(const std::filesystem::path& picture) {
     [shown.besideButton performClick:nil];
     require(!on(shown.besideButton) && !r.hidden && s.hidden &&
                 std::abs(NSMaxX(at(r.plot)) - NSMaxX(alone)) <= 1 &&
-                labels() == "Response* Outputs Details ",
+                labels() == "Response* Outputs Reverb Details ",
             "beside: cleared: " + labels());
     // A plot this wide marks the other speakers too, and says their settings.
     convolver::OutputEdit trim;
@@ -2676,9 +2716,9 @@ void speakers_beside(const std::filesystem::path& picture) {
     keep("-wide");
     [shown showWorkspace:1];
     [shown.besideButton performClick:nil];
-    require(both() && labels() == "Response* Details ", "beside: ticked from Speakers");
+    require(both() && labels() == "Response* Reverb Details ", "beside: ticked from Speakers");
     resize(700, 760);
-    require(r.hidden && !s.hidden && labels() == "Response Outputs* Details ",
+    require(r.hidden && !s.hidden && labels() == "Response Outputs* Reverb Details ",
             "beside: Speakers, chosen, in a narrow window: " + labels());
 
     // The next window opens so.
@@ -2749,6 +2789,26 @@ void comparison(const std::filesystem::path& picture) {
         play(session.p, .25f, 40, 2);
         [shown refresh];
     };
+    // EDGE-14: Match loudness goes to the host with Gain and its mode, as one
+    // edit; and back, at the level heard.
+    [shown showWorkspace:2];
+    CONVOLVER_SETTING_ROWS* reverb = shown.settingRows;
+    session.handler.edits.clear();
+    [reverb.matchButton performClick:nil];
+    settle();
+    require(session.p.settings().match_loudness && session.p.settings().gain_db == 0 &&
+                session.handler.kinds(match_loudness_id) == "bpe",
+            "Reverb: Match loudness: " + session.handler.kinds(match_loudness_id));
+    keep("-reverb");
+    [reverb.matchButton performClick:nil];
+    settle();
+    require(!session.p.settings().match_loudness &&
+                std::abs(session.p.settings().gain_db - c.report()->reverb.match_gain.keeps_db) <
+                    1e-3,
+            "Reverb: cleared at " + std::to_string(session.p.settings().gain_db) + " dB");
+    c.edit_from_window(gain_id, normalized_gain(0));
+    [shown showWorkspace:0];
+    settle();
     const NSSize opened = shown.frame.size;
     require(row.hidden && listed(@"Compare With Another Filter…").enabled &&
                 listed(@"Compare With No Filter").enabled && !listed(@"Remove A · one.wav") &&
@@ -3161,7 +3221,171 @@ void file_versions(const std::filesystem::path& picture) {
             "versions: another filter");
     settle();
     require(!row.hidden && row.keepButtons[0].hiddenOrHasHiddenAncestor, says("another filter"));
+
+    // Beside another filter, which waits, the two are of one slot.
+    require(c.load_file(session.one.string()), "versions: the first again");
+    settle();
+    save(16, 7);
+    require(session.held().versions && session.held().others.size() == 1 &&
+                status(1).starts_with("✓ Playing A · Now (") &&
+                button(0).starts_with("Play A · Before (") &&
+                !row.keepButtons[0].hiddenOrHasHiddenAncestor &&
+                row.withButtons[0].hiddenOrHasHiddenAncestor,
+            says("in a bank"));
+    keep("-versions-bank");
+    require([host makeFirstResponder:row.keepButtons[1]], "versions: no focus");
+    [row.keepButtons[1] performClick:nil];
+    settle();
+    require(session.held().active && !session.held().holds_versions &&
+                row.keepButtons[1].hiddenOrHasHiddenAncestor &&
+                status(1) == "✓ Playing A · one.wav" && button(0) == "Play B · two.wav" &&
+                host.firstResponder == row.playButtons[0] &&
+                line().starts_with("The version now plays on."),
+            says("Keep Now in a bank"));
     require(view->removed() == kResultOk, "versions: remove");
+    view->release();
+    [host close];
+    session.close();
+}
+
+// EDGE-4: with three filters or more, Compare with… chooses which is beside the
+// one that plays, up to eight; it plays none, and moves nothing but itself.
+// comparison_among_eight() in editor_win_tests.cpp is the Windows window's.
+void comparison_among_eight(const std::filesystem::path& picture) {
+    TwoFilters session(std::filesystem::path("vst3-window-bank"));
+    session.beside("two.wav", 4);
+    IPlugView* view = session.c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue, "bank: view");
+    NSWindow* host =
+        [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, size.getWidth(), size.getHeight())
+                                    styleMask:NSWindowStyleMaskTitled
+                                      backing:NSBackingStoreBuffered
+                                        defer:NO];
+    host.releasedWhenClosed = NO;
+    require(view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "bank: attach");
+    CONVOLVER_DIAGNOSTIC_VIEW* shown = find_view(host.contentView);
+    require(shown != nil, "bank: no view");
+    [host orderFrontRegardless];
+    const auto settle = [&] {
+        play(session.p, .25f, 40, 2);
+        [shown refresh];
+        [shown layoutSubtreeIfNeeded];
+    };
+    settle();
+    CONVOLVER_COMPARISON_ROW* row = shown.comparisonRow;
+    const auto line = [&] { return text(shown.descriptionField.stringValue); };
+    const auto placed = [&](NSView* v) { return [shown convertRect:v.bounds fromView:v]; };
+    // The titles of the two sides, the one that plays first.
+    const auto shows = [&](const std::string& wanted) {
+        const NSUInteger plays = row.playButtons[0].hidden ? 0 : 1;
+        const auto is = text(row.playingFields[plays].stringValue) + " | " +
+                        text(row.playButtons[1 - plays].title);
+        require(is == wanted, "bank: \"" + is + "\", not \"" + wanted + "\"");
+    };
+    // What the menu under `side` lists as it opens.
+    const auto choices = [&](NSUInteger side) {
+        NSMenu* menu = row.withButtons[side].menu;
+        [menu.delegate menuNeedsUpdate:menu];
+        std::string all;
+        for (NSInteger i = 1; i < menu.numberOfItems; ++i) {
+            NSMenuItem* item = [menu itemAtIndex:i];
+            all += (i > 1 ? "|" : "") +
+                   std::string(item.state == NSControlStateValueOn ? "✓ " : "") + text(item.title);
+        }
+        return all;
+    };
+    const auto keep = [&](const char* part) {
+        if (picture.empty())
+            return;
+        auto file = picture;
+        file.replace_filename(picture.stem().string() + part + picture.extension().string());
+        keep_picture(shown, file);
+    };
+    // Under the middle of the side that does not play, clear of its button.
+    const auto under = [&](NSUInteger side) {
+        NSView* with = row.withButtons[side];
+        require(!with.hiddenOrHasHiddenAncestor &&
+                    row.withButtons[1 - side].hiddenOrHasHiddenAncestor,
+                "bank: which side has Compare with…");
+        const NSRect at = placed(with), over = placed(row.playButtons[side]),
+                     bar = placed(shown.workspaceBar);
+        require(NSMinX(at) >= NSMinX(over) && NSMaxX(at) <= NSMaxX(over) &&
+                    NSWidth(at) >= with.fittingSize.width - 1 && !NSIntersectsRect(at, over) &&
+                    !NSIntersectsRect(at, bar) &&
+                    !NSIntersectsRect(at, placed(shown.descriptionField)),
+                "bank: where Compare with… is: " + text(NSStringFromRect(at)) + ", over " +
+                    text(NSStringFromRect(over)) + ", bar " + text(NSStringFromRect(bar)));
+    };
+    require(row.withButtons[0].hiddenOrHasHiddenAncestor &&
+                row.withButtons[1].hiddenOrHasHiddenAncestor,
+            "bank: Compare with… for two filters");
+    const NSSize opened = shown.frame.size;
+
+    session.beside("three.wav", 8);
+    settle();
+    shows("✓ Playing A · one.wav | Play C · three.wav");
+    under(1);
+    require(NSEqualSizes(shown.frame.size, opened) &&
+                line() == "3 filters are held. Press Compare with… to choose which to hear next.",
+            "bank: a third filter: " + line());
+    NSPopUpButton* with = row.withButtons[1];
+    require(with.enabled && text(with.accessibilityLabel) == "Compare with, now C · three.wav" &&
+                text(with.toolTip).find("not heard until you press Play") != std::string::npos,
+            "bank: what its button says: " + text(with.accessibilityLabel));
+    keep("-comparison-three");
+
+    // The one there now is ticked. Another comes in its place, and is not
+    // played.
+    require(choices(1) == "B · two.wav|✓ C · three.wav", "bank: the menu: " + choices(1));
+    require([host makeFirstResponder:with], "bank: the button took no focus");
+    [with.menu performActionForItemAtIndex:1];
+    settle();
+    shows("✓ Playing A · one.wav | Play B · two.wav");
+    require(session.held().sides[0].plays && host.firstResponder == with,
+            "bank: the focus left Compare with…");
+    // Each keeps its side as B plays, and the menu is under A's, with the
+    // focus it had.
+    [row.playButtons[1] performClick:nil];
+    settle();
+    shows("✓ Playing B · two.wav | Play A · one.wav");
+    under(0);
+    require(host.firstResponder == row.withButtons[0], "bank: the focus stayed under B");
+
+    // The filter menu adds up to eight, and then says why not.
+    for (int i = 4; i <= 8; ++i)
+        session.beside(std::to_string(i) + ".wav");
+    settle();
+    shows("✓ Playing B · two.wav | Play H · 8.wav");
+    require(choices(0) == "A · one.wav|C · three.wav|D · 4.wav|E · 5.wav|F · 6.wav|G · 7.wav|"
+                          "✓ H · 8.wav",
+            "bank: seven to choose from: " + choices(0));
+    const auto listed = [&](NSString* title) {
+        [shown updateFilterMenu];
+        return [shown.chooseButton.menu itemWithTitle:title];
+    };
+    NSMenuItem* add = listed(@"Add Filter to Compare…");
+    require(add && !add.enabled && [add.toolTip hasPrefix:@"Eight filters"] &&
+                !listed(@"Compare With No Filter").enabled && listed(@"Remove H · 8.wav") &&
+                !listed(@"Remove A · one.wav"),
+            "bank: the menu of eight");
+    keep("-comparison-eight");
+
+    // Down to two, it goes, and gives the focus to what is left to press.
+    require([host makeFirstResponder:row.withButtons[0]], "bank: no focus");
+    for (int left = 8; left > 2; --left) {
+        const auto side = session.held().sides[0];
+        const auto title =
+            "Remove " + std::string(1, static_cast<char>('A' + side.letter)) + " · " + side.title;
+        require([shown chooseComparison:@(title.c_str())], "bank: " + title);
+        settle();
+        require(session.held().active && session.held().sides[1].plays, "bank: B went");
+    }
+    require(row.withButtons[0].hiddenOrHasHiddenAncestor &&
+                host.firstResponder == row.playButtons[0],
+            "bank: the focus was lost");
+    require(view->removed() == kResultOk, "bank: remove");
     view->release();
     [host close];
     session.close();
@@ -3254,7 +3478,7 @@ void blind_comparison(const std::filesystem::path& picture) {
 
     // Nothing in any workspace names a filter, or its file, length or level.
     const auto hidden = [&](const std::string& when) {
-        for (NSInteger workspace : {1, 2, 0}) {
+        for (NSInteger workspace : {1, 2, 3, 0}) {
             [shown showWorkspace:workspace];
             settle();
             NSMutableArray<NSView*>* views = [NSMutableArray arrayWithObject:shown];
@@ -3650,7 +3874,7 @@ void bringing_filters_in(const std::filesystem::path& picture) {
                 text([steps toolTipForSegment:1]).starts_with("This folder plays as one filter") &&
                 [menu itemWithTitle:@"Living room — vst3-window-imports"] != nil,
             says("a folder of rates"));
-    [shown showWorkspace:2];
+    [shown showWorkspace:3];
     keep("-rates");
     NSTableView* list = shown.listTable;
     const auto cell = [&](NSInteger row, NSInteger column) {
@@ -3745,6 +3969,221 @@ void bringing_filters_in(const std::filesystem::path& picture) {
     session.close();
     std::filesystem::remove_all(folder);
 }
+
+// What accessibility says of `element` and all in it: each part's role with its
+// label, and its value where it has words for one.
+struct Spoken {
+    std::string role, label, value;
+};
+void listen(id element, std::vector<Spoken>& parts) {
+    if (parts.size() > 5000 || ![element conformsToProtocol:@protocol(NSAccessibility)])
+        return;
+    id<NSAccessibility> part = element;
+    id value = part.accessibilityValue;
+    parts.push_back({text(part.accessibilityRole), text(part.accessibilityLabel),
+                     [value isKindOfClass:[NSString class]] ? text(value) : std::string()});
+    for (id child in NSAccessibilityUnignoredChildren(part.accessibilityChildren))
+        listen(child, parts);
+}
+
+// PLUG-134, PLUG-136: in a low window, whatever stands over it, the plot is
+// whole in the workspace, clear of the cue at its edge, or whole under that
+// edge, where words say how to reach it. PLUG-137: of the reload line only a
+// long file name is shortened, and its tooltip and VoiceOver have all of it.
+// PLUG-138, PLUG-139: no picture is read by its symbol's name, and every
+// triangle has one.
+void small_window(const std::filesystem::path& picture) {
+    const auto folder = std::filesystem::absolute("vst3-window-small");
+    std::filesystem::remove_all(folder);
+    TwoFilters session(folder);
+    IPlugView* view = session.c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "small: view");
+    NSWindow* host =
+        [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, size.getWidth(), size.getHeight())
+                                    styleMask:NSWindowStyleMaskTitled
+                                      backing:NSBackingStoreBuffered
+                                        defer:NO];
+    host.releasedWhenClosed = NO;
+    require(view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "small: attach");
+    CONVOLVER_DIAGNOSTIC_VIEW* shown = find_view(host.contentView);
+    require(shown != nil, "small: no view");
+    [host orderFrontRegardless];
+    play(session.p, .25f, 4, 2);
+    CONVOLVER_RESPONSE_WORKSPACE* r = shown.responseWorkspace;
+    [shown showWorkspace:0];
+    for (int i = 0; i < 400 && !r.content.message.empty(); ++i) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.025, false);
+        [shown refresh];
+    }
+    require(r.content.message.empty(), "small: no curves: " + r.content.message);
+    const auto resize = [&](int32 w, int32 h) {
+        ViewRect given(0, 0, w, h);
+        require(view->onSize(&given) == kResultTrue, "small: onSize");
+        [shown layoutSubtreeIfNeeded];
+    };
+    const auto keep = [&](const char* part) {
+        if (picture.empty())
+            return;
+        auto file = picture;
+        file.replace_filename(picture.stem().string() + part + picture.extension().string());
+        keep_picture(shown, file);
+    };
+    const auto body_scrolls = [&] {
+        NSScrollView* body = shown.workspaceBar.enclosingScrollView;
+        return NSHeight(body.documentView.frame) > NSHeight(body.contentView.bounds) + 1;
+    };
+    int scrolled_to = 0;
+    // Whether the plot is in view: whole, or not at all.
+    const auto seen = [&](const std::string& when) {
+        NSScrollView* pane = r.enclosingScrollView;
+        const NSRect room = pane.contentView.bounds;
+        const NSRect at = [r.plot convertRect:r.plot.bounds toView:pane.documentView];
+        const NSRect words = [r.plotBelowField convertRect:r.plotBelowField.bounds
+                                                    toView:pane.documentView];
+        const auto where = "small: " + when + ": the plot " + text(NSStringFromRect(at)) + " in " +
+                           text(NSStringFromRect(room));
+        const bool in = plot_in_view(r);
+        require(in || NSMinY(at) >= NSMaxY(room) - 1, where + ", is cut");
+        require(NSHeight(at) >= r.shortestPlot - 1 &&
+                    NSHeight(at) <= std::max(NSHeight(room), 110.),
+                where + ", cannot be seen whole");
+        const bool said = !r.plotBelowField.hidden && r.plotBelowField.stringValue.length;
+        // Clear of the cue too, or there is no room for them.
+        const NSView* cue = cue_in(shown, false);
+        const CGFloat over_cue = NSMaxY(room) - NSMinY(words) - (cue ? NSHeight(cue.frame) : 0) -
+                                 r.plotBelowField.cell.cellSize.height;
+        require(!said || (!in && NSMinY(words) >= NSMinY(room) && over_cue >= -1),
+                where + ", the words not in view");
+        require(in || said || over_cue < 4, where + ", without the words");
+        // Scrolled to, all of it stands between the cues at the edges, unless
+        // the room is lower than it.
+        if (!in && NSHeight(room) >= NSHeight(at) + 2) {
+            NSView* below = cue_in(shown, false);
+            require(below != nil, where + ", no cue that there is more");
+            const auto to = [&](CGFloat y) {
+                NSClipView* clip = pane.contentView;
+                NSRect wanted = clip.bounds;
+                wanted.origin.y = y;
+                [clip scrollToPoint:[clip constrainBoundsRect:wanted].origin];
+                [pane reflectScrolledClipView:clip];
+            };
+            to(NSMinY(at) - NSHeight(below.frame));
+            const NSRect now = pane.contentView.bounds;
+            NSView *upper = cue_in(shown, true), *lower = cue_in(shown, false);
+            const CGFloat over = NSMinY(at) - NSMinY(now), under = NSMaxY(now) - NSMaxY(at);
+            require(over >= (upper ? NSHeight(upper.frame) : 0) - 1 &&
+                        under >= (lower ? NSHeight(lower.frame) : 0) - 1,
+                    where + ", scrolled to " + text(NSStringFromRect(now)) +
+                        ", is under a cue of " +
+                        std::to_string(NSHeight((upper ? upper : lower).frame)));
+            ++scrolled_to;
+            to(0);
+        }
+        return in;
+    };
+    // Down to where a host's lower window has the whole body scroll instead.
+    for (int32 h = 640; h >= 420; h -= 20) {
+        resize(560, h);
+        if (body_scrolls())
+            break;
+        require(seen(std::to_string(h) + " high"), "small: no plot at " + std::to_string(h));
+    }
+    keep("-small");
+
+    // A list with nothing for the host's rate: a notice of several lines.
+    write_impulse_wav(folder / "at 48.wav", 48000, 2, 4800);
+    write_impulse_wav(folder / "at 96.wav", 96000, 2, 9600);
+    std::ofstream(folder / "rates.txt") << "at 48.wav\nat 96.wav\n";
+    require(session.c.load_file((folder / "rates.txt").string()), "small: the list");
+    session.p.setActive(false);
+    ProcessSetup setup{kRealtime, kSample32, 512, 44100};
+    require(session.p.setupProcessing(setup) == kResultOk && session.p.setActive(true) == kResultOk,
+            "small: 44100 Hz");
+    play(session.p, .25f, 4, 2);
+    [shown refresh];
+    require(!shown.problemsArea.hidden, "small: no notice at 44100 Hz");
+    bool below = false;
+    for (int32 h = 760; h >= 420; h -= 20) {
+        resize(560, h);
+        if (body_scrolls())
+            break;
+        const bool now_below = !seen("the notice, " + std::to_string(h) + " high");
+        if (now_below && !below)
+            keep("-small-notice");
+        below = now_below || below;
+    }
+    require(below, "small: the notice left room at every height");
+    require(scrolled_to > 0, "small: no plot to scroll to");
+    resize(560, 580);
+
+    // What accessibility says, with the notice, in Response and in Details.
+    const auto heard = [&](NSInteger workspace, const std::string& triangle) {
+        [shown showWorkspace:workspace];
+        [shown refresh];
+        [shown layoutSubtreeIfNeeded];
+        std::vector<Spoken> parts;
+        listen(shown, parts);
+        std::string all;
+        bool named = false;
+        for (const auto& part : parts)
+            all += "\n" + part.role + " " + part.label + " | " + part.value.substr(0, 60);
+        for (const auto& part : parts) {
+            require(part.role != text(NSAccessibilityImageRole) ||
+                        part.label == text(r.plot.accessibilityLabel),
+                    "small: a picture read as \"" + part.label + "\"" + all);
+            if (part.role == text(NSAccessibilityDisclosureTriangleRole)) {
+                require(!part.label.empty(), "small: a triangle without a name" + all);
+                named = named || part.label == triangle;
+            }
+        }
+        require(named, "small: no triangle named \"" + triangle + "\"" + all);
+        return parts;
+    };
+    heard(0, r.content.finding.more_title);
+    heard(3, convolver::view::words::technical_details);
+    [shown showWorkspace:0];
+
+    // The reload line.
+    const std::string name = "a measured room correction for the listening seat at 48000.wav";
+    const std::string whole = "Reloads when " + name + " changes.";
+    write_impulse_wav(folder / name, 48000, 2, 4800);
+    require(session.c.load_file((folder / name).string()), "small: a long name");
+    play(session.p, .25f, 4, 2);
+    [shown refresh];
+    const auto line = [&] {
+        [shown layoutSubtreeIfNeeded];
+        NSTextField* field = shown.watchNoteField;
+        const auto now = text(field.stringValue);
+        std::vector<Spoken> parts;
+        listen(shown, parts);
+        require(field.cell.cellSize.width <= NSWidth(field.frame) + 0.5 &&
+                    text(field.toolTip) == whole &&
+                    std::ranges::count(parts, whole, &Spoken::value) == 1,
+                "small: the reload line: " + now + ", needs " +
+                    std::to_string(field.cell.cellSize.width) + " in " +
+                    text(NSStringFromRect(field.frame)) + " | " + text(field.toolTip));
+        return now;
+    };
+    const auto cut = line();
+    require(cut != whole && cut.starts_with("Reloads when a me") &&
+                cut.ends_with(".wav changes.") && cut.find("\u2026") != std::string::npos,
+            "small: the reload line's own words: " + cut);
+    keep("-small-note");
+    resize(1100, 640);
+    require(line() == whole, "small: room for the whole name: " + line());
+    resize(560, 640);
+    require(line() == cut, "small: back at the least width: " + line());
+
+    require(view->removed() == kResultOk, "small: remove");
+    view->release();
+    [host close];
+    session.close();
+    std::filesystem::remove_all(folder);
+}
 } // namespace
 
 // `argv[1]`, when given, is where to keep the window's picture.
@@ -3795,6 +4234,8 @@ int main(int argc, char** argv) {
             speakers_beside(picture);
             step("comparison");
             comparison(picture);
+            step("comparison_among_eight");
+            comparison_among_eight(picture);
             step("file_versions");
             file_versions(picture);
             step("blind_comparison");
@@ -3803,6 +4244,8 @@ int main(int argc, char** argv) {
             aligned_copy();
             step("bringing_filters_in");
             bringing_filters_in(picture);
+            step("small_window");
+            small_window(picture);
             step("host_keys");
             host_keys();
             step("window_freed_with_the_view_in_it");

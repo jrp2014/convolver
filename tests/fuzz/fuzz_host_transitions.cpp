@@ -8,7 +8,8 @@
 // with any input (nonfinite and out-of-range samples included), resets,
 // bypass, Gain, Mix and Gain mode, mutes and collections, as adapters make
 // them, and a second filter beside the first (EDGE-4): filled, chosen,
-// matched and removed, by itself, as a project's pair or as a window does it. Checks: what is
+// matched and removed, by itself, as a project's bank of two to eight, which the
+// host switches, or as a window does it. Checks: what is
 // accepted is saved and reopens the same, process() accepts every callback
 // the processor was built for, every output sample is finite, and from a
 // reset (or the start) until input other than zero arrives the output is
@@ -120,7 +121,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     constexpr std::size_t blocks[] = {1, 17, 64, 256, 512};
     const std::size_t block = blocks[b.next() % std::size(blocks)];
     HostSettings settings;
-    settings.latency = host_latencies[b.next() % host_latencies.size()];
+    const auto timing = b.next();
+    settings.latency = host_latencies[timing % host_latencies.size()];
+    settings.report_filter_delay = timing >= 128; // EDGE-13
     const HostLayout host{48000, inputs, outputs};
 
     HostFilter accepted(8);
@@ -129,6 +132,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     // An empty instance plays its input, as an adapter starts one.
     processor.emplace(unfiltered_playback(host, false, true), block, settings);
     const auto install = [&](const HostPlayback& p) {
+        if (!processor->same_filter_delay(p)) { // EDGE-13: as HostInstance does.
+            processor.emplace(p, block, p.settings.value_or(settings));
+            return;
+        }
         if (!processor->keep(p))
             processor->replace(p);
     };
@@ -157,32 +164,42 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         auto reopened = decode_host_state(saved);
         check(encode_host_state(reopened) == saved);
         // Two versions of a file are never saved together.
-        check((accepted.partner() && !accepted.versions()) ==
-              (reopened.bank && reopened.bank->slots.size() == 2));
+        const auto held = accepted.others() + (accepted.partner() ? 2 : 1) -
+                          (accepted.comparison().before ? 1 : 0);
+        check((reopened.bank ? reopened.bank->slots.size() : 1) == held);
         // What a host restores is what Convolver saved, with the figures it
         // worked out: the state as first given would have a pair's worked out
         // again at every restore (TEST-36).
         last = std::move(reopened);
         return true;
     };
-    // EDGE-4: a pair as a project holds one: each filter new, or one of those
-    // held now, in any two slots.
-    unsigned measured = 0; // Pairs whose figures the load works out: it takes a while.
-    const auto load_pair = [&](HostRequestKind kind) {
+    // EDGE-4: a bank as a project holds one: each filter new, or one of those
+    // held now, in any slots.
+    unsigned measured = 0; // Banks whose figures the load works out: it takes a while.
+    const auto load_bank = [&](HostRequestKind kind) {
         const auto now = accepted.snapshot();
         const auto what = b.next();
         HostBank bank;
-        bank.slots.resize(2);
         bank.playing = what % 8;
         bank.partner = (bank.playing + 1 + (what >> 3) % 7) % 8;
         bank.match_levels = what & 64;
-        const bool measures = b.next() % 16 == 0 && measured++ < 2;
+        const auto more = b.next();
+        bank.slots.resize(2 + more / 16 % 7);
+        const bool measures = more % 16 == 0 && measured++ < 2;
         bank.match_timing = what & 128;
         bank.delays_known = !measures;
+        std::uint32_t letter = 0;
         for (auto& slot : bank.slots) {
             const auto kept = b.next();
-            const bool first = &slot == &bank.slots.front();
-            slot.letter = first ? bank.playing : *bank.partner;
+            if (&slot == &bank.slots[0]) {
+                slot.letter = bank.playing;
+            } else if (&slot == &bank.slots[1]) {
+                slot.letter = *bank.partner;
+            } else {
+                while (letter == bank.playing || letter == bank.partner)
+                    ++letter;
+                slot.letter = letter++;
+            }
             slot.offset_db = -(kept >> 4);
             if (!measures) {
                 slot.loudness = {{HostLoudness::State::measured, (kept & 12) * 2.0}};
@@ -206,9 +223,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     // `blind`: a step of a blind comparison, or a side called 1 or 2.
     const auto edit = [&](bool blind) {
         const auto what = b.next();
-        ComparisonEdit e{static_cast<ComparisonEdit::Kind>(what % 9), 0, (what & 64) != 0,
+        ComparisonEdit e{static_cast<ComparisonEdit::Kind>(what % 10), 0, (what & 64) != 0,
                          what & 128 ? "Night" : "", accepted.filters_number()};
-        e.letter = what & 32 ? 7 : accepted.slot().letter;
+        // One of those held, which may not be compared, or a letter of none.
+        e.letter = !(what & 32) ? accepted.slot().letter
+                   : accepted.others() && !(what & 128)
+                       ? accepted.other(what % accepted.others()).letter
+                       : 7;
         if (const auto* other = accepted.partner(); other && what & 16)
             e.letter = other->letter;
         if (blind) {
@@ -264,6 +285,20 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         processor->set_gain_db(settings.gain_db);
         processor->set_gain_mode(settings.gain_mode);
         processor->set_mix(settings.mix);
+        processor->set_match_loudness(settings.match_loudness);
+        processor->set_width(settings.width);
+    };
+
+    // EDGE-4: the host's Filter Slot, and the control side after it.
+    const auto host_choice = [&](std::uint32_t slot) {
+        const bool chose = processor->host_select(slot);
+        check(!chose || processor->chosen_slot() == slot);
+        const auto playing = accepted.slot().letter;
+        accepted.follow(&*processor, host, slot);
+        // Chosen by nobody while unfiltered sound may never play.
+        check(!chose || accepted.slot().letter == playing || !accepted.withheld(accepted.slot()));
+        check(accepted.slot().letter < max_bank_slots);
+        last = decode_host_state(encode_host_state(accepted.snapshot().view()));
     };
 
     // EDGE-4: the slot asked for, whatever has a filter. A load is for slot 0.
@@ -296,7 +331,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             processor->remove(slot);
         else
             processor->set_match_levels(slot);
-        check(processor->playing_slot() < 2u && processor->waiting_frames() < 4u * 48000);
+        check(processor->playing_slot() < max_bank_slots &&
+              processor->waiting_frames() < 4u * 48000);
     };
 
     std::vector<float> in_data(inputs * block), out_data(outputs * block);
@@ -346,10 +382,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             const auto v = b.next();
             settings.gain_db = min_gain_db + (max_gain_db - min_gain_db) * v / 255.0;
             settings.mix = b.next() / 255.0;
-            settings.gain_mode = static_cast<GainMode>(b.next() % gain_mode_count);
+            // EDGE-14, EDGE-26: from the same byte, so that the seeds read as
+            // before; below 3 both are at their defaults.
+            const auto mode = b.next();
+            settings.gain_mode = static_cast<GainMode>(mode % gain_mode_count);
+            settings.match_loudness = mode >= 128;
+            settings.width = (21 + mode / 3) % 43 / 21.0;
             processor->set_gain_db(settings.gain_db);
             processor->set_mix(settings.mix);
             processor->set_gain_mode(settings.gain_mode);
+            processor->set_match_loudness(settings.match_loudness);
+            processor->set_width(settings.width);
             break;
         }
         case 5:
@@ -378,11 +421,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             if (last)
                 load(*last);
             break;
-        case 8: // Back to no filter, or to a pair or what a window does to one (EDGE-4).
+        case 8: // Back to no filter, or to a bank or what a window or the host does to one
+                // (EDGE-4).
             if (choice >= 128)
-                load_pair(choice >= 224 ? HostRequestKind::session : HostRequestKind::restore);
+                load_bank(choice >= 224 ? HostRequestKind::session : HostRequestKind::restore);
             else if (choice >= 64)
                 edit(choice >= 112);
+            else if (choice >= 32)
+                host_choice(choice % max_bank_slots);
             else
                 load(HostState{});
             break;

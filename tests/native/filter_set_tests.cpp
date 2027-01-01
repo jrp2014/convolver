@@ -236,6 +236,8 @@ void names() {
                    "Hall 48k (L + R).wav");
     there_and_back({"/a/Hall + Plate L.wav", "/a/Hall + Plate R.wav"},
                    "/a/Hall + Plate L.wav + Hall + Plate R.wav", "Hall + Plate (L + R).wav");
+    there_and_back({"/a/Old.wav + Hall L.wav", "/a/Old.wav + Hall R.wav"},
+                   "/a/Old.wav + Hall L.wav + Old.wav + Hall R.wav", "Old.wav + Hall (L + R).wav");
     there_and_back({"/a/Church A.wav", "/a/Church B.wav"}, "/a/Church A.wav + Church B.wav",
                    "Church A.wav + Church B.wav");
     there_and_back({"/a/L.wav", "/a/R.wav"}, "/a/L.wav + R.wav", "L.wav + R.wav");

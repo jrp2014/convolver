@@ -21,6 +21,10 @@ std::string_view format_name(Format); // "VST3", "AU" or "LV2"
 // By file name: .vstpreset, .aupreset, or a .lv2 bundle folder (NAME.preset.lv2).
 std::optional<Format> format_for(const std::filesystem::path&);
 
+// Take just one filter or list for a new comparison, without its old settings.
+// Empty for a preset with no filter or with several.
+std::optional<HostSlot> comparison_slot(HostState&&, std::string_view file_name);
+
 // Permanent names (owner's decision, 22 October 2026): AU-2 and LV2-2 read
 // the encoded host state (bare, without VST3's length prefix) from these.
 // The AU ClassInfo dictionary keeps Apple's standard keys (an empty "data", so

@@ -9,12 +9,15 @@ suits a filter, and what plays when Convolver is bypassed.
 
 **In short:**
 
-- Every format (VST® 3, Audio Unit and LV2) has four settings: **Gain** (−100 to +24 dB), **Gain mode**
-  (Manual, Auto (Estimated) or Clip-safe (Static)), **Mix** (0 to 100%) and
-  **Latency** (0 to 4096 frames). At their defaults (0 dB, Manual, 100%
-  and 0 frames) Convolver plays the filter as it is, with no added delay.
+- Every format (VST® 3, Audio Unit and LV2) has the same settings: **Gain** (−100 to +24 dB), **Gain mode**
+  (Manual, Auto (Estimated) or Clip-safe (Static)), **Mix** (0 to 100%),
+  **Latency** (0 to 4096 frames), **Match loudness**, **Width** (0 to 200%) and
+  **Report filter delay**. At their defaults Convolver plays the filter as it
+  is, with no added delay.
 - Choose Clip-safe for room correction or a crossover, Auto (Estimated) for
   a reverb, and Manual for a filter you have already levelled.
+- To try several reverbs at one level, tick **Match loudness**: each then plays
+  about as loud as the sound going in.
 - In Convolver's window, a file that would play far too loud starts in Auto
   (Estimated), and choosing Manual keeps the level you were hearing.
 - At Latency 0, the default, Convolver adds no processing delay. A larger
@@ -24,29 +27,35 @@ suits a filter, and what plays when Convolver is bypassed.
   some output none of its own input, as most crossovers do, or no filter
   suits the track, bypass plays silence instead.
 - **Convolver cannot recognise every filter that protects a speaker driver.**
-  With one, tick **Never play unfiltered sound** in the window, or don't use
-  Bypass or Mix below 100%
+  Tick **Never play unfiltered sound**. If you can't, leave **Bypass off**
+  and **Mix and Width at 100%**
   ([crossovers, Bypass and Mix](crossovers-and-bypass.md)).
 - Each output's mute, trim, delay and polarity are set in the window
   ([line up speakers while listening](line-up-speakers.md)).
 
-Contents: [settings](#settings) · [latency and tail](#latency-and-tail) ·
+Contents: [settings](#settings) · [Match loudness](#match-loudness) ·
+[Width](#width) · [Report filter delay](#report-filter-delay) ·
+[latency and tail](#latency-and-tail) ·
 [bypass](#bypass)
 
 ## Settings
 
-Every format has four settings, which hosts show with their other
-parameters (in LV2, as the controls `gain`, `gain_mode`, `mix` and
-`latency_frames`), and Convolver's window shows as sliders and menus (in
+Every format has the same settings, which hosts show with their other
+parameters (in LV2, as [control ports](plugin-lv2.md#lv2-ports)), and
+Convolver's window shows as sliders, menus and tick boxes (in
 GarageBand, the window replaces the generic controls). At their
 defaults Convolver plays the filter as it is, with no added delay.
 
-| Setting | Values | Default | What it does |
-| --- | --- | --- | --- |
-| **Gain** | −100 to +24 dB | 0 dB | Scales the filtered signal, as the command line's `--gain-db` does. Negative values make room for a filter that boosts some frequencies; positive values make up level. |
-| **Gain mode** | Manual, Auto (Estimated) or Clip-safe (Static) | Manual | Which gain plays: your Gain, or one Convolver works out for each filter ([Gain mode](#gain-mode), below). |
-| **Mix** | 0 to 100% | 100% | The share of filtered sound; the rest is the input, delayed by the latency so the two line up. Where bypass plays silence there is no dry signal, so the mix stays at 100%: when the filter's input and output counts differ or not every output is fed by its own input, and in the cases [bypass](#bypass) lists when no filter plays, a kept filter that does not fit (Mismatch) among them. A filter that is silent only because its Gain mode has no gain for it (see below) still lets Mix's input share through. |
-| **Latency** | 0, 64, 128, 256, 512, 1024, 2048 or 4096 frames | 0 frames | How long Convolver delays the audio, in frames (samples per channel): at 48 kHz, 256 frames is 5.3 ms. At 0 Convolver adds no processing delay; any delay in the filter itself still plays. A larger value uses less processor time, most of all for short filters. It is the command line's `--block-size`. A change during playback leaves a short gap; see [latency and tail](#latency-and-tail). |
+| Setting and default | What it does |
+| --- | --- |
+| **Gain** (0 dB) | Scales the filtered signal from −100 to +24 dB, like `--gain-db`. Negative values make room for a boost. |
+| **Gain mode** (Manual) | [Choose](#which-gain-mode-to-choose) between your Gain, Auto (Estimated) and Clip-safe (Static). |
+| **Mix** (100% wet) | Blends filtered sound with the delayed input, from 0% to 100% filtered. Without a [dry signal](#bypass), Mix stays fully wet. |
+| **Latency** (0 frames) | Trades [processing delay for lower processor use](#latency-and-tail). A change during playback leaves a short gap. |
+| **[Match loudness](#match-loudness)** (Off) | In Manual, plays a reverb file about as loud as the input. |
+| **[Width](#width)** (100%) | Narrows or widens the filtered stereo sound from 0% to 200%. |
+| **[Report filter delay](#report-filter-delay)** (Off) | Tells the host about a delay in the filter itself so it can line up the tracks. |
+| **[Filter Slot](compare-two-filters.md#switch-from-the-host-or-among-more-than-two)** | Switches between filters A to H. Reopening a comparison recalls the last selection. |
 
 ### Gain mode
 
@@ -114,25 +123,120 @@ happens for:
 - **Reload** and **Auto-Reload While Window Is Open**, so once you have
   chosen Manual at 0 dB for a file, reading it again keeps your choice;
 - a Gain other than 0 dB, or another Gain mode, which are your own choice;
-- LV2, whose files are chosen in the host.
+- LV2, whose files are chosen in the host;
+- a file that [Match loudness](#match-loudness) already sets the level of.
+
+### Match loudness
+
+Reverb files are saved at very different levels, so comparing two of them
+usually means comparing how loud they are. With **Match loudness** on, each
+file is turned up or down by its own amount, so that it plays about as loud
+as the sound going in. Gain is then added to that and keeps its value from
+one file to the next.
+
+Convolver works the amount out from the filter, for steady noise with as much
+bass as treble (pink noise), weighted as loudness meters weight it. Your music
+is not that noise, so expect a file to land near your track's level, not
+exactly at it. The match turns a file up by at most 24 dB.
+
+- It works in Gain mode **Manual** only. Auto (Estimated) and Clip-safe
+  (Static) already work out a gain for each filter, for another purpose:
+  avoiding clipping.
+- It matches a sound file loaded directly. A `.cfg` also qualifies if it
+  routes the sound as a direct load would, with no gain changes or delays.
+  This includes a list that keeps just that entry. In a list with several
+  entries, Convolver leaves `.cfg` entries at their designed level. Check
+  the level before switching between the file and a list.
+- It does not stop clipping. Use Clip-safe (Static) for that.
+
+In Convolver's window:
+
+- Ticking it sets Gain mode to Manual and Gain to 0 dB, so the file plays as
+  loud as the sound going in. A note says what they were. A filter it does not
+  match keeps its Gain and Gain mode. Only a Manual Gain
+  above 0 dB becomes 0 dB while a file it does match is held beside that one,
+  or during a blind test, so that neither becomes that much louder.
+- Clearing it in Manual moves the adjustment into Gain to keep the same level.
+  If that would take Gain below −100 dB, **Match loudness stays on** to
+  avoid a jump in volume. If it would take Gain above +24 dB, Gain stops
+  there and the note under Gain reports the drop in level.
+  During a [blind test](compare-two-filters.md#3-choose-without-knowing-which-is-which)
+  with Match levels off, Gain moves so that neither filter gets louder.
+- Choosing Manual while it is on keeps the level you were hearing too.
+
+The host's own control, including in LV2, switches matching on or off
+without adjusting Gain. Turn down the volume before using it.
+
+<img src="images/window-reverb.png" alt="Windows VST3 Reverb view with Match loudness on, Manual Gain at 0 dB and Width at 100%." width="560">
+
+Here the filter is turned down 30.2 dB before Gain. On Linux VST3, look
+beside Gain mode for Match loudness and below Mix for Width.
+
+**Which match?** Use **Match loudness** to bring a reverb close to the
+input level. Use [Match levels](compare-two-filters.md#2-switch-between-them)
+to bring the filters you are comparing down to the quietest for pink noise.
+
+### Width
+
+**Width** narrows or widens the filtered sound. At 0% both outputs play the
+same sound (mono), at 100% the filter plays as recorded, and at 200% only the
+difference between left and right keeps its level. The dry sound is not
+changed, so a narrowed reverb can sit behind a wide track.
+
+At 200% the part common to both channels is 6 dB quieter. Width cannot
+raise the peak of the filtered pair. With Mix below 100%, the filtered
+and dry signals can cancel less, so the final output can clip. Check
+the output peaks again after changing Width.
+
+Width works with two inputs and two outputs when each input feeds its
+own output. Some crossovers also meet that test. **If the filter protects
+a driver**, tick [Never play unfiltered sound](crossovers-and-bypass.md#stay-safe)
+to disable Width. If you can't, keep Width and Mix at 100% and Bypass off.
+
+### Report filter delay
+
+The checkbox beside Latency is **Report filter's delay**. The host calls it
+**Report filter delay**.
+
+Some correction filters delay the sound themselves. A linear-phase filter
+delays every frequency by the same time, usually half its length: 85 ms for
+8192 taps at 48 kHz. Convolver cannot remove that delay, but with **Report
+filter delay** on it tells the host, which then plays your other tracks later
+to match. Mix and Bypass line up with the filtered sound too.
+
+It works only for a filter with one delay at every frequency on every path,
+up to 2 seconds. Room corrections that mix delays, minimum-phase filters and
+reverbs have no single delay to report. The window, the log and Copy
+Diagnostics then say why, and nothing changes. With
+[several filters](compare-two-filters.md) held, all that suit the track must
+have the same delay, those that do not play too; **Match timing** can give them
+one. The delays you set for [each speaker](line-up-speakers.md) are never
+reported.
+
+Leave it off when you play or monitor live through your host: hosts line
+tracks up by delaying everything else, so all you hear comes later.
+
+Turning it on or off during playback, or loading a filter with another delay
+while it is on, leaves a short gap, as a new [Latency](#latency-and-tail) does.
 
 ### Order of the settings
 
-The settings act on the sound in this order. Gain scales only the filtered
-sound; the dry signal is the input, delayed by the Latency so the two line
-up:
+The settings act on the sound in this order. Gain and Width change only the
+filtered sound; the dry signal is the input, delayed by the Latency, and by the
+filter's own delay while that is reported, so the two line up:
 
 ```mermaid
 flowchart LR
     in["Input"]
     filter["Filter"]
-    gain["Gain<br/>(as Gain mode sets it)"]
-    dry["Input delayed by the Latency<br/>(the dry signal)"]
+    gain["Match loudness and Gain<br/>(as Gain mode sets it)"]
+    width["Width"]
+    dry["Input delayed by the latency<br/>(the dry signal)"]
     mix["Mix<br/>(the filtered share)"]
     bypass["Bypass<br/>(fades to the dry signal)"]
     speakers["Each speaker's delay, trim,<br/>polarity, mute and solo"]
     out["Output"]
-    in --> filter --> gain --> mix
+    in --> filter --> gain --> width --> mix
     in --> dry
     dry --> mix
     dry --> bypass
@@ -161,18 +265,23 @@ Which settings a host can automate, and how a change sounds:
 | --- | --- | --- |
 | **Gain** | Yes, in every format | Fades over 1.3 ms. Heard only when Gain mode is **Manual**: Auto (Estimated) and Clip-safe (Static) play a gain worked out from the filter, so automating Gain moves the control but not the level until Gain mode is Manual. Choosing Manual in Convolver's window also sets Gain ([choosing Manual](#choosing-manual-in-the-window)), so choose it before you record automation |
 | **Mix** | Yes, in every format | Fades over 1.3 ms. Heard only where there is a dry signal: with none, such as for most crossovers, Mix stays at 100% ([bypass](#bypass)) |
+| **Width** | Yes, in every format | Fades over 1.3 ms. Heard only with the filters [Width](#width) is for |
 | **Bypass** | VST3's Bypass and LV2's `enabled` control, yes; in an Audio Unit, the host's own bypass button | Fades over 1.3 ms; in VST3 at the exact point in the block where the host puts it |
 | **Gain mode** | No: choose it from the menu | Fades like Gain |
-| **Latency** | No, except in LV2 hosts built on JUCE, which automate it anyway | Leaves a short gap ([latency and tail](#latency-and-tail)) |
+| **Match loudness** | No | Fades like Gain |
+| **Latency** and **Report filter delay** | No, except in LV2 hosts built on JUCE, which automate them anyway | Leaves a short gap ([latency and tail](#latency-and-tail)) |
+| **Filter Slot** | Yes, in every format: which of [several filters](compare-two-filters.md#switch-from-the-host-or-among-more-than-two) plays | Crossfades over 5.3 ms: at once to the filter heard before, otherwise after a short wait, the same in every export |
 | **Status** | No: it only reports | None |
 
-The fades last 1.3 ms at every sample rate (64 frames at 48 kHz, 128 at
-96 kHz), so automation does not click, in playback or in an export.
+Gain, Mix and Width fade over about 1.3 ms (64 frames at 48 kHz,
+128 at 96 kHz). Switching filters takes about 5.3 ms once the next filter
+is ready. An idle filter may first need to
+[catch up](compare-two-filters.md#switch-from-the-host-or-among-more-than-two).
 
-The host hands Convolver audio in blocks, and Gain and Mix change at
+The host hands Convolver audio in blocks, and Gain, Mix and Width change at
 block boundaries:
 
-- **VST3:** when a block carries several Gain or Mix points, Convolver
+- **VST3:** when a block carries several points of one of them, Convolver
   fades to the last one from the start of that block, so a dip and return
   within one block is not heard.
 - **Audio Unit and LV2:** Convolver reads each control once, at the start
@@ -203,7 +312,8 @@ block boundaries:
   saved before Gain mode existed has none, so loading it leaves the mode
   as it is.
 - The host saves the settings in the project and in presets it saves itself.
-  A preset made by `convolver-preset` holds the filter only, so loading it
+  A preset made directly from filter files with `convolver-preset`
+  holds no gain, mix or delay settings. Loading it
   leaves the settings as they are, unless you choose it in Convolver's window
   and it would play [far too loud](#a-file-that-would-play-far-too-loud). In VST3 and the Audio Unit, the
   [Convolver log](plugin-status.md#the-convolver-log) lists the settings each
@@ -219,10 +329,9 @@ block boundaries:
   `.vstpreset` a host saved carries them too, but the Audio Unit and LV2 plug-ins ignore
   them there and keep their own settings
   ([convert a VST3 preset](presets.md#convert-a-vst3-preset)). So the same filter can
-  sound different in another format until you set its Gain, Gain mode, Mix
-  and Latency to match.
-- **LV2 hosts** save the four controls in the session themselves, as they
-  save `enabled`. A new Latency plays a moment after you choose it, once the
+  sound different in another format until you set its settings to match.
+- **LV2 hosts** save the settings in the session themselves, as they
+  save `enabled`. A new Latency or Report filter delay plays a moment after you choose it, once the
   host's worker thread has prepared it, and the latency output reports it
   from then on. Without that thread, it plays only from the next time the
   host starts the plug-in.
@@ -252,9 +361,12 @@ Convolver adds no processing delay by default, whatever the host's
 buffer size: the engine sums a filter's first taps directly, so its output
 starts with the input. Delay that the filter itself contains (a delay in
 its impulse response, the phase delay of a crossover or a room
-correction) still plays, as it would in any convolver. The [Latency setting](#settings)
-can add one, from 64 to 4096 samples, and the plug-in reports it so the host
-can line the audio up.
+correction) still plays, as it would in any convolver. Like `--block-size`
+on the command line, [Latency](#settings) sets the processing delay in frames.
+In the plug-in, choose 0, 64, 128, 256, 512, 1024, 2048
+or 4096 frames (samples per channel). At 48 kHz, 256 frames adds 5.3 ms.
+The plug-in reports this delay so the host can line the audio up. It reports the filter's own delay only when you ask for
+it ([Report filter delay](#report-filter-delay)).
 
 Zero added delay costs some processor time. Latency 256 used about a fifth
 to a third less than Latency 0 for room correction and crossovers, and up to
@@ -301,6 +413,9 @@ The host's bypass switch fades over 1.3 ms to the input, delayed by the
 latency so nothing jumps in time, and back. The filter keeps running
 underneath, so switching back loses nothing.
 
+Even if the [Gain mode](#gain-mode) cannot find a gain and the filtered
+sound is silent, Mix still lets the dry share through when available.
+
 Some filters have no dry signal. Bypass then fades every output to silence
 instead, and Mix has no effect, so the sound stays fully filtered at any Mix.
 A filter has a dry signal only when both of these hold:
@@ -317,8 +432,8 @@ counts is the filter, not the track.
 
 **Convolver cannot recognise every filter that protects a driver.** With one,
 tick [Never play unfiltered sound](crossovers-and-bypass.md#never-play-unfiltered-sound)
-in the window: nothing then has a dry signal. Otherwise keep Bypass off and Mix
-at 100%. [Crossovers, Bypass and
+in the window. This also disables Width. Otherwise keep Bypass off and
+both Mix and Width at 100%. [Crossovers, Bypass and
 Mix](crossovers-and-bypass.md) explains the danger, the filters Convolver
 misses, how to check yours, and what changed for projects saved with releases
 up to 1.4.99.

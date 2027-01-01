@@ -322,9 +322,9 @@ void settings_during_the_wait() {
         // it waits again, and what plays keeps its own. A file alone changes
         // nothing.
         auto again = playback(b, with(-1, 1));
-        again.playing = true;
+        again.held = 0;
         auto unchanged_b = playback(b);
-        unchanged_b.playing = true;
+        unchanged_b.held = 0;
         HostProcessor host(filter_playback(a), 64, own);
         const auto output =
             play(host, input, 64,
@@ -376,7 +376,7 @@ void settings_during_the_wait() {
     {
         // The same preset again after the user turned Gain down during the wait.
         auto again = playback(b, preset);
-        again.playing = true;
+        again.held = 0;
         const auto down = with(-30, .75);
         HostProcessor host(filter_playback(a), 64, own);
         const auto output = play(host, input, 64,
@@ -391,7 +391,8 @@ void settings_during_the_wait() {
         // Once it plays, it is kept, with settings apart too, but not while it
         // waits.
         auto apart = playback(b);
-        apart.playing = apart.unknown_settings = true;
+        apart.held = 0;
+        apart.unknown_settings = true;
         require(host.keep(again) && host.keep(apart), "a filter that plays was not kept");
         host.replace(playback(b));
         require(!host.keep(apart), "kept with nothing to limit what plays");

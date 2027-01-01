@@ -43,8 +43,25 @@ inline constexpr AudioUnitParameterID mix_parameter = identity::au_mix_parameter
 inline constexpr AudioUnitParameterID latency_parameter = identity::au_latency_parameter_id;
 // PLUG-10: Gain mode, an index of GainMode (Manual, Estimated, Clip-safe), ID
 // 1002 (jrp, 12 November 2026). Logged on the Latency queue, as Latency is
-// (request_gain_mode()); Render plays the mode it holds.
+// (request_level()); Render plays the mode it holds.
 inline constexpr AudioUnitParameterID gain_mode_parameter = identity::au_gain_mode_parameter_id;
+// EDGE-4: Filter Slot, 0 to 7 for a bank's filters A to H, 1005 (jrp, 26 and 28
+// December 2026). The saved state records which filter plays, so its value in
+// AUBase's "data" is not read back. HostInstance::asked_slot() holds it.
+inline constexpr AudioUnitParameterID filter_slot_parameter = identity::au_filter_slot_parameter_id;
+// jrp, 28 December 2026: Match loudness (EDGE-14), logged as Gain mode is, Width
+// in percent (EDGE-26) and Report filter delay (EDGE-13), applied as Latency is.
+inline constexpr AudioUnitParameterID match_loudness_parameter =
+    identity::au_match_loudness_parameter_id;
+inline constexpr AudioUnitParameterID width_parameter = identity::au_width_parameter_id;
+inline constexpr AudioUnitParameterValue max_width_percent =
+    static_cast<AudioUnitParameterValue>(100 * max_width);
+inline constexpr AudioUnitParameterID report_filter_delay_parameter =
+    identity::au_report_filter_delay_parameter_id;
+// The value of a tick box: on above half, and off if it is not a number.
+inline bool ticked(AudioUnitParameterValue value) noexcept {
+    return value > .5f;
+}
 inline constexpr AudioUnitParameterValue default_latency_index = 0;
 // A Gain mode value (an index) as a GainMode: rounded, within range, and Set
 // if it is not a number.
@@ -63,8 +80,10 @@ static_assert(host_latencies[0] == default_host_latency);
 inline constexpr std::string_view latency_frames_key = "convolver-latency-frames";
 // The global parameters in the order GetParameterList gives them, which
 // RestoreState also notifies.
-inline constexpr std::array<AudioUnitParameterID, 5> parameter_order{
-    gain_parameter, gain_mode_parameter, mix_parameter, latency_parameter, status_parameter};
+inline constexpr std::array<AudioUnitParameterID, 9> parameter_order{
+    gain_parameter,    gain_mode_parameter,           mix_parameter,
+    latency_parameter, filter_slot_parameter,         match_loudness_parameter,
+    width_parameter,   report_filter_delay_parameter, status_parameter};
 
 // For the tests only, never offered to hosts as a feature: a custom global
 // property (custom IDs start at 64000) giving the PLUG-8 failure record, which
@@ -184,6 +203,8 @@ class Effect final : public ausdk::AUBase {
     OSStatus GetParameterInfo(AudioUnitScope, AudioUnitParameterID,
                               AudioUnitParameterInfo&) override;
     OSStatus GetParameterValueStrings(AudioUnitScope, AudioUnitParameterID, CFArrayRef*) override;
+    OSStatus GetParameter(AudioUnitParameterID, AudioUnitScope, AudioUnitElement,
+                          AudioUnitParameterValue&) AUSDK_RTSAFE override;
     // The Status parameter is read-only: a host's write is ignored. Gain, Mix
     // and Latency are stored within their ranges; Render hands Gain and Mix to
     // the processor, and a new Latency is applied as request_latency says.
@@ -201,7 +222,8 @@ class Effect final : public ausdk::AUBase {
     }
 
     // In seconds, as Audio Units report them: frames / sample rate. The
-    // latency is the newest processor's, or uninitialized the chosen one.
+    // latency is the newest processor's, or uninitialized the chosen one, with
+    // the filter's own delay while that is reported (EDGE-13).
     Float64 GetLatency() noexcept AUSDK_RTSAFE override;
     Float64 GetTailTime() noexcept AUSDK_RTSAFE override;
     bool SupportsTail() noexcept AUSDK_RTSAFE override {
@@ -241,6 +263,8 @@ class Effect final : public ausdk::AUBase {
     // save_aligned_copy_property: false when it was refused, and why.
     bool save_aligned_copy(const std::string& path);
     Advice copy_refused();
+    // EDGE-14: manual_level_property.
+    void choose_manual(const ManualLevel&) noexcept;
     // EDGE-4: edit_comparison_property; false when it was refused.
     bool edit_comparison(const ComparisonEdit&);
     // EDGE-2 step 7, for the window (response_state_property): the playing
@@ -281,6 +305,14 @@ class Effect final : public ausdk::AUBase {
     // AU-6: a filter file chosen in the window (load_property); PLUG-26: or
     // a Convolver .vstpreset, whose settings apply too.
     OSStatus load_file(const std::string& path, FileLoad how);
+    // EDGE-4: Filter Slot's value.
+    std::uint32_t shown_slot() const noexcept {
+        return core_.shown_slot().value_or(0);
+    }
+    // Outside the lock, after an accepted load or an edit of the comparison:
+    // Filter Slot's names, and its value if it is no longer `before`.
+    void slots_changed(std::uint32_t before) noexcept;
+    void tell_parameter(AudioUnitParameterID) noexcept;
     // Tells parameter listeners that Gain, Mix and Latency (and Status) may
     // have new values, after a restored state or a chosen preset set them.
     void settings_changed() noexcept;
@@ -304,7 +336,7 @@ class Effect final : public ausdk::AUBase {
     // out-of-process host's XPC queue).
     static constexpr std::uintptr_t notice_latency = 1, notice_tail = 2, notice_report = 4,
                                     notice_class_info = 8, notice_present_preset = 16,
-                                    notice_load = 32;
+                                    notice_load = 32, notice_slot_names = 64;
     static constexpr std::array<std::pair<AudioUnitPropertyID, std::uintptr_t>, 6> told_on_main{
         {{kAudioUnitProperty_Latency, notice_latency},
          {kAudioUnitProperty_TailTime, notice_tail},
@@ -380,9 +412,12 @@ class Effect final : public ausdk::AUBase {
     // AU-7: stores a Gain, Mix, Latency or Gain mode value clamped to its
     // range; other IDs are ignored.
     void store(AudioUnitParameterID, AudioUnitParameterValue) noexcept;
-    // Stores all four settings, as an accepted request applies them
+    // Stores all the settings, as an accepted request applies them
     // (HostChange::settings).
     void store(const HostSettings&) noexcept;
+    // PLUG-119 and EDGE-14: stores Gain, Match loudness and Gain mode, which
+    // Render takes together.
+    void store_level(double gain_db, bool match_loudness, GainMode) noexcept;
     // PLUG-10: a new Latency is applied only on the unit's own serial queue
     // (latency_queue_), never by the thread that chose it: SetParameter can
     // arrive on any thread, including an audio thread or inside a render
@@ -403,17 +438,24 @@ class Effect final : public ausdk::AUBase {
     // (AU-16). DIAG-40: so does a Mix that crosses 100%, as Silent depends
     // on whether Mix lets the dry signal through; and AU-23, a status
     // notification that found the lock taken (notify_status()).
-    // PLUG-10: a new Gain mode wakes the queue with its own bit
-    // (gain_mode_wake): the run logs the mode and updates the Status.
-    static constexpr std::uintptr_t latency_wake = 1, status_wake = 2, gain_mode_wake = 4;
+    // PLUG-10: a new Gain mode, or Match loudness (EDGE-14), wakes the queue
+    // with its own bit (level_wake): the run logs it and updates the Status.
+    // EDGE-13: a new Report filter delay wakes it as a new Latency does.
+    // EDGE-4: so does a new Filter Slot, whether chosen while nothing renders
+    // or played by Render (slot_wake): the run logs it and tells the tail.
+    static constexpr std::uintptr_t latency_wake = 1, status_wake = 2, level_wake = 4,
+                                    slot_wake = 8;
     void request_latency() noexcept {
         wake(latency_wake);
     }
-    void request_gain_mode() noexcept {
-        wake(gain_mode_wake);
+    void request_level() noexcept {
+        wake(level_wake);
     }
     void request_status() noexcept {
         wake(status_wake);
+    }
+    void request_slot() noexcept {
+        wake(slot_wake);
     }
     void wake(std::uintptr_t why) noexcept;
     void apply_latency(std::uintptr_t wakes) noexcept; // The wakes' bits, ORed.
@@ -424,10 +466,10 @@ class Effect final : public ausdk::AUBase {
         return core_.host();
     }
     // PLUG-39 step 6: under the control lock, after every change to the newest
-    // processor or the accepted filter, the one place that writes the latency
+    // processor or the accepted filter, the one place that writes the latencies
     // and tail the host reads, from host() or, with none, the filter. Before the
     // host is notified, so it reads at once what the next render uses.
-    // Returns whether the latency changed: uninitialized, it is the Latency
+    // Returns whether the latency the host is told changed: uninitialized, it is the Latency
     // parameter as it is now, which a chosen file or a restore may publish
     // before the Latency queue runs, so whichever call publishes a new value
     // tells the listeners.
@@ -509,6 +551,9 @@ class Effect final : public ausdk::AUBase {
     // latency and tail, or with none the chosen Latency (what the next
     // initialization uses) and the accepted filter's tail.
     std::atomic<std::size_t> latency_{default_host_latency};
+    // EDGE-13: what the host is told: that, and the filter's own delay while it
+    // is reported.
+    std::atomic<std::size_t> told_latency_{default_host_latency};
     // With the rate it counts at when it is not the host's (PLUG-46): the
     // accepted filter's while no processor plays (its own tail, in its own
     // frames); 0 while a processor plays, whose tail is at the host's rate.
@@ -531,6 +576,18 @@ class Effect final : public ausdk::AUBase {
     // record for its worker; VST3's processor is told of each change on the
     // control side and needs none).
     GainMode applied_gain_mode_ = GainMode::set;
+    // The same for Match loudness and Report filter delay.
+    bool applied_match_loudness_ = false, applied_report_ = false;
+    // Under the control lock: those records, for settings logged another way.
+    void note_applied(const HostSettings& s) noexcept {
+        applied_gain_mode_ = s.gain_mode;
+        applied_match_loudness_ = s.match_loudness;
+        applied_report_ = s.report_filter_delay;
+    }
+    // store_level()'s sequence lock: odd while its writer, one at a time under
+    // `level_lock_`, changes the three.
+    std::mutex level_lock_;
+    std::atomic<std::uint32_t> level_writes_{0};
     std::mutex report_count_lock_;
     HostReportCount report_count_; // PERF-64, under report_count_lock_.
     mutable std::mutex diagnostics_lock_;

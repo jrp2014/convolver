@@ -213,12 +213,15 @@ struct ResponseSource {
     ResponseAnalysis::State state = ResponseAnalysis::State::none;
     const FilterResponse* response = nullptr; // When ready.
     std::string failure;
-    std::string filter_name;               // As the window's heading gives it.
-    std::vector<HostOutput> outputs;       // The report's, for speakers' names.
-    HostOutputs speakers;                  // What the instance does with each output (EDGE-20).
-    double gain_db = 0;                    // The gain the filter plays at.
-    bool gain_known = true;                // False while a Gain mode's figure is pending.
-    double matched_db = 0, matched_ms = 0; // EDGE-4: what a comparison adds to both.
+    std::string filter_name;         // As the window's heading gives it.
+    std::vector<HostOutput> outputs; // The report's, for speakers' names.
+    HostOutputs speakers;            // What the instance does with each output (EDGE-20).
+    double gain_db = 0;              // The gain the filter plays at.
+    bool gain_known = true;          // False while a Gain mode's figure is pending.
+    // What a comparison adds to both (EDGE-4), and Match loudness to Gain
+    // (EDGE-14).
+    double matched_db = 0, matched_ms = 0;
+    double width = 1; // EDGE-26: said in words, as Mix is: it mixes the outputs.
     // EDGE-4: of two filters compared, the one that plays and the other, with
     // the other's analysis (null until it is ready, or when it failed for
     // `other_failure`).
@@ -356,6 +359,11 @@ std::vector<double> spread_labels(const std::vector<double>& wanted, double gap,
 std::vector<std::optional<double>> axis_label_places(const std::vector<double>& centres,
                                                      const std::vector<double>& widths, double gap,
                                                      double low, double high);
+// PLUG-134: which of a panel's level labels have room beside it, `height` high
+// with lines of text `line` high: all of them, or every second, third and so on,
+// counted from the heavy line (0 dB) or else from the lowest. In the ticks'
+// order; every line of the grid is drawn all the same.
+std::vector<bool> level_labels(const PlotAxis& axis, double height, double line);
 // EDGE-2: where the words of a panel's wide_marks go in a plot drawn at `plot`,
 // `widths` wide and `line` high: beside a point, or together in a corner, where
 // they cover the least of the curves and none of `taken` (the words and rings
@@ -416,6 +424,10 @@ inline constexpr const char* more_about_difference = "More about this difference
 inline constexpr const char* decay_times_by_band = "Decay times by band";
 inline constexpr const char* try_label = "Try:";
 inline constexpr const char* scale = "Scale:";
+// PLUG-136: where the plot would stand, while a long problem leaves no room
+// for the whole of it (FrameLayout::before_plot).
+inline constexpr const char* plot_below = "Scroll down for the plot, or make the window taller.";
+inline constexpr const char* more_below = "Scroll down, or make the window taller.";
 inline constexpr const char* start = "Start";
 inline constexpr const char* whole = "Whole";
 } // namespace words
@@ -423,8 +435,26 @@ inline constexpr const char* whole = "Whole";
 // 100% on Windows): its curves keep more than the plan's least of 110
 // points beside the axes' labels.
 inline constexpr double plot_height = 180;
-// The least height it can be drawn at: more with the difference under it.
+// The least height it is given while the workspace has more under it: more
+// with the difference under it.
 double least_plot_height(const ResponseContent&);
+// PLUG-134, PLUG-136: where the curves of each panel of a plot `height` high go
+// with lines of text `line` high, from the plot's top: under a line for the
+// panel's title, and the axis's labels under the last.
+struct PanelSpan {
+    double top = 0;
+    double height = 0;
+};
+std::vector<PanelSpan> panel_spans(const ResponseContent&, double height, double line);
+// The least the plot gives up height to, so as to stand whole in a workspace
+// too short for more (FrameNeeds::plot_whole): two lines of text for the curves
+// of each panel, one for the difference, and all the words round them; or
+// the lines of a message in its place. 0 for the Routing table, which scrolls
+// and may be cut.
+double shortest_plot_height(const ResponseContent&, double line);
+// The words where the plot would stand while it starts under the workspace's
+// edge, with `room` over it; empty where they would not be clear of the cue there.
+std::string plot_below(const ResponseContent&, double room, double line, double fade);
 // PLUG-123: before each curve's end label, a sample of its line (12 points,
 // then 4 of space), so that the label can be in the text colour: the faded
 // curve colours of 1.4.71's labels fell to 2.3:1 against the plot.

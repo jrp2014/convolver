@@ -367,6 +367,14 @@ inside the load** that restores or builds it:
   starts a 5.33 ms crossfade without resetting either engine. Only a new
   partner needs [warm-up](#what-switching-sounds-like). Neither engine
   allocates, locks or does I/O on the audio thread.
+- **As built** (step 4, 28 December 2026): a new partner hears the kept input
+  faster than real time instead of waiting for its whole tail, 16 times for a
+  filter of up to eight paths and less for more
+  ([a bank of up to eight](../../develop/plugin-contract.md#a-bank-of-up-to-eight)).
+  That warm-up is the switch's cost, not the reset, which clears 192 KiB for a
+  stereo correction and at most 6 MiB, in about a quarter of a millisecond,
+  at sixteen channels, so no limit of its own is built
+  ([measurements](../../archive/reviews/2026-12-28-banks-of-filters.md)).
 - Reset marks stage history stale. Each input and output delay line
   resets in constant time by counting how many more samples to read as
   zero. Reset still clears output rings, recent input and direct tap
@@ -390,10 +398,13 @@ inside the load** that restores or builds it:
   cover (100 ms for filters up to 10 s, 250 ms for 30 s), so the load stays
   within them. Both are fixed constants, so a bank qualifies or not the
   same way on every machine and at every moment, never because of how busy
-  the machine is or how long a load took. The budget starts at 256 MiB
-  (jrp, 13 December 2026); step 4 measures preparation time, memory and the
-  worst-case switching cost for banks at the limits and fixes both
-  constants before host switching ships. Larger banks keep switching from
+  the machine is or how long a load took. **As built**, the memory budget
+  alone decides, worked out at no Latency. Some banks within it open more
+  slowly than the load-timing limits on slow machines (five 30 s reverbs in
+  0.3 to 0.4 s, [measurements](../../archive/reviews/2026-12-28-banks-of-filters.md#opening)),
+  about half of it for the two that run in any case. The budget is 256 MiB an
+  instance, fixed by jrp on 28 December 2026 from those measurements, with no
+  limit on length or on what a switch resets. Larger banks keep switching from
   the window. A bank of room corrections
   fits easily (a 65,536-tap correction prepares in about a millisecond and
   takes a few MiB). Two 30 s true-stereo reverbs at 48 kHz fit the
@@ -619,7 +630,12 @@ except in these details:
   version down since, so that it plays as loud as it was saved.
 - With Auto-Reload off, Reload replaces the filter, as before, unless two
   versions are being compared or one was set aside.
-- Versions inside a bank come with step 4.
+- **Inside a bank** (28 December 2026) the two stand in the slot of the file
+  that was saved. Only one file at a time has its version before, and only while
+  a slot is free: with eight held, or where the bank would become too large for
+  the host to switch, the new version takes the place of the old one. While
+  another filter plays, the slot stands for the version that played last. **Compare with…**, No
+  filter and adding a filter wait until one version is kept.
 
 ### What switching sounds like
 
@@ -1185,7 +1201,7 @@ these details:
   nothing. A project saved during a test holds Match levels and Match timing as
   they were before it.
 - The value strings "Blind 1" and "Blind 2" come with host switching (step 4),
-  which brings the parameter they are for. The window on Linux has no blind test
+  which brought the parameter they are for. The window on Linux has no blind test
   yet.
 
 ## The outputs panel
@@ -1782,6 +1798,20 @@ outside review).
   each side shows its slot's offset.
 - **Blind** relabels the pair **1** and **2** and hides the names and the
   plot for the round, as decided.
+
+**Built** for up to eight (EDGE-4, 28 December 2026) in both windows
+([contract](../../develop/plugin-contract.md#comparing-from-the-window)), except
+in these details:
+
+- **Compare with…** stands on the line under the pair's buttons, below the side
+  that does not play, where **Keep Now** and **Keep Before** stand while two
+  versions are compared, so no row is added.
+- The window on Linux has the same choices in the Choose Filter menu
+  ("Compare With C · night.cfg"), not a menu of its own.
+- **Remove** is offered for the two compared, not for the others held: choose one
+  with **Compare with…** first.
+- Adding a filter puts it beside the one that plays; the one it takes over from
+  stays held.
 
 With one filter there is no comparison and no slot letter anywhere in the
 window ([what a bank is](#what-a-bank-is)): the heading is the filter's

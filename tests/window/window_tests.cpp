@@ -171,7 +171,7 @@ void starts_and_stops() {
         require(program->send(Kind::hello, number(protocol_version)) == Sent::sent,
                 "hello to the program");
         script.wait([&] { return program->receive(got) == Received::message; }, "shown");
-        require(got == Message{Kind::shown, size({560, 540})}, "shown");
+        require(got == Message{Kind::shown, size({560, 620})}, "shown");
         Summary shown;
         shown.request = 7;
         shown.bypass = true;
@@ -489,10 +489,14 @@ void summaries() {
     s.cause = "because";
     s.note = "note";
     s.bypass_help = "bypass";
-    s.gain = {"Gain", " dB",   "",      "",     437'500, false,
-              "-6",   "-6 dB", "slide", "type", "why",   "room for a note"};
-    s.mix = {"Mix", "% wet",    "Dry",   "Wet",  whole, true,
-             "100", "100% wet", "slide", "type", "",    "room"};
+    s.gain = {"Gain", " dB",   "",      "",     "",    437'500,          false,
+              "-6",   "-6 dB", "slide", "type", "why", "room for a note"};
+    s.mix = {"Mix", "% wet",    "Dry",   "Wet",  "", whole, true,
+             "100", "100% wet", "slide", "type", "", "room"};
+    s.width = {"Width", "%",    "Mono",  "Wide", "As recorded",      700'000, true,
+               "140",   "140%", "slide", "type", "off for this one", "room"};
+    s.match_loudness = {"Match loudness", "matches", true, "takes off 3.0 dB first", "room"};
+    s.report_filter_delay = {"Report filter's delay", "reports", false, "why not", "room"};
     s.gain_mode = {"Gain mode", "modes", {"Manual", "Estimated", "Clip-safe"}, 2, "a note", "room"};
     s.latency = {"Latency", "latencies", {"Lowest", "Balanced"}, 1, "Adds 5.3 ms", "room"};
     s.speakers = {"Speakers", "Out 2: muted", "Out 2: muted, whole", "room", "Reset", "resets",
@@ -534,10 +538,14 @@ void summaries() {
          {&big.filter, &big.description, &big.status, &big.status_help, &big.headline, &big.plays,
           &big.reason, &big.fix, &big.cause, &big.note, &big.bypass_help, &big.said})
         *text = *text + huge;
-    for (Slider* slider : {&big.gain, &big.mix})
-        for (std::string* text : {&slider->name, &slider->unit, &slider->low, &slider->high,
-                                  &slider->text, &slider->spoken, &slider->slider_help,
-                                  &slider->box_help, &slider->note, &slider->note_room})
+    for (TickBox* box : {&big.match_loudness, &big.report_filter_delay})
+        for (std::string* text : {&box->name, &box->help, &box->note, &box->note_room})
+            *text = *text + huge;
+    for (Slider* slider : {&big.gain, &big.mix, &big.width})
+        for (std::string* text :
+             {&slider->name, &slider->unit, &slider->low, &slider->high, &slider->middle,
+              &slider->text, &slider->spoken, &slider->slider_help, &slider->box_help,
+              &slider->note, &slider->note_room})
             *text = *text + huge;
     for (Menu* menu : {&big.gain_mode, &big.latency}) {
         for (std::string* text : {&menu->name, &menu->help, &menu->note, &menu->note_room})
@@ -572,6 +580,13 @@ void summaries() {
                 back->gain.text.size() <= most_short && back->gain.note.starts_with("why") &&
                 back->gain.note.size() <= most_name && back->mix.high.starts_with("Wet"),
             "a slider's clipped texts or its position");
+    require(back->width.position == 700'000 && back->width.middle.starts_with("As recorded") &&
+                back->width.middle.size() <= most_short && back->match_loudness.ticked &&
+                back->match_loudness.note.starts_with("takes off") &&
+                back->match_loudness.note.size() <= most_name &&
+                !back->report_filter_delay.ticked &&
+                back->report_filter_delay.name.size() <= most_short,
+            "Width's and the tick boxes' clipped texts");
     require(back->latency.entries.size() == most_entries &&
                 back->latency.chosen == most_entries - 1 &&
                 back->latency.entries[0].starts_with("entry ") &&
@@ -651,7 +666,10 @@ void summaries() {
           Edit{Setting::latency, Action::choose, 0, 3, ""},
           Edit{Setting::gain_mode, Action::choose, 0, 0, ""},
           Edit{Setting::mix, Action::typed, 0, 0, "-6,5 dB"},
-          Edit{Setting::gain, Action::typed, 0, 0, ""}})
+          Edit{Setting::gain, Action::typed, 0, 0, ""},
+          Edit{Setting::width, Action::move, 1, 0, ""},
+          Edit{Setting::match_loudness, Action::tick, 0, 0, ""},
+          Edit{Setting::report_filter_delay, Action::untick, 0, 0, ""}})
         require(read_edit(edit(e)) == e, "an edit does not come back as it went");
     for (const Edit& e : {Edit{Setting::latency, Action::begin, 0, 0, ""},
                           Edit{Setting::gain_mode, Action::move, 5, 0, ""},
@@ -659,9 +677,14 @@ void summaries() {
                           Edit{Setting::gain, Action::choose, 0, 1, ""},
                           Edit{Setting::gain, Action::move, whole + 1, 0, ""},
                           Edit{Setting::mix, Action::typed, 0, 0, std::string(most_short + 1, '1')},
-                          Edit{static_cast<Setting>(4), Action::begin, 0, 0, ""},
+                          Edit{Setting::width, Action::tick, 0, 0, ""},
+                          Edit{Setting::latency, Action::untick, 0, 0, ""},
+                          Edit{Setting::match_loudness, Action::begin, 0, 0, ""},
+                          Edit{Setting::match_loudness, Action::choose, 0, 1, ""},
+                          Edit{Setting::report_filter_delay, Action::typed, 0, 0, "1"},
+                          Edit{static_cast<Setting>(setting_count), Action::begin, 0, 0, ""},
                           Edit{Setting::gain, static_cast<Action>(0), 0, 0, ""},
-                          Edit{Setting::gain, static_cast<Action>(7), 0, 0, ""}})
+                          Edit{Setting::gain, static_cast<Action>(9), 0, 0, ""}})
         require(!read_edit(edit(e)), "bytes that are not an edit were read as one");
     require(!read_edit("") && !read_edit("\1") &&
                 !read_edit(edit({Setting::gain, Action::begin, 0, 0, ""}) + "x") &&
@@ -1021,6 +1044,29 @@ void session_settings() {
     update = tell();
     require(update.content && session.shown().latency.chosen == 0,
             "the plug-in's answer did not replace the user's choice");
+    // So does a tick box; and a setting that is none has none.
+    session.ticked(Setting::match_loudness, true);
+    session.ticked(Setting::report_filter_delay, true);
+    session.ticked(Setting::report_filter_delay, false);
+    session.ticked(Setting::latency, true);
+    require(sent({Setting::match_loudness, Action::tick, 0, 0, {}}) &&
+                sent({Setting::report_filter_delay, Action::tick, 0, 0, {}}) &&
+                sent({Setting::report_filter_delay, Action::untick, 0, 0, {}}) &&
+                receive(ends[0], got) == Received::nothing &&
+                session.shown().match_loudness.ticked &&
+                !session.shown().report_filter_delay.ticked,
+            "a box ticked and cleared");
+    update = tell();
+    require(update.content && !session.shown().match_loudness.ticked,
+            "the plug-in's answer did not put the tick box back");
+    session.slider_moved(Setting::width, 250'000);
+    require(sent({Setting::width, Action::move, 250'000, 0, {}}) &&
+                session.shown().width.position == 250'000,
+            "Width's slider");
+    // Part of a text could be another number, so one too long to send is none.
+    session.entered(Setting::mix, std::string(127, ' ') + "50");
+    require(sent({Setting::mix, Action::typed, 0, 0, {}}), "part of a long text was sent");
+    tell();
     session.entered(Setting::mix, "25");
     session.slider_reset(Setting::gain);
     require(sent({Setting::mix, Action::typed, 0, 0, "25"}) &&

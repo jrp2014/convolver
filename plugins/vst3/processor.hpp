@@ -100,6 +100,22 @@ inline constexpr Steinberg::Vst::ParamID latency_id = identity::vst3_latency_par
 // like a Gain change. Saved in the component state (host state version 4
 // when not Set).
 inline constexpr Steinberg::Vst::ParamID gain_mode_id = identity::vst3_gain_mode_parameter_id;
+// EDGE-4 and VST3-2: which filter of a bank plays, slot A to H, automatable and
+// flagged as the program change of the list Filter Bank, over the same slots.
+// process() reads every point of it, as Bypass's, so a switch starts at its
+// sample. The parameter always says what plays, unless it chose a slot that
+// cannot: a restored state's slot and a switch in the window move it.
+inline constexpr Steinberg::Vst::ParamID slot_id = identity::vst3_filter_slot_parameter_id;
+// EDGE-14, EDGE-26 and EDGE-13 (docs/develop/plugin-contract.md): Match
+// loudness, off or on, and Report filter delay, off or on, are chosen as Gain
+// mode and Latency are, and Width, 0 to 200%, is automatable as Mix is.
+inline constexpr Steinberg::Vst::ParamID match_loudness_id =
+    identity::vst3_match_loudness_parameter_id;
+inline constexpr Steinberg::Vst::ParamID width_id = identity::vst3_width_parameter_id;
+inline constexpr Steinberg::Vst::ParamID report_filter_delay_id =
+    identity::vst3_report_filter_delay_parameter_id;
+inline constexpr Steinberg::Vst::ProgramListID filter_bank_id =
+    identity::vst3_filter_bank_program_list_id;
 inline constexpr std::size_t default_latency_index = 0;
 static_assert(host_latencies[default_latency_index] == default_host_latency);
 // The settings' normalized values (0 to 1), as the host and the controller
@@ -110,6 +126,14 @@ std::size_t latency_frames(Steinberg::Vst::ParamValue) noexcept;
 Steinberg::Vst::ParamValue normalized_latency(std::size_t frames) noexcept;
 GainMode gain_mode(Steinberg::Vst::ParamValue) noexcept;
 Steinberg::Vst::ParamValue normalized_gain_mode(GainMode) noexcept;
+std::uint32_t filter_slot(Steinberg::Vst::ParamValue) noexcept;
+Steinberg::Vst::ParamValue normalized_slot(std::uint32_t slot) noexcept;
+double width(Steinberg::Vst::ParamValue) noexcept; // HostSettings::width.
+Steinberg::Vst::ParamValue normalized_width(double width) noexcept;
+// An off or on parameter, as Bypass has always been read.
+constexpr bool switched_on(Steinberg::Vst::ParamValue value) noexcept {
+    return value >= .5;
+}
 // VST3-45: the gain reduction a host's meter shows (presonus.hpp), in
 // decibels: the cut the gain that plays (applied_gain_db(): Manual's Gain,
 // or Estimated's or Clip-safe's figure; jrp, 21 December 2026) makes to the
@@ -166,17 +190,20 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     Steinberg::tresult PLUGIN_API setProcessing(Steinberg::TBool) override;
     Steinberg::tresult PLUGIN_API process(Steinberg::Vst::ProcessData&) override;
     // The latency the processor runs at while active, otherwise the chosen
-    // Latency (VST3-4). A new choice plays at once (VST3-16), so a host that
+    // Latency (VST3-4), with the filter's own delay where Report filter delay
+    // asks for it (EDGE-13). A new choice plays at once (VST3-16), so a host that
     // reads this when asked to restart (kLatencyChanged) gets the new value,
     // as does one that restarts the component first, as the SDK describes.
     Steinberg::uint32 PLUGIN_API getLatencySamples() override {
         const auto running = active_latency_.load();
-        return static_cast<Steinberg::uint32>(running != inactive ? running : latency_.load());
+        return static_cast<Steinberg::uint32>(
+            running != inactive ? running : latency_.load() + idle_delay_.load());
     }
     // How long the output keeps sounding after the input stops, measured at the
     // plug-in's output as Steinberg's tail test does: the filter's tail plus
     // the latency (VST3-8). Bypass and the empty instance's identity play the
-    // input delayed by the latency, so even they report it.
+    // input delayed by the latency, so even they report it. (EDGE-13: with a
+    // delay reported beside it, that much longer than the sound.)
     Steinberg::uint32 PLUGIN_API getTailSamples() override;
     Steinberg::tresult PLUGIN_API setState(Steinberg::IBStream*) override;
     Steinberg::tresult PLUGIN_API getState(Steinberg::IBStream*) override;
@@ -207,6 +234,8 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     PairView view(std::uint64_t report_shown) override;
     void chosen_latency(std::size_t frames) override;
     void chosen_gain_mode(GainMode) override;
+    void chosen_match_loudness(bool) override;
+    void chosen_report_filter_delay(bool) override;
     bool chosen_manual_gain(const TakenGain&) override;
     LoadAnswer load_chosen(const ChosenLoad&) override;
     OutputEdited edit_outputs(const OutputEdit&) override;
@@ -251,6 +280,10 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     void signal_faults(HostProcessor*, Steinberg::Vst::ProcessData&) noexcept;
     Steinberg::tresult arrange(Steinberg::Vst::SpeakerArrangement*, Steinberg::int32,
                                Steinberg::Vst::SpeakerArrangement*, Steinberg::int32);
+    // EDGE-4: the slot Filter Slot shows. Under the control lock.
+    std::uint32_t shown_slot() const noexcept {
+        return core_.shown_slot().value_or(core_.filter.shown_number());
+    }
     HostStatusLine status_locked() const;
     Steinberg::tresult load_state(Steinberg::IBStream*);
     Steinberg::tresult activate(Steinberg::TBool);
@@ -270,11 +303,24 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // VST3-4, under the control lock: a Latency chosen in the controller or restored.
     // While active, a processor with it replaces the running one at once
     // (VST3-16); if it cannot be built, the running one keeps playing and the
-    // log says why. Never throws.
-    void choose_latency(std::size_t frames) noexcept;
+    // log says why. Never throws. EDGE-13: with whether the filter's delay is
+    // reported, which is such a change where that delay is not 0.
+    void choose_timing(std::size_t latency, bool report_filter_delay) noexcept;
     // PLUG-10, under the control lock: a Gain mode chosen in the controller or
     // restored, played from the next audio call and logged. Never throws.
     void choose_gain_mode(GainMode) noexcept;
+    // EDGE-14: with Match loudness, chosen as the mode is.
+    void choose_level(GainMode, bool match_loudness) noexcept;
+    // Under the control lock: `store` changes several of Gain, Gain mode and
+    // Match loudness, which segment() then takes together or not yet.
+    template <class Store> void change_level(const Store& store) noexcept {
+        level_changes_.fetch_add(1);
+        store();
+        level_changes_.fetch_add(1);
+    }
+    // While active: as choose_timing() hands over the processor it builds.
+    void play_next(std::unique_ptr<HostProcessor>) noexcept;
+    HostInstance::Restart restart_with() const noexcept;
     // The newest processor (null while inactive), which control calls use
     // under the control lock; process() may still play the one it replaced
     // until its next block (HostInstance::playing).
@@ -392,12 +438,20 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // PLUG-10: the Gain mode the audio thread plays (choose_gain_mode()).
     std::atomic<GainMode> gain_mode_{GainMode::set};
     static_assert(std::atomic<GainMode>::is_always_lock_free);
+    // EDGE-14, EDGE-26 and EDGE-13, beside the settings above.
+    std::atomic<bool> match_loudness_{false}, report_filter_delay_{false};
+    std::atomic<double> width_{1};
+    // Odd while change_level() stores.
+    std::atomic<std::uint32_t> level_changes_{0};
     // What getLatencySamples() and getTailSamples() read without the control lock,
     // written only by publish_timing(): the newest processor's latency,
     // `inactive` with none (0 is a latency since PERF-2), and its tail, or
     // with none the accepted filter's.
     static constexpr std::size_t inactive = std::numeric_limits<std::size_t>::max();
     std::atomic<std::size_t> active_latency_{inactive};
+    // EDGE-13: the accepted filter's own delay, if reported: what the next
+    // start adds to the Latency.
+    std::atomic<std::size_t> idle_delay_{0};
     // With the rate it counts at when it is not the host's (PLUG-46): the
     // accepted filter's while no processor plays (its own tail, in its own
     // frames); 0 while one plays. getTailSamples() converts it to the rate
@@ -442,7 +496,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     Steinberg::Vst::SpeakerArrangement input_arrangement_ = Steinberg::Vst::SpeakerArr::kStereo,
                                        output_arrangement_ = Steinberg::Vst::SpeakerArr::kStereo;
     // VST3-26, under the control lock: PairView::generation. PairView::restored_at.
-    std::uint64_t generation_ = 0;
+    std::uint64_t generation_ = 0, slot_moves_ = 0; // PairView::slot_moves.
     std::atomic<std::uint64_t> restored_at_{0};
     std::shared_ptr<Bridge> bridge_;
     std::uint64_t bridge_key_ = 0;
@@ -460,10 +514,12 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
 // processor's. Gain, Mix and Bypass are the host's, which passes them to the
 // processor in process(); the controller takes the processor's only when
 // something else set them (PairView::generation), so a late refresh never
-// undoes the host's newer value. Every host callback comes from a call on the
+// undoes the host's newer value. Match loudness and Report filter delay are as
+// Gain mode is, and Width as Mix. Every host callback comes from a call on the
 // UI thread (the thread that initialized the controller).
 class Controller final : public Steinberg::Vst::EditController,
                          public Steinberg::Vst::IParameterFunctionName,
+                         public Steinberg::Vst::IUnitInfo,
                          public Presonus::IGainReductionInfo {
   public:
     static Steinberg::FUnknown* create(void*) noexcept {
@@ -487,6 +543,53 @@ class Controller final : public Steinberg::Vst::EditController,
     Steinberg::tresult PLUGIN_API getParamValueByString(Steinberg::Vst::ParamID,
                                                         Steinberg::Vst::TChar*,
                                                         Steinberg::Vst::ParamValue&) override;
+    // VST3-2, IUnitInfo: one unit, the root, whose program list, Filter Bank, is
+    // the slots under their present labels, as Filter Slot's values. The host
+    // chooses a program with that parameter. Not the SDK's EditControllerEx1,
+    // whose lists leave themselves registered in a controller the host drops
+    // without terminate().
+    Steinberg::int32 PLUGIN_API getUnitCount() override {
+        return 1;
+    }
+    Steinberg::tresult PLUGIN_API getUnitInfo(Steinberg::int32 index,
+                                              Steinberg::Vst::UnitInfo&) override;
+    Steinberg::int32 PLUGIN_API getProgramListCount() override {
+        return 1;
+    }
+    Steinberg::tresult PLUGIN_API getProgramListInfo(Steinberg::int32 index,
+                                                     Steinberg::Vst::ProgramListInfo&) override;
+    Steinberg::tresult PLUGIN_API getProgramName(Steinberg::Vst::ProgramListID,
+                                                 Steinberg::int32 index,
+                                                 Steinberg::Vst::String128) override;
+    Steinberg::tresult PLUGIN_API getProgramInfo(Steinberg::Vst::ProgramListID, Steinberg::int32,
+                                                 Steinberg::Vst::CString,
+                                                 Steinberg::Vst::String128) override {
+        return Steinberg::kResultFalse;
+    }
+    Steinberg::tresult PLUGIN_API hasProgramPitchNames(Steinberg::Vst::ProgramListID,
+                                                       Steinberg::int32) override {
+        return Steinberg::kResultFalse;
+    }
+    Steinberg::tresult PLUGIN_API getProgramPitchName(Steinberg::Vst::ProgramListID,
+                                                      Steinberg::int32, Steinberg::int16,
+                                                      Steinberg::Vst::String128) override {
+        return Steinberg::kResultFalse;
+    }
+    Steinberg::Vst::UnitID PLUGIN_API getSelectedUnit() override {
+        return Steinberg::Vst::kRootUnitId;
+    }
+    Steinberg::tresult PLUGIN_API selectUnit(Steinberg::Vst::UnitID unit) override {
+        return unit == Steinberg::Vst::kRootUnitId ? Steinberg::kResultOk : Steinberg::kResultFalse;
+    }
+    Steinberg::tresult PLUGIN_API getUnitByBus(Steinberg::Vst::MediaType,
+                                               Steinberg::Vst::BusDirection, Steinberg::int32,
+                                               Steinberg::int32, Steinberg::Vst::UnitID&) override {
+        return Steinberg::kResultFalse;
+    }
+    Steinberg::tresult PLUGIN_API setUnitProgramData(Steinberg::int32, Steinberg::int32,
+                                                     Steinberg::IBStream*) override {
+        return Steinberg::kResultFalse;
+    }
     // VST3-11: the window (editor.hpp) for ViewType::kEditor; none on
     // systems without one yet.
     Steinberg::IPlugView* PLUGIN_API createView(Steinberg::FIDString name) override;
@@ -526,8 +629,10 @@ class Controller final : public Steinberg::Vst::EditController,
     Steinberg::tresult edit_from_window(Steinberg::Vst::ParamID, Steinberg::Vst::ParamValue);
     // PLUG-119: Manual chosen in the window, taking over the gain that
     // played (manual_gain(), in decibels): Gain and Gain mode, as a gesture
-    // each inside one group.
-    Steinberg::tresult manual_from_window(double gain);
+    // each inside one group. EDGE-14: with `match_loudness`, that too, ticked or
+    // cleared with the Gain with_match_loudness() gives.
+    Steinberg::tresult manual_from_window(double gain,
+                                          std::optional<bool> match_loudness = std::nullopt);
     // The Status parameter's current value reads as the processor's line; other
     // values (a host asking how a value would read) as their status name.
     Steinberg::tresult PLUGIN_API getParamStringByValue(Steinberg::Vst::ParamID,
@@ -595,6 +700,7 @@ class Controller final : public Steinberg::Vst::EditController,
     OBJ_METHODS(Controller, EditController)
     DEFINE_INTERFACES
     DEF_INTERFACE(IParameterFunctionName)
+    DEF_INTERFACE(IUnitInfo)
     DEF_INTERFACE(Presonus::IGainReductionInfo)
     END_DEFINE_INTERFACES(EditController)
     REFCOUNT_METHODS(EditController)
@@ -621,8 +727,10 @@ class Controller final : public Steinberg::Vst::EditController,
     ResponseAnalysis::Answer response_read_;
     // VST3-29: what a restore sets while unpaired.
     struct RestoredSettings {
+        explicit RestoredSettings(const HostStateHeader&);
         HostSettings settings;
-        bool bypass = false;
+        bool bypass;
+        std::uint32_t slot;
     };
     Steinberg::tresult adopt_restore(const RestoredSettings&);
     // What refresh() tells the host (restartComponent). Everything: values
@@ -684,35 +792,44 @@ class Controller final : public Steinberg::Vst::EditController,
             return at > restored_at && ours(connection);
         }
     };
-    // A Latency or Gain mode chosen while unpaired, with when and on which
+    // The settings that are the processor's: chosen here, they go to it at
+    // once.
+    static constexpr std::array<Steinberg::Vst::ParamID, 4> chosen_ids{
+        latency_id, gain_mode_id, match_loudness_id, report_filter_delay_id};
+    // One of chosen_ids, chosen while unpaired, with when and on which
     // connection it was chosen: sent once paired if it counts. One record
     // (VST3-30), so taking or dropping the choice takes or drops when it was
     // made too.
-    template <class Value> struct Unsent {
-        Value value;
+    struct Unsent {
+        Steinberg::Vst::ParamValue value;
         Made made;
     };
-    std::optional<Unsent<std::size_t>> unsent_latency_;
-    std::optional<Unsent<GainMode>> unsent_gain_mode_;
-    // Gain, Mix or Bypass the host set while unpaired: kept by the first read
-    // after pairing if it counts, then cleared.
-    Made gain_edit_, mix_edit_, bypass_edit_;
+    std::array<std::optional<Unsent>, chosen_ids.size()> unsent_;
+    // Gain, Mix, Width, Bypass or Filter Slot the host set while unpaired: kept
+    // by the first read after pairing if it counts, then cleared.
+    struct Edits {
+        Made gain, mix, width, bypass, slot;
+        // Null for a parameter of another kind.
+        Made* of(Steinberg::Vst::ParamID) noexcept;
+    };
+    Edits edits_;
     // VST3-32 (pre-1.0 review of 0.19.21): what the controller learned from
     // the processor it is paired with, on the UI thread. One record, started
     // afresh at each pairing (finish_pairing()), so nothing read from one
     // processor is taken for another's after a reconnection.
     struct Paired {
-        // The processor's generation when it was last read.
-        std::uint64_t generation = 0;
+        // The processor's generation and slot_moves when it was last read.
+        std::uint64_t generation = 0, slot_moves = 0;
         // The latency the host was last asked to read (none before the
         // first read after pairing, which only records it).
         std::optional<std::uint32_t> latency_told;
         // What a parameter read (Announce::nothing) found and has not told
         // the host: values (kParamValuesChanged; VST3-31) or a new latency
         // (kLatencyChanged). The next call that may tell it does.
-        bool values_untold = false, latency_untold = false;
+        // EDGE-4: or that a slot has another name (notifyProgramListChange()).
+        bool values_untold = false, latency_untold = false, names_untold = false;
         bool untold() const noexcept {
-            return values_untold || latency_untold;
+            return values_untold || latency_untold || names_untold;
         }
     };
     Paired paired_;
@@ -736,6 +853,8 @@ class Controller final : public Steinberg::Vst::EditController,
     // VST3-3, under status_lock_: the report read last, from which the
     // Status text and Copy diagnostics come (PLUG-39 step 5), and its log tag.
     std::optional<HostReport> report_;
+    // Under status_lock_: a slot's name from the report, or as an empty one.
+    std::string slot_label(std::uint32_t slot) const;
     // Window thread only. The host accepting an edit and the processor
     // receiving it are separate observations.
     struct EditResult {

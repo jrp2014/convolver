@@ -7,6 +7,7 @@
 #include "gain_rules.hpp"
 #include "host_log.hpp"
 #include "host_report_text.hpp"
+#include "reverb_notes.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <array>
@@ -208,18 +209,26 @@ WindowContent window_content(const HostReport* report, bool can_load, Examples e
     return c;
 }
 
-std::string latency_choice_note(std::ptrdiff_t index, int sample_rate, bool waits,
-                                bool next_start) {
+std::string latency_choice_note(std::ptrdiff_t index, int sample_rate, bool waits, bool next_start,
+                                const std::optional<double>& filter_ms) {
     const auto at = static_cast<std::size_t>(index);
     const auto frames = at < host_latencies.size() ? host_latencies[at] : 0;
-    return latency_note(static_cast<double>(frames), sample_rate, waits, next_start);
+    return latency_note(static_cast<double>(frames), sample_rate, waits, next_start, filter_ms);
 }
 
-std::string latency_note(double frames, int sample_rate, bool waits, bool next_start) {
+std::string latency_note(double frames, int sample_rate, bool waits, bool next_start,
+                         const std::optional<double>& filter_ms) {
     std::string time;
+    if (filter_ms && sample_rate > 0) {
+        const double added = frames > 0 ? 1000 * frames / sample_rate : 0;
+        time = "Reports " + detail::fixed_text(added + *filter_ms, 1) + " ms";
+        // The rest of the line then says when instead.
+        if (!waits && !next_start)
+            time += added > 0 ? " with the filter's delay" : ": the filter's own delay";
+    }
     // PLUG-52 (jrp, 26 November 2026): said even for none, so the host's
     // block size is not read as delay Convolver adds.
-    if (frames <= 0)
+    else if (frames <= 0)
         time = "No added delay";
     else if (sample_rate > 0)
         time = "Adds " + detail::fixed_text(1000 * frames / sample_rate, 1) + " ms";
@@ -276,6 +285,11 @@ std::string slider_help(std::string_view name, std::string_view reset_click) {
                "the input alone. Keep 100% with a filter that protects a speaker driver, such as "
                "a tweeter. " +
                reset + " to put back 100%.";
+    if (name == "Width")
+        return "How wide the filtered sound is: 0% plays the same in both speakers, 100% leaves "
+               "the filter as it was recorded, and more widens it by turning down what both "
+               "speakers share. " +
+               reset + " to put back 100%.";
     return {};
 }
 
@@ -301,6 +315,16 @@ std::string choice_help(std::string_view name) {
                "them in time.";
     return {};
 }
+
+const char* const match_loudness_help =
+    "Plays each reverb file as loud as the sound going in, so that trying one after another "
+    "compares their sound and not their level. Convolver works the gain out from the file when it "
+    "loads, and it stays the same however loud the music is. A configuration (.cfg) plays as it "
+    "was designed.";
+const char* const report_filter_delay_help =
+    "Tells the host the filter's own delay as well as Latency, so it can keep other tracks in time "
+    "with this one. It works for a filter that delays every frequency by the same time, such as a "
+    "linear-phase correction. Leave it off to play live: the host delays everything else to match.";
 
 const char* const value_box_help = "Type a value and press Return to set it exactly; a value "
                                    "beyond the range stops at its end.";
@@ -334,23 +358,53 @@ FrameLayout frame_layout(const FrameNeeds& n) {
     // The plot's height for a visible workspace `shown` high, and the
     // workspace's whole height with it.
     const auto within = [&](double plot) { return n.list ? std::min(plot, n.plot) : plot; };
+    const double plot_least = std::max(n.plot_least, n.plot_whole); // In larger text.
     const auto fill = [&](double shown) {
         if (n.plot > 0)
-            f.plot = within(std::max(n.plot_least, n.plot + shown - n.workspace));
-        f.content = n.workspace - n.plot + f.plot;
+            f.plot = within(std::max(plot_least, n.plot + shown - n.workspace));
+        // Above the cue at the workspace's lower edge, which would fade the
+        // axis's labels.
+        const double left = shown - n.above_plot - more_fade;
+        if (n.plot_whole > 0 && shown > 0 && n.workspace - n.plot + f.plot > shown &&
+            f.plot > left) {
+            if (left >= n.plot_whole) {
+                f.plot = left;
+            } else {
+                // Scrolled to, it stands between the cues at both edges.
+                f.plot = std::clamp(shown - 2 * more_fade, n.plot_whole, plot_least);
+                f.before_plot = std::max(shown - n.above_plot, 0.0);
+            }
+        }
+        f.content = n.workspace - n.plot + f.before_plot + f.plot;
+    };
+    // A plot seen whole only by scrolling, with a cue at each edge then, gets
+    // the room beside it even where that is less than two whole cues; where
+    // it is taller than the workspace, they hide no more of it.
+    const auto fade = [&] {
+        const double under = f.before_plot + n.above_plot + f.plot;
+        if (n.plot_whole > 0 && f.workspace_scrolls() && under > f.workspace - more_fade + 1)
+            f.fade = std::clamp(std::floor((f.workspace - f.plot) / 2), 1.0, more_fade);
     };
     if (n.held && !n.held->forced && n.height > 0 && room - keep >= shortest_workspace) {
         // Only the workspace's content changed: what is in view stays.
         f.explanation = std::clamp(n.held->explanation, keep,
                                    std::max(keep, std::min(wanted, room - shortest_workspace)));
         f.workspace = room - f.explanation;
-        if (n.refill) {
+        // PLUG-134: what the plot shows (Show Difference) can need more height
+        // than the plot held has, or bring back one held under the edge.
+        const bool cut = n.held->plot + 1 < n.plot_whole || n.held->before_plot > 0;
+        if (n.refill || cut) {
             fill(f.workspace);
         } else {
+            // Raised to its least, but not into the cue at the edge.
+            const double left = f.workspace - n.above_plot - more_fade;
+            const double least =
+                n.plot_whole > 0 ? std::clamp(left, n.plot_whole, plot_least) : plot_least;
             if (n.plot > 0)
-                f.plot = within(std::max(n.plot_least, n.held->plot > 0 ? n.held->plot : n.plot));
+                f.plot = within(std::max(least, n.held->plot > 0 ? n.held->plot : n.plot));
             f.content = n.workspace - n.plot + f.plot;
         }
+        fade();
         f.body = n.height - n.top_line;
         return f;
     }
@@ -362,6 +416,7 @@ FrameLayout frame_layout(const FrameNeeds& n) {
         f.explanation = n.height > 0 ? std::clamp(room - n.workspace, keep, wanted) : wanted;
         f.workspace = n.height > 0 ? room - f.explanation : n.workspace;
         fill(f.workspace);
+        fade();
         f.body =
             n.height > 0 ? n.height - n.top_line : n.top + f.explanation + f.workspace + n.playback;
         return f;
@@ -392,6 +447,14 @@ std::vector<std::string> gain_note_texts() {
     add(GainMode::no_clipping,
         {.estimate_db = std::nullopt, .no_clipping_db = -199.9, .bound_far_above_music = true},
         true);
+    // EDGE-14: Manual while Match loudness is on.
+    HostSettings matched;
+    matched.match_loudness = true;
+    for (const double level : {99.9, -99.9}) {
+        FilterGains gains;
+        gains.level_db = level;
+        texts.push_back(gain_note(matched, gains, true));
+    }
     // PLUG-119: a file turned down, and Manual chosen in the window.
     for (auto& text : gain_rule_texts())
         texts.push_back(std::move(text));
@@ -416,8 +479,29 @@ std::vector<std::string> latency_note_texts() {
     for (const auto& [frames, rate] :
          {std::pair{most, 8000}, std::pair{most, 0}, std::pair{0.0, 8000}})
         for (const auto& [waits, next_start] :
-             {std::pair{false, false}, std::pair{true, false}, std::pair{false, true}})
+             {std::pair{false, false}, std::pair{true, false}, std::pair{false, true}}) {
             texts.push_back(latency_note(frames, rate, waits, next_start));
+            if (rate > 0) // EDGE-13: with the longest delay of a filter's own.
+                texts.push_back(latency_note(frames, rate, waits, next_start, max_slot_delay_ms));
+        }
+    return texts;
+}
+
+std::vector<std::string> filter_delay_note_texts() {
+    return reverb_note_texts().delay;
+}
+std::vector<std::string> match_note_texts() {
+    return reverb_note_texts().match;
+}
+std::vector<std::string> match_advice_texts() {
+    return reverb_note_texts().advice;
+}
+std::vector<std::string> match_brief_texts() {
+    return reverb_note_texts().brief;
+}
+std::vector<std::string> width_note_texts() {
+    auto texts = reverb_note_texts().width;
+    texts.emplace_back(words::dry_unchanged);
     return texts;
 }
 
@@ -556,6 +640,59 @@ std::string watch_note(const std::string& path, const std::vector<std::string>& 
     return "Reloads when " + file_name(path) + " changes.";
 }
 
+StepNote watched_note(const std::string& path, const std::vector<std::string>& files,
+                      bool watching) {
+    StepNote note;
+    note.text = note.help = watch_note(path, files, watching);
+    if (const std::string before = "Reloads when ", name = file_name(path);
+        note.text == before + name + " changes.") {
+        note.name = name;
+        note.name_at = before.size();
+        note.brief = "Reloads when changed.";
+    }
+    return note;
+}
+
+std::string fitted_note(const StepNote& note, const std::function<bool(const std::string&)>& fits) {
+    if (note.name.empty() || fits(note.text))
+        return note.text;
+    // Where each letter starts, a combining accent (U+0300 to U+036F) or kana
+    // voicing mark (U+3099, U+309A) with its own, as macOS file names have them.
+    std::vector<std::size_t> letters;
+    for (std::size_t i = 0; i < note.name.size(); ++i) {
+        const auto byte = static_cast<unsigned char>(note.name[i]);
+        const auto next =
+            i + 1 < note.name.size() ? static_cast<unsigned char>(note.name[i + 1]) : 0U;
+        const auto last =
+            i + 2 < note.name.size() ? static_cast<unsigned char>(note.name[i + 2]) : 0U;
+        const bool accent = byte == 0xCCU || (byte == 0xCDU && next < 0xB0U) ||
+                            (byte == 0xE3U && next == 0x82U && (last == 0x99U || last == 0x9AU));
+        if ((byte & 0xC0U) != 0x80U && !accent)
+            letters.push_back(i);
+    }
+    const std::string before = note.text.substr(0, note.name_at),
+                      after = note.text.substr(note.name_at + note.name.size());
+    const auto cut = [&](std::size_t keep) { // Half at either end.
+        return before + note.name.substr(0, letters[(keep + 1) / 2]) + "\u2026" +
+               note.name.substr(letters[letters.size() - keep / 2]) + after;
+    };
+    // Less than four letters at either end say nothing of the name.
+    constexpr std::size_t least = 8;
+    if (letters.size() <= least + 1 || !fits(cut(least)))
+        return note.brief;
+    std::size_t kept = least, over = letters.size();
+    while (over - kept > 1) {
+        const auto half = (kept + over) / 2;
+        (fits(cut(half)) ? kept : over) = half;
+    }
+    return cut(kept);
+}
+
+double note_width(double full, double description, double note) {
+    const double kept = std::min(note, full / 2) + note_gap;
+    return std::min(note, full - std::min(description, full - kept) - note_gap);
+}
+
 StepControls step_controls(const HostWindowFacts& facts) {
     const auto& why = facts.step_refused;
     if (!why.empty()) {
@@ -577,14 +714,20 @@ StepNote step_note(const HostWindowFacts& facts) {
     const auto& step = facts.step;
     if (!step.position)
         return {};
-    StepNote note{std::to_string(step.position) + " of " + std::to_string(step.count) +
-                      (step.folder.empty() ? "" : " in " + step.folder),
-                  {}};
+    StepNote note;
+    note.brief = note.text = std::to_string(step.position) + " of " + std::to_string(step.count);
+    if (!step.folder.empty()) {
+        note.text += " in ";
+        note.name_at = note.text.size();
+        note.text += note.name = step.folder;
+    }
     if (step.skipped.empty()) {
         note.help = note.text;
         return note;
     }
-    note.text += " · " + std::to_string(step.skipped.size()) + " skipped";
+    const std::string skipped = " · " + std::to_string(step.skipped.size()) + " skipped";
+    note.text += skipped;
+    note.brief += skipped;
     // A tooltip as long as the folder would not fit the screen.
     constexpr std::size_t most = 12;
     note.help = note.text + "\nSkipped, as they do not suit the track:"; // A narrow line cuts it.
@@ -1175,9 +1318,9 @@ std::vector<HostReference> technical_details(const std::vector<HostReference>& r
 ShownWorkspaces shown_workspaces(Workspace chosen, bool wanted, bool fits) {
     if (!wanted || !fits)
         return {.workspace = chosen, .beside = false, .speakers_offered = true};
-    const bool details = chosen == Workspace::details;
-    return {.workspace = details ? chosen : Workspace::response,
-            .beside = !details,
+    const bool alone = chosen != Workspace::response && chosen != Workspace::speakers;
+    return {.workspace = alone ? chosen : Workspace::response,
+            .beside = !alone,
             .speakers_offered = false};
 }
 
@@ -1204,6 +1347,8 @@ const char* workspace_name(Workspace workspace, bool speakers_named) {
         return words::response;
     case Workspace::speakers:
         return speakers_named ? words::speakers : words::outputs;
+    case Workspace::reverb:
+        return words::reverb;
     case Workspace::details:
         return words::details;
     }

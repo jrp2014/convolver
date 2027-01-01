@@ -92,56 +92,57 @@ void long_level() {
     std::cout << "30 s delayed comb, level error " << error << " dB\n";
     require(error < .01, "the end of a 30 s response changed the comb level");
 }
-void folded_comb() {
-    // The taps are one FFT buffer apart. Folding without the phase
-    // rotation would cancel them. For the 2^23-point grid their exact
-    // power repeats 0, 2, 4, 2. Sum those bins independently.
-    auto c = mono(1);
-    auto& h = c.paths.front().impulse;
-    h.resize(30 * 96000);
+void anywhere() {
+    // The frames a long response is measured in must take in every tap alike.
+    // A 96 kHz frame has 2^17 of them, the last quarter in the next one too.
+    auto c = mono(0);
     c.sample_rate = 96000;
-    h[1u << 21] = -1;
-    const auto level = pink_level_db(c);
-    require(level.has_value(), "folded long comb cancelled");
-    constexpr double spacing = 96000. / (1u << 23);
-    constexpr double powers[] = {0, 2, 4, 2};
-    double reference = 0, wet = 0;
-    for (unsigned i = 1; i * spacing <= 20000; ++i) {
-        const double hz = i * spacing;
-        if (hz < 20)
-            continue;
-        const double weight = k_power(2 * std::numbers::pi * hz / 48000) / hz;
-        reference += weight;
-        wet += weight * powers[i % 4];
+    double worst = 0;
+    for (const std::size_t at :
+         {0u, 1u, 65535u, 98303u, 98304u, 110000u, 131071u, 131072u, 196608u, 200000u, 2879999u}) {
+        auto& h = c.paths.front().impulse;
+        h.assign(at + 1, 0);
+        h[at] = 1;
+        worst = std::max(worst, std::abs(*pink_level_db(c)));
     }
-    const double error = std::abs(*level - 10 * std::log10(wet / reference));
-    std::cout << "96 kHz folded comb, level error " << error << " dB\n";
-    require(error < 1e-8, "long comb lost spectral power");
+    std::cout << "One tap anywhere in 30 s, level error " << worst << " dB\n";
+    require(worst < 1e-9, "a tap counts for more or less by its place");
 }
-void rotation_direction() {
-    // Taps a quarter of an FFT buffer apart: the power 2 + 2 cos(2 pi b / 16)
-    // differs between bins 4k + r and 4k - r, so a rotation the wrong way, or
-    // a mirrored bin mapping, puts the weights on the wrong bins.
-    auto c = mono(1);
-    auto& h = c.paths.front().impulse;
-    h.resize(30 * 96000);
+void far_apart() {
+    // Two taps from 10 ms to 20 s apart, alike and opposite, at the start, in
+    // and beside the frames' overlaps, against their closed form integrated
+    // so finely that it follows every ripple.
+    auto c = mono(0);
     c.sample_rate = 96000;
-    h[1u << 19] = 1;
-    const auto level = pink_level_db(c);
-    require(level.has_value(), "quarter-spaced long comb cancelled");
-    constexpr double spacing = 96000. / (1u << 23);
-    double reference = 0, wet = 0;
-    for (unsigned i = 1; i * spacing <= 20000; ++i) {
-        const double hz = i * spacing;
-        if (hz < 20)
-            continue;
-        const double weight = k_power(2 * std::numbers::pi * hz / 48000) / hz;
-        reference += weight;
-        wet += weight * (2 + 2 * std::cos(2 * std::numbers::pi * (i % 16) / 16));
+    constexpr double step = .005;
+    std::vector<double> weights;
+    double reference = 0;
+    for (int i = 0; i * step <= 19980; ++i) {
+        const double hz = 20 + i * step;
+        weights.push_back(k_power(2 * std::numbers::pi * hz / 48000) / hz);
+        reference += weights.back();
     }
-    const double error = std::abs(*level - 10 * std::log10(wet / reference));
-    std::cout << "96 kHz quarter-spaced comb, level error " << error << " dB\n";
-    require(error < 1e-8, "long comb's bins rotated the wrong way");
+    double worst = 0;
+    for (const double lag : {.01, .1, .34, .7, 1., 1.02, 1.36, 2.73, 20.}) {
+        const auto apart = static_cast<std::size_t>(lag * 96000);
+        const double turn =
+            2 * std::numbers::pi * static_cast<double>(apart) / 96000; // For each Hz.
+        double ripple = 0;
+        for (std::size_t i = 0; i < weights.size(); ++i)
+            ripple += weights[i] * std::cos(turn * (20 + static_cast<double>(i) * step));
+        for (const std::size_t at : {0u, 32768u, 97000u, 110000u, 130000u})
+            for (const float sign : {1.f, -1.f}) {
+                auto& h = c.paths.front().impulse;
+                h.assign(at + apart + 1, 0);
+                h[at] = 1;
+                h[at + apart] = sign;
+                const double expected =
+                    10 * std::log10(2 + 2 * static_cast<double>(sign) * ripple / reference);
+                worst = std::max(worst, std::abs(*pink_level_db(c) - expected));
+            }
+    }
+    std::cout << "Two taps up to 20 s apart, level error " << worst << " dB\n";
+    require(worst < .01, "interference between distant taps");
 }
 // The lag of filters whose arrival is known by construction.
 Configuration lay_out(int rate, std::vector<std::vector<float>> impulses) {
@@ -297,8 +298,8 @@ int main(int argc, char** argv) {
     return test::run_selected({{"routing", loudness},
                                {"direct", direct},
                                {"long_level", long_level},
-                               {"folded_comb", folded_comb},
-                               {"rotation_direction", rotation_direction},
+                               {"anywhere", anywhere},
+                               {"far_apart", far_apart},
                                {"lags", lags},
                                {"crossover_lags", crossover_lags},
                                {"hard_lags", hard_lags}},

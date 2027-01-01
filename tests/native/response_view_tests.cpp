@@ -67,6 +67,39 @@ ResponseSource ready(const FilterResponse& r) {
     return s;
 }
 
+// PLUG-134, PLUG-136: at the least height the plot gives up to, in ordinary and
+// larger text, no words are over others: every panel has room for a title, a
+// line of text or more of curves and its level labels apart, and nothing
+// passes the plot's edges.
+void stands_whole(const ResponseContent& c, const std::string& what) {
+    for (const double line : {13., 15., 22., 26., 33.}) {
+        const double high = shortest_plot_height(c, line);
+        const auto spans = panel_spans(c, high, line);
+        const auto when =
+            what + ", lines of " + std::to_string(line) + " in " + std::to_string(high) + ": ";
+        require(spans.size() == c.panels.size() && !spans.empty(), when + "panels");
+        double above = 0;
+        for (std::size_t n = 0; n < spans.size(); ++n) {
+            const auto& [top, room] = spans[n];
+            require(top - line >= above && room >= line - 1e-6,
+                    when + "a panel " + std::to_string(room) + " high from " + std::to_string(top));
+            above = top + room;
+            const auto& axis = c.panels[n].y;
+            const auto shown = level_labels(axis, room, line);
+            std::optional<double> last;
+            for (std::size_t i = 0; i < shown.size(); ++i) {
+                if (!shown[i])
+                    continue;
+                const double at = axis.fraction(axis.ticks[i].value) * room;
+                require(!last || std::abs(at - *last) >= line - 1e-6, when + "labels touch");
+                last = at;
+            }
+            require(last.has_value(), when + "a panel without a level");
+        }
+        require(above + line <= high, when + "the axis's labels");
+    }
+}
+
 void messages() {
     ResponseSource s;
     ResponseChoices ch;
@@ -191,6 +224,10 @@ void effective_and_caption() {
                                 "\u221210.5 dB."),
             c.caption);
     require(c.heard.starts_with("At Mix 70%, you hear this at "), c.heard);
+    s.width = 1.4;
+    require(response_content(s, ch).heard == c.heard + " The plot leaves out Width, now 140%.",
+            "Width in the first view: " + response_content(s, ch).heard);
+    s.width = 1;
     s.mix_applies = false;
     require(response_content(s, ch).caption.find("Mix") == std::string::npos,
             "no dry signal, no Mix words");
@@ -348,6 +385,9 @@ void hidden_in_a_blind_comparison() {
                              "back." &&
                     c.panels.empty() && c.finding.headline.empty(),
                 c.message);
+        // Two lines in the plot's place, and no plot to scroll to.
+        require(shortest_plot_height(c, 15) == 38 && plot_below(c, 40, 15, 20) == words::more_below,
+                "a message in the plot's place");
     }
 }
 
@@ -371,6 +411,16 @@ void source_from_report() {
     require(!s.gain_known, "a mode whose figure has not come yet");
     report.mix_note = "No dry signal.";
     report.status.status = HostStatus::bypassed;
+    // EDGE-14, EDGE-26: Match loudness adds to Gain in Manual, and the words
+    // say what the plot cannot show of Width.
+    report.reverb.adds_db = -27.9;
+    report.reverb.width = 1.4;
+    s = response_source(a, &report, -4.5, 0, 100);
+    require(s.gain_db == -4.5 && s.matched_db == -27.9 && s.width == 1.4,
+            "Match loudness and Width as they play");
+    require(response_source(a, &report, -4.5, 1, 100).matched_db == 0,
+            "Match loudness while a Gain mode sets the gain");
+    report.reverb = {};
     s = response_source(a, &report, 0, 0, 30);
     require(!s.mix_applies && s.bypass && s.filter_name == "room.cfg" &&
                 s.outputs.at(0).speaker == "Front left" && s.response == r.get(),
@@ -384,13 +434,31 @@ void source_from_report() {
     report.comparison.sides[0].letter = 0;
     report.comparison.sides[0].title = "room.cfg";
     report.comparison.sides[0].reduction_db = -1;
-    report.comparison.sides[1].letter = 1;
+    report.comparison.sides[1].letter = report.comparison.sides[1].slot = 1;
     report.comparison.sides[1].title = "hall.wav";
     report.comparison.sides[1].plays = true;
     report.comparison.sides[1].reduction_db = -10;
     report.comparison.sides[1].delay_ms = 5;
     s = response_source(a, &report, -2, 0, 100);
     require(s.gain_db == -2 && s.matched_db == -10 && s.matched_ms == 5, "the comparison's part");
+    require(s.playing.level_db == -12 && s.other.level_db == -3, "each filter's level");
+    {
+        // EDGE-14: in Manual each filter has its own from Match loudness.
+        auto matching = report;
+        matching.reverb.adds_db = -7;
+        matching.comparison.sides[0].loudness_match_db = -20;
+        matching.comparison.sides[1].loudness_match_db = -7;
+        const auto each = response_source(a, &matching, -2, 0, 100);
+        require(each.matched_db == -17 && each.playing.level_db == -19 &&
+                    each.other.level_db == -23,
+                "each filter's level with Match loudness");
+        matching.reported_gain_mode = GainMode::no_clipping;
+        matching.comparison.sides[0].total_db = -8;
+        const auto automatic =
+            response_source(a, &matching, -2, static_cast<double>(GainMode::no_clipping), 100);
+        require(automatic.matched_db == -10 && automatic.other.level_db == -8,
+                "Match loudness while a Gain mode sets the gain of two filters");
+    }
     auto aligned = s;
     aligned.matched_db = aligned.matched_ms = 0;
     aligned.speakers.settings = std::vector<HostOutputSettings>{{.trim_db = -10, .delay_ms = 5}};
@@ -439,7 +507,7 @@ void source_from_report() {
     sides[1].reference = true;
     require(!response_source(a, &report, -2, 0, 100).about_playing, "not the reference");
     sides[1].reference = false;
-    report.comparison.versions = true;
+    report.comparison.versions = report.comparison.holds_versions = true;
     sides[0].title = "Before (19:42)";
     sides[1].title = "Now (19:47)";
     s = response_source(a, &report, -2, 0, 100);
@@ -751,6 +819,10 @@ void phase_view() {
             "phase over group delay");
     require(c.panels[0].y.ticks.front().label == "\u2212180\u00b0", "degrees with minus signs");
     require(!c.note.empty(), "says what phase is relative to");
+    stands_whole(c, "phase");
+    require(plot_below(c, 35, 15, 20) == words::plot_below && plot_below(c, 34, 15, 20).empty() &&
+                plot_below(c, 16, 15, 1) == words::plot_below,
+            "where to find the plot, clear of the cue at the edge");
 }
 
 void decay_view() {
@@ -948,6 +1020,23 @@ void compared_frequency() {
                 swapped.panels[0].curves.back().dash == LineDash::solid,
             "Before now solid and on top");
 
+    // Two low-passes apart only at the top, where both are quiet.
+    const auto low_pass = [](float top) {
+        return analyse_response(mono(48000, {(1 + top) / 16, (1 - top) / 4, (1 + top) * 3 / 8,
+                                             (1 - top) / 4, (1 + top) / 16}));
+    };
+    const auto steep = low_pass(0), held = low_pass(.01f);
+    auto quiet = ready(steep);
+    quiet.compared = true;
+    quiet.other_response = &held;
+    const auto meaning = response_content(quiet, ch).finding.might_mean;
+    require(meaning.starts_with("Where they are loudest the two are within about 1 dB"), meaning);
+    quiet.other_response = &steep;
+    const auto same = response_content(quiet, ch).finding;
+    require(same.headline.ends_with(" at every frequency.") &&
+                same.might_mean.find("oudest") == std::string::npos,
+            same.headline + same.might_mean);
+
     // The cursor names both and the difference, and Copy Data has them.
     const auto cursor = cursor_text(c, 63);
     require(cursor.starts_with("Cursor at 63.0 Hz: Left, Now ") &&
@@ -968,6 +1057,8 @@ void compared_frequency() {
                 plain.finding.headline == headline,
             "Show Difference off");
     require(least_plot_height(plain) == least_plot, "and gives up height as it does alone");
+    stands_whole(c, "a difference");
+    stands_whole(plain, "one panel");
     ch.preferences.difference = true;
     const auto menu = plot_menu(c, ch.preferences);
     const auto item = std::ranges::find(menu, PlotOption::difference, &PlotMenuItem::option);
@@ -1226,6 +1317,13 @@ void level_differences() {
         a[i] = -30;
         b[i] = -39;
     }
+    // The same where they are loud, or as near as two real filters come.
+    for (const double hair : {0., -0.001, 0.04}) {
+        a[100] = hair;
+        require(words() == "A is as loud as B, except where both are more than 20 dB below the "
+                           "loudest frequency.",
+                words());
+    }
     a[100] = 2;
     auto d = level_difference(a, b, cells);
     require(d.largest == 100u && d.weight == 2 && d.db[400] == 9, "a slope's foot counts less");
@@ -1251,6 +1349,39 @@ void cursor_and_data() {
                 text.find("Out 2 ") != std::string::npos,
             text);
     require(cursor_step(c, x, 1) > x && cursor_step(c, x, -1) < x, "one cell each way");
+    // A decay shorter than its curve has points draws several at one frame.
+    const auto brief = analyse_response(mono(48000, {1, .5f, .25f}));
+    ch.view = ResponseView::decay;
+    const auto fade = response_content(ready(brief), ch);
+    const auto& points = fade.panels.at(0).curves.back().x;
+    require(points.back() == 2. / 48000, "three frames");
+    for (const auto& [from, key, to] :
+         {std::tuple(0, CursorKey::right, 1), std::tuple(1, CursorKey::right, 2),
+          std::tuple(2, CursorKey::left, 1), std::tuple(1, CursorKey::left, 0)})
+        require(cursor_key(fade, from / 48000., key, false) == to / 48000.,
+                "an arrow key from frame " + std::to_string(from));
+    // A pair that is silent has no bands at all.
+    const auto none = response_content(ready(analyse_response(mono(48000, {0, 0}))), ch);
+    require(std::ranges::all_of(none.decay_times,
+                                [](const auto& line) { return line.ends_with(": silent."); }),
+            "a silent pair's decay times: " + none.decay_times.front());
+    // Two compared, one of them silent: each line says whose it is.
+    const auto nothing = analyse_response(mono(48000, {0, 0}));
+    for (const bool now_silent : {false, true}) {
+        auto s = ready(now_silent ? nothing : brief);
+        s.other_response = now_silent ? &brief : &nothing;
+        s.compared = true;
+        s.playing.name = "Now";
+        s.other.name = "Before";
+        const auto lines = response_content(s, ch).decay_times;
+        const std::string now = lines.at(0), before = lines.at(1);
+        const auto& [quiet, heard] = now_silent ? std::tie(now, before) : std::tie(before, now);
+        require(now.starts_with("All frequencies, Now:") &&
+                    before.starts_with("All frequencies, Before:") &&
+                    quiet.ends_with(": silent.") && heard.find("silent") == std::string::npos,
+                now + " / " + before);
+    }
+    ch.view = ResponseView::frequency;
     require(cursor_step(c, 0, -5) == c.panels[0].curves.back().x.front(), "held to the ends");
     const auto data = copy_data(c);
     require(data.starts_with(c.caption + "\nFrequency (Hz)\t"), "Copy Data names the mode first");
@@ -1362,6 +1493,26 @@ void window_layout() {
     require(axis_label_places({0, 409, 455}, {28, 33, 33}, 4, -4, 459) == Places{-4, {}, 426},
             "an axis label that would touch the last is left out");
     require(axis_label_places({}, {}, 4, 0, 100).empty(), "no axis labels");
+    // PLUG-134: the labels beside a panel, thinned evenly where they would touch.
+    PlotAxis level;
+    level.from = -9;
+    level.to = 3;
+    for (const double v : {-9., -6., -3., 0., 3.})
+        level.ticks.push_back({v, std::to_string(v), v == 0});
+    using Shown = std::vector<bool>;
+    require(level_labels(level, 52, 13) == Shown{true, true, true, true, true}, "all fit");
+    require(level_labels(level, 51, 13) == Shown{false, true, false, true, false},
+            "every second, 0 dB among them");
+    require(level_labels(level, 20, 13) == Shown{true, false, false, true, false}, "every third");
+    require(level_labels(level, 1, 13) == Shown{false, false, false, true, false}, "0 dB alone");
+    level.ticks[3].heavy = false;
+    level.ticks[1].label.clear(); // As level_axis() leaves some.
+    require(level_labels(level, 40, 13) == Shown{true, false, false, true, false},
+            "from the lowest, a line without a label left out");
+    require(level_labels({}, 40, 13).empty(), "no lines");
+    require(level_labels(level, 0, 13) == Shown{true, false, false, false, false} &&
+                level_labels(level, -6, 13) == Shown{true, false, false, false, false},
+            "one where there is no height");
     // PLUG-132: a name keeps its own width where a quarter of the plot, or
     // 110 points, has room for it.
     require(end_label_room(48, 520) == 48, "a short name takes more than its width");

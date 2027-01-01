@@ -33,11 +33,16 @@ host's controls.
    The version before stays beside it, so you can switch between the two,
    equally loud, and see how they differ
    ([compare a file before and after an edit](compare-two-filters.md#compare-a-file-before-and-after-an-edit)).
+   Convolver can hold up to eight filters to compare, which the host switches
+   with its own controls or automation ([compare two filters by ear](compare-two-filters.md)).
    The design program stays the place where you shape the filter;
    Convolver plays it, saves the version you settle on in the project and,
    with `convolver --compare`, checks a host's render against the
    command-line tool's.
-3. **Play a 30-second reverb.** On the maintainer's Apple M5 Max, a
+3. **Play a 30-second reverb.** Open a stereo WAV, turn on
+   [Match loudness](plugin-settings.md#match-loudness) and adjust
+   [Width](plugin-settings.md#width) while the dry track plays.
+   On the maintainer's Apple M5 Max, a
    30-second stereo reverb took 0.54% of one processor core at 48 kHz in
    64-sample buffers, with no added delay, measured with 1.5.12
    ([measured load](#measured-load)).
@@ -236,9 +241,12 @@ playing for hours with the window closed. Convolver is built for that:
 ## Host testing
 
 See [host compatibility](../project/host-compatibility.md) for current results and limitations.
-The [1.5.0 test record](../archive/reviews/2026-12-27-release-evidence-1.5.0.md#host-smoke-test)
-describes the REAPER and GarageBand checks on macOS, including project
-recall, filter lists and the Reservoir example.
+The [1.6.19 test record](../archive/reviews/2026-12-29-release-evidence-1.6.19.md#host-smoke-test)
+describes the newest REAPER and GarageBand checks on macOS, including two
+filters compared, and the
+[1.5.0 record](../archive/reviews/2026-12-27-release-evidence-1.5.0.md#host-smoke-test)
+the fuller ones before it, including project recall, filter lists and the
+Reservoir example.
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
 

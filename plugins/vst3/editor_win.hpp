@@ -55,6 +55,12 @@ enum Control : int {
     show_label = 130,      // "Show:" before the bar.
     workspace_first,       // The bar's buttons, workspace_first + i in workspaces' order.
     speakers_beside = 135, // EDGE-2: at the bar's end where both fit.
+    // Reverb (EDGE-14, EDGE-26): Match loudness and the two notes under it, and
+    // the note under Width, which is one of the settings below.
+    match_loudness = 136,
+    match_note,
+    match_advice,
+    width_note,
     // Speakers (PLUG-10, EDGE-20): the summary and Clear Peaks; the box for
     // unfiltered sound, Clear Solo and Reset All Alignment…; the list of
     // outputs (its buttons are outputs_first + output_stride * i + an
@@ -92,6 +98,7 @@ enum Control : int {
     response_options,
     response_copied,
     response_caption,
+    response_plot_below, // PLUG-136: where to find a plot under the workspace's edge.
     response_headline,
     response_try,
     response_advisory,
@@ -100,8 +107,8 @@ enum Control : int {
     response_decay_toggle,
     response_decay,
     // PLUG-110: the panes (pane_class): the body, holding everything under
-    // the top line, and the workspace in it, holding Response, Speakers
-    // and Details; each holds a sheet with its controls, which scrolling
+    // the top line, and the workspace in it, holding Response, Speakers,
+    // Reverb and Details; each holds a sheet with its controls, which scrolling
     // moves.
     body_pane = 193,
     workspace_pane,
@@ -111,14 +118,16 @@ enum Control : int {
     // shown while it has more beyond that edge.
     more_above,
     more_below,
-    // The settings: Gain, Gain mode, Mix and Latency, each with
+    // The settings: Gain, Gain mode, Mix, Latency and Width, each with
     // setting_stride identifiers from settings + setting_stride * i: its
     // label, its trackbar or list, its value (a typed box, the note under
     // the Gain row that Gain mode leads, or the time a Latency adds), its
-    // unit, and Mix's Dry and Wet. Gain mode's list comes before Gain's
-    // trackbar in Tab order, as it does on screen; its label is not shown.
+    // unit, and the words under Mix's ends and Width's ends and middle. Gain mode's list comes
+    // before Gain's trackbar in Tab order, as it does on screen; its label is not shown.
     settings = 200,
     mix_note = 290,
+    report_filter_delay, // EDGE-13: at the end of Latency's row,
+    filter_delay_note,   // and the line over it.
     audio_heading = 300,
     list_heading, // EDGE-19: over them, a list's entries: heading, table, line under it.
     list_table,
@@ -148,7 +157,8 @@ enum Control : int {
     // its boxes, then for each side its button, the status shown in its place
     // while its filter plays, the line under both and, of two versions of a
     // file, the button that keeps it (+ 0 and + 1); Start Blind Test, and the
-    // row of buttons during one (+ 0 to + 3).
+    // row of buttons during one (+ 0 to + 3); with three filters or more, the
+    // menu button under the side that does not play.
     compare_question = 900,
     match_levels,
     match_timing,
@@ -158,11 +168,12 @@ enum Control : int {
     compare_keep_first = 909,
     compare_blind_start = 911,
     compare_blind_first = 912,
+    compare_with = 916,
     outputs_first = 2000,
 };
 enum OutputPart : int { output_select = 0, output_mute, output_solo };
 inline constexpr int output_stride = 3;
-enum SettingPart : int { label = 0, control, value, unit, low, high };
+enum SettingPart : int { label = 0, control, value, unit, low, high, middle };
 inline constexpr int setting_stride = 10;
 
 // PLUG-50: the Choose Filter menu's commands, which the window also takes
@@ -170,7 +181,8 @@ inline constexpr int setting_stride = 10;
 // Auto-Reload While Window Is Open (ticked by default), Clear Recent Filters, and the
 // recent files from menu_recent_first in the menu's order. PLUG-45: the
 // Try an Example submenu's examples from menu_example_first, in its order.
-// EDGE-4: what comparison_items() lists, from menu_compare_first in its order.
+// EDGE-4: what comparison_items() lists, from menu_compare_first in its order,
+// and what Compare with… does, from menu_with_first.
 enum MenuCommand : int {
     menu_choose = 990,
     menu_reload,
@@ -183,6 +195,7 @@ enum MenuCommand : int {
     menu_recent_first = 1000,
     menu_example_first = 1100,
     menu_compare_first = 1300, // Under Save Aligned Copy….
+    menu_with_first = 1400,
 };
 
 // PLUG-111: Plot options' menu's commands, which the window also takes as

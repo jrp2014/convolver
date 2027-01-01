@@ -7,8 +7,10 @@
 #include "output_settings.hpp"
 #include "playing_processor.hpp"
 #include "response_worker.hpp"
+#include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -113,11 +115,13 @@ class HostInstance {
     HostInstance& operator=(const HostInstance&) = delete;
 
     // The control lock, which also frees processors no reader holds any more
-    // (PlayingProcessor::reclaim()).
+    // (PlayingProcessor::reclaim()) and takes over the filter the host's own
+    // control chose (EDGE-4, HostFilter::follow()).
     class Locked {
       public:
         explicit Locked(HostInstance& i) : lock_(i.control_) {
             i.playing.reclaim();
+            i.follow_host();
         }
 
       private:
@@ -130,8 +134,10 @@ class HostInstance {
     class TryLocked {
       public:
         explicit TryLocked(HostInstance& i) : lock_(i.control_, std::try_to_lock) {
-            if (lock_.owns_lock())
+            if (lock_.owns_lock()) {
                 i.playing.reclaim();
+                i.follow_host();
+            }
         }
         bool owns() const noexcept {
             return lock_.owns_lock();
@@ -150,6 +156,50 @@ class HostInstance {
 
     HostProcessor* host() const noexcept {
         return playing.newest();
+    }
+
+    // EDGE-4, audio thread, before it plays: the host's Filter Slot is at `slot`
+    // now, from 0. `p` plays it if the host may choose it; otherwise what plays
+    // goes on, and the control side says why.
+    void host_slot(HostProcessor& p, std::uint32_t slot) noexcept {
+        ask_slot(slot); // First: see ask_for_what_plays().
+        take_slot(p);
+    }
+    // Audio thread, first in each call of a format whose host says only when
+    // Filter Slot changes: plays the slot asked for if it was asked for since
+    // the last call, or the processor is new to it. Whether it asked `p` for
+    // another slot, so that the control side has something to follow.
+    bool take_slot(HostProcessor& p) noexcept {
+        const bool fresh = std::exchange(served_, p.serial()) != p.serial();
+        const auto asked = asked_.load(std::memory_order_acquire);
+        const auto slot = slot_of(asked);
+        if ((std::exchange(served_request_, asked) == asked && !fresh) || slot >= max_bank_slots ||
+            slot == p.chosen_slot())
+            return false;
+        p.host_select(slot);
+        return true;
+    }
+    // Any thread: the slot Filter Slot is at. A load that is accepted, or a
+    // switch in the window, moves it to what plays then, and the adapter tells
+    // the host. None before the host has said, for a format that must hear it.
+    std::optional<std::uint32_t> asked_slot() const noexcept {
+        return held_slot(slot_of(asked_.load(std::memory_order_acquire)));
+    }
+    // The same as the host is to show it: of two versions of a file that Auto-Reload
+    // keeps, one slot stands for both.
+    std::optional<std::uint32_t> shown_slot() const noexcept {
+        return held_slot(shown_of(asked_.load(std::memory_order_acquire)));
+    }
+    // Any thread, for a slot the host chose outside its audio calls:
+    // take_slot() plays it, or the next control call takes it while nothing does.
+    void ask_slot(std::uint32_t slot) noexcept {
+        auto last = asked_.load(std::memory_order_relaxed);
+        // The host repeating what it shows chooses no version over the other.
+        if (shown_of(last) == slot && slot_of(last) != slot)
+            return;
+        while (!asked_.compare_exchange_weak(last, next_request(last, slot, slot),
+                                             std::memory_order_acq_rel, std::memory_order_relaxed))
+            ;
     }
     const std::string& tag() const noexcept {
         return tag_;
@@ -267,8 +317,10 @@ class HostInstance {
         bool bypassed; // EDGE-20: for an aligned copy (HostRequest::bypassed).
     };
     // PERF-72: what install() needs to build a new processor when the
-    // request's settings bring another Latency than the processor playing:
-    // the host's largest block, the adapter's bypass, used when the request
+    // request's settings bring another Latency than the processor playing, or
+    // the filter's own delay is reported and becomes another (EDGE-13):
+    // the host's largest block, the settings in use, for a request that brings
+    // none, the adapter's bypass, used when the request
     // brings none or the host owns bypass (host_bypass: the Audio Unit, which
     // ignores a state's bypass, HostChange::bypass), and the adapter's test
     // hook for a preparation that fails (prepare).
@@ -277,6 +329,7 @@ class HostInstance {
         bool bypassed = false;
         bool host_bypass = false;
         void (*prepare)() = nullptr;
+        HostSettings settings{};
     };
     // PERF-72: as install(), but a request whose settings bring another
     // Latency while a processor plays, for the configuration of its last
@@ -291,7 +344,9 @@ class HostInstance {
     // (Installed::restarted). If that processor cannot be built, the
     // processor playing prepares the filter as install() does,
     // and the adapter's Latency change then tries the new Latency again and
-    // says why it cannot be applied. `loud`: see LoudFile.
+    // says why it cannot be applied. A filter with another delay to report
+    // cannot play in that one, so then the request is refused. `loud`: see
+    // LoudFile.
     template <class Offer>
     Installed install(HostState next, const HostRequest& request, const HostLayout& now,
                       const Restart& restart, const Offer& offer, const LoudFile& loud = {}) {
@@ -327,9 +382,28 @@ class HostInstance {
         if (!host() || !started)
             return false;
         auto change = convolver::change_latency(filter, *started, max_frames, chosen, bypassed,
-                                                host()->latency_frames(), prepare, offer);
+                                                *host(), prepare, offer);
         lines.add(std::move(change.line), change.problem);
         return change.changed;
+    }
+    // Whether the processor playing has the Latency of `chosen`, and reports
+    // the filter's delay or not as it asks (EDGE-13), from now on if that
+    // needs no other processor. False means change_latency(), or, where the
+    // plug-in has not started, nothing.
+    bool keeps_timing(const HostSettings& chosen) noexcept {
+        return host() && host()->latency_frames() == chosen.latency &&
+               host()->set_report_filter_delay(chosen.report_filter_delay);
+    }
+    // EDGE-13: what the host is told beside the Latency: what the processor
+    // reports or, with none, the accepted filter's own delay while `on`.
+    std::size_t filter_delay(bool on) const noexcept {
+        if (const auto* p = host())
+            return p->filter_delay_frames();
+        try {
+            return on ? filter.delay().reported() : 0;
+        } catch (...) { // Out of memory: the next start tells the host.
+            return 0;
+        }
     }
     // EDGE-20: HostFilter's calls of the same names, for the processor that
     // plays; each change is logged, one line for all its outputs.
@@ -347,10 +421,27 @@ class HostInstance {
         Advice refused{};
         std::optional<Installed> installed{};
     };
-    Compared edit_comparison(const ComparisonEdit&, const HostSettings& chosen, bool bypassed,
-                             const HostLayout& now);
+    Compared edit_comparison(const ComparisonEdit& edit, const HostSettings& chosen, bool bypassed,
+                             const HostLayout& now) {
+        return edit_comparison(edit, chosen, bypassed, now, nullptr, nullptr);
+    }
+    // EDGE-13: the same for an adapter that reports a filter's own delay, which
+    // an edit may change: as install() with a Restart, whose settings are
+    // `chosen`.
+    template <class Offer>
+    Compared edit_comparison(const ComparisonEdit& edit, const HostSettings& chosen, bool bypassed,
+                             const HostLayout& now, Restart restart, const Offer& offer) {
+        restart.settings = chosen;
+        std::unique_ptr<HostProcessor> built;
+        auto done = edit_comparison(edit, chosen, bypassed, now, &restart, &built);
+        if (built)
+            offer(std::move(built), std::as_const(*done.installed));
+        return done;
+    }
     // PLUG-64: a new Gain mode, logged (change_gain_mode()).
     void change_gain_mode(const HostSettings& chosen) noexcept;
+    // EDGE-14: Match loudness turned on or off, logged.
+    void change_match_loudness(const HostSettings& chosen) noexcept;
     // PLUG-119: too_loud_db() of the accepted file, while the Gain mode it
     // changed still stands, for the report's note (HostReportFacts).
     std::optional<double> turned_down_db() const noexcept {
@@ -363,7 +454,41 @@ class HostInstance {
     Installed install(HostState next, const HostRequest&, const HostLayout& now,
                       const Restart* restart, std::unique_ptr<HostProcessor>* built,
                       const LoudFile* loud);
+    Compared edit_comparison(const ComparisonEdit&, const HostSettings& chosen, bool bypassed,
+                             const HostLayout& now, const Restart* restart,
+                             std::unique_ptr<HostProcessor>* built);
 
+    // Under the control lock: HostFilter::follow(), and its line for the log.
+    void follow_host() noexcept {
+        follow_host(host());
+    }
+    void follow_host(const HostProcessor* processor) noexcept;
+    // After an accepted load, which `processor` plays, if any: the slot asked for
+    // is the one the load plays. One the host asked for since follow_host(), to
+    // the filters before it, stands and is asked for again.
+    void ask_for_what_plays(const HostProcessor* processor) noexcept;
+
+    static std::optional<std::uint32_t> held_slot(std::uint32_t slot) noexcept {
+        return slot < max_bank_slots ? std::optional(slot) : std::nullopt;
+    }
+    // The slot asked for and the one to show, max_bank_slots for none, below a
+    // count of the requests, so that one for the same slot as before a load is
+    // another.
+    static constexpr std::uint64_t no_request = max_bank_slots << 4 | max_bank_slots;
+    std::atomic<std::uint64_t> asked_{no_request};
+    static std::uint32_t slot_of(std::uint64_t request) noexcept {
+        return static_cast<std::uint32_t>(request & 15);
+    }
+    static std::uint32_t shown_of(std::uint64_t request) noexcept {
+        return static_cast<std::uint32_t>(request >> 4 & 15);
+    }
+    static std::uint64_t next_request(std::uint64_t last, std::uint32_t slot,
+                                      std::uint32_t shown) noexcept {
+        return ((last >> 8) + 1) << 8 | shown << 4 | slot;
+    }
+    std::uint64_t followed_ = no_request; // Under control_: at follow_host().
+    // Audio thread: HostProcessor::serial() and the request at its last call.
+    std::uint64_t served_ = 0, served_request_ = no_request;
     const std::string tag_;
     std::chrono::steady_clock::time_point faults_at_{}; // Under control_.
     std::optional<double> turned_down_db_;              // Under control_.

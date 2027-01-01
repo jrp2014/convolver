@@ -320,8 +320,8 @@ jobs:
       - name: JACK, Jalv, Carla, lv2 and build tools
         run: |
           scripts/apt_install.sh --no-install-recommends jackd2 libjack-jackd2-dev lv2-dev jalv carla \
-            gdb meson ninja-build pkg-config libsndfile1-dev
-          python scripts/release/resolve.py packages jackd2 libjack-jackd2-dev lv2-dev jalv carla gdb
+            meson ninja-build pkg-config libsndfile1-dev
+          python scripts/release/resolve.py packages jackd2 libjack-jackd2-dev lv2-dev jalv carla
       # The newest compiler on this image (docs/develop/build.md#compilers-and-ci-machines).
       - uses: ./.github/actions/newest-compiler
         with:

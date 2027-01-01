@@ -66,7 +66,7 @@ These pages are in `docs/use/` and are shipped in the release packages.
 | [Equalizer APO export](use/equalizer-apo.md) | How-to | `convolver-equalizer-apo`: system-wide filtering on Windows, how a filter is chosen, installation and troubleshooting |
 | [System-wide filtering with PipeWire](use/pipewire.md) | How-to | The LV2 plug-in in PipeWire's `filter-chain` on Linux: the PipeWire version it needs, the configuration, a filter per rate, what it adds over PipeWire's own convolver |
 | [Other programs](use/other-programs.md) | How-to | Path portability, what other programs read, configurations from the old Windows Convolver |
-| [Compare two filters by ear](use/compare-two-filters.md) | How-to | Switching between two filters in the window at matched level, against No filter or an uncorrected crossover, and keeping one |
+| [Compare two filters by ear](use/compare-two-filters.md) | How-to | Comparing up to eight filters, switching from the host, blind tests and keeping a favourite |
 | [Line up speakers while listening](use/line-up-speakers.md) | How-to | Muting, soloing, trimming, delaying and inverting each output in the window, and naming the speakers |
 | [Configuration examples](use/configuration-examples.md) | How-to | A unit filter, swapping, polarity, time alignment, mono and mid/side mixes, gains above 1, a 2.1 subwoofer feed, a 2 × 2 matrix |
 | [Free impulse responses to try](use/free-impulse-responses.md) | How-to | Free reverb collections, what their files hold and how to play each one |
@@ -80,7 +80,7 @@ These pages are in `docs/use/` and are shipped in the release packages.
 | [Configuration files](use/configuration.md) | Reference | `.cfg` and list syntax, routes, paths |
 | [How the plug-ins behave](use/plugins.md) | Reference | VST3, AU and LV2: formats, channels, audio, projects from earlier versions, identities, and the map of the plug-in pages |
 | [Loading a filter in the plug-ins](use/plugin-filters.md) | Reference | What each way of loading reads, configuration lists, filters that do not fit, replacing a filter |
-| [Plug-in settings, latency and bypass](use/plugin-settings.md) | Reference | Gain, Gain mode, Mix and Latency, the tail, what bypass plays |
+| [Plug-in settings, latency and bypass](use/plugin-settings.md) | Reference | Choosing a Gain mode, matching loudness, stereo width, wet/dry mix, delay compensation and bypass |
 | [Plug-in status and the Convolver log](use/plugin-status.md) | Reference | Each Status and what it means, the log's lines and where the file is |
 | [Convolver's window](use/plugin-window.md) | Reference | The Audio Unit's and the macOS and Windows VST3 plug-in's window, part by part, and the smaller VST3 window on Linux |
 | [Notes for particular hosts](use/plugin-hosts.md) | Reference | Host controls, channels, files and workarounds |
@@ -199,6 +199,9 @@ guides and TODO.
 - [An unattended release smoke test](project/plans/2026-12-28-unattended-smoke-test.md):
   what the Mac smoke test costs and has found, scripts in place of its
   questions, the trial on jrp's Mac and the steps.
+- [Match loudness, Width and Report filter delay](project/plans/2026-12-28-loudness-width-and-delay.md):
+  three settings for reverbs and linear-phase filters: what each does, how
+  they are saved, every surface they reach, their tests and steps.
 - [CLAP plug-in support](project/plans/2026-12-21-clap-adapter.md): what a
   fourth adapter would reuse and add, its latency rule, the window,
   packages, tests and host checks, the steps and the decisions for jrp.

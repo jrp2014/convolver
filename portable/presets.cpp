@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <system_error>
@@ -189,6 +190,37 @@ std::string filter_identity(const HostState& state) {
     return filter ? filter_identity_text(configuration_identity(*filter)) : std::string();
 }
 } // namespace
+
+std::optional<HostSlot> comparison_slot(HostState&& state, std::string_view file_name) {
+    HostSlot slot;
+    if (state.bank && state.bank->slots.size() == 1) {
+        // Removing all but one filter can leave it in its original slot.
+        // Keep its filter, name and source without the old slot settings.
+        const auto& kept = state.bank->slots.front();
+        if (!kept.filter && !kept.list)
+            return std::nullopt;
+        slot.filter = kept.filter;
+        slot.list = kept.list;
+        slot.name = kept.name;
+        if (file_name.empty())
+            file_name = kept.source;
+    } else if (state.configuration) {
+        slot.filter = std::make_shared<const Configuration>(std::move(*state.configuration));
+    } else if (state.list) {
+        slot.list = std::move(state.list);
+    } else {
+        return std::nullopt;
+    }
+    if (slot.list)
+        slot.kind = HostSlotHead::Kind::list;
+    // A name the slot itself had is the user's, not a preset's.
+    if (!state.preset_name.empty()) {
+        slot.name = std::move(state.preset_name);
+        slot.preset_name = true;
+    }
+    slot.source = slot_source_name(file_name);
+    return slot;
+}
 
 vst3::ControllerState vst3_filter_name(const HostState& state, std::string_view file_name) {
     // The identity reads the whole filter, so only for a name it can keep.
@@ -679,9 +711,10 @@ void check_writable(Format format, const HostState& state, std::string_view name
                  .fix = "Make the LV2 preset from the IR, .cfg or configuration list instead."});
         return;
     }
-    check_filter(format, playing.filter, playing.list);
-    if (!state.bank)
+    if (!state.bank) {
+        check_filter(format, playing.filter, playing.list);
         return;
+    }
     for (const auto& s : state.bank->slots)
         check_filter(format, s.filter.get(), s.list.get());
     if (format == Format::lv2 && !lv2_filter(state))
@@ -690,7 +723,7 @@ void check_writable(Format format, const HostState& state, std::string_view name
                         "they cannot become one LV2 preset",
              .cause = "Each LV2 preset belongs to the LV2 plug-in for its channel counts, which "
                       "never change.",
-             .fix = "Choose two filters for the same rate and channels."});
+             .fix = "Choose filters for the same rate and channels."});
 }
 
 PresetData::PresetData(const HostState& state, std::span<const Format> formats,

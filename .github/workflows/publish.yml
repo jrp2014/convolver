@@ -72,6 +72,7 @@ name: Draft preview release
       - tests/release/package_smoke.py
       - tests/release/scratch.py
       - tests/release/lv2_bundle.py
+      - tests/release/needs_assertions.py
       - plugins/lv2/generate_ttl.py
       - tests/release/documentation_examples.py
       - scripts/release/candidate.py
@@ -377,7 +378,7 @@ jobs:
           github-token: ${{ github.token }}
       - name: No package for this platform on the tag
         if: ${{ !contains(fromJSON(needs.prepare.outputs.platforms), matrix.platform) }}
-        run: echo "::notice::${{ needs.prepare.outputs.tag }} predates ${{ matrix.platform }} (REL-28); nothing to run."
+        run: echo "::notice::${{ needs.prepare.outputs.tag }} predates ${{ matrix.platform }}; nothing to run."
       - name: Run the published files
         if: ${{ contains(fromJSON(needs.prepare.outputs.platforms), matrix.platform) }}
         env:

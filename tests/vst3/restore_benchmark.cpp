@@ -180,7 +180,7 @@ void parts(const std::vector<char>& bytes, int trials) {
         (void)id;
         const double ident = ms_since(start);
         start = Clock::now();
-        volatile auto t = convolver::detail::configuration_tail_frames(c, nonfinite);
+        volatile auto t = convolver::detail::configuration_size(c, nonfinite).tail_frames;
         (void)t;
         const double tl = ms_since(start);
         start = Clock::now();

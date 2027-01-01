@@ -65,7 +65,7 @@ with `run_cases()` from [`tests/native/cases.hpp`](../../tests/native/cases.hpp)
 case's name and reason and goes on, and the program fails at the end, so one
 failure does not hide the next. Give `run_cases()` a function to undo what a
 failed case can leave set, such as an allocation guard. `native.engine`,
-`native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.replacement`, `native.pair`, `native.saved_pair`, `native.comparison_edit`, `native.file_versions`, `native.blind_comparison`, `native.aligned_copy`, `native.combine`, `native.host_settling`,
+`native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.reverb_settings`, `native.replacement`, `native.pair`, `native.saved_pair`, `native.comparison_edit`, `native.file_versions`, `native.comparison_model`, `native.blind_comparison`, `native.aligned_copy`, `native.combine`, `native.host_settling`,
 `native.host_instance`, `native.playing_processor`,
 `native.host_report`, `native.outputs_view`, `native.comparison_view`,
 `native.denormals`, `native.io`, `native.utilities`, `native.filter_file`, `native.filter_set`,
@@ -303,7 +303,9 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   shaping choices, and the errors for removed options. A mono 24-bit WAV of
   five frames written by Python's `wave` module, which leaves out the final
   padding byte (the test checks that it did), renders as a filter and as an
-  input (IO-10).
+  input (IO-10). The `python_assertions` case checks that `native.fft_planning`
+  and `native.pipewire_config` refuse to run when Python would skip their
+  assertions. Run them without `-O` or `-OO` and with `PYTHONOPTIMIZE` unset.
 - `native.stream`: `convolver-stream` and its browser launcher as
   subprocesses. Change groups apply together at one block or not at all,
   each output's settings and a mute lifted with a new filter included, a
@@ -605,6 +607,14 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   Gain mode, with own offsets and for mono, wider and no filters on 1, 2 and
   6 channels; and random orders of changes against a small model. A number
   after its name sets how many random rounds it plays.
+- `native.bank`: a [bank of up to eight](plugin-contract.md#a-bank-of-up-to-eight)
+  and the host's choice in it (EDGE-4), against uninterrupted processors as
+  `native.pair` is; it prints the worst error. Every idle filter in turn, one
+  of 64 paths too, and requests at random during waits and crossfades, giving
+  the same output at every callback size; what the host may choose and what it
+  may not, in the log, the report and the saved state; a choice made while
+  nothing plays; every filter matched, removed and timed; and a bank too large
+  for the host, which the window still switches.
 - `native.saved_pair`: a pair of filters through `HostInstance`, as the
   plug-ins use it ([rules](plugin-contract.md#restoring-and-saving-a-pair),
   EDGE-4): every field back byte for byte; the two within 0.1 dB of each other
@@ -628,6 +638,15 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   beside the new one, later saves while either plays, keeping one, Reload after
   Keep Before, what a project saves and an undo restores, lists, and when a
   file is only reloaded.
+- `native.comparison_model`: what a user, the host and Auto-Reload may do to up
+  to eight filters (EDGE-4), in random orders that are the same every time: six
+  seeds of 45 steps at 48 and 96 kHz. After each step every filter that the step
+  did not name must be as it was, and the sound, a project saved and opened
+  again and what the window offers must agree with what is held. A failure
+  prints its seed and steps. Each seed was chosen because it reached a fault
+  that was then fixed; a change to the items of the comparison's menu, or to
+  their order, gives the seeds other steps, so after one try a few hundred seeds
+  once (`run()` in the test).
 - `native.blind_comparison`: rounds that hide which of two filters plays
   ([rules](plugin-contract.md#comparing-from-the-window), EDGE-4). For pairs that
   differ in level, length, routing, name and kind, in each Gain mode and at three
@@ -680,6 +699,14 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   bit-identical in every Gain mode; the meters, silence flags and tail; a
   set published while audio plays, taken whole; a missing buffer; and values
   out of range. The audio thread is checked for allocation throughout.
+- `native.reverb_settings`: Match loudness, Width and Report filter delay
+  (EDGE-14, EDGE-26, EDGE-13;
+  [rules](plugin-contract.md#match-loudness-width-and-report-filter-delay)):
+  which filters each acts on; Width with Gain and Mix against a direct
+  double-precision convolution; no bit changed at the defaults or on a
+  filter a setting leaves alone; ramps without a step; the dry signal as late
+  as a linear-phase filter's middle in Mix and Bypass; and an instance that
+  starts its engine again when, and only when, the delay it reports changes.
 - `native.output_settings`: what an instance does with those settings
   ([rules](plugin-contract.md#output-settings), EDGE-20): what each load
   keeps, replaces or lifts and what its note says, that every processor plays
@@ -886,7 +913,7 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   when installed). All three must hold the same encoded state, which a separate
   version-1 and version-5 decoder checks against the fixture's WAV samples, routes, gains and
   delays, and the preset's own name (PLUG-53: `--name`, or the file's). It also converts a `.vstpreset` after its source files are deleted,
-  and checks that refused requests write nothing, and that `--bank` writes the same two filters in every format (EDGE-4), read by a version 7 decoder of the test's own. Each `.vstpreset` names its
+  and checks that refused requests write nothing, and that `--bank` writes the same two filters, or eight, in every format (EDGE-4), read by a version 7 decoder of the test's own. Each `.vstpreset` names its
   source file (not `--name`), each `.aupreset` names it under
   `convolver-filter-name`, a conversion keeps the filter and its name and
   takes the new preset's own name, and a name whose identity does not match
@@ -1279,8 +1306,8 @@ leaves the allocation check to the other builds.
 
 ## Plug-in candidate checks
 
-The read-only candidate workflow builds native preview archives on Windows x64,
-Linux x64 and both macOS architectures. It checks runtime dependency closure,
+The read-only candidate workflow builds native preview archives for
+[each platform](releasing.md#candidates). It checks runtime dependency closure,
 source inventories, final ZIP relocation, the packaged guide's executable
 examples (`convolver`, `convolver-preset` and `convolver-equalizer-apo` from a
 relocated copy, never replacing existing outputs), a render of each packaged
@@ -1303,9 +1330,13 @@ and removes its own tools with nothing left behind (REL-30), and uninstalls it
 ([what a package holds](releasing.md#what-a-package-holds)). The Linux
 candidate also builds the LV2 plug-in against the lv2 headers in the
 archive, runs the `lv2.*` tests with the runner's lilv, and
-`package_smoke.py` loads the packaged LV2 library and checks its plug-ins
-and version against its Turtle files
-([`lv2_bundle.py`](../../tests/release/lv2_bundle.py)). Windows also compiles a fixture installer and exercises
+`package_smoke.py` loads the packaged LV2 library and checks that its plug-ins
+are those its Turtle files list, each declaring the package's version once
+([`lv2_bundle.py`](../../tests/release/lv2_bundle.py)). The programs in
+`tests/release/` that check a package with `assert` stop at once when Python
+runs with `-O` or `PYTHONOPTIMIZE`, which would leave those checks out
+([`needs_assertions.py`](../../tests/release/needs_assertions.py), REL-66).
+Windows also compiles a fixture installer and exercises
 changed-directory upgrades, locked-file uninstall recovery, the replacement
 of a copied bundle, and the move of an older per-user copy, whole, out of
 the hosts' way, while a newer one, another product's, one that also serves

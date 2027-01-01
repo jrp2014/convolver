@@ -151,8 +151,7 @@ void restored_while_it_plays() {
     require(i.playing().publications() > now, "a project kept what played");
     // One filter alone empties the other's place.
     i.load(state(level(.7f)));
-    require(!i.filter().partner() && !i.playing().select(1 - i.playing().playing_slot()),
-            "the comparison stayed");
+    require(!i.filter().partner() && !i.playing().slots().beside, "the comparison stayed");
     require(near_db(i.settled(), .7) && !decode_host_state(i.saved()).bank, "one filter alone");
 }
 
@@ -599,8 +598,12 @@ void sizes() {
             f.load(std::move(s), mono, {}, r);
             return false;
         } catch (const std::invalid_argument&) {
-            return f.failure() && f.failure()->kind == HostFailureKind::too_large &&
-                   encode_host_state(f.snapshot().view()) == before;
+            // Any other refusal is a failure of this test, whichever answer it wants.
+            if (!f.failure() || f.failure()->kind != HostFailureKind::too_large)
+                throw;
+            require(encode_host_state(f.snapshot().view()) == before,
+                    "a refusal changed the state");
+            return true;
         }
     };
     require(refused(state(pair(slot(A, taps(half)), slot(B, taps(half)))), Kind::restore),
@@ -632,7 +635,8 @@ void hard_figures() {
     require(i.settled() == 0 && near_db(i.other(), .5), "a filter of zeros");
     const auto same = pair(slot(A, level(.5f)), slot(B, level(.5f)));
     i.load(state(same));
-    require(near_db(i.settled(), .5) && near_db(i.other(), .5), "the same filter twice");
+    require(near_db(i.settled(), .5) && near_db(i.other(), .5) && near_db(i.other(), .5),
+            "the same filter twice");
     const auto before = i.playing().publications();
     i.load(state(same));
     require(i.playing().publications() == before, "the same filter twice was built again");

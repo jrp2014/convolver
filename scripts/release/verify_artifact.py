@@ -336,7 +336,9 @@ def inspect_binary(path, candidate, policy, also=()):
         record['minimum_os'] = minimum
     elif system == 'Linux':
         headers = output(['readelf', '-h', str(path)])
-        if arch != 'x86_64' or 'Advanced Micro Devices X86-64' not in headers:
+        # REL-68: x86-64 and 64-bit Arm packages, as readelf names each machine.
+        machine = {'x86_64': 'Advanced Micro Devices X86-64', 'aarch64': 'AArch64'}.get(arch)
+        if not machine or not re.search(rf'^\s*Machine:\s+{re.escape(machine)}\s*$', headers, re.MULTILINE):
             raise ValueError(f'incorrect ELF architecture: {path.name}')
         dynamic = output(['readelf', '-d', str(path)])
         libraries = re.findall(r'\(NEEDED\).*?\[(.*?)\]', dynamic)

@@ -201,7 +201,8 @@ void describe(const Message& message) {
     // refused=0 said=0 notes=|| says=": a slider's box and position, with
     // "!" where it takes no changes; a menu's chosen entry; the two
     // counts; the notes, where there are any; and what a screen reader
-    // was last to say.
+    // was last to say. "reverb width=100@500000 match=0 delay=0 notes=||":
+    // the same of Width and the two tick boxes.
     if (const auto s = read_summary(message.payload)) {
         const auto slider = [](const Slider& one) {
             return one.text + '@' + std::to_string(one.position) + (one.takes ? "" : "!");
@@ -217,6 +218,12 @@ void describe(const Message& message) {
                  << " says=" << s->said;
         settings_line = settings.str();
         note(settings_line);
+        std::ostringstream reverb;
+        reverb << "reverb width=" << slider(s->width) << " match=" << s->match_loudness.ticked
+               << " delay=" << s->report_filter_delay.ticked << " notes=" << s->width.note << '|'
+               << s->match_loudness.note << '|' << s->report_filter_delay.note;
+        note(reverb.str());
+        settings_line += '\n' + reverb.str();
         // "speakers Out 2: muted resets=1 ticked=0 yes=Reset no=Cancel
         // asks=1": the words, what can be reset, the box, the
         // buttons beside the message and their count.
@@ -248,6 +255,12 @@ std::optional<Edit> edit_of(const std::string& words) {
         e.setting = Setting::mix;
     else if (setting == "latency")
         e.setting = Setting::latency;
+    else if (setting == "width")
+        e.setting = Setting::width;
+    else if (setting == "match_loudness")
+        e.setting = Setting::match_loudness;
+    else if (setting == "report_filter_delay")
+        e.setting = Setting::report_filter_delay;
     else
         return std::nullopt;
     if (action == "begin") {
@@ -255,6 +268,10 @@ std::optional<Edit> edit_of(const std::string& words) {
     } else if (action == "move") {
         e.action = Edit::Action::move;
         e.position = static_cast<std::uint32_t>(std::stoul(value));
+    } else if (action == "tick") {
+        e.action = Edit::Action::tick;
+    } else if (action == "untick") {
+        e.action = Edit::Action::untick;
     } else if (action == "end") {
         e.action = Edit::Action::end;
     } else if (action == "reset") {
@@ -370,7 +387,7 @@ int main(int argc, char** argv) {
                 rest.empty() ? protocol_version : static_cast<std::uint32_t>(std::stoul(rest));
             send(fd, Kind::hello, number(version), Wait::for_room);
         } else if (command == "shown") {
-            Size needs{560, 540};
+            Size needs{560, 620};
             if (!rest.empty())
                 std::istringstream(rest) >> needs.width >> needs.height;
             send(fd, Kind::shown, size(needs), Wait::for_room);

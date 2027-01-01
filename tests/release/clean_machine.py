@@ -65,6 +65,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
 sys.path.insert(0, str(ROOT / 'tests/release'))
+import needs_assertions  # noqa: E402, F401
 from candidate import extract_zip  # noqa: E402
 from contract import libsndfile_licence_problems, load_policy, platform_policy, sha256  # noqa: E402
 
@@ -82,7 +83,8 @@ from signed_artifact import check_unpacked  # noqa: E402
 PYTHON_32_BIT = ctypes.sizeof(ctypes.c_void_p) == 4
 PLUGIN_BINARIES = {
     'Darwin': 'Contents/MacOS/Convolver',
-    'Linux': 'Contents/x86_64-linux/Convolver.so',
+    # REL-68: x86_64-linux or aarch64-linux, as VST3 names a Linux machine.
+    'Linux': f'Contents/{platform.machine()}-linux/Convolver.so',
     'Windows': f'Contents/{"x86-win" if PYTHON_32_BIT else "x86_64-win"}/Convolver.vst3',
 }
 SYSTEMS = {'linux': 'Linux', 'macos': 'Darwin', 'windows': 'Windows'}
@@ -145,17 +147,20 @@ def factory_classes(binary, system):
         core, reference = mac_bundle_ref(binary.parents[2])
         entry, leave = library.bundleEntry, library.bundleExit
         entry.argtypes, entry.restype = [ctypes.c_void_p], ctypes.c_bool
-        assert entry(reference), f'{binary.name}: bundleEntry failed'
+        entered = entry(reference)
+        assert entered, f'{binary.name}: bundleEntry failed'
     elif system == 'Linux':
         entry, leave = library.ModuleEntry, library.ModuleExit
         entry.argtypes, entry.restype = [ctypes.c_void_p], ctypes.c_bool
         # The module's own handle, as a host passes the one dlopen gave it.
         handle = ctypes.c_void_p(library._handle)  # noqa: SLF001 (ctypes has no public name for it)
-        assert entry(handle), f'{binary.name}: ModuleEntry failed'
+        entered = entry(handle)
+        assert entered, f'{binary.name}: ModuleEntry failed'
     else:
         entry, leave = library.InitDll, library.ExitDll
         entry.restype = ctypes.c_bool
-        assert entry(), f'{binary.name}: InitDll failed'
+        entered = entry()
+        assert entered, f'{binary.name}: InitDll failed'
     leave.restype = ctypes.c_bool
     try:
         get_factory = library.GetPluginFactory
@@ -180,7 +185,8 @@ def factory_classes(binary, system):
         release(factory)
         return classes
     finally:
-        assert leave(), f'{binary.name}: module exit failed'
+        left = leave()
+        assert left, f'{binary.name}: module exit failed'
         if reference:
             core.CFRelease(reference)
 
@@ -604,7 +610,9 @@ def check(candidate_dir, platform_id, *, install=False, validator=None, summary=
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--candidate', type=Path, help="the run's complete-preview-candidate files")
-    parser.add_argument('--platform', help='linux-x86_64, windows-x86_64, windows-x86, macos-arm64 or macos-x86_64')
+    parser.add_argument(
+        '--platform', help='linux-x86_64, linux-aarch64, windows-x86_64, windows-x86, macos-arm64 or macos-x86_64'
+    )
     parser.add_argument('--install', action='store_true', help='also install and uninstall (Windows and macOS)')
     parser.add_argument('--plugin', type=Path, help='only load this VST3 bundle and check its classes')
     parser.add_argument(

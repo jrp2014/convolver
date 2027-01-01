@@ -167,7 +167,7 @@ class GateTests(Fixture):
 
     def test_missing_installer(self):
         self.candidate['platforms'][0]['installers'] = []
-        with self.assertRaisesRegex(ValueError, 'installer'):
+        with self.assertRaisesRegex(ValueError, 'missing production installer'):
             self.gate.check(self.candidate, self.policy, self.root, production=True)
 
     def test_unsigned_installer(self):
@@ -442,9 +442,9 @@ class GateTests(Fixture):
             self.assertIn(f'Convolver-{self.version}-{identifier}.zip: not notarized', problems)
         self.assertFalse([p for p in problems if 'windows' in p and 'not signed' in p])
         missing = [p for p in problems if 'missing, failed or stale' in p]
-        # Each platform's ZIP and each macOS and Windows installer: five ZIPs
+        # Each platform's ZIP and each macOS and Windows installer: six ZIPs
         # and four installers.
-        self.assertEqual(len(missing), 9)
+        self.assertEqual(len(missing), 10)
         self.assertTrue(all('host' not in p for p in missing if 'windows' in p or 'linux' in p))
 
     def test_platform_without_production_rules(self):

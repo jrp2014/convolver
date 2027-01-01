@@ -461,7 +461,9 @@ void prepared_replacements() {
         auto discarded = host.prepare(filter_playback(mono(7)));
     }
     auto foreign = other.prepare(filter_playback(mono(6)));
+    const auto published = host.publications();
     host.publish(std::move(foreign));
+    require(host.publications() == published, "another processor's replacement was published");
     auto r = host.prepare(filter_playback(mono(2)));
     auto moved = std::move(r);
     host.publish(std::move(moved));
@@ -1971,24 +1973,6 @@ void saved_state_limit() {
     require(upgraded.failure() && upgraded.failure()->kind == Kind::too_large &&
                 encode_host_state(upgraded.snapshot().view()) == playing,
             "refusing a preview's oversized state did not keep the playing filter");
-    // EDGE-4: nor does one that holds more filters than this version plays, so
-    // it is refused as newer.
-    HostState bank;
-    HostBank three{{.playing = 0, .partner = 1}, {}};
-    for (const std::uint32_t letter : {0U, 1U, 2U}) {
-        three.slots.emplace_back().letter = letter;
-        three.slots.back().filter = std::make_shared<const Configuration>(filter(8));
-    }
-    bank.bank = std::make_shared<const HostBank>(std::move(three));
-    bool refused = false;
-    try {
-        upgraded.load(std::move(bank), host, install);
-    } catch (const std::invalid_argument&) {
-        refused = true;
-    }
-    require(refused && upgraded.failure() && upgraded.failure()->kind == Kind::state_newer &&
-                encode_host_state(upgraded.snapshot().view()) == playing,
-            "a state that holds a bank was not refused");
     // The message names earlier versions only for a state they could have
     // saved: one sample beyond, it is simply too large.
     const auto beyond = host_state_size_error(HostState{filter(preview_limit + 1)});
@@ -2036,7 +2020,7 @@ void same_filter_kept() {
     const HostLayout layout{48000, 1, 1};
     const Configuration a = mono(.5f);
     std::optional<bool> playing;
-    const auto install = [&](const HostPlayback& c) { playing = c.playing; };
+    const auto install = [&](const HostPlayback& c) { playing = c.held.has_value(); };
     const auto loads = [&](HostFilter& f, const Configuration& c, const HostLayout& host,
                            HostLoadCheck check = HostLoadCheck::refuse_mismatch) {
         playing.reset();
@@ -2078,7 +2062,7 @@ void same_filter_kept() {
     HostProcessor host(filter_playback(a), 64, 8);
     auto same = filter_playback(a);
     require(!host.keep(same), "kept without HostFilter saying it plays");
-    same.playing = true;
+    same.held = 0;
     same.gains = FilterGains{-3.0, -1.0};
     require(host.keep(same), "the playing filter not kept");
     // A processor that met a fault starts afresh, as before.
@@ -2093,7 +2077,7 @@ void same_filter_kept() {
     faulty.process(in, out, 64);
     audio_thread = false;
     auto loud_playing = filter_playback(loud);
-    loud_playing.playing = true;
+    loud_playing.held = 0;
     require(!faulty.keep(loud_playing), "a processor that met a fault was kept");
     faulty.clear_faults();
     require(faulty.keep(loud_playing), "a processor cleared of its faults not kept");
@@ -2369,7 +2353,7 @@ void request_changes() {
     const HostLayout layout{48000, 1, 1};
     const Configuration a = mono(.5f);
     std::optional<bool> playing;
-    const auto install = [&](const HostPlayback& c) { playing = c.playing; };
+    const auto install = [&](const HostPlayback& c) { playing = c.held.has_value(); };
     HostRequest session;
     session.kind = HostRequestKind::session;
     HostRequest chosen{HostFilterSource::file, "chosen.cfg", 0};

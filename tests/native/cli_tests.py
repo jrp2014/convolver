@@ -1839,6 +1839,17 @@ def option_value_like_flag_tests(d):
     assert p.returncode == 0 and (d / '--validate').is_file(), p.stderr
 
 
+def python_assertions_tests(d):
+    # TEST-39: neither script may reach the CLI with its checks compiled out.
+    for name in ('fft_planning', 'pipewire_config'):
+        script = Path(__file__).with_name(f'{name}_tests.py')
+        result = subprocess.run(
+            [sys.executable, '-O', script, d / 'missing-cli'], capture_output=True, check=False, timeout=30
+        )
+        if result.returncode == 0 or b'PYTHONOPTIMIZE' not in result.stderr:
+            raise AssertionError((name, result.returncode, result.stdout, result.stderr))
+
+
 # TEST-4: every case, in the order they run. The arguments after the program
 # choose some, as tests/native/cases.hpp does: names run those cases, --except
 # and names run the rest, and a name no case has fails.
@@ -1875,6 +1886,7 @@ CASES = {
         'default_layout',
         'non_utf8_cfg',
         'option_value_like_flag',
+        'python_assertions',
     )
 }
 

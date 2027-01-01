@@ -144,12 +144,16 @@ void every_setting_reads_back() {
     require(worst_gain <= 1e-3, "a gain further off than a copy may hold");
     // A gain that would be written as the channel's number alone, full level.
     std::vector<HostOutputPlay> quiet(64, {.06, 0});
-    try {
-        aligned_text("48000 1 64 0\n0\n" + std::string(127, '0') + "\nx.wav\n0\n0\n63.001\n",
-                     "x.cfg", quiet);
-        require(false, "a number too rough was written");
-    } catch (const std::exception&) {
-    }
+    std::string delays;
+    for (std::size_t c = 0; c < quiet.size(); ++c)
+        delays += "0 ";
+    const auto refused = test::rejects(
+        [&] {
+            aligned_text("48000 1 64 0\n0\n" + delays + "\nx.wav\n0\n0\n63.001\n", "x.cfg", quiet);
+        },
+        "a number too rough was written");
+    require(refused.find("the trim of Out 64") != std::string::npos,
+            "a number too rough was refused for another reason: " + refused);
 }
 
 // A folder with a stereo .cfg whose routes cross, and what reads it.
@@ -198,13 +202,14 @@ struct Instance {
     }
     // Why it was refused. `preset`: what a preset adds to the file's filter.
     Advice choose(const std::string& path, bool beside = false, bool knows_settings = true,
-                  const std::function<void(HostState&)>& preset = {}) {
+                  const std::function<void(HostState&)>& preset = {}, bool reloaded = false) {
         auto chosen = read_chosen_request(path, {}, detail::libsndfile_files());
         require(chosen.state.has_value(),
                 "not read: " + detail::advice_line(chosen.failure.message));
         if (preset)
             preset(*chosen.state);
         chosen.request.beside = beside;
+        chosen.request.reloaded = reloaded;
         const HostInstance::LoudFile loud{[this] { return settings; },
                                           [this] { settings.gain_mode = GainMode::estimate; },
                                           bypassed};
@@ -269,6 +274,7 @@ Sound play(Instance& i, const Sound& input, std::size_t callback, std::size_t be
         host->set_gain_mode(i.settings.gain_mode);
         host->set_gain_db(i.settings.gain_db);
         host->set_mix(i.settings.mix);
+        host->set_width(i.settings.width);
         audio_thread = true;
         const bool ok = host->process(in, out, n);
         audio_thread = false;
@@ -400,6 +406,31 @@ void takes_over(const Folder& f) {
                     !plain.core.filter.accepted().aligned && plain.settings.gain_mode == mode &&
                     !plain.core.filter.outputs().settings,
                 "an instance with no settings");
+    }
+}
+
+// EDGE-14: the copy is no longer matched, so the match is in Gain, which says so.
+void takes_over_a_match(const Folder& f) {
+    write(f.path / "flat.cfg", "48000 2 2 0\n0 0\n0 0\nleft.wav\n0\n0.0\n0.0\n"
+                               "right.wav\n0\n1.0\n1.0\n");
+    for (const bool matched : {true, false}) {
+        Instance i;
+        i.settings.match_loudness = matched;
+        i.start();
+        require(i.choose(f.at("flat.cfg")).empty(), "the .cfg refused");
+        const auto level = i.core.filter.levels(i.settings, 2)[0].total_db().value();
+        require((level > .5) == matched, "the match before");
+        i.align();
+        const auto copy = matched ? "flat aligned.cfg" : "flat aligned 2.cfg";
+        const auto saved = i.save(f.at(copy));
+        require(saved.empty(), "not saved: " + detail::advice_line(saved));
+        require(i.choose(f.at(copy)).empty(), "the copy refused");
+        require(i.settings.gain_db == level &&
+                    i.core.filter.levels(i.settings, 2)[0].total_db().value() == level,
+                "the gain that played");
+        require(has(i.core.filter.outputs_note(), "Match loudness does not act on this filter") ==
+                    matched,
+                "the match's note: " + i.core.filter.outputs_note());
     }
 }
 
@@ -735,6 +766,108 @@ void other_ways(const Folder& f) {
         require_text(i.core.filter.outputs_note(), "back to neutral here.");
         require(!has(i.core.filter.outputs_note(), "Gain is Manual"), "a gain it did not set");
     }
+    // One read again plays with the offset it brings beside its Gain, as when
+    // it is chosen (ROBUST-68).
+    for (const bool reloaded : {false, true}) {
+        const auto in_a_slot = [](double offset_db) {
+            return [=](HostState& state) {
+                HostBank bank;
+                bank.slots.emplace_back();
+                bank.slots.front().filter =
+                    std::make_shared<const Configuration>(std::move(*state.configuration));
+                bank.slots.front().offset_db = offset_db;
+                state.configuration.reset();
+                state.bank = std::make_shared<const HostBank>(std::move(bank));
+                state.settings = HostSettings{};
+            };
+        };
+        Instance i;
+        i.start();
+        require(i.choose(f.at("main.cfg"), false, true, in_a_slot(-6)).empty(), "refused");
+        i.align();
+        require(i.choose(f.at("main aligned.cfg"), false, true, in_a_slot(-12), reloaded).empty(),
+                "a preset of the copy was refused");
+        require(i.core.filter.accepted().aligned && i.core.filter.slot().offset_db == -12,
+                "a preset of the copy without its offset");
+    }
+}
+
+// Width mixes the channels before the output settings, but after any
+// alignment written into a copy. In mono opposite polarities would cancel.
+void width_and_alignment(const Folder& f) {
+    write(f.path / "pair.cfg", "48000 2 2 0\n0 0\n0 0\nleft.wav\n0\n0\n0\nleft.wav\n0\n1\n1\n");
+    const Sound input(2, std::vector<float>(4096, .25f));
+    int number = 0;
+    const auto check = [&](Outputs outputs, double width, bool protect, bool allowed) {
+        Instance i;
+        i.settings.width = width;
+        i.start();
+        require(i.choose(f.at("pair.cfg")).empty(), "stereo filter refused");
+        require(i.core.set_never_unfiltered(protect).empty() && i.core.set_outputs(outputs).empty(),
+                "alignment refused");
+        const auto before = play(i, input, 128);
+        const auto path = f.at("pair-" + std::to_string(++number) + ".cfg");
+        require(i.save(path).empty(), "Width prevented export");
+        const auto why = i.choose(path);
+        if (allowed) {
+            require(why.empty() && i.core.filter.accepted().aligned, "safe copy refused");
+        } else {
+            require_refused(why, "Width to 100%");
+            require(i.core.filter.outputs().settings == outputs &&
+                        i.core.filter.accepted().path == f.at("pair.cfg"),
+                    "refusal changed the original");
+        }
+        const auto after = play(i, input, 128);
+        for (std::size_t c = 0; c < 2; ++c)
+            require(std::abs(before[c].back()) > .01f &&
+                        std::abs(after[c].back() - before[c].back()) < 1e-6f,
+                    "choosing the copy changed the sound");
+    };
+    Outputs pair(2);
+    pair[1].inverted = true;
+    for (double width : {0., 1., 2.}) {
+        check(pair, width, false, width == 1);
+        check(pair, width, true, true);
+    }
+    pair[1].inverted = false;
+    pair[1].delay_ms = 1;
+    check(pair, 0, false, false);
+    pair[1].delay_ms = 0;
+    pair[1].trim_db = -6;
+    check(pair, 2, false, false);
+    pair[0].trim_db = -6;
+    check(pair, 2, false, true);
+}
+
+// The second inversion makes this copy look like a directly loaded IR.
+// Matching it would turn both channels up, even at the default Width.
+void copy_would_be_matched(const Folder& f) {
+    write(f.path / "inverted.cfg",
+          "48000 2 2 0\n0 0\n0 0\nleft.wav\n0\n0\n0\nleft.wav\n0\n1\n-1\n");
+    Instance i;
+    i.settings.match_loudness = true;
+    i.start();
+    require(i.choose(f.at("inverted.cfg")).empty(), "inverted filter refused");
+    Outputs pair(2);
+    pair[1].inverted = true;
+    require(i.core.set_outputs(pair).empty(), "polarity refused");
+    const Sound input(2, std::vector<float>(4096, .25f));
+    const auto before = play(i, input, 128);
+    const auto copy = f.at("straight.cfg");
+    require(i.save(copy).empty(), "export refused");
+    require_refused(i.choose(copy), "Clear Match loudness");
+    require(i.settings.match_loudness && i.core.filter.outputs().settings == pair,
+            "the refusal changed settings");
+    const auto kept = play(i, input, 128);
+    i.settings.match_loudness = false;
+    i.core.host()->set_match_loudness(false);
+    require(i.choose(copy).empty(), "copy refused after clearing the match");
+    const auto after = play(i, input, 128);
+    for (std::size_t c = 0; c < 2; ++c)
+        require(std::abs(before[c].back() - .0625f) < 1e-6f &&
+                    std::abs(kept[c].back() - before[c].back()) < 1e-6f &&
+                    std::abs(after[c].back() - before[c].back()) < 1e-6f,
+                "copy changed the level");
 }
 
 void refuses(const Folder& f) {
@@ -753,7 +886,7 @@ void refuses(const Folder& f) {
     {
         Instance i;
         ready(i);
-        require_refused(i.choose(copy, true), "both filters compared");
+        require_refused(i.choose(copy, true), "every filter compared");
         unchanged(i);
         // LV2, which has no way to give the host its settings back.
         require_refused(i.choose(copy, false, false), "new instance of Convolver");
@@ -806,6 +939,7 @@ int main() {
              const Folder f;
              what_can_be_saved(f);
              takes_over(f);
+             takes_over_a_match(f);
              never_twice_or_together(f);
              interrupted(f);
              compared(f);
@@ -814,6 +948,8 @@ int main() {
              for (std::size_t stopped = 0; stopped <= 512; stopped += 64)
                  a_mute_not_seen(f, stopped);
              other_ways(f);
+             width_and_alignment(f);
+             copy_would_be_matched(f);
              refuses(f);
          }},
     });

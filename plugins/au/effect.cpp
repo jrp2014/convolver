@@ -189,6 +189,12 @@ Effect::Effect(AudioComponentInstance instance)
     Globals()->SetParameter(latency_parameter, default_latency_index);
     Globals()->SetParameter(gain_mode_parameter,
                             static_cast<AudioUnitParameterValue>(defaults.gain_mode));
+    Globals()->SetParameter(match_loudness_parameter,
+                            static_cast<AudioUnitParameterValue>(defaults.match_loudness));
+    Globals()->SetParameter(width_parameter,
+                            static_cast<AudioUnitParameterValue>(100 * defaults.width));
+    Globals()->SetParameter(report_filter_delay_parameter,
+                            static_cast<AudioUnitParameterValue>(defaults.report_filter_delay));
     main_notices_ = std::make_unique<MainNotices>(*this);
     latency_queue_ = std::make_unique<LatencyQueue>(*this);
 }
@@ -340,13 +346,16 @@ UInt32 Effect::SupportedNumChannels(const AUChannelInfo** out) {
 bool Effect::publish_timing() noexcept {
     const auto* const p = host();
     tail_.store(published_tail(p, core_.filter)); // PLUG-71: as VST3 publishes it.
-    const auto latency = p ? p->latency_frames() : settings().latency;
-    return latency_.exchange(latency) != latency;
+    const auto now = settings();
+    const auto latency = p ? p->latency_frames() : now.latency;
+    latency_.store(latency);
+    const auto told = latency + core_.filter_delay(now.report_filter_delay);
+    return told_latency_.exchange(told) != told;
 }
 
 Float64 Effect::GetLatency() noexcept AUSDK_RTSAFE {
     const auto rate = host_rate_.load();
-    return rate > 0 ? static_cast<Float64>(latency_.load()) / rate : 0;
+    return rate > 0 ? static_cast<Float64>(told_latency_.load()) / rate : 0;
 }
 
 Float64 Effect::GetTailTime() noexcept AUSDK_RTSAFE {
@@ -369,25 +378,34 @@ void Effect::apply_latency(std::uintptr_t wakes) noexcept {
         hook(GetComponentInstance());
     // Before the settings are read: the requests this run is sure to see.
     const auto seen = latency_requests_.load();
-    // Whether the Latency or the Gain mode was applied (and logged), or the
-    // bypass shown, so the Status is told.
-    bool changed = false, latency_applied = false, mode_applied = false, bypass_shown = false;
+    // Whether the Latency, Report filter delay, Gain mode or Match loudness was
+    // applied (and logged), or the bypass shown, so the Status is told.
+    bool changed = false, latency_applied = false, level_applied = false, bypass_shown = false;
     {
         const Locked lock(*this);
         // The settings are read once: what is built and what is reported
         // both come from this one reading, even if the host changes the
         // parameter meanwhile (that wakes the queue again).
         const auto current = settings();
-        const auto chosen = current.latency;
+        const bool same_report = current.report_filter_delay == applied_report_;
         if (!(wakes & latency_wake)) {
             // Only a bypass, or a Mix that crossed 100% (DIAG-40), to show
             // (request_status()): a Latency that could not be built is not
             // tried again for it.
-        } else if (!host()) {
-            // The parameter as it is now, which the next Initialize uses; a
-            // later change wakes the queue again.
+        } else if (!host() || core_.keeps_timing(current)) {
+            // Uninitialized, the parameters as they are now, which the next
+            // Initialize uses; a later change wakes the queue again.
             changed = publish_timing();
-        } else if (host()->latency_frames() != chosen && core_.settling.last_start()) {
+            if (!same_report) {
+                core_.lines.add(
+                    [&] {
+                        return report_filter_delay_line(core_.filter, current.report_filter_delay);
+                    },
+                    false);
+                latency_applied = true;
+                update_status();
+            }
+        } else if (core_.settling.last_start()) {
             observe_faults(); // Before the processor that counted them goes.
             // PLUG-71: the same change in every format, as Initialize starts
             // a processor. Render plays the new one from its next call.
@@ -400,13 +418,20 @@ void Effect::apply_latency(std::uintptr_t wakes) noexcept {
             latency_applied = true;
             update_status();
         }
-        // PLUG-10: a new Gain mode, logged here; Render plays the
-        // parameter's mode with the figure found when the filter was
-        // accepted, ramping to it.
-        if ((wakes & gain_mode_wake) && current.gain_mode != applied_gain_mode_) {
-            core_.change_gain_mode(current); // PLUG-64: the same change in every format.
+        if (wakes & latency_wake)
+            applied_report_ = current.report_filter_delay;
+        // PLUG-10, EDGE-14: a new Gain mode or Match loudness, logged here;
+        // Render plays the parameters with the figures found when the filter
+        // was accepted, ramping to them.
+        if ((wakes & level_wake) && (current.gain_mode != applied_gain_mode_ ||
+                                     current.match_loudness != applied_match_loudness_)) {
+            if (current.gain_mode != applied_gain_mode_)
+                core_.change_gain_mode(current); // PLUG-64: the same change in every format.
+            else
+                core_.change_match_loudness(current);
             applied_gain_mode_ = current.gain_mode;
-            mode_applied = true;
+            applied_match_loudness_ = current.match_loudness;
+            level_applied = true;
             update_status();
         }
         // AU-16: a bypass switched while another call held the lock
@@ -427,7 +452,9 @@ void Effect::apply_latency(std::uintptr_t wakes) noexcept {
         };
         const auto shown = Globals()->GetParameter(status_parameter);
         const bool bypassed = bypass_.load();
-        if ((wakes & status_wake) ||
+        if (wakes & slot_wake) // EDGE-4: taken over with the lock, or refused.
+            changed = publish_timing() || changed;
+        if ((wakes & (status_wake | slot_wake)) ||
             (shown != status_for(bypassed) && shown == status_for(!bypassed))) {
             // After any faults the old processor counted above.
             observe_faults();
@@ -438,11 +465,11 @@ void Effect::apply_latency(std::uintptr_t wakes) noexcept {
             hook(GetComponentInstance());
     }
     core_.write_log();
-    if (changed)
+    if (changed || (wakes & slot_wake)) // Its filter may have another tail.
         timing_changed();
     // `changed`: uninitialized, the Latency the next initialization uses,
     // which the Status line and report show (AU-19).
-    if (latency_applied || mode_applied || bypass_shown || changed)
+    if (latency_applied || level_applied || bypass_shown || changed)
         notify_status(true); // On the queue, which may wait (AU-23).
     // Finished: the tests' witness (AU-14).
     if (const auto hook = latency_progress_for_tests)
@@ -465,6 +492,9 @@ void Effect::deliver_notices(std::uintptr_t notices) noexcept {
     for (const auto& [id, notice] : told_on_main)
         if (notices & notice)
             PropertyChanged(id, kAudioUnitScope_Global, 0);
+    if (notices & notice_slot_names) // EDGE-4: the names of one parameter's values.
+        PropertyChanged(kAudioUnitProperty_ParameterValueStrings, kAudioUnitScope_Global,
+                        filter_slot_parameter);
 }
 
 void Effect::PropertyChanged(AudioUnitPropertyID id, AudioUnitScope scope,
@@ -554,12 +584,24 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
     if (reset_requested_.exchange(false))
         host->reset();
     host->set_bypass(bypass_.load(std::memory_order_relaxed));
-    // AU-7: Gain and Mix, ramped by the processor. PLUG-119: the mode
-    // first: the window sets Gain before Manual, so a render that plays
-    // Manual plays that Gain, never the one before it.
-    host->set_gain_mode(gain_mode_at(Globals()->GetParameterRT(gain_mode_parameter)));
-    host->set_gain_db(Globals()->GetParameterRT(gain_parameter));
+    // AU-7: Gain and Mix, ramped by the processor. PLUG-119, EDGE-14: these
+    // three as store_level() stored them; what it is storing now plays from the
+    // next render. The mode first: a host that sets Gain before Manual never
+    // hears Manual at the Gain before it.
+    const auto writes = level_writes_.load(std::memory_order_acquire);
+    const auto mode = gain_mode_at(Globals()->GetParameterRT(gain_mode_parameter));
+    const bool match = ticked(Globals()->GetParameterRT(match_loudness_parameter));
+    const double gain = Globals()->GetParameterRT(gain_parameter);
+    std::atomic_thread_fence(std::memory_order_acquire);
+    if (writes % 2 == 0 && level_writes_.load(std::memory_order_relaxed) == writes) {
+        host->set_gain_mode(mode);
+        host->set_match_loudness(match);
+        host->set_gain_db(gain);
+    }
     host->set_mix(Globals()->GetParameterRT(mix_parameter) / 100.0);
+    host->set_width(Globals()->GetParameterRT(width_parameter) / 100.0);
+    if (core_.take_slot(*host)) // EDGE-4: from this render on.
+        request_slot();
     processed = host->process(std::span(in).first(inputs), std::span(out).first(outputs), frames);
     quiet = host->silent_outputs();
     AUSDK_RT_UNSAFE_END

@@ -48,7 +48,7 @@
     var target = id && document.getElementById(id);
     var tab = target && target.closest('.platform-tab');
     if (tab) {
-      show(tab.parentElement, tab.dataset.system);
+      showEverywhere(tab.dataset.system);
       target.scrollIntoView();
     }
   }
@@ -73,7 +73,10 @@
         tab.setAttribute('aria-labelledby', button.id);
         button.addEventListener('click', function () {
           remember(tab.dataset.system);
+          // Earlier sections can change height. Keep this tab in view.
+          var top = bar.getBoundingClientRect().top;
           showEverywhere(tab.dataset.system);
+          window.scrollBy(0, bar.getBoundingClientRect().top - top);
         });
         button.addEventListener('keydown', function (event) {
           var all = Array.prototype.slice.call(bar.children);

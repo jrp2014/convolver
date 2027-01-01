@@ -45,6 +45,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
+sys.path.insert(0, str(ROOT / 'tests/release'))
+import needs_assertions  # noqa: E402, F401
 from candidate import extract_zip  # noqa: E402
 from installers import destinations  # noqa: E402
 

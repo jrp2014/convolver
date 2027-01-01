@@ -11,11 +11,14 @@ moves the product forward; earlier longer text is
 [26 December](docs/archive/todo/2026-12-26-open-item-history.md) cutbacks), and
 finished items are listed under [done](#done).
 
-**In short:** [1.5.0](https://github.com/jrp2014/convolver/releases/tag/v1.5.0)
-(27 December 2026) is the newest release, treated as a beta like those
-before it. It has simpler first use (PLUG-119), the Outputs panel (EDGE-20)
-and the Linux window (VST3-13); comparing a pair of filters (EDGE-4, #909) is
-on `main` for the release after it. The open items are
+**In short:** [1.6.19](https://github.com/jrp2014/convolver/releases/tag/v1.6.19)
+(29 December 2026) is the newest release, treated as a beta like those
+before it. It compares two filters by ear (EDGE-4), steps through folders
+and pairs files (EDGE-19) and shows Speakers beside Response (EDGE-2,
+EDGE-20). For the release after it, `main` has up to eight filters to
+compare, switched from the host and in the window (EDGE-4, #932 and #945),
+and the settings Match loudness, Width and Report filter delay (#936).
+The open items are
 [grouped](#execution-priorities) by what they share and what they wait for:
 groups that can be built unattended, decisions for jrp, checks by a person,
 and what is held. CLAP (#766), resampling (IO-2), Windows signing (REL-42) and
@@ -60,12 +63,12 @@ work from the decisions joins the same queue. jrp has answered the
 [decision groups](#decisions-that-start-the-next-groups) and merges in
 rounds. A group whose design he has not agreed by the evening of
 Thursday 31 December, or whose build is not in review by the evening of
-Friday 1 January, moves to the following week. One release follows at the
-weekend, and its smoke test shares jrp's sittings with the
-[checks by a person](#checks-by-a-person). That release leaves out the filter
+Friday 1 January, moves to the following week. The week's release came
+early: 1.6.19 was published on 29 December 2026. It leaves out the filter
 banks and the three new settings (Match loudness, Width and Report filter
 delay), which make the next feature release
-([decision](docs/project/decisions.md#releases)).
+([decision](docs/project/decisions.md#releases)) and are all on `main`
+since 30 December 2026.
 
 ### Groups that can be built unattended
 
@@ -73,19 +76,13 @@ These need no decision, host or hardware to build. jrp still merges each,
 and what only a person can check afterwards joins the
 [checks by a person](#checks-by-a-person).
 
-**Side by side:** these touch different files, so they can run at once,
-as do the groups jrp has [decided](#decisions-that-start-the-next-groups).
+**Side by side:** nothing waits here. The groups jrp has
+[decided](#decisions-that-start-the-next-groups) are built side by side
+where they touch different files.
 
-| Group | Items | What is taken together | Starts |
-| --- | --- | --- | --- |
-| The formats example's preset | **PLUG-135** | Why `first-use-formats.vstpreset` plays one entry of its list, then the preset or what is written about it put right | Now |
-
-**One after another:** these share the macOS and Windows windows, where only
-one pull request is open at a time (jrp, 24 December 2026).
-
-| Order | Group | Items | What is taken together | Starts after |
-| --- | --- | --- | --- | --- |
-| 1 | Findings from the smoke trial | **PLUG-134** | The plot's lowest axis label, cut off in the window's smallest size | Now |
+**One after another:** nothing waits here either. Groups that share the
+macOS and Windows windows are built one after another, with only one pull
+request open at a time (jrp, 24 December 2026).
 
 ### Decisions that start the next groups
 
@@ -95,10 +92,8 @@ design is agreed.
 
 | Group | Items | What jrp decided |
 | --- | --- | --- |
-| Banks of three to eight, switched by the host | **EDGE-4**, **VST3-2** | Built now, as designed, before the pair has been heard in a real host. The size limits come from measurements he confirms. Released after the weekend's release |
-| Reverb controls | **EDGE-14**, **EDGE-26** | Match loudness and stereo width are offered, each designed first. Released after the weekend's release |
+| Banks of three to eight, switched by the host | **EDGE-4** | Built as designed, before the pair had been heard in a real host: the host's part (#932) and the windows' part (#945) are on `main`. All the filters of an instance, prepared, take at most 256 MiB, from measurements he confirmed. For the release after 1.6.19 |
 | Reverb shaping | **EDGE-6** | Waits for the week of 4 January 2027, with pictures of the window agreed first |
-| A filter's own delay | **EDGE-13** | Reported to the host by one tick box, off by default, for filters whose paths share one linear-phase delay. Released after the weekend's release |
 | Evidence | **EDGE-5** | The guides make two measured claims, and the timings beside other open-source convolvers wait |
 
 ### Checks by a person
@@ -113,7 +108,7 @@ One sitting on each machine clears a row. The steps are in
 | Linux desktop with a sound card | **LV2-4** | The LV2 plug-in's hosts, and the window's comparison |
 | Any computer with FFmpeg and headphones | **EDGE-21** | Music through `convolver-stream` while its page changes settings and switches between two filters ([command](docs/develop/build.md#live-pcm-and-local-control)) |
 | Someone new to Convolver | **REL-3**, then **REL-4** | The newest release with only its guides; then the steps that make it findable |
-| Mac, with REAPER, left alone for a few minutes | **HOST-31** | One run of each step of the unattended smoke test as it is built, which asks nothing, before that step's questions leave the smoke test (the [trial](docs/develop/host-testing.md#trial-of-an-unattended-run) passed on 28 December 2026) |
+| Mac, with REAPER and GarageBand | **HOST-31** | The first run of the [short walk](docs/develop/host-testing.md#choose-the-run), at the next release's smoke test: the scripts, eight steps by hand and the look list |
 
 ### Order after 1.0
 
@@ -125,9 +120,9 @@ groups that are ready together:
 
 1. The independent newcomer walkthrough (REL-3) and the host checks.
 2. Filter banks: the pair, then blind comparison, then three to eight
-   (EDGE-4, VST3-2).
+   (EDGE-4).
 3. The Response display (EDGE-2).
-4. EDGE-13, EDGE-14, EDGE-6, EDGE-26, EDGE-5 and EDGE-21.
+4. EDGE-6, EDGE-5 and EDGE-21.
 5. Held platform work (HOST-2).
 
 Cosmetic deduplication stays frozen (jrp, 26 December 2026).
@@ -137,6 +132,7 @@ Cosmetic deduplication stays frozen (jrp, 26 December 2026).
 | Item | What remains | Waits for |
 | --- | --- | --- |
 | **HOST-2** | CLAP adapter (#766) | EDGE-4 to settle the window and shared model |
+| **PERF-87** | What a dense 8 × 8 matrix costs a callback while it catches up | The feature release with the filter banks |
 | **TEST-7**, **TEST-9**, **TEST-13**, **TEST-28**, **TEST-31**, **TEST-33** | Nothing to do unless one comes back: a 32-bit Windows window test's exit, 32-bit VSTHost's silent time limit, Ardour 9.11's startup crashes, Linux `vst3.editor` stopped at its time limit, a slow call in macOS `vst3.load_timing`, an Audio Unit window test with no result | Close at the end of March 2027 if none recurs with its new diagnostics |
 
 ### Parked
@@ -177,14 +173,6 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   so Space on a focused button in the AU window can still start playback.
   **Done when** REAPER on macOS is checked and either the window keeps the
   focused control's keys or the guide documents REAPER's setting.
-- [ ] **PLUG-134 — The plot's lowest axis label in the smallest window.** On
-  macOS, at 560 by 420 points, the lowest label on Response's axis is cut
-  off, seen in the Audio Unit's window in the unattended smoke trial of
-  28 December 2026 (`host-size-small.png`,
-  [what the trial showed](docs/project/plans/2026-12-28-unattended-smoke-test.md#what-the-trial-showed)).
-  The Windows window has not been looked at for it. **Done when** every axis
-  label is whole at the smallest size in both windows, and a window test
-  checks it.
 - [ ] **TEST-8 — Window tests that check usability, not only size.**
   `usable_everywhere` runs at 1x on macOS CI and 100–250% on Windows.
   **Remains:** macOS at 2x on a 2x display. **Done when** that runs too.
@@ -212,18 +200,6 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   own machine using only its documentation. **Done when** the record gives
   tester, release tag, filename, SHA-256, system, host and each step's
   findings, and every finding has been fixed and rechecked.
-- [ ] **PLUG-135 — The formats example's preset plays one entry of its
-  list.** Packages ship `examples/first-use/formats/first-use-formats.vstpreset`,
-  which the changelog calls the whole list as a preset. In REAPER on a Mac
-  CI runner it loaded as the list's first entry only, seen while the
-  unattended smoke trial was built on 28 December 2026 and not in jrp's own run
-  ([what the trial showed](docs/project/plans/2026-12-28-unattended-smoke-test.md#what-the-trial-showed)).
-  Suspected, not yet shown: the package makes it with `convolver-preset`
-  from `formats.txt`, and a preset
-  [made that way](docs/use/presets.md#make-a-preset) holds the list's first
-  entry. **Done when** the cause is shown, and either the shipped preset
-  plays the entry for each of the example's three formats or the package's
-  description and the changelog say what it holds.
 - [ ] **HOST-1 — Consolidated macOS and Windows host and device checks.**
   All remaining human host checks for REAPER, Audacity, GarageBand, Studio One,
   Windows hosts/screen readers, 16-channel layouts, exported tails, 30 s
@@ -232,6 +208,11 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   [Status: checks left](docs/project/status.md#checks-left-before-publication)
   (consolidated from AU-4, AU-6, VST3-11, VST3-12, VST3-33, VST3-46 to
   VST3-48, PLUG-76, PLUG-102, PLUG-110, PERF-2, HOST-4, HOST-17 and EDGE-8).
+  Two of the smoke test's
+  [deeper checks](docs/develop/host-testing.md#the-deeper-checks) are among
+  them: `keyboard` and `voiceover` have never passed in a real host. They now
+  also cover the Reverb view and the box beside Latency (EDGE-13, EDGE-14), and
+  wait for a sitting of their own, as the look list takes ten entries.
   **Done when** each check passes or jrp narrows it, recorded per
   [every report](docs/develop/host-testing.md#every-report).
 - [ ] **HOST-31 — An unattended release smoke test.** Replace the Mac
@@ -241,15 +222,21 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   The [trial](docs/develop/host-testing.md#trial-of-an-unattended-run) passed
   on jrp's Mac on 28 December 2026
   ([what it showed](docs/project/plans/2026-12-28-unattended-smoke-test.md#what-the-trial-showed)),
-  and step 2 has a script answer in REAPER what a script can, beside the
-  questions.
-  **Remains:** steps 3 to 6 of the plan (the window in the run's own host
-  with its pictures; "Host look" lines and the look list; the production
-  gate, guide and `evidence.py` brought into line and a rehearsal on a
-  nightly candidate; the Linux and Windows packages); the first run of
-  step 2's scripted parts on jrp's Mac, beside his answers; and, once that
-  run agrees, the change that lets the script's answers stand
-  (`SCRIPT_STANDS`), which needs jrp's word.
+  step 2 has a script answer in REAPER what a script can, and step 3 works
+  Convolver's window by script and keeps its pictures, both beside the
+  questions; step 4 makes the smoke test's
+  [look list](docs/project/host-look.md) from the **Host look** entries of
+  change fragments; and step 5 has the release evidence read what the
+  scripts wrote and
+  [rehearses the smoke test](docs/develop/host-testing.md#rehearsal-on-a-ci-mac)
+  on a CI Mac each night, without REAPER; step 6 plays the upgrade of the
+  Linux and Windows packages in REAPER by script when a rehearsal is started
+  by hand; and step 7 makes the walk by hand eight steps and the look list,
+  with the scripts' findings standing, each ok checked against the Convolver
+  log, and the deeper checks worked only where the look list names one.
+  **Remains:** the first run of the short walk on jrp's Mac, at the next
+  release's smoke test; the item is finished when that run's evidence passes
+  the gate.
   **Done when** `scripts/mac_smoke.sh` asks only what a
   script cannot measure, and the production gate and host-testing guide say
   the same.
@@ -278,7 +265,7 @@ and preserves its
   (A–H), Before/Now Auto-Reload comparison, attenuation-only K-weighted level
   matching, Blind mode and an uncorrected-reference slot (also solving
   level-matched comparison against bypass), switched with the crossfade from
-  the window, host automation and program lists (VST3-2). A filter replaced
+  the window, host automation and program lists. A filter replaced
   during playback already waits until it can play without a gap, and the
   engine holds two filters, matched in level and time. Projects and presets
   keep both, `convolver-preset --bank` makes such a preset, and the window on
@@ -286,31 +273,22 @@ and preserves its
   with **No filter**. On macOS and Windows a file saved again is compared
   with the version before, and Response draws both filters and their
   difference. **Start Blind Test** hides which of the two plays until Reveal.
-  **Remains:** banks of three or more, host switching, automation, the blind
-  test in the Linux window, Clip-safe qualification and meeting load limits
-  for matched 30 s pairs.
-- [ ] **VST3-2 — Switch filters from the host without an editor.** Program
-  list (`IUnitInfo`, `IProgramListData`) named Filter Bank over the Filter
-  Slot parameter, paired with EDGE-4.
+  A project or preset holds up to eight filters, and the host switches among
+  them with **Filter Slot**, which can be automated and is VST3's program
+  list **Filter Bank** and LV2's `filter_slot`. The window on macOS, Windows
+  and Linux compares up to eight: **Add Filter to Compare…** adds one and
+  **Compare with…** (on Linux, the Choose Filter menu) chooses which to hear
+  next.
+  **Remains:** the blind comparison in the Linux window, Clip-safe
+  qualification, and load limits for matched pairs of 30 s.
 - [ ] **EDGE-2 — Finish the filter display.** `--inspect --response` and
   both windows' Response views are built, with the overlay of two filters
   compared, Speakers beside Response and the notes a wide plot adds.
   **Remains:** screen-reader checks (tracked in HOST-1).
-- [ ] **EDGE-13 — Report a filter's own delay, as an option.** Opt-in
-  filter delay added to reported latency with matching dry delay: one tick
-  box, off by default, for filters whose paths share one linear-phase delay,
-  with no typed delay yet.
-- [ ] **EDGE-14 — Match the loudness of a reverb response, as an option.**
-  Opt-in fixed K-weighted load-time gain, rate-invariant, leaving `.cfg`
-  filters unchanged. Its design, agreed before it is built, says whether it
-  is a tick box or a fourth Gain mode.
 - [ ] **EDGE-6 — A reverb's pre-delay, start, length, fades and Mix Lock.**
   Load-time IR shaping matching an independent computation and bit-identical
   at defaults, plus optional Mix Lock across presets. Waits for the week of
   4 January 2027, with pictures of the window agreed first.
-- [ ] **EDGE-26 — Optional stereo width for reverb.** Wet-only stereo width
-  with true-stereo mapping, click-free changes and neutral passthrough. Its
-  design, agreed before it is built, gives the range and the saved form.
 - [ ] **EDGE-5 — Publish the workloads and the evidence.** The user guides
   have a `--compare` null test anyone can run and the supported plug-in
   workloads on named machines. **Remains:** the supported workloads timed
@@ -335,6 +313,17 @@ and in [load timing](docs/develop/load-timing.md).
 - [ ] **HOST-2 — CLAP plug-in adapter.** Held in draft (#766) until EDGE-4
   lands, then carried through windows, packages and REAPER checks
   ([CLAP plan](docs/project/plans/2026-12-21-clap-adapter.md)).
+
+- [ ] **PERF-87 — A cheaper catch-up for dense matrices.** After a switch by
+  the host, an 8 × 8 matrix of 64 paths catches up at two frames for each it
+  plays, the slowest pace, and one callback of 64 frames in a hundred still
+  took 1.28 ms of the 1.33 ms available on the slower Linux machine (at rest
+  0.98 ms, [measurements](docs/archive/reviews/2026-12-28-banks-of-filters.md#switching)).
+  Neither a limit on length nor a smaller memory budget solves it (jrp,
+  28 December 2026). **Done when** profiles say where the time goes, at rest
+  and catching up, and either a change with a measured gain and the same
+  output leaves clear room at 32 and 64 frames, or the reason nothing helps
+  is recorded with the measurements.
 
 ## Engineering hygiene and CI watches
 
@@ -382,8 +371,15 @@ plus active CI checks and passive flake watches.
   seconds" ([the job](https://github.com/jrp2014/convolver/actions/runs/52191887981/job/161393463642));
   the next commit passed. The log could not tell whether macOS did not make
   the unit or did not give its view, so the cause is not known; the test now
-  names the stage it waits in and says when its main thread is blocked. Close
-  if not seen again by the end of March 2027.
+  names the stage it waits in and says when its main thread is blocked. Seen
+  again on 29 December 2026, in the first attempt of the `au` job of #966's
+  full run at `0973098`: "no result within 90 seconds, waiting 98.9 s at:
+  macOS gives the unit's view (requestViewController)"
+  ([the job](https://github.com/jrp2014/convolver/actions/runs/52629705682/job/162867072420)).
+  macOS made the unit at 0.4 s and then did not give its view; the in-process
+  half had passed, no line says the main thread was blocked, #966 changes
+  nothing that job builds, and the job passed when run again. Close if not
+  seen again by the end of March 2027.
 
 ## Documented limitations
 
@@ -399,13 +395,12 @@ detail; change one only for an explicit need, with compatibility tests.
 | In a host built on JUCE, VST3's Gain can stay at an earlier value when Status changes just as automation ends | Upstream (JUCE) | [Hosts built on JUCE](docs/use/plugin-hosts.md#hosts-built-on-juce) |
 | Bypass, and Mix below 100%, send unfiltered sound through a crossover that sums its inputs into every output, or a filter that feeds each driver from its own input: the filter alone does not show that it protects a driver. **Never play unfiltered sound** stops both, but LV2, which has no window, cannot tick it | LV2-6 | [The tick box](docs/use/crossovers-and-bypass.md#never-play-unfiltered-sound) |
 | On Linux, and in LV2, each speaker's mute, trim, delay and polarity play as a project or preset holds them, but nothing there can change one; the VST3 window on Linux lists them and can clear them all | EDGE-28 (Linux window), LV2-6 | [Line up speakers while listening](docs/use/line-up-speakers.md) |
-| In LV2, which has no window, two filters to compare play as a project or preset holds them, but nothing there switches between them | LV2-6, VST3-2 (host switching) | [Compare two filters by ear](docs/use/compare-two-filters.md) |
 | A host rate that is not a whole number of hertz plays silence or is refused | None | [When a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit) |
 | A WAV with unfilled sizes is read to the end of the file, so one left by an interrupted write reads as complete; one of 4 GiB or more is refused | None | [Input files](docs/use/command-line.md#input-files) |
 | An input from a pipe must be WAV or AIFF and is not checked for a cut-short end; `--inspect` reads a filter from a pipe only when it is a WAV or AIFF IR file needing no default routing; a configuration from a pipe must name its files by full path | None | [Input files](docs/use/command-line.md#input-files) |
 | No IR resampling or automatic channel adaptation | IO-2 | [Configuration](docs/use/configuration.md) |
 | Convolver Doctor checks that the libraries the plug-in needs are present, not that the Visual C++ runtime is new enough for it | None | [Convolver Doctor](docs/use/report-a-problem.md#convolver-doctor) |
-| One VST3 input and output bus of 1–16 channels | VST3-2 | [Loading a filter](docs/use/plugin-filters.md#loading-a-filter) |
+| One VST3 input and output bus of 1–16 channels | None | [Loading a filter](docs/use/plugin-filters.md#loading-a-filter) |
 | On Linux, a key pressed in the first tenth of a second after the window's file dialog closes goes to the host (up to about two and a half seconds while the desktop's own dialog is still closing): the window takes the keyboard back only after the window manager has given it to the host | None | [On Linux](docs/use/plugin-window.md#on-linux) |
 | The VST3 window on Linux is a smaller one (no Response, Speakers or Details), needs Qt 6 or GTK 4 on the computer, and the LV2 plug-in has no window | LV2-6, EDGE-28: steps 4 and 5 of the [Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps) | [On Linux](docs/use/plugin-window.md#on-linux) |
 | No migration of old VST2 project state | VST3-6 | [Identities](docs/use/plugins.md#identities) |
@@ -447,6 +442,65 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **VST3-57 — Recover keyboard focus after a late host response to
+  a click or closing the Linux file chooser.** 30 December 2026
+  ([keyboard handling](docs/project/plans/2026-12-22-linux-plugin-window.md)).
+- [x] **TEST-43 — Window tests lose a click when the window manager is
+  slow.** 31 December 2026
+  ([what is tested](docs/project/plans/2026-12-22-linux-plugin-window.md)).
+- [x] **REL-68 — A Linux package for 64-bit Arm.** 30 December 2026
+  ([candidates](docs/develop/releasing.md#candidates)).
+- [x] **ROBUST-70 — Review comparisons, presets and guide navigation.**
+  30 December 2026, PR #975 ([walkthrough across hosts](docs/develop/host-testing.md#walkthrough-across-hosts)).
+- [x] **TEST-42 — Catch a port that would crash Jalv.** 30 December 2026
+  ([Jalv, headless](docs/develop/plugin-testing.md#jalv-headless)).
+- [x] **EDGE-26 — Optional stereo width for reverb.** 28 December 2026, PR #936
+  ([Width](docs/use/plugin-settings.md#width)).
+- [x] **EDGE-14 — Match the loudness of a reverb response, as an option.** 28
+  December 2026, PR #936
+  ([Match loudness](docs/use/plugin-settings.md#match-loudness)).
+- [x] **EDGE-13 — Report a filter's own delay, as an option.** 28 December 2026,
+  PR #936 ([Report filter delay](docs/use/plugin-settings.md#report-filter-delay)).
+- [x] **TEST-40 — Tests that can fail.** 29 December 2026
+  ([testing](docs/develop/testing.md)).
+- [x] **REL-67 — Check the Linux window programs' symbols and compile
+  options, and every file of the source bundle.** 29 December 2026
+  ([debugging symbols](docs/develop/releasing.md#debugging-symbols)).
+- [x] **CI-146 — Check the backups of folders whose name starts with a dot
+  before deleting retired ones.** 29 December 2026
+  ([maintenance scripts](scripts/maintenance/README.md)).
+- [x] **VST3-2 — Switch filters from the host without an editor.** 28 December
+  2026 ([the host's Filter Slot](docs/develop/plugin-contract.md#the-hosts-filter-slot)).
+- [x] **ROBUST-69 — The smaller product faults of the 1.6.15 audit.** 29 December
+  2026, PR #965
+  ([two filters in Response](docs/use/plugin-window.md#two-filters-in-response)).
+- [x] **VST3-56 — Manual chosen during a comparison changes the level on Linux.** 29 December
+  2026, PR #962 ([compare two filters](docs/use/compare-two-filters.md)).
+- [x] **ROBUST-68 — A preset saved over a file being compared can lose its filter.** 29 December
+  2026, PR #962
+  ([compare a file before and after an edit](docs/use/compare-two-filters.md#compare-a-file-before-and-after-an-edit)).
+- [x] **TEST-39 — Prevent false passes in the FFT planning and PipeWire
+  configuration tests under optimised Python.** 29 December 2026.
+- [x] **REL-66 — Package checks that cannot pass without checking.**
+  29 December 2026
+  ([candidate checks](docs/develop/testing.md#plug-in-candidate-checks)).
+- [x] **PLUG-139 — The triangles' names in the accessibility list.**
+  29 December 2026, PR #957
+  ([the adapter contract](docs/develop/plugin-contract.md)).
+- [x] **PLUG-138 — No picture read by its symbol's name.** 29 December
+  2026, PR #957 ([the window](docs/use/plugin-window.md)).
+- [x] **PLUG-137 — Only the file name shortened in the reload line.**
+  29 December 2026, PR #957 ([the window](docs/use/plugin-window.md)).
+- [x] **PLUG-136 — The plot under a long problem.** 29 December 2026,
+  PR #957 ([the window](docs/use/plugin-window.md)).
+- [x] **PLUG-135 — A preset that keeps the whole list.** 29 December 2026,
+  PR #957 ([presets](docs/use/presets.md)).
+- [x] **PLUG-134 — The plot whole in a low window.** 29 December 2026,
+  PR #957 ([the window](docs/use/plugin-window.md)).
+- [x] **ROBUST-66 — Codebase audit: cut dead code and duplication, harden core, plug-ins, tooling and docs.** 28 December 2026, PR #948.
+- [x] **ROBUST-67 — Audit command and stream handling and correct the build
+  map.** 28 December 2026, PR #949
+  ([review](docs/archive/reviews/2026-12-28-command-and-stream-audit.md)).
 - [x] **TEST-37 — Count the Response analyses once both are done.**
   29 December 2026 (#952).
 - [x] **EDGE-20 — An Outputs panel: mute, solo, trim, delay, polarity and

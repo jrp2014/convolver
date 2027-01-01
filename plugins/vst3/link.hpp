@@ -66,16 +66,22 @@ struct PairView {
     // The controller takes Gain, Mix and Bypass only when it moved: between
     // two moves they are the host's, which passes them in process().
     std::uint64_t generation = 0;
+    // EDGE-4: where Filter Slot is, and the count of loads and switches in the
+    // window that may have moved it, which the controller takes as above.
+    std::uint32_t slot = 0;
+    std::uint64_t slot_moves = 0;
     std::uint32_t latency = 0; // What getLatencySamples() returns.
     // Bridges::stamp() at the last restore the processor accepted: a choice
     // the controller made while unpaired is sent only if it is newer.
     std::uint64_t restored_at = 0;
 };
-// PLUG-119: Manual chosen in the window, with the gain it takes over, and
+// PLUG-119: Manual chosen in the window, with the gain it takes over (and
+// EDGE-14: Match loudness, ticked or cleared there, with its gain), and
 // what the processor had before the host was told: its Gain and its last
 // restore (PairView::restored_at).
 struct TakenGain {
     double gain_db = 0, earlier_db = 0;
+    bool match_loudness = false;
     std::uint64_t restored_at = 0;
 };
 // A file the window loads.
@@ -98,6 +104,7 @@ struct LoadAnswer {
     // EDGE-19: a step with no other filter to go to, or not allowed now:
     // nothing changed, and the report says why.
     bool nowhere = false;
+    std::uint32_t slot = 0; // EDGE-4: the one that plays, for Filter Slot.
 };
 
 // EDGE-4: what came of an edit of the filters compared: why it was refused, or
@@ -128,6 +135,8 @@ class ProcessorLink {
     virtual PairView view(std::uint64_t report_shown = 0) = 0;
     virtual void chosen_latency(std::size_t frames) = 0;
     virtual void chosen_gain_mode(GainMode) = 0;
+    virtual void chosen_match_loudness(bool) = 0;      // EDGE-14.
+    virtual void chosen_report_filter_delay(bool) = 0; // EDGE-13.
     // PLUG-119: Gain otherwise reaches the processor in process() alone,
     // after the mode, which would play the old Gain until then. A Gain the
     // host has set since stays; after a restore nothing changes, and the

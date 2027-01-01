@@ -23,6 +23,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -137,22 +138,22 @@ class ScriptText(unittest.TestCase):
 
     def test_screenshots_replace_the_guides_images(self):
         # jrp, 13 December 2026: the candidate's smoke test retakes the
-        # guides' Mac images, each named after the image it replaces.
+        # guides' Mac images. Keep the capture names stable across releases.
         names = re.findall(r'^\s*shot ([a-z0-9-]+) ', TEXT, re.MULTILINE)
-        self.assertEqual(
-            sorted(names),
-            [
-                'mac-installer-destination',
-                'window-rate-mismatch',
-                'window-reaper-response',
-                'window-reaper-stereo',
-                'window-refused-rate',
-            ],
-        )
-        # A new picture (PLUG-119): the guides gain it from this smoke test.
-        names.remove('window-reaper-response')
-        for name in names:
-            self.assertTrue((ROOT / 'docs/use/images' / f'{name}.jpg').is_file(), name)
+        # The guide currently illustrates Response and Outputs with the
+        # Audio Unit. The real-host walk captures their VST3 counterparts.
+        targets = {
+            'mac-installer-destination': ('install', 'mac-installer-destination.jpg'),
+            'window-rate-mismatch': ('troubleshooting', 'window-rate-mismatch.png'),
+            'window-reaper-response': ('plugin-window', 'window-response.png'),
+            'window-reaper-stereo': ('line-up-speakers', 'window-outputs.png'),
+            'window-refused-rate': ('plugin-window', 'window-refused-rate.png'),
+        }
+        self.assertCountEqual(names, targets)
+        guide = ROOT / 'docs/use'
+        for page, image in targets.values():
+            self.assertTrue((guide / 'images' / image).is_file(), image)
+            self.assertIn(f'images/{image}', (guide / f'{page}.md').read_text(encoding='utf-8'))
 
     def test_status_and_window_texts_are_the_plugins_own(self):
         sources = plugin_sources()
@@ -210,7 +211,7 @@ say '-n'
             with os.fdopen(writer, 'wb') as pipe:
                 result = subprocess.run(
                     ['bash', str(SCRIPT), folder],
-                    env=dict(os.environ, HOME=folder, CONVOLVER_SMOKE='core'),
+                    env=dict(os.environ, HOME=folder, CONVOLVER_SMOKE='short'),
                     stdout=pipe,
                     stderr=subprocess.PIPE,
                     check=False,
@@ -535,46 +536,49 @@ class Start(StandIns):
 
 
 # What the evidence needs has an answer of its own, whatever the mode.
-CORE_QUESTIONS = [
-    'B1',
-    'B1.window',
-    'C1',
-    'E1.version',
-    'E1',
-    'E1.window',
-    'E2',
+# The short walk's questions in the order it asks them, where no script
+# answers in REAPER: parts B, E and H are a script's, and a test has none
+# unless it gives one.
+PREVIOUS_QUESTIONS = ['B1', 'B1.window']
+UPGRADE_QUESTIONS = ['E1.version', 'E1', 'E1.window', 'E2']
+REAPER_STEPS = [
     'F1',
-    'F1.rate',
     'F1.window',
-    'F2',
-    'F2.rate',
-    'F2.window',
+    'REAPER.Q4.return',
+    'REAPER.Q4.escape',
+    'REAPER.Q4.second',
+    'REAPER.Q4.undo',
+    'REAPER.Q4.close',
     'REAPER.large',
-    'G1.version',
+    'REAPER.reopen',
+]
+GARAGEBAND_STEPS = [
     'G1.window',
     'G1.size',
     'G2',
-    'G2.rate',
     'G2.window',
+    'GarageBand.Q4.return',
+    'GarageBand.Q4.escape',
+    'GarageBand.Q4.close',
     'G3',
-    'H.intel',
-    'H2.version',
-    'H2.rate',
-    'H2',
-    'H1.version',
-    'H1.rate',
-    'H1',
-    'H1.window',
-    'J1',
 ]
-WINDOW_QUESTIONS = [
-    f'{host}.{step}'
-    for host in ('REAPER', 'GarageBand')
-    for step in ('Q1/Q2', 'Q3', 'Q4.return', 'Q4.escape', 'Q4.close', 'Q5', 'Q6/Q7', 'Q8', 'Q9', 'Q9.sound', 'M1')
-] + ['E3', 'E3.undo', 'REAPER.Q9.protect', 'REAPER.Q9.reopen', 'REAPER.Q4.second', 'REAPER.Q4.undo', 'REAPER.M2']
-# Part N: what is new since the previous release, in a host for the first time.
-WINDOW_QUESTIONS += [f'N{number}' for number in range(1, 9)]
-EXTENDED_QUESTIONS = ['F3', 'I1', 'I2', 'I3', 'F4', 'F5', 'F6', 'G4', 'REAPER.Q7.restart', 'GarageBand.Q7.restart']
+INTEL_QUESTIONS = ['H.intel', 'H2.version', 'H2.rate', 'H2', 'H1.version', 'H1.rate', 'H1', 'H1.window']
+SHORT_QUESTIONS = [
+    *PREVIOUS_QUESTIONS,
+    'C1',
+    *UPGRADE_QUESTIONS,
+    *REAPER_STEPS,
+    *GARAGEBAND_STEPS,
+    *INTEL_QUESTIONS,
+]
+# What the Convolver log answers in place of a question.
+FROM_LOG = ['F1.rate', 'G1.version', 'G2.rate']
+# The deeper checks and their questions, as the script's deeper_keys gives them.
+DEEPER = {
+    name: subprocess.check_output(['bash', '-c', SOURCE + f'deeper_keys {name}'], text=True).split()
+    for name in subprocess.check_output(['bash', '-c', SOURCE + 'echo $DEEPER'], text=True).split()
+}
+EXTENDED_QUESTIONS = [*SHORT_QUESTIONS, *(key for keys in DEEPER.values() for key in keys), 'J1']
 
 
 @unittest.skipUnless(pathlib.Path('/usr/bin/python3').exists(), 'the script reads receipts with /usr/bin/python3')
@@ -626,9 +630,25 @@ class WholeSession(StandIns):
             formats="$HOME/Library/Application Support/Convolver/examples/first-use/formats"
             mkdir -p "$formats" && : >"$formats/formats.txt"
             """)
-        self.stand_in('installer', 'shift\n' + install)
-        host = 'VST3 #1 in REAPER (process 3): Filter loaded.'
-        self.stand_in('open', install + f'echo "2026-12-24 12:00:00 Convolver $version {host}" >>"{self.log}"')
+        # What each host then writes in the Convolver log when a person works
+        # in it, dated after anything the run does: REAPER loads the VST3 and
+        # GarageBand, in a process of Apple's, the Audio Unit, each as installed.
+        hosts = textwrap.dedent(f"""\
+            plugins="$HOME/Library/Audio/Plug-Ins"
+            vst3=$(cat "$plugins/VST3/Convolver.vst3/Contents/Info.plist")
+            unit=$(cat "$plugins/Components/Convolver.component/Contents/Info.plist")
+            at="2099-01-01 00:00:00 Convolver"
+            unit_host=${{FAKE_UNIT_HOST:-AUHostingServiceXPC_arrow}}
+            {{
+              for rate in 48000 96000; do
+                echo "$at $vst3 VST3 #1 in REAPER (process 3): Started at $rate Hz, 2 in, 2 out."
+              done
+              echo "$at $unit Audio Unit #1 in $unit_host (process 4): Started at 44100 Hz."
+            }} >>"{self.log}"
+            """)
+        self.hosts = hosts
+        self.stand_in('installer', 'shift\n' + install + hosts)
+        self.stand_in('open', install + hosts)
         self.stand_in('lipo', 'cat "$2"')
         self.stand_in(
             'unzip',
@@ -665,10 +685,13 @@ class WholeSession(StandIns):
     def plugin(self, name):
         return self.home / 'Library/Audio/Plug-Ins' / name / 'Contents'
 
-    def scripted(self, findings):
+    def scripted(self, findings, *, logs=False):
         """A stand-in for scripts/smoke/reaper_part.py that finds, in each
         part, what `findings` gives for it (lines of KEY, result, detail),
-        and saves the project the previous part is asked for."""
+        and saves the project the previous part is asked for. With `logs`
+        its REAPER writes the Convolver log as the real one does: a line of
+        the version it was given, dated when it is written, a second and
+        more after the part began."""
         stand_in = self.tmp / 'reaper_part.py'
         stand_in.write_text(
             textwrap.dedent(f"""\
@@ -681,14 +704,28 @@ class WholeSession(StandIns):
                 findings = {findings!r}.get(sys.argv[1])
                 if findings is None:
                     sys.exit(2)
-                if sys.argv[1] == 'previous':
+                if sys.argv[1] in ('previous', 'ready'):
                     open(named['--project'], 'w').write('project')
                 with open(os.path.join(named['--folder'], 'results.tsv'), 'w') as results:
                     results.write(findings)
+                if {logs!r}:
+                    import time
+                    time.sleep(1.1)
+                    with open({str(self.log)!r}, 'a') as log:
+                        log.write(time.strftime('%Y-%m-%d %H:%M:%S') + ' Convolver ' + named['--version']
+                                  + ' VST3 #1 in REAPER (process 9): Started at 48000 Hz, 2 in, 2 out.\\n')
                 """),
             encoding='utf-8',
         )
         return str(stand_in)
+
+    PROMPTS = re.compile(r'    Press Return when done\. |    ok, fail or skip \(o, f, s\), then any details: ')
+
+    def answers_but(self, transcript, key, answer):
+        """ok to everything, as the session that printed `transcript` was
+        answered, but `answer` to the question `key`."""
+        before = transcript[: transcript.index(f'??? {key}.')]
+        return 'ok\n' * len(self.PROMPTS.findall(before)) + answer + '\n' + 'ok\n' * 200
 
     def window(self, findings, pictures=('window-light-response.png',), *, zipped=True, first=None, status=0):
         """A stand-in for scripts/smoke/window_part.py that writes `findings`
@@ -729,7 +766,7 @@ class WholeSession(StandIns):
         page.write_text(text, encoding='utf-8')
         return str(page)
 
-    def session(self, mode, answers='ok\n' * 200, own=None, part=None, *, stands=False, window=None, look=None):
+    def session(self, mode, answers='ok\n' * 200, own=None, part=None, *, stands=True, window=None, look=None):
         # Each session starts with no plug-ins of the user's own to park and none
         # parked in the same second, or with a VST3 of version `own`.
         for old in (self.home / 'Library/Audio', *self.home.glob('convolver-parked-*')):
@@ -748,7 +785,7 @@ class WholeSession(StandIns):
                 **({'FAKE_PART': part} if part else {}),
                 **({'FAKE_WINDOW': window} if window else {}),
                 **({'FAKE_LOOK': look} if look else {}),
-                **({'CONVOLVER_SMOKE_SCRIPT_STANDS': 'yes'} if stands else {}),
+                **({} if stands else {'CONVOLVER_SMOKE_SCRIPT_STANDS': 'no'}),
             ),
             input=answers,
             capture_output=True,
@@ -760,14 +797,14 @@ class WholeSession(StandIns):
     def test_a_second_receipt_is_ambiguous(self):
         receipt = next(self.folder.rglob('macos-arm64-candidate.json'))
         shutil.copy(receipt, self.folder)
-        result, _ = self.session('core', '')
+        result, _ = self.session('short', '')
         self.assertIn('More than one macos-arm64-candidate.json', result.stderr)
         self.assertNotEqual(result.returncode, 0)
 
     def test_a_package_elsewhere_cannot_replace_the_one_beside_the_receipt(self):
         package = next(self.folder.rglob('*.pkg'))
         package.rename(self.folder / package.name)
-        result, _ = self.session('core', '')
+        result, _ = self.session('short', '')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('Both Mac candidates are needed', result.stdout)
         self.assertNotIn('Gatekeeper', result.stdout)
@@ -777,7 +814,7 @@ class WholeSession(StandIns):
         record = json.loads(receipt.read_text(encoding='utf-8'))
         record['source_commit'] = 'a' * 40 if record['source_commit'] != 'a' * 40 else 'b' * 40
         receipt.write_text(json.dumps(record), encoding='utf-8')
-        result, text = self.session('core', '')
+        result, text = self.session('short', '')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('FAIL  x86_64 files match their receipt', result.stdout)
         self.assertNotIn('A.quarantine', text)
@@ -787,35 +824,68 @@ class WholeSession(StandIns):
         record = json.loads(receipt.read_text(encoding='utf-8'))
         record['assets'] = [a for a in record['assets'] if not a['name'].endswith('.pkg')]
         receipt.write_text(json.dumps(record), encoding='utf-8')
-        result, text = self.session('core', '')
+        result, text = self.session('short', '')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('FAIL  arm64 files match their receipt', result.stdout)
         self.assertNotIn('A.quarantine', text)
 
-    def test_each_mode_asks_its_questions_and_gives_the_evidence_what_it_needs(self):
-        questions = {'core': CORE_QUESTIONS}
-        questions['window'] = questions['core'] + WINDOW_QUESTIONS
-        questions['extended'] = questions['window'] + EXTENDED_QUESTIONS
-        for mode, expected in questions.items():
+    def test_each_walk_asks_its_questions_and_gives_the_evidence_what_it_needs(self):
+        for mode, expected in (('short', SHORT_QUESTIONS), ('extended', EXTENDED_QUESTIONS)):
             with self.subTest(mode=mode):
                 result, text = self.session(mode)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 found = evidence.smoke_facts(text)
+                # Extended asks the short walk, every deeper check and J1, and nothing else.
                 self.assertEqual(sorted(found['answers']), sorted(expected))
                 self.assertEqual(found['failed'], [])
                 self.assertEqual(found['mode'], mode)
                 self.assertEqual(found['versions'], {'REAPER': '7.86.0_f6d0464u', 'GarageBand': '10.4.15'})
                 self.assertEqual(found['automatic']['B.vst3']['note'], '1.2.2')
+                # The version and the rates are read from the Convolver log, not asked.
+                for key in (*FROM_LOG, *(['F2.rate'] if mode == 'extended' else [])):
+                    self.assertEqual(found['automatic'][key]['result'], 'pass', key)
+                    self.assertIn('the Convolver log', found['automatic'][key]['label'])
+                self.assertEqual('F2.rate' in found['automatic'], mode == 'extended')
                 for test in evidence.SMOKE_TESTS:
                     self.assertIsNone(evidence.smoke_gap(found, test))
-                    for key in test.get('extra_rate', [()])[0]:
-                        self.assertTrue(evidence.confirmed(found, key), key)
-                shots = 2 if mode == 'core' else 5
+                    if mode == 'extended':
+                        for key in test.get('extra_rate', [()])[0]:
+                            self.assertTrue(evidence.confirmed(found, key), key)
+                # The guide's pictures are the extended walk's.
+                shots = 5 if mode == 'extended' else 0
                 self.assertEqual(result.stdout.count('SCREENSHOT'), shots)
-                self.assertEqual(result.stdout.count('SCREENSHOT skipped'), shots - 1)
+                self.assertEqual(result.stdout.count('SCREENSHOT skipped'), max(shots - 1, 0))
                 self.assertEqual(list((self.home / 'Downloads').iterdir()), [])
                 self.assertTrue((self.folder / 'work/audible-list').is_dir())
                 self.assertEqual(self.installed('VST3/Convolver.vst3'), ('1.3.0', 'arm64'))
+                if mode == 'short':
+                    self.assertIn('Deeper checks this run asks: none', result.stdout)
+                    for name in DEEPER:
+                        self.assertIn(name, found['omitted'])
+                    self.assertNotIn('== N.', result.stdout)
+                    self.assertNotIn('Window check:', result.stdout)
+                else:
+                    self.assertEqual(found['omitted'], '')
+                    self.assertIn('== N. The newest features', result.stdout)
+
+    def test_the_walks_that_went_are_refused_by_name(self):
+        for mode in ('core', 'window', ''):
+            with self.subTest(mode=mode):
+                result = subprocess.run(
+                    ['bash', str(self.script), str(self.folder)],
+                    check=False,
+                    env=dict(os.environ, HOME=str(self.home), CONVOLVER_SMOKE=mode),
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                if mode:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('CONVOLVER_SMOKE must be short (the default) or extended', result.stderr)
+                    self.assertFalse((self.folder / 'smoke-results.tsv').exists())
+                else:
+                    self.assertIn('Walkthrough: short', result.stdout)
 
     PREVIOUS_KEYS = ('B1', 'B1.window')
     UPGRADE_KEYS = ('E1.version', 'E1', 'E1.window', 'E2')
@@ -830,22 +900,23 @@ class WholeSession(StandIns):
             {
                 'previous': self.findings(self.PREVIOUS_KEYS, also='script.sound\tinfo\tnot a check\n'),
                 'upgrade': self.findings((*self.UPGRADE_KEYS, 'N.pair')),
+                'ready': 'script.project\tpass\tsaved\n',
                 'intel': self.findings((*self.INTEL_KEYS, 'script.intel-build')),
             }
         )
         answered = {*self.PREVIOUS_KEYS, *self.UPGRADE_KEYS, *self.INTEL_KEYS}
-        for mode, questions in (('core', CORE_QUESTIONS), ('window', CORE_QUESTIONS + WINDOW_QUESTIONS)):
+        for mode, questions in (('short', SHORT_QUESTIONS), ('extended', EXTENDED_QUESTIONS)):
             with self.subTest(mode=mode):
                 (self.tmp / 'parts.txt').unlink(missing_ok=True)
-                result, text = self.session(mode, part=part, stands=True)
+                result, text = self.session(mode, part=part)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 found = evidence.smoke_facts(text)
                 self.assertIn('fact\tscript_answers\tstand\n', text)
                 self.assertEqual(sorted(found['answers']), sorted(set(questions) - answered))
                 self.assertEqual(found['failed'], [])
-                for key in (*answered, 'N.pair', 'script.intel.intel-build'):
+                for key in (*answered, 'N.pair', 'script.intel.intel-build', 'script.ready.project'):
                     self.assertEqual(found['automatic'][key]['result'], 'pass', key)
-                    self.assertTrue(found['automatic'][key]['note'].startswith('what the script found'), key)
+                    self.assertTrue(found['automatic'][key]['note'].startswith(('what the script found', 'saved')), key)
                 self.assertNotIn('script.previous.sound', found['automatic'])
                 # The host evidence stands on the script's answers as on a person's.
                 for test in evidence.SMOKE_TESTS:
@@ -854,28 +925,32 @@ class WholeSession(StandIns):
                 self.assertFalse(evidence.scripted(found, 'F1'))
                 # Each part ran once, on its own package, version and REAPER.
                 parts = (self.tmp / 'parts.txt').read_text(encoding='utf-8').splitlines()
-                self.assertEqual([line.split()[0] for line in parts], ['previous', 'upgrade', 'intel'])
+                self.assertEqual([line.split()[0] for line in parts], ['previous', 'upgrade', 'ready', 'intel'])
                 work = self.folder / 'work'
                 self.assertIn(f'--package {work}/arm64 --folder {work}/script-previous --version 1.2.2', parts[0])
                 self.assertIn(f'--project {work}/saved-with-1.2.2.rpp', parts[0])
                 self.assertIn(f'--package {work}/arm64 --folder {work}/script-upgrade --version 1.3.0', parts[1])
                 self.assertIn(f'--project {work}/saved-with-1.2.2.rpp', parts[1])
-                self.assertIn(f'--package {work}/x86_64 --folder {work}/script-intel --version 1.3.0', parts[2])
-                self.assertIn(f'--reaper {work}/reaper-under-rosetta.sh', parts[2])
+                self.assertIn(f'--package {work}/arm64 --folder {work}/script-ready --version 1.3.0', parts[2])
+                self.assertIn(f'--project {work}/by-hand.rpp', parts[2])
+                self.assertIn(f'--package {work}/x86_64 --folder {work}/script-intel --version 1.3.0', parts[3])
+                self.assertIn(f'--reaper {work}/reaper-under-rosetta.sh', parts[3])
                 # Nobody is told to open REAPER for a part the script answered.
                 self.assertNotIn('Open REAPER; dismiss', result.stdout)
                 self.assertNotIn('Starting REAPER under Rosetta', result.stdout)
                 self.assertNotIn('play the first 7 s. Choose Show > Details.', result.stdout)
                 self.assertIn('Answered by script: B1 B1.window', result.stdout)
                 opens = f'Open REAPER (dismiss anything it or macOS asks first), open {work}/saved-with-1.2.2.rpp'
-                self.assertEqual(result.stdout.count(opens), 0 if mode == 'core' else 1)
-                if mode == 'window':
+                self.assertEqual(result.stdout.count(opens), 0 if mode == 'short' else 1)
+                if mode == 'extended':
                     self.assertIn('play the first 7 s. Still playing, choose Auto (Estimated)', result.stdout)
-                self.assertIn('In REAPER (open it if it is closed', result.stdout)
+                # The steps by hand start from the project the script left ready.
+                self.assertIn(f'open {work}/by-hand.rpp: the clip is on a track with Convolver on it', result.stdout)
+                self.assertNotIn('In REAPER (open it if it is closed', result.stdout)
                 # Part D's own check is then the person's first REAPER of the run.
                 self.assertIn("Open REAPER once, choose this Mac's output at 48 kHz", result.stdout)
 
-    def test_until_its_answers_stand_every_question_is_asked_beside_the_script(self):
+    def test_beside_a_person_every_question_is_asked_as_well_as_the_script(self):
         part = self.scripted(
             {
                 'previous': self.findings(self.PREVIOUS_KEYS),
@@ -883,10 +958,10 @@ class WholeSession(StandIns):
                 'intel': self.findings(self.INTEL_KEYS),
             }
         )
-        result, text = self.session('window', part=part)
+        result, text = self.session('short', part=part, stands=False)
         found = evidence.smoke_facts(text)
         self.assertIn('fact\tscript_answers\tbeside\n', text)
-        self.assertEqual(sorted(found['answers']), sorted(CORE_QUESTIONS + WINDOW_QUESTIONS))
+        self.assertEqual(sorted(found['answers']), sorted(SHORT_QUESTIONS))
         self.assertIn('PASS  B1, by script (its question is asked as well)', result.stdout)
         self.assertNotIn('Answered by script', result.stdout)
         self.assertNotIn("Open REAPER once, choose this Mac's output at 48 kHz", result.stdout)
@@ -908,9 +983,9 @@ class WholeSession(StandIns):
 
     def test_only_a_whole_line_with_a_plain_key_is_a_finding(self):
         odd = 'B1\t\tpass\nB1.window pass\tpass\tspaces\n\tpass\tno key\nE9\tpass\nH2\tpass\tkept\tand a tab\nB1'
-        _, text = self.session('core', part=self.scripted({'previous': odd}), stands=True)
+        _, text = self.session('short', part=self.scripted({'previous': odd}))
         found = evidence.smoke_facts(text)
-        self.assertEqual(sorted(found['answers']), sorted(set(CORE_QUESTIONS) - {'H2'}))
+        self.assertEqual(sorted(found['answers']), sorted(set(SHORT_QUESTIONS) - {'H2'}))
         self.assertEqual(found['automatic']['H2']['result'], 'pass')
         for key in ('B1', 'B1.window', 'E9', ''):
             self.assertNotIn(key, found['automatic'])
@@ -925,7 +1000,7 @@ class WholeSession(StandIns):
                 'intel': self.findings(self.INTEL_KEYS[:4]) + self.findings(self.INTEL_KEYS[4:], 'skip'),
             }
         )
-        result, text = self.session('core', part=part, stands=True)
+        result, text = self.session('short', part=part)
         found = evidence.smoke_facts(text)
         asked = set(found['answers'])
         self.assertLessEqual({'E1', 'H1.version', 'H1.rate', 'H1', 'H1.window'}, asked)
@@ -948,17 +1023,17 @@ class WholeSession(StandIns):
         self.assertNotIn('Remove the VST3', result.stdout)
 
     def test_a_script_that_cannot_run_leaves_every_question(self):
-        result, text = self.session('core', part=self.scripted({}))
+        result, text = self.session('short', part=self.scripted({}))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         found = evidence.smoke_facts(text)
-        self.assertEqual(sorted(found['answers']), sorted(CORE_QUESTIONS))
+        self.assertEqual(sorted(found['answers']), sorted(SHORT_QUESTIONS))
         self.assertIn('reaper_part.py previous ended with status 2', result.stdout)
         self.assertIn('Stop. Remove the VST3 and insert Convolver from the AU list', result.stdout)
 
     def test_the_window_is_worked_by_script_and_its_pictures_are_kept(self):
         findings = self.findings(('window.opened', 'window.render', 'window.finished'))
         findings += 'window.sight\tinfo\tin sight: yes\nB1\tpass\tnot a finding of the window\n'
-        result, text = self.session('core', window=self.window(findings))
+        result, text = self.session('short', window=self.window(findings))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         found = evidence.smoke_facts(text)
         # One check for all that passed, and no question fewer.
@@ -972,7 +1047,7 @@ class WholeSession(StandIns):
         )
         self.assertEqual([key for key in found['automatic'] if key.startswith('window.')], ['window.look'])
         self.assertNotIn('B1', found['automatic'])
-        self.assertEqual(sorted(found['answers']), sorted(CORE_QUESTIONS))
+        self.assertEqual(sorted(found['answers']), sorted(SHORT_QUESTIONS))
         said = (self.tmp / 'window.txt').read_text(encoding='utf-8')
         work = self.folder / 'work'
         self.assertIn(f'--package {work}/arm64 --folder {work}/window-look', said)
@@ -991,9 +1066,12 @@ class WholeSession(StandIns):
     def test_an_earlier_runs_pictures_are_not_taken_for_this_runs(self):
         (self.folder / 'window-look.zip').write_text('an earlier run', encoding='utf-8')
         findings = self.findings(('window.opened', 'window.finished'))
-        result, _text = self.session('core', window=self.window(findings, zipped=False))
+        result, _text = self.session('short', window=self.window(findings, zipped=False))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse((self.folder / 'window-look.zip').exists())
+        # It was moved aside with whatever else that run left, not removed.
+        moved = [path.read_text(encoding='utf-8') for path in self.folder.glob('earlier-*/window-look.zip')]
+        self.assertEqual(moved, ['an earlier run'])
         self.assertIn(
             f'were not put in {self.folder}/window-look.zip; they are in {self.folder}/work/window-look.', result.stdout
         )
@@ -1001,7 +1079,7 @@ class WholeSession(StandIns):
         # Nor when the script was not fetched at all: the last line names no ZIP to send.
         shutil.rmtree(self.folder / 'work', ignore_errors=True)
         (self.folder / 'window-look.zip').write_text('an earlier run', encoding='utf-8')
-        result, _text = self.session('core', window=None)
+        result, _text = self.session('short', window=None)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse((self.folder / 'window-look.zip').exists())
         self.assertNotIn('window-look.zip', result.stdout)
@@ -1009,7 +1087,7 @@ class WholeSession(StandIns):
     def test_a_script_that_did_not_reach_its_end_is_not_a_window_looked_at(self):
         # It wrote two passes and then ended with an error of its own.
         partial = self.findings(('window.opened', 'window.render'))
-        result, text = self.session('core', window=self.window(partial, status=1))
+        result, text = self.session('short', window=self.window(partial, status=1))
         self.assertEqual(result.returncode, 1)
         found = evidence.smoke_facts(text)
         self.assertEqual(found['automatic']['window.look']['result'], 'fail')
@@ -1022,14 +1100,14 @@ class WholeSession(StandIns):
         for findings, status in ((partial, 0), (self.findings(('window.opened', 'window.finished')), 130)):
             with self.subTest(status=status):
                 shutil.rmtree(self.folder / 'work', ignore_errors=True)
-                result, text = self.session('core', window=self.window(findings, status=status))
+                result, text = self.session('short', window=self.window(findings, status=status))
                 self.assertEqual(result.returncode, 1)
                 self.assertEqual(evidence.smoke_facts(text)['automatic']['window.look']['result'], 'fail')
 
     def test_a_window_that_was_out_of_sight_is_tried_once_more(self):
         unseen = self.findings(('window.opened',)) + self.findings(('window.out-of-sight',), 'skip')
         seen = self.findings(('window.opened', 'window.finished'))
-        result, text = self.session('core', window=self.window(seen, first=unseen))
+        result, text = self.session('short', window=self.window(seen, first=unseen))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         found = evidence.smoke_facts(text)
         self.assertEqual(found['automatic']['window.look']['note'], '2 findings passed, and the script reached its end')
@@ -1043,7 +1121,7 @@ class WholeSession(StandIns):
         # Twice out of sight is not tried a third time, and is a skip.
         shutil.rmtree(work, ignore_errors=True)
         (self.tmp / 'window.txt').unlink()
-        result, text = self.session('core', window=self.window(unseen))
+        result, text = self.session('short', window=self.window(unseen))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(len((self.tmp / 'window.txt').read_text(encoding='utf-8').splitlines()), 2)
         found = evidence.smoke_facts(text)
@@ -1056,7 +1134,7 @@ class WholeSession(StandIns):
     def test_what_the_first_try_found_wrong_is_kept_when_the_window_is_tried_again(self):
         unseen = self.findings(('window.settings-restored',), 'fail') + self.findings(('window.out-of-sight',), 'skip')
         seen = self.findings(('window.opened', 'window.finished'))
-        result, text = self.session('core', window=self.window(seen, first=unseen))
+        result, text = self.session('short', window=self.window(seen, first=unseen))
         self.assertEqual(result.returncode, 1)
         found = evidence.smoke_facts(text)
         self.assertEqual(found['automatic']['window.settings-restored.first-try']['result'], 'fail')
@@ -1066,7 +1144,7 @@ class WholeSession(StandIns):
     def test_a_finding_of_the_window_that_failed_is_a_failed_check(self):
         findings = self.findings(('window.opened',)) + self.findings(('window.render',), 'fail')
         findings += self.findings(('window.refused',), 'skip')
-        result, text = self.session('core', window=self.window(findings))
+        result, text = self.session('short', window=self.window(findings))
         self.assertEqual(result.returncode, 1)
         found = evidence.smoke_facts(text)
         self.assertEqual(found['failed'], ['Window by script: window.render'])
@@ -1077,7 +1155,7 @@ class WholeSession(StandIns):
     def test_a_window_script_that_cannot_run_is_a_skip(self):
         for window, why in ((None, 'not fetched or its host did not compile'), (self.window(None), 'no findings')):
             with self.subTest(why=why):
-                result, text = self.session('core', window=window)
+                result, text = self.session('short', window=window)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 found = evidence.smoke_facts(text)
                 self.assertEqual(found['automatic']['window.look']['result'], 'skip')
@@ -1100,11 +1178,12 @@ class WholeSession(StandIns):
     )
 
     def test_the_look_list_of_the_commit_is_asked_entry_by_entry(self):
-        result, text = self.session('window', 'ok seen\n' * 200, look=self.look(self.LOOK_PAGE))
+        result, text = self.session('short', 'ok seen\n' * 200, look=self.look(self.LOOK_PAGE))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('== L. The look list', result.stdout)
         self.assertIn('2 to look at', result.stdout)
-        self.assertLess(result.stdout.index('??? N8.'), result.stdout.index('??? L1.'))
+        self.assertLess(result.stdout.index('??? REAPER.reopen.'), result.stdout.index('??? L1.'))
+        self.assertLess(result.stdout.index('??? L2.'), result.stdout.index('== G.'))
         found = evidence.smoke_facts(text)
         self.assertEqual(
             found['answers']['L1'],
@@ -1117,11 +1196,11 @@ class WholeSession(StandIns):
         )
         self.assertIn('PLUG-140, PLUG-141: Close and reopen', found['answers']['L2']['label'])
         # The entries are not read from the terminal, so every later question still has its answer.
-        self.assertEqual(sorted(found['answers']), sorted([*CORE_QUESTIONS, *WINDOW_QUESTIONS, 'L1', 'L2']))
+        self.assertEqual(sorted(found['answers']), sorted([*SHORT_QUESTIONS, 'L1', 'L2']))
         self.assertIn('fact\tlook_list\t2\n', text)
 
     def test_an_empty_look_list_says_so_and_asks_nothing(self):
-        result, text = self.session('window')
+        result, text = self.session('short')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('Nothing to look at', result.stdout)
         self.assertIn('fact\tlook_list\t0\n', text)
@@ -1130,43 +1209,216 @@ class WholeSession(StandIns):
     def test_a_look_list_that_cannot_be_read_is_a_skip_that_says_what_to_do(self):
         for look in (str(self.tmp / 'no-such-page.md'), self.look('# A page with no such section\n')):
             with self.subTest(look=look):
-                result, text = self.session('window', look=look)
+                result, text = self.session('short', look=look)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 found = evidence.smoke_facts(text)
                 self.assertEqual(found['automatic']['L.list']['result'], 'skip')
                 self.assertIn('look at each entry by hand', found['automatic']['L.list']['note'])
                 self.assertNotIn('look_list', text.replace('L.list', ''))
 
-    def test_the_core_run_leaves_the_look_list_out_and_says_so(self):
-        result, text = self.session('core', look=self.look(self.LOOK_PAGE))
+    DEEPER_PAGE = (
+        '# What to look at\n\n## To look at\n\n'
+        '- PLUG-150: Deeper check voiceover: the rows of Speakers have new\n'
+        '  names. Does VoiceOver speak each one?\n'
+        '- EDGE-4: In REAPER, add a third filter. Does it play?\n'
+        '- PLUG-151, PLUG-152: Deeper check keyboard: the Gain row moved. Does Tab still reach every control?\n'
+        '- PLUG-153: Deeper check no-such-check: something changed. Is it right?\n'
+    )
+
+    def test_a_look_list_entry_that_names_a_deeper_check_has_its_steps_worked(self):
+        result, text = self.session('short', look=self.look(self.DEEPER_PAGE))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertNotIn('== L.', result.stdout)
-        self.assertNotIn('host-look.md', result.stdout)
-        self.assertIn(' L ', evidence.smoke_facts(text)['omitted'])
+        found = evidence.smoke_facts(text)
+        due = [*DEEPER['voiceover'], *DEEPER['keyboard']]
+        self.assertEqual(sorted(found['answers']), sorted([*SHORT_QUESTIONS, *due, 'L1', 'L2', 'L3', 'L4']))
+        self.assertIn('Deeper checks this run asks: voiceover keyboard', result.stdout)
+        self.assertNotIn('voiceover', found['omitted'])
+        self.assertNotIn('keyboard', found['omitted'])
+        self.assertIn('speakers', found['omitted'])
+        # The entry is not put as one question: its answer is what the check's own questions came to.
+        self.assertNotIn('??? L1.', result.stdout)
+        self.assertNotIn('??? L3.', result.stdout)
+        self.assertEqual(found['answers']['L1']['result'], 'ok')
+        self.assertEqual(
+            found['answers']['L1']['note'], 'by its deeper check voiceover: REAPER.M1 ok, GarageBand.M1 ok'
+        )
+        self.assertIn('Does VoiceOver speak each one?', found['answers']['L1']['label'])
+        self.assertIn('by its deeper check keyboard: REAPER.Q5 ok, REAPER.Q8 ok', found['answers']['L3']['note'])
+        # An ordinary entry, and one that names no check the script has, are asked as written.
+        self.assertIn('??? L2. EDGE-4: In REAPER, add a third filter.', result.stdout)
+        self.assertIn('??? L4. PLUG-153: Deeper check no-such-check:', result.stdout)
+        self.assertEqual(found['answers']['L4']['note'], '')
+        self.assertIn('fact\tlook_list\t4\n', text)
+        # The check is worked in both hosts, each in its own part.
+        self.assertLess(result.stdout.index('??? REAPER.M1.'), result.stdout.index('== G.'))
+        self.assertLess(result.stdout.index('== G.'), result.stdout.index('??? GarageBand.M1.'))
+
+    def test_a_deeper_check_not_all_ok_keeps_its_entry_unanswered(self):
+        result, text = self.session('short', 'skip\n' * 200, look=self.look(self.DEEPER_PAGE))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        found = evidence.smoke_facts(text)
+        self.assertEqual(found['answers']['L1']['result'], 'skip')
+        self.assertEqual(
+            found['answers']['L1']['note'], 'by its deeper check voiceover: REAPER.M1 skip, GarageBand.M1 skip'
+        )
+        # A step that nobody worked leaves nothing to read in the Convolver log.
+        for key, step in (('F1.rate', 'F1'), ('G1.version', 'G1.window'), ('G2.rate', 'G2')):
+            self.assertEqual(
+                found['automatic'][key],
+                {
+                    'result': 'skip',
+                    'label': found['automatic'][key]['label'],
+                    'note': f'{step} was not answered ok',
+                },
+            )
+
+    def test_the_scripts_own_reaper_does_not_stand_for_a_person(self):
+        # The run of 1.6.19 as it was: the scripts ran REAPER, whose plug-in
+        # wrote the Convolver log, and nobody opened a host. Each line is dated
+        # when it is written, so this holds the "since" of the check: lines
+        # from before a part, and from the script inside it, show nothing of
+        # the steps by hand that follow.
+        for name in ('installer', 'open'):
+            text = (self.bin / name).read_text(encoding='utf-8')
+            (self.bin / name).write_text(text.replace(self.hosts, ''), encoding='utf-8')
+        part = self.scripted(
+            {
+                'previous': self.findings(self.PREVIOUS_KEYS),
+                'upgrade': self.findings(self.UPGRADE_KEYS),
+                'ready': 'script.project\tpass\tsaved\n',
+                'intel': self.findings(self.INTEL_KEYS),
+            },
+            logs=True,
+        )
+        _, text = self.session('short', part=part)
+        found = evidence.smoke_facts(text)
+        self.assertTrue(found['finished'])
+        by_hand = sorted(set(SHORT_QUESTIONS) - set(PREVIOUS_QUESTIONS + UPGRADE_QUESTIONS + INTEL_QUESTIONS))
+        self.assertEqual(sorted(found['answers']), by_hand)
+        self.assertEqual([key for key, answer in found['answers'].items() if answer['result'] == 'ok'], ['C1'])
+        for key in set(by_hand) - {'C1'}:
+            self.assertTrue(found['answers'][key]['note'].startswith('not observed: '), key)
+        # The script's own findings stand, each read from its own REAPER.
+        for key in ('B1', 'E1', 'H2'):
+            self.assertTrue(evidence.scripted(found, key), key)
+        gaps = [evidence.smoke_gap(found, test) for test in evidence.SMOKE_TESTS]
+        self.assertEqual(gaps[:2], ['F1 was not confirmed (skip)', 'G1.version was not confirmed (skip)'])
+        self.assertEqual(gaps[2:], [None, None])
+
+    def test_reaper_opened_by_hand_is_quit_before_the_script_leaves_the_project_ready(self):
+        # reaper_part.py refuses to start beside a REAPER that is open. In
+        # part E a person opens it only for a question the script left: the
+        # Manual-after-Estimated check, when the look list names it.
+        quit_first = "Quit REAPER (don't save) if it is open: a script now leaves the project"
+        findings = {
+            'previous': self.findings(self.PREVIOUS_KEYS),
+            'upgrade': self.findings(self.UPGRADE_KEYS),
+            'ready': 'script.project\tpass\tsaved\n',
+            'intel': self.findings(self.INTEL_KEYS),
+        }
+        page = '# What to look at\n\n## To look at\n\n- PLUG-119: Deeper check manual-undo: Undo changed. Right?\n'
+        result, _ = self.session('short', part=self.scripted(findings), look=self.look(page))
+        self.assertIn('??? E3. ', result.stdout)
+        self.assertEqual(result.stdout.count(quit_first), 1)
+        # Nothing by hand in part E: REAPER was never opened, so nothing to quit.
+        result, _ = self.session('short', part=self.scripted(findings))
+        self.assertNotIn(quit_first, result.stdout)
+        # A script that could not work part E left it to the person, in REAPER.
+        result, _ = self.session('short')
+        self.assertEqual(result.stdout.count(quit_first), 1)
+
+    def test_another_hosts_audio_unit_is_not_garagebands(self):
+        # auval validates the Audio Unit during the run and REAPER can load it:
+        # neither shows that GarageBand was opened.
+        for host in ('auval', 'auvaltool', 'REAPER'):
+            with self.subTest(host=host), mock.patch.dict(os.environ, FAKE_UNIT_HOST=host):
+                _, text = self.session('short')
+                found = evidence.smoke_facts(text)
+                self.assertEqual(found['answers']['F1']['result'], 'ok')
+                for key in GARAGEBAND_STEPS:
+                    self.assertIn('in GarageBand since', found['answers'][key]['note'], key)
+                self.assertEqual(found['automatic']['G1.version']['result'], 'skip')
+
+    def test_a_skip_the_step_asks_for_does_not_hold_its_deeper_check(self):
+        # GarageBand does not let its window be resized, and Q6/Q7 says to skip then.
+        page = '# What to look at\n\n## To look at\n\n- HOST-1: Deeper check window-layout: never whole. Whole?\n'
+        first, _ = self.session('short', look=self.look(page))
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        _, text = self.session(
+            'short',
+            self.answers_but(first.stdout, 'GarageBand.Q6/Q7', 'skip GarageBand fixed size'),
+            look=self.look(page),
+        )
+        found = evidence.smoke_facts(text)
+        self.assertEqual(found['answers']['GarageBand.Q6/Q7']['result'], 'skip')
+        self.assertEqual(found['answers']['L1']['result'], 'ok')
+        self.assertIn('GarageBand.Q6/Q7 skip', found['answers']['L1']['note'])
+        # The same skip in REAPER, which does resize, leaves the entry unanswered.
+        _, text = self.session('short', self.answers_but(first.stdout, 'REAPER.Q6/Q7', 'skip'), look=self.look(page))
+        self.assertEqual(evidence.smoke_facts(text)['answers']['L1']['result'], 'skip')
+
+    def test_the_kind_of_reaper_is_read_before_convolver_is_there(self):
+        # Without the script's answer, H.intel is read in Activity Monitor
+        # before Convolver is in REAPER, so the Convolver log has no say in it.
+        for name in ('installer', 'open'):
+            text = (self.bin / name).read_text(encoding='utf-8')
+            (self.bin / name).write_text(text.replace(self.hosts, ''), encoding='utf-8')
+        _, text = self.session('short')
+        found = evidence.smoke_facts(text)
+        self.assertEqual(found['answers']['H.intel'], {'result': 'ok', 'label': "REAPER's Kind is Intel?", 'note': ''})
+        self.assertTrue(found['answers']['H2']['note'].startswith('not observed: '))
+
+    def test_an_ok_for_a_host_that_wrote_nothing_in_the_convolver_log_is_not_taken(self):
+        # jrp's run of 1.6.19: every question ok, and no host had run but for the scripts.
+        for name in ('installer', 'open'):
+            text = (self.bin / name).read_text(encoding='utf-8')
+            self.assertIn(self.hosts, text)
+            (self.bin / name).write_text(text.replace(self.hosts, ''), encoding='utf-8')
+        result, text = self.session('short')
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        found = evidence.smoke_facts(text)
+        self.assertTrue(found['finished'])
+        self.assertEqual(sorted(found['answers']), sorted(SHORT_QUESTIONS))
+        # The installer needs no host, nor does REAPER's Kind in Activity Monitor; every other step does.
+        self.assertEqual(found['answers']['C1'], {'result': 'ok', 'label': found['answers']['C1']['label'], 'note': ''})
+        for key in set(SHORT_QUESTIONS) - {'C1', 'H.intel'}:
+            self.assertEqual(found['answers'][key]['result'], 'skip', key)
+            self.assertTrue(found['answers'][key]['note'].startswith('not observed: answered ok, but the'), key)
+        self.assertIn('no line from Convolver 1.2.2 in REAPER since', found['answers']['B1']['note'])
+        self.assertIn('no line from Convolver 1.3.0 in REAPER since', found['answers']['F1']['note'])
+        self.assertIn('no line from Convolver 1.3.0 in GarageBand since', found['answers']['G2']['note'])
+        self.assertEqual(result.stdout.count('Not taken as ok:'), len(SHORT_QUESTIONS) - 2)
+        for test in evidence.SMOKE_TESTS:
+            self.assertIsNotNone(evidence.smoke_gap(found, test))
 
     def test_an_audio_unit_the_installer_left_behind_is_no_garageband_evidence(self):
         # REL-57: the echo is heard and every answer is ok, from the old build.
         installer = self.bin / 'open'
         text = installer.read_text(encoding='utf-8')
         self.stand_in('open', text.replace(' Components/Convolver.component', ''))
-        result, text = self.session('core')
+        result, text = self.session('short')
         self.assertNotEqual(result.returncode, 0)
         found = evidence.smoke_facts(text)
         self.assertEqual(found['failed'], ['Audio Unit is 1.3.0'])
         self.assertEqual(found['automatic']['C.au']['note'], '1.2.2')
         gaps = {test['host'] + test['formats'][0]: evidence.smoke_gap(found, test) for test in evidence.SMOKE_TESTS}
         self.assertEqual(gaps['GarageBandau'], 'C.au did not confirm installed version 1.3.0')
+        # GarageBand's lines in the Convolver log are the old build's, so no ok is taken there.
+        self.assertIn('no line from Convolver 1.3.0 in GarageBand since', found['answers']['G2']['note'])
+        self.assertEqual(found['automatic']['G1.version']['result'], 'skip')
+        self.assertEqual(found['answers']['F1']['result'], 'ok')
 
     def test_stopping_in_the_intel_part_puts_the_plugins_back(self):
-        asked = len(CORE_QUESTIONS) - 4  # Stops in part H, among its questions.
+        asked = SHORT_QUESTIONS.index('H.intel') + 3  # Stops in part H, among its questions.
         for own, expected in (('1.2.0', ('1.3.0', 'arm64')), ('9.0.0', None)):
             with self.subTest(own=own):
-                pauses = 4  # Two captures, then quitting REAPER and GarageBand.
-                result, text = self.session('core', 'ok\n' * (asked + pauses), own=own)
+                pauses = 2  # Quitting REAPER and GarageBand.
+                result, text = self.session('short', 'ok\n' * (asked + pauses), own=own)
                 self.assertNotEqual(result.returncode, 0)
                 found = evidence.smoke_facts(text)
                 self.assertIn('H.intel', found['answers'])
-                self.assertNotIn('J1', found['answers'])
+                self.assertNotIn('H1.window', found['answers'])
+                self.assertFalse(found['finished'])
                 self.assertEqual(self.installed('Components/Convolver.component'), ('1.3.0', 'arm64'))
                 if expected:
                     self.assertEqual(self.installed('VST3/Convolver.vst3'), expected)
@@ -1174,10 +1426,118 @@ class WholeSession(StandIns):
                     plist = self.plugin('VST3/Convolver.vst3') / 'Info.plist'
                     self.assertEqual(plist.read_text(encoding='utf-8').strip(), own)
 
+    def test_running_again_in_the_same_folder_keeps_the_earlier_run_whole(self):
+        # The candidates are in FOLDER, so a second run there is the easy
+        # one: the first run's answers, log and work folder, where the
+        # project saved with the previous release is, must still be there.
+        self.log.parent.mkdir(parents=True, exist_ok=True)
+        self.log.write_text('the log as it was before any session\n', encoding='utf-8')
+        pathlib.Path(f'{self.log}.old').write_text('its older part\n', encoding='utf-8')
+        first, results = self.session('short')
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        log = (self.folder / 'smoke-log.txt').read_text(encoding='utf-8')
+        saved = self.folder / 'work' / 'saved-with-1.2.2.rpp'
+        saved.write_text('the project saved with the previous release', encoding='utf-8')
+        (self.folder / 'screenshots').mkdir(exist_ok=True)
+        (self.folder / 'screenshots' / 'window.png').write_text('a picture', encoding='utf-8')
+        kept = sorted(path.name for path in self.folder.iterdir() if 'candidate' in path.name)
+
+        second, again = self.session('short', 'ok\n' * 12)
+        self.assertNotEqual(second.returncode, 0)
+        folders = sorted(self.folder.glob('earlier-*'))
+        self.assertEqual(len(folders), 1)
+        earlier = folders[0]
+        self.assertRegex(earlier.name, r'^earlier-\d{8}-\d{6}$')
+        self.assertEqual((earlier / 'smoke-results.tsv').read_text(encoding='utf-8'), results)
+        self.assertEqual((earlier / 'smoke-log.txt').read_text(encoding='utf-8'), log)
+        self.assertEqual(
+            (earlier / 'work' / saved.name).read_text(encoding='utf-8'), 'the project saved with the previous release'
+        )
+        self.assertTrue((earlier / 'convolver-log.txt').is_file())
+        # The person's own log as the first run kept it, which the second
+        # run's copy of the log it found (the first session's) would replace.
+        self.assertEqual(
+            (earlier / 'convolver-log-before.txt').read_text(encoding='utf-8'), 'the log as it was before any session\n'
+        )
+        self.assertEqual((earlier / 'convolver-log-before.old.txt').read_text(encoding='utf-8'), 'its older part\n')
+        self.assertEqual((earlier / 'screenshots' / 'window.png').read_text(encoding='utf-8'), 'a picture')
+        self.assertIn(
+            f"An earlier run's results were in this folder. They are now in {earlier}, unchanged.", second.stdout
+        )
+        # The new run's own record is the unfinished one, and the candidates stayed.
+        self.assertFalse(evidence.smoke_facts(again)['finished'])
+        self.assertTrue(evidence.smoke_facts(results)['finished'])
+        self.assertEqual(sorted(path.name for path in self.folder.iterdir() if 'candidate' in path.name), kept)
+
+        # A third run in the same second as the second gets a folder of its own.
+        self.stand_in('date', f'case "$*" in +%Y%m%d-%H%M%S) echo {earlier.name[8:]} ;; *) exec /bin/date "$@" ;; esac')
+        third, _ = self.session('short')
+        self.assertEqual(third.returncode, 0, third.stdout + third.stderr)
+        self.assertEqual(
+            sorted(path.name for path in self.folder.glob('earlier-*')), [earlier.name, f'{earlier.name}-2']
+        )
+        self.assertEqual((earlier / 'smoke-results.tsv').read_text(encoding='utf-8'), results)
+        self.assertEqual((self.folder / f'{earlier.name}-2' / 'smoke-results.tsv').read_text(encoding='utf-8'), again)
+
+    def test_a_start_that_got_nowhere_leaves_no_folder_behind(self):
+        # Without candidates the script stops at once: its log and its empty
+        # results are not worth keeping, and the next start writes over them.
+        for package in self.folder.rglob('*.pkg'):
+            package.rename(package.with_suffix('.away'))
+        for _ in range(2):
+            result = subprocess.run(
+                ['bash', str(self.script), str(self.folder)],
+                check=False,
+                env=dict(os.environ, HOME=str(self.home), PATH=f'{self.bin}{os.pathsep}{os.environ["PATH"]}'),
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(list(self.folder.glob('earlier-*')), [])
+
+    def test_earlier_results_that_cannot_be_moved_stop_the_run_untouched(self):
+        self.assertEqual(self.session('short')[0].returncode, 0)
+        results = (self.folder / 'smoke-results.tsv').read_text(encoding='utf-8')
+        self.stand_in('mkdir', 'case "$*" in */earlier-*) exit 1 ;; esac\nexec /bin/mkdir "$@"')
+        result, text = self.session('short')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('could not be made to keep them in', result.stderr)
+        self.assertIn('Nothing was changed.', result.stderr)
+        self.assertEqual(text, results)
+        self.assertTrue((self.folder / 'work').is_dir())
+
+    def test_a_move_refused_part_way_puts_the_earlier_run_back(self):
+        # All of an earlier run moves or none does: half of it in each place
+        # would be found by nobody.
+        self.assertEqual(self.session('short')[0].returncode, 0)
+        before = sorted(path.name for path in self.folder.iterdir())
+        results = (self.folder / 'smoke-results.tsv').read_text(encoding='utf-8')
+        self.stand_in('mv', 'case "$1" in */work) echo "mv: refused" >&2; exit 1 ;; esac\nexec /bin/mv "$@"')
+        for _ in range(2):
+            result, text = self.session('short')
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('its work could not be moved to', result.stderr)
+            self.assertIn('Nothing was changed.', result.stderr)
+            self.assertEqual(text, results)
+            self.assertEqual(sorted(path.name for path in self.folder.iterdir()), before)
+        # What could not be put back is said, and nothing is removed.
+        self.stand_in(
+            'mv',
+            'case "$1" in */work) exit 1 ;; */earlier-*/smoke-log.txt) exit 1 ;; esac\nexec /bin/mv "$@"',
+        )
+        result, text = self.session('short')
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn('Nothing was changed.', result.stderr)
+        (earlier,) = self.folder.glob('earlier-*')
+        self.assertIn(f'Nothing of them was lost, but part is now in {earlier}.', result.stderr)
+        self.assertEqual([path.name for path in earlier.iterdir()], ['smoke-log.txt'])
+        self.assertEqual(text, results)
+
     def test_a_session_that_stops_early_keeps_its_answers_and_is_no_evidence(self):
         # A finished session's record in the same folder must not survive.
-        self.assertEqual(self.session('core')[0].returncode, 0)
-        result, text = self.session('core', 'ok\n' * 12)
+        self.assertEqual(self.session('short')[0].returncode, 0)
+        result, text = self.session('short', 'ok\n' * 12)
         self.assertNotEqual(result.returncode, 0)
         found = evidence.smoke_facts(text)
         self.assertFalse(found['finished'])
@@ -1187,7 +1547,7 @@ class WholeSession(StandIns):
 
     def test_without_rosetta_the_intel_checks_are_skipped_and_say_so(self):
         self.stand_in('arch', 'exit 1')
-        result, text = self.session('core')
+        result, text = self.session('short')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         found = evidence.smoke_facts(text)
         self.assertEqual(found['automatic']['H.vst3']['result'], 'skip')

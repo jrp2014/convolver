@@ -6,8 +6,8 @@ loudspeaker crossovers and convolution reverb. Load an impulse response
 in your audio application, or use the same filter on files and live audio
 streams from the command line.
 
-**[Download Convolver 1.5.0 (beta)](https://github.com/jrp2014/convolver/releases/tag/v1.5.0)**
-· [Installation](https://github.com/jrp2014/convolver/blob/v1.5.0/docs/use/install.md)
+**[Download Convolver 1.6.19 (beta)](https://github.com/jrp2014/convolver/releases/tag/v1.6.19)**
+· [Installation](https://github.com/jrp2014/convolver/blob/v1.6.19/docs/use/install.md)
 · [User guide](https://jrp2014.github.io/convolver/)
 · [All releases](https://github.com/jrp2014/convolver/releases)
 
@@ -17,9 +17,10 @@ VST® 3 on Windows, macOS and Linux · Audio Unit on macOS · LV2 on Linux
 foobar2000 in a Windows virtual machine and Qtractor in a Linux virtual
 machine. See [tested versions and limitations](docs/project/host-compatibility.md).
 
-<img src="docs/use/images/window-reaper-stereo.jpg" alt="Convolver 1.4.53's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz: on the top line Choose Filter, the list's name, Active with a green tick, and Bypass; under it 2 in to 2 out, 48000 Hz, 900.0 ms long; Show: Speakers selected, with Peak −24.1 dBFS on Out 1 in 11 s; no samples over full scale, and Clear Peaks; Out 1, Front left, fed by In 1, and Out 2, Front right, fed by In 2, each at −24.8 dBFS now, peak −24.1 dBFS; then Gain Manual at 0 dB, Mix at 100% wet, and Latency 0 frames with no added delay" width="560">
+<img src="docs/use/images/window-response.png" alt="Convolver Audio Unit showing the echo filter at 48 kHz. The Decay plot shows three 300 ms steps ending at 900 ms." width="560">
 
-The screenshot shows 1.4.53 in REAPER, playing a configuration list. Later versions add a Response view to the bar under the filter's name.
+The Audio Unit on macOS shows the three repeats in the echo example.
+Choose **Response** to see the plot or **Reverb** to adjust stereo width.
 
 <a id="what-sets-it-apart"></a>
 
@@ -51,7 +52,7 @@ introduce [delay](docs/use/plugin-settings.md#latency-and-tail).
 
 ## Quick start
 
-1. [Install the plug-in](https://github.com/jrp2014/convolver/blob/v1.5.0/docs/use/install.md) and add Convolver to a stereo
+1. [Install the plug-in](https://github.com/jrp2014/convolver/blob/v1.6.19/docs/use/install.md) and add Convolver to a stereo
    track in your audio application.
 2. On macOS or Windows, select **Choose Filter → Try an Example → Echo**.
    On Linux, [choose the example's file, load a preset or use the LV2 file chooser](docs/use/first-sound-in-a-host.md#on-linux).
@@ -71,7 +72,7 @@ list. Match the project sample rate to the filter. Convolver never resamples.
 
 <a id="try-it"></a>
 Extract the ZIP for your system and open a terminal in the extracted folder.
-On Windows, [install the Visual C++ runtime](https://github.com/jrp2014/convolver/blob/v1.5.0/docs/use/install.md#windows) and use
+On Windows, [install the Visual C++ runtime](https://github.com/jrp2014/convolver/blob/v1.6.19/docs/use/install.md#windows) and use
 `.\bin\convolver.exe` in PowerShell. Try the bundled stereo
 example and check the result against the reference recording.
 

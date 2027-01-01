@@ -143,6 +143,7 @@ struct Instance {
         playing().set_gain_db(s.gain_db);
         playing().set_mix(s.mix);
         playing().set_gain_mode(s.gain_mode);
+        playing().set_match_loudness(s.match_loudness);
     }
     float settled() {
         for (int i = 0; i < 12; ++i)
@@ -151,7 +152,8 @@ struct Instance {
     }
     // The filter not heard now, once it is.
     float other() {
-        require(playing().select(1 - playing().playing_slot()), "there is no other filter");
+        const auto beside = playing().slots().beside;
+        require(beside && playing().select(*beside), "there is no other filter");
         return settled();
     }
     std::vector<std::byte> saved() {

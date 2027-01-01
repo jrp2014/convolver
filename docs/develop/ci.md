@@ -138,6 +138,14 @@ These still apply to new work:
   `RESOURCE_LOCK` named `keyboard_focus`, as `plugins/vst3/CMakeLists.txt`
   does. The Plot options step of `vst3.editor` names the active window's
   program when it finds the focus gone.
+- Now and then macOS loses the last line that a package's preinstall or
+  postinstall writes just before it ends: it never reaches
+  `/var/log/install.log`, however long a check waits, and the installation
+  is otherwise complete. On CI's Macs 1 of 1,169 small installations lost
+  it. With macOS's reader (`package_script_service`) held back as the script
+  ended, 8 of 525 scripts lost it, and none of 525 that then stayed for a
+  second (31 December 2026). A script whose last line matters stays that
+  long after it, as the tidy script does (REL-69).
 - A Python script that must end on a signal cannot rely on it to wake a wait
   without a limit: Python acts on a signal only when its main thread runs
   again, and the signal can go to another thread or come just before the
@@ -496,8 +504,8 @@ of their own.
 | `tests/upgrade/`, the [files kept from releases](../../tests/upgrade/README.md) and their checks (CI-42) | native, VST3, LV2 and Audio Unit, whose `upgrade.cli`, `vst3.upgrade`, `lv2.upgrade` and Audio Unit state check read them |
 | `tests/plugins/ardour_*` and `.github/actions/ardour/`, the [headless Ardour test](plugin-testing.md#ardour-headless) and its build of the newest Ardour (HOST-9, HOST-25) | VST3 and LV2, the only workflows that run it (`ARDOUR_WORKFLOWS`); the fixtures it imports count as shared |
 | `scripts/reaper_check.py`, its ReaScripts and Selene settings in `scripts/reaper/`, and its tests, the [REAPER check](host-testing.md#reaper-from-one-command) jrp runs by hand (HOST-11) | none: Lint's pre-commit runs `tests/reaper_check_tests.py` (`MANUAL`) |
-| `scripts/mac_smoke.sh` and `tests/mac_smoke_tests.py`, the [release smoke test](host-testing.md#smoke-test-for-a-release) jrp runs by hand (HOST-15) | none: Lint's pre-commit runs `tests/mac_smoke_tests.py` (`MANUAL`) |
-| `scripts/smoke_trial.sh`, `scripts/smoke/`, `scripts/reaper/serve.lua`, `tests/smoke/` and `tests/smoke_trial_tests.py`, the [trial of an unattended smoke test](host-testing.md#trial-of-an-unattended-run) jrp runs once, the scripts that answer the release smoke test's questions in REAPER and work Convolver's window in a host of their own, and the window's text kept from the last release (HOST-31) | none: Lint's pre-commit runs `tests/smoke_trial_tests.py` (`MANUAL`) |
+| `scripts/mac_smoke.sh` and `tests/mac_smoke_tests.py`, the [release smoke test](host-testing.md#smoke-test-for-a-release) jrp runs by hand (HOST-15) | none: Lint's pre-commit runs `tests/mac_smoke_tests.py` (`MANUAL`). The candidates' `smoke-rehearsal` job runs the script itself each night and when started by hand with `rehearse_smoke` ([rehearsal](host-testing.md#rehearsal-on-a-ci-mac)) |
+| `scripts/smoke_trial.sh`, `scripts/smoke/`, `scripts/reaper/serve.lua`, `tests/smoke/` and `tests/smoke_trial_tests.py`, the [trial of an unattended smoke test](host-testing.md#trial-of-an-unattended-run) jrp runs once, the scripts that answer the release smoke test's questions in REAPER and work Convolver's window in a host of their own, the window's text kept from the last release, the smoke test's rehearsal on a CI Mac and the [Linux and Windows packages' upgrade in REAPER](host-testing.md#the-linux-and-windows-packages-in-reaper) (HOST-31) | none: Lint's pre-commit runs `tests/smoke_trial_tests.py` (`MANUAL`); the rehearsal runs them on a Mac each night and when started by hand, as in the row above, and the candidates' `package-in-reaper` jobs play the Linux and Windows packages only in a run started by hand with `rehearse_smoke` set to `reaper`, not at night |
 | `scripts/maintenance/`, the [maintenance scripts](../../scripts/maintenance/README.md) jrp runs by hand, and `tests/maintenance_tests.py` (CI-56, CI-57) | none: Lint's pre-commit runs `tests/maintenance_tests.py` (`MANUAL`) |
 | `scripts/maintenance/host_doctor.py`, the [host doctor](../../scripts/maintenance/README.md#installed-plug-ins-before-a-host-test) jrp runs before a host test, and `tests/host_doctor_tests.py` (HOST-14) | none: Lint's pre-commit runs `tests/host_doctor_tests.py`, and `tests/maintenance_tests.py` too for a change under `scripts/maintenance/` (`MANUAL`) |
 | `scripts/maintenance/signing_secrets.py`, the [signing secrets](../../scripts/maintenance/README.md#the-macos-signing-secrets) script jrp runs on his Mac, and `tests/signing_secrets_tests.py` (REL-25) | none: Lint's pre-commit runs `tests/signing_secrets_tests.py` (also when `scripts/release/macos_signing.py` changes, whose secret names it shares), and `tests/maintenance_tests.py` (`MANUAL`) |
@@ -737,7 +745,8 @@ tags and the Monday runs never set it, so their coverage is unchanged:
 | --- | --- | --- |
 | [Overnight soaks](testing.md#overnight-soaks) (CI-108) | Native | The engine stress program's long trials and a three-minute soak, and 15 minutes of filter changes while playing, under ASan and UBSan and under ThreadSanitizer, with a new seed each night |
 | [Overnight fuzzing](testing.md#overnight-fuzzing) (CI-109) | Fuzz | 15 minutes per target on three runners, starting from the corpus earlier nights kept, beside the 60-second smoke run |
-| Clean machines (CI-110) | Candidates | The night's own unsigned packages on the nine clean machines a release's draft uses (`tests/release/clean_machines.json`): Ubuntu 22.04 and 24.04, Debian 12 and Fedora containers, Windows Server 2025 (64- and 32-bit packages), Windows 11 on Arm and macOS 15 on both architectures |
+| Clean machines (CI-110) | Candidates | The night's own unsigned packages on the thirteen clean machines a release's draft uses (`tests/release/clean_machines.json`): Ubuntu 22.04 and 24.04, Debian 12 and Fedora containers, each on x86-64 and on 64-bit Arm, Windows Server 2025 (64- and 32-bit packages), Windows 11 on Arm and macOS 15 on both architectures |
+| [Smoke test rehearsal](host-testing.md#rehearsal-on-a-ci-mac) (HOST-31) | Candidates | The Mac release smoke test itself on the night's own unsigned Mac packages, with stand-ins for the tester and for signing: the installers, Convolver's window by script with its pictures, and the end of the session, without REAPER. The same job runs for a run started by hand with `rehearse_smoke`, where `reaper` adds REAPER, the renders and what a script answers in it |
 | [Newest GCC release and next Clang](build.md#compilers-and-ci-machines) (CI-111) | Native | The newest GCC release from its official container image, as a gate, and the next Clang from apt.llvm.org, as advice that warns but never fails. A new GCC release alone starts no night: it is tested on the next night after a commit |
 
 jrp asked that the night stay under an hour. A trial of the whole night,

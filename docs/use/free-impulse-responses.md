@@ -31,6 +31,10 @@ how to play each one.
   stereo track Convolver plays an unmarked one as true stereo, and it
   sounds wrong. [Play its W channel](#play-a-b-format-file-as-a-mono-reverb)
   instead.
+- To compare stereo WAV files, start at low volume. In the plug-in, tick
+  [Match loudness](plugin-settings.md#match-loudness) to bring each response
+  close to the input level, then try [Width](plugin-settings.md#width).
+  Check the output peaks as you listen.
 - Measured reverbs are often much louder than the dry sound. Choose the
   Gain mode **Auto (Estimated)** in a plug-in, or render with `--gain-db auto`.
   It is an estimate, not a guarantee: if the output still clips, lower the

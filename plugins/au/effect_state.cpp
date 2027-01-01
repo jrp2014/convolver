@@ -281,6 +281,7 @@ void Effect::reject(HostFailureKind kind, const Advice& why, const HostRequest& 
 bool Effect::install(HostState next, const HostRequest& request, const SavedSettings* saved,
                      bool settings_unreadable) {
     bool accepted = false, latency = false, settings_set = false;
+    std::uint32_t slot = 0; // EDGE-4: as Filter Slot was.
     // PLUG-119, for a file chosen in the window.
     const HostInstance::LoudFile loud{
         [this] { return settings(); },
@@ -290,6 +291,7 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
         bypass_.load()};
     {
         const Locked lock(*this);
+        slot = shown_slot();
         if (const auto hook = load_started_for_tests)
             hook();
         observe_faults(); // Explained under the filter that played; a load clears them.
@@ -317,7 +319,8 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
                 {.max_frames = GetMaxFramesPerSlice(),
                  .bypassed = bypass_.load(),
                  .host_bypass = true,
-                 .prepare = latency_preparation_for_tests},
+                 .prepare = latency_preparation_for_tests,
+                 .settings = settings()},
                 [this, &latency](std::unique_ptr<HostProcessor> built,
                                  const HostInstance::Installed& accepted) noexcept {
                     if (const auto& applied = accepted.change.settings)
@@ -338,9 +341,9 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
             if (const auto& applied = installed->change.settings) {
                 if (!installed->restarted) // Restarted: stored before the offer.
                     store(*applied);
-                // The restored mode is in place: the "Restored settings"
+                // The restored settings are in place: the "Restored settings"
                 // below say so, not the Latency queue.
-                applied_gain_mode_ = applied->gain_mode;
+                note_applied(*applied);
             }
         }
         if (accepted && installed->too_loud_db) {
@@ -366,9 +369,11 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
     tell_listeners(latency ? notice_tail | notice_latency : notice_tail);
     if (settings_set)
         settings_changed();
+    if (accepted)
+        slots_changed(slot);
     if (accepted && settings_unreadable)
         core_.lines.add("The preset's parameter values (its \"data\" entry) could not be read, so "
-                        "Gain, Gain mode, Mix and Latency keep their values.");
+                        "the settings keep their values.");
     core_.write_log();
     notify_status();
     return accepted;
@@ -562,12 +567,8 @@ OSStatus Effect::RestoreState(CFPropertyListRef plist) {
 }
 
 void Effect::settings_changed() noexcept {
-    AudioUnitEvent event{};
-    event.mEventType = kAudioUnitEvent_ParameterValueChange;
-    for (const auto id : parameter_order) {
-        event.mArgument.mParameter = {GetComponentInstance(), id, kAudioUnitScope_Global, 0};
-        AUEventListenerNotify(nullptr, nullptr, &event);
-    }
+    for (const auto id : parameter_order)
+        tell_parameter(id);
 }
 
 bool Effect::read_state(CFPropertyListRef plist, HostState& next,

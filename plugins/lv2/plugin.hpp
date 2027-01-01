@@ -12,8 +12,10 @@ namespace convolver::lv2 {
 // (symbols in_1 ... in_N), then its audio outputs (out_1 ... out_M), then the
 // two atom ports for patch messages (symbols control and notify), then the
 // settings ports (LV2-7: gain, mix and latency_frames; PLUG-10: gain_mode),
-// then PLUG-10's meter outputs (output_peak and overs), each added last so
-// that the earlier ports keep their numbers.
+// then PLUG-10's meter outputs (output_peak and overs), then EDGE-4's
+// filter_slot, then match_loudness (EDGE-14), width (EDGE-26) and
+// report_filter_delay (EDGE-13), each added last so that the earlier ports keep
+// their numbers.
 inline constexpr std::uint32_t enabled_port = 0; // lv2:enabled: 1 processes, 0 bypasses.
 inline constexpr std::uint32_t latency_port = 1; // Output: the reported latency in frames.
 inline constexpr std::uint32_t status_port = 2;  // Output: one of the Status values.
@@ -63,8 +65,29 @@ constexpr std::uint32_t overs_port(std::size_t inputs, std::size_t outputs) {
     return notify_port(inputs, outputs) + 6;
 }
 inline constexpr float most_overs = 1e9f;
-constexpr std::uint32_t port_count(std::size_t inputs, std::size_t outputs) {
+// EDGE-4 (jrp, 13 and 26 December 2026): which filter of a saved bank plays: 1 to 8
+// for slots A to H, or 0, the default, "As saved", for the one the state says.
+// The port holds a value and not a change, so while it names a slot that slot
+// plays, whatever was saved; read at the start of each run(). An unconnected
+// port is as 0.
+constexpr std::uint32_t filter_slot_port(std::size_t inputs, std::size_t outputs) {
     return overs_port(inputs, outputs) + 1;
+}
+// jrp, 28 December 2026: HostSettings::match_loudness, on above 0; its width in
+// percent (0 to 200, default 100); and its report_filter_delay, on above 0, which
+// the latency port then includes, by a new processor as for a new Latency. An
+// unconnected port is as its default.
+constexpr std::uint32_t match_loudness_port(std::size_t inputs, std::size_t outputs) {
+    return filter_slot_port(inputs, outputs) + 1;
+}
+constexpr std::uint32_t width_port(std::size_t inputs, std::size_t outputs) {
+    return filter_slot_port(inputs, outputs) + 2;
+}
+constexpr std::uint32_t report_filter_delay_port(std::size_t inputs, std::size_t outputs) {
+    return filter_slot_port(inputs, outputs) + 3;
+}
+constexpr std::uint32_t port_count(std::size_t inputs, std::size_t outputs) {
+    return report_filter_delay_port(inputs, outputs) + 1;
 }
 // Size the atom ports ask for (rsz:minimumSize): a patch message with the
 // longest path the plug-in accepts.

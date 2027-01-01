@@ -6,6 +6,7 @@
 -- The settings come from the environment:
 --   CONVOLVER_SESSION_DIR, CONVOLVER_SESSION_NAME  the session
 --   CONVOLVER_LATENCY  the Latency it was saved with, in frames
+--   CONVOLVER_FILTER_DELAY  optional: the filter's own delay, reported on top
 
 if io and io.stdout then
 	io.stdout:setvbuf("no")
@@ -17,7 +18,7 @@ local function setting(name)
 	return value
 end
 
-local latency = tonumber(setting("CONVOLVER_LATENCY"))
+local latency = tonumber(setting("CONVOLVER_LATENCY")) + (tonumber(os.getenv("CONVOLVER_FILTER_DELAY") or "") or 0)
 
 -- The same backend as ardour_session.lua: a session opens on the engine.
 ARDOUR.config():set_hide_dummy_backend(false)

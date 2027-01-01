@@ -365,7 +365,11 @@ void interpret_difference(Finding& f, ResponseView v, const ComparedNames& names
             break;
         const double apart = difference->db[*difference->largest];
         if (std::abs(apart) <= 1) {
-            f.might_mean = "The two are within about 1 dB of each other, so any difference you "
+            // Further apart only where both are quiet, which counts less.
+            const bool elsewhere =
+                std::ranges::any_of(difference->db, [](double db) { return std::abs(db) > 1; });
+            f.might_mean = std::string(elsewhere ? "Where they are loudest the two" : "The two") +
+                           " are within about 1 dB of each other, so any difference you "
                            "hear is more likely in timing or space.";
             break;
         }
@@ -708,8 +712,11 @@ ResponseSource response_source(const ResponseAnalysis::Answer& answer, const Hos
     s.hidden = compared.blind;
     if (s.hidden)
         return s;
+    const bool in_manual =
+        gain_display(gain_mode, report->reported_gain_mode) == GainDisplay::manual;
     if (!compared.active)
-        s.matched_db = compared.own_offset_db.value_or(0);
+        s.matched_db = compared.own_offset_db.value_or(0) +
+                       (in_manual ? report->reverb.adds_db.value_or(0) : 0);
     s.compared = compared.active;
     s.other_response = answer.other.response.get();
     s.other_failure = answer.other.failure;
@@ -717,13 +724,13 @@ ResponseSource response_source(const ResponseAnalysis::Answer& answer, const Hos
         const auto& side = compared.sides[i];
         auto& to = side.plays ? s.playing : s.other;
         to.name = compared.versions ? (i ? "Now" : "Before")
-                                    : slot_letter(static_cast<std::uint32_t>(side.letter));
+                                    : slot_letter(static_cast<std::uint32_t>(side.slot));
         to.title = compared.versions ? side.title : to.name + ", " + side.title;
         // Manual's setting as the window's control holds it, as above.
-        const bool manual = !side.none && gain_display(gain_mode, report->reported_gain_mode) ==
-                                              GainDisplay::manual;
+        const bool manual = !side.none && in_manual;
         const auto total = manual && std::isfinite(gain_db)
-                               ? std::optional(gain_db + side.reduction_db.value_or(0))
+                               ? std::optional(gain_db + side.reduction_db.value_or(0) +
+                                               side.loudness_match_db.value_or(0))
                                : side.total_db;
         to.level_known = total.has_value();
         to.level_db = total.value_or(0);
@@ -736,7 +743,8 @@ ResponseSource response_source(const ResponseAnalysis::Answer& answer, const Hos
         if (side.plays)
             s.about_playing = about;
         if (side.plays) {
-            s.matched_db = side.reduction_db.value_or(0);
+            s.matched_db =
+                side.reduction_db.value_or(0) + (manual ? side.loudness_match_db.value_or(0) : 0);
             s.matched_ms = side.delay_ms.value_or(0);
             if (side.none) { // Gain, its mode and Mix leave it alone.
                 s.gain_known = true;
@@ -744,6 +752,7 @@ ResponseSource response_source(const ResponseAnalysis::Answer& answer, const Hos
             }
         }
     }
+    s.width = report->reverb.width.value_or(1);
     s.mix = std::isfinite(mix_percent) ? std::clamp(mix_percent / 100, 0.0, 1.0) : 1;
     s.mix_applies = report->mix_note.empty();
     s.bypass = report->status.status == HostStatus::bypassed;
@@ -920,6 +929,13 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
                             level(20 * std::log10(source.mix)) + " plus the dry signal at " +
                             level(20 * std::log10(1 - source.mix)) + ".";
     }
+    // EDGE-26: what Width does depends on both inputs, and the plot has one.
+    const auto width_left_out = [](double width) {
+        return "The plot leaves out Width, now " + number(width * 100, 0) + "%.";
+    };
+    const bool wider = source.width != 1 && !source.bypass;
+    if (wider)
+        differs += (differs.empty() ? "" : " ") + width_left_out(source.width);
     // Routing is the routes as designed whichever Plot shows.
     if (prefs.filter_only && c.view != ResponseView::routing)
         c.heard = c.caption;
@@ -929,7 +945,8 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         // nothing.
         c.heard_room = c.heard + (c.heard.empty() ? "" : " ") +
                        "At Mix 100%, you hear this at \u221240.0 dB plus the dry signal at "
-                       "\u221240.0 dB.";
+                       "\u221240.0 dB." +
+                       (wider ? " " + width_left_out(2) : "");
         c.heard += (c.heard.empty() ? "" : " ") + differs;
     } else {
         c.heard_room = c.heard;
@@ -1472,7 +1489,8 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
             const auto times = [&](const PairResponse& p, const std::string& whose) {
                 const auto& curve_b = p.decay[b];
                 if (!curve_b.analysed) {
-                    c.decay_times.push_back(band + ": above the Nyquist frequency.");
+                    c.decay_times.push_back(p.silent ? window_text(band + whose + ": silent.")
+                                                     : band + ": above the Nyquist frequency.");
                     return;
                 }
                 std::string line = band + whose + ":";
@@ -1487,7 +1505,7 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
                 c.decay_times.push_back(window_text(line + "."));
             };
             times(selected, compared ? ", " + source.playing.name : "");
-            if (compared && selected.decay[b].analysed)
+            if (compared && (selected.silent || selected.decay[b].analysed))
                 times(*compared, ", " + source.other.name);
         }
         break;
@@ -1731,7 +1749,10 @@ double cursor_step(const ResponseContent& c, double x, int steps) {
     const auto& xs = c.panels.front().curves.back().x; // The selected speaker's.
     if (xs.empty())
         return x;
+    // A short decay has several points at one frame: right leaves the last.
     auto at = std::ranges::lower_bound(xs, x);
+    if (steps > 0 && at != xs.end() && *at == x)
+        at = std::prev(std::ranges::upper_bound(xs, x));
     auto i = static_cast<std::ptrdiff_t>(at - xs.begin());
     if (at == xs.end())
         i = static_cast<std::ptrdiff_t>(xs.size()) - 1;
@@ -1792,6 +1813,32 @@ std::vector<std::optional<double>> axis_label_places(const std::vector<double>& 
         next = left;
     }
     return at;
+}
+
+std::vector<bool> level_labels(const PlotAxis& axis, double height, double line) {
+    std::vector<bool> shown(axis.ticks.size());
+    std::vector<std::size_t> labelled;
+    std::size_t from = 0;
+    double apart = std::numeric_limits<double>::infinity();
+    height = std::max(height, 0.0);
+    for (std::size_t i = 0; i < axis.ticks.size(); ++i) {
+        const auto& tick = axis.ticks[i];
+        if (tick.label.empty())
+            continue;
+        if (!labelled.empty())
+            apart = std::min(apart, std::abs(axis.fraction(tick.value) -
+                                             axis.fraction(axis.ticks[labelled.back()].value)) *
+                                        height);
+        if (tick.heavy)
+            from = labelled.size();
+        labelled.push_back(i);
+    }
+    const auto all = static_cast<double>(std::max<std::size_t>(labelled.size(), 1));
+    const auto step = static_cast<std::size_t>(
+        apart > 0 ? std::clamp(std::ceil(line / apart - 1e-9), 1.0, all) : all);
+    for (std::size_t k = from % step; k < labelled.size(); k += step)
+        shown[labelled[k]] = true;
+    return shown;
 }
 
 std::vector<std::optional<PlotBox>> wide_mark_places(const PlotPanel& panel, const PlotBox& plot,
@@ -1963,6 +2010,59 @@ double least_plot_height(const ResponseContent& c) {
     return c.compared && c.view == ResponseView::frequency && c.panels.size() > 1
                ? least_difference_plot
                : least_plot;
+}
+
+namespace {
+constexpr double over_panels = 4, between_panels = 10, over_axis_labels = 6;
+// The part of the panels' height that `p` has.
+double panel_weight(const ResponseContent& c, const PlotPanel& p) {
+    double shares = 0;
+    for (const auto& each : c.panels)
+        shares += each.share;
+    return shares > 0 ? p.share / shares : 1.0 / static_cast<double>(c.panels.size());
+}
+// What of a plot's height is none of its panels'.
+double round_panels(const ResponseContent& c, double line) {
+    return over_panels + between_panels * static_cast<double>(c.panels.size() - 1) + line +
+           over_axis_labels;
+}
+} // namespace
+
+std::vector<PanelSpan> panel_spans(const ResponseContent& c, double height, double line) {
+    std::vector<PanelSpan> spans;
+    if (c.panels.empty())
+        return spans;
+    const double room = height - round_panels(c, line);
+    double y = over_panels;
+    for (const auto& p : c.panels) {
+        const double high = room * panel_weight(c, p);
+        spans.push_back({y + line, high - line});
+        y += high + between_panels;
+    }
+    return spans;
+}
+
+double shortest_plot_height(const ResponseContent& c, double line) {
+    if (!c.message.empty() || c.panels.empty()) {
+        if (c.message.empty() && c.view == ResponseView::routing)
+            return 0;
+        // Some 70 letters fit a line at the least width in ordinary text.
+        const double across = 70 * 15 / line;
+        return 8 + line * (1 + std::floor(static_cast<double>(c.message.size()) / across));
+    }
+    const bool compared = least_plot_height(c) == least_difference_plot;
+    double room = 0;
+    for (const auto& p : c.panels) {
+        const bool strip = compared && &p != &c.panels.front();
+        room = std::max(room, (strip ? 2 : 3) * line / panel_weight(c, p));
+    }
+    return std::ceil(room + round_panels(c, line));
+}
+
+std::string plot_below(const ResponseContent& c, double room, double line, double fade) {
+    if (room < line + fade)
+        return {};
+    return c.message.empty() ? words::plot_below : words::more_below;
 }
 
 bool plot_options_shown(const ResponseContent& c) {

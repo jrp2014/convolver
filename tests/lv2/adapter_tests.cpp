@@ -33,6 +33,7 @@
 #include <lv2/log/log.h>
 #include <lv2/patch/patch.h>
 #include <lv2/port-groups/port-groups.h>
+#include <lv2/port-props/port-props.h>
 #include <lv2/presets/presets.h>
 #include <lv2/resize-port/resize-port.h>
 #include <lv2/worker/worker.h>
@@ -178,6 +179,8 @@ void bundle(host::World& world) {
     LilvNode* input = node(LV2_CORE__InputPort);
     LilvNode* output = node(LV2_CORE__OutputPort);
     LilvNode* optional = node(LV2_CORE__connectionOptional);
+    LilvNode* toggled = node(LV2_CORE__toggled);
+    LilvNode* not_automatic = node(LV2_PORT_PROPS__notAutomatic);
     LilvNode* state_interface = node(LV2_STATE__interface);
     LilvNode* worker_interface = node(LV2_WORKER__interface);
     LilvNode* atom_port = node(LV2_ATOM__AtomPort);
@@ -208,6 +211,27 @@ void bundle(host::World& world) {
         const auto symbol = [&](std::uint32_t i) {
             return std::string(lilv_node_as_string(lilv_port_get_symbol(p, port(i))));
         };
+        // TEST-42: Jalv lists a plug-in's control ports, then its properties, of
+        // which Filter is the only one, and takes a port's index as its place in
+        // that list. The default of a control input whose index is Filter's place
+        // is stored as Filter's value, and unless it is 0 Jalv crashes when a
+        // filter is chosen. A control output there (output_peak in stereo) is let
+        // through: Jalv 1.8.0 and 1.10.0 do not read those with JACK
+        // (docs/develop/plugin-testing.md#jalv-headless).
+        std::uint32_t controls = 0;
+        for (std::uint32_t i = 0; i < lv2::port_count(ni, no); ++i)
+            controls += lilv_port_is_a(p, port(i), control);
+        if (const auto* clash = port(controls);
+            clash && lilv_port_is_a(p, clash, control) && lilv_port_is_a(p, clash, input)) {
+            LilvNode* value = nullptr;
+            lilv_port_get_range(p, clash, &value, nullptr, nullptr);
+            check(!value || lilv_node_as_float(value) == 0,
+                  uri + ": Jalv would store the default of " + symbol(controls) + ", port " +
+                      std::to_string(controls) +
+                      ", as the Filter path, and crash when a filter is chosen: put the new "
+                      "ports in another order, or give that one the default 0");
+            lilv_node_free(value);
+        }
         check(symbol(lv2::enabled_port) == "enabled" &&
                   lilv_port_is_a(p, port(lv2::enabled_port), control) &&
                   lilv_port_is_a(p, port(lv2::enabled_port), input),
@@ -383,6 +407,33 @@ void bundle(host::World& world) {
                   uri + ": " + name + " is optional control output " + std::to_string(index) +
                       " with its range");
         }
+        { // EDGE-4: optional, as a port added under an existing URI must be.
+            const auto index = lv2::filter_slot_port(ni, no);
+            LilvScalePoints* slots = lilv_port_get_scale_points(p, port(index));
+            check(symbol(index) == "filter_slot" && lilv_port_is_a(p, port(index), control) &&
+                      lilv_port_is_a(p, port(index), input) &&
+                      range(index) == std::array<double, 3>{0, 0, max_bank_slots} &&
+                      lilv_port_has_property(p, port(index), optional) && slots &&
+                      lilv_scale_points_size(slots) == max_bank_slots + 1,
+                  uri + ": filter_slot is optional control input " + std::to_string(index) +
+                      " with nine choices");
+            lilv_scale_points_free(slots);
+        }
+        // EDGE-14, EDGE-26 and EDGE-13: last, and optional for the same reason.
+        for (const auto& [index, name, expected, is_choice] :
+             {std::tuple{lv2::match_loudness_port(ni, no), "match_loudness",
+                         std::array<double, 3>{0, 0, 1}, true},
+              std::tuple{lv2::width_port(ni, no), "width",
+                         std::array<double, 3>{100, 0, 100 * max_width}, false},
+              std::tuple{lv2::report_filter_delay_port(ni, no), "report_filter_delay",
+                         std::array<double, 3>{0, 0, 1}, true}}) {
+            check(symbol(index) == name && lilv_port_is_a(p, port(index), control) &&
+                      lilv_port_is_a(p, port(index), input) && range(index) == expected &&
+                      lilv_port_has_property(p, port(index), optional) &&
+                      lilv_port_has_property(p, port(index), toggled) == is_choice &&
+                      lilv_port_has_property(p, port(index), not_automatic) == is_choice,
+                  uri + ": " + name + " is optional control input " + std::to_string(index));
+        }
         {
             LilvScalePoints* choices =
                 lilv_port_get_scale_points(p, port(lv2::latency_frames_port(ni, no)));
@@ -427,18 +478,13 @@ void bundle(host::World& world) {
         for (auto* n : {range, parameter, path})
             lilv_node_free(n);
     }
-    for (auto* n : {enabled,         latency_designation,
-                    reports,         audio,
-                    control,         input,
-                    output,          optional,
-                    state_interface, worker_interface,
-                    atom_port,       patch_message,
-                    patch_writable,  minimum_size,
-                    filter,          type,
-                    symbol_node,     designation,
-                    group_node,      main_input,
-                    main_output,     source,
-                    input_group,     output_group})
+    for (auto* n : {toggled,     not_automatic, enabled,         latency_designation,
+                    reports,     audio,         control,         input,
+                    output,      optional,      state_interface, worker_interface,
+                    atom_port,   patch_message, patch_writable,  minimum_size,
+                    filter,      type,          symbol_node,     designation,
+                    group_node,  main_input,    main_output,     source,
+                    input_group, output_group})
         lilv_node_free(n);
 }
 
@@ -598,7 +644,7 @@ void status_and_log(host::World& world, const Fixture& f) {
               p->failure()->request.number == 7,
           label + "corrupt state: recorded as unreadable state");
     const auto newer =
-        std::to_array<unsigned char>({0x43, 0x4e, 0x56, 0x53, 8, 0, 0, 0, 0, 0, 0, 0});
+        std::to_array<unsigned char>({0x43, 0x4e, 0x56, 0x53, 9, 0, 0, 0, 0, 0, 0, 0});
     p->log.messages.clear();
     check(p->restore(std::as_bytes(std::span(newer)), chunk(world)) != LV2_STATE_SUCCESS &&
               p->failure() && p->failure()->kind == HostFailureKind::state_newer &&
@@ -1383,16 +1429,17 @@ void worker_loads(host::World& world, const fs::path& work) {
         // the Linux candidate on 10 November 2026: 0 saves).
         while (saves.load() == 0)
             std::this_thread::yield();
-        for (int k = 0; k < 30; ++k) {
+        // And go on until it has saved during them, however it is scheduled.
+        const int before = saves.load();
+        for (int k = 0; k < 30 || saves.load() < before + 3; ++k) {
             p->set_filter(k % 3 == 0 ? a : k % 3 == 1 ? b : original);
             play_constant(*p, 256);
         }
         p->wait_for_worker();
         done = true;
         saver.join();
-        check(saves > 0 && inconsistent == 0,
-              "saving during loads: " + std::to_string(inconsistent) + " of " +
-                  std::to_string(saves.load()) + " saves mixed two loads");
+        check(inconsistent == 0, "saving during loads: " + std::to_string(inconsistent) + " of " +
+                                     std::to_string(saves.load()) + " saves mixed two loads");
     }
 
     // Cleanup and deactivation with work outstanding.
@@ -1964,6 +2011,80 @@ void pair_state(host::World& world, const fs::path& work) {
     check(p->restore(state_of(load_configuration(files.b)), chunk(world)) == LV2_STATE_SUCCESS &&
               !decode_host_state(p->save().bytes).bank,
           "pair: one filter restored after it");
+}
+
+// EDGE-4: filter_slot. At 0, "As saved", the filter the state says plays; from 1,
+// that slot, whatever was saved, from the start of the run() that brings it.
+void filter_slot(host::World& world) {
+    HostBank bank;
+    bank.playing = 0;
+    bank.partner = 1;
+    for (const float gain : {.5f, .25f, 1.f}) {
+        HostSlot s;
+        s.letter = static_cast<std::uint32_t>(bank.slots.size());
+        s.filter = std::make_shared<const Configuration>(Configuration{
+            48000, 2, 2, 0, {}, {}, {{{gain}, {{0, 1}}, {{0, 1}}}, {{gain}, {{1, 1}}, {{1, 1}}}}});
+        bank.slots.push_back(std::move(s));
+    }
+    const auto encoded = [&](std::uint32_t playing) {
+        bank.playing = playing;
+        bank.partner = playing ? 0 : 1;
+        HostState s;
+        s.bank = std::make_shared<const HostBank>(bank);
+        return encode_host_state(s);
+    };
+    const auto saved = [](host::Plugin& p) {
+        return decode_host_state(p.save().bytes).bank->playing;
+    };
+    const auto p = worker_instance(world, host::Worker::threaded);
+    check(p->restore(encoded(0), chunk(world)) == LV2_STATE_SUCCESS, "slot: restored");
+    p->activate();
+    const auto last = [&] { return play_constant(*p, 2048).back(); };
+    check(near(last(), .5f), "slot: as saved, with nothing connected");
+    p->connect_slot(true);
+    check(near(last(), .5f) && saved(*p) == 0, "slot: as saved");
+    p->filter_slot = 3;
+    const auto change = play_constant(*p, 512);
+    const auto one = change.size() / 512; // Samples a frame.
+    check(change[0] > .5f && change[0] < .503f && near(change[255 * one], 1),
+          "slot: one crossfade from the first frame: " + std::to_string(change[0]) + ", " +
+              std::to_string(change[255 * one]));
+    check(near(last(), 1) && saved(*p) == 2, "slot: C plays and is saved");
+    p->filter_slot = 7;
+    check(near(last(), 1) && saved(*p) == 2, "slot: an empty slot leaves what plays");
+    p->filter_slot = 2;
+    check(near(last(), .25f) && saved(*p) == 1, "slot: B after an empty slot");
+    // The port is a level: a session restored under it plays its slot.
+    check(p->restore(encoded(2), chunk(world)) == LV2_STATE_SUCCESS && near(last(), .25f),
+          "slot: the port decides over the state");
+    p->filter_slot = 0;
+    check(near(last(), .25f), "slot: As saved changes nothing by itself");
+    check(p->restore(encoded(2), chunk(world)) == LV2_STATE_SUCCESS && near(last(), 1),
+          "slot: As saved, and the state decides");
+    for (const float odd : {-1.f, std::numeric_limits<float>::quiet_NaN()}) {
+        p->filter_slot = odd;
+        check(near(last(), 1), "slot: not a slot");
+    }
+    p->filter_slot = 1e9f; // The last slot, empty.
+    check(near(last(), 1), "slot: far past the last");
+    // Before the first run(), and across a restart.
+    p->filter_slot = 1;
+    p->deactivate();
+    p->activate();
+    check(near(play_constant(*p, 1024).back(), .5f) && saved(*p) == 0, "slot: after a restart");
+    // Restored while it does not run, with the port at As saved again: what the
+    // port said before chooses nothing.
+    p->filter_slot = 2;
+    check(near(last(), .25f), "slot: B before it stops");
+    p->deactivate();
+    p->filter_slot = 0;
+    check(p->restore(encoded(2), chunk(world)) == LV2_STATE_SUCCESS && saved(*p) == 2,
+          "slot: restored while stopped, and saved");
+    p->activate();
+    check(near(play_constant(*p, 1024).back(), 1) && saved(*p) == 2,
+          "slot: what it asked for before it stopped plays");
+    p->connect_slot(false);
+    check(near(last(), 1), "slot: unconnected again");
 }
 
 // EDGE-20: a session keeps the speaker settings and "Never play unfiltered
@@ -2661,6 +2782,137 @@ void settings_ports(host::World& world, const fs::path& work) {
               "settings: cleanup() waits for a Gain mode request the host queued");
     }
 }
+// EDGE-14, EDGE-26 and EDGE-13: the last three control inputs, on a stereo file
+// of one tap of 0.5 on each channel, 100 frames into it (at 40 in the other).
+void width_match_and_delay(host::World& world, const fs::path& work) {
+    const auto file = [&](const char* name, std::size_t at) {
+        const auto path = work / "worker" / name;
+        fs::create_directories(path.parent_path());
+        fs::remove(path);
+        std::vector<float> samples(2 * 101);
+        samples[2 * at] = samples[2 * at + 1] = .5f;
+        AudioWriter writer(path, {48000, 2}, OutputEncoding{Container::wav, SampleType::float32});
+        writer.write(samples);
+        writer.close();
+        return path;
+    };
+    const auto at_100 = file("at-100.wav", 100), at_40 = file("at-40.wav", 40);
+    // An impulse on the left alone, after silence: the frame it comes out at, and
+    // the two channels there.
+    struct Heard {
+        std::size_t at = 0;
+        float left = 0, right = 0;
+    };
+    const auto probe = [](host::Plugin& p) {
+        render(p, {}, 4096, 256);
+        const auto out = render(p, {1.f, 0.f}, 1024, 256);
+        for (std::size_t t = 0; t < 1024; ++t)
+            if (std::abs(out[2 * t]) > 1e-6f || std::abs(out[2 * t + 1]) > 1e-6f)
+                return Heard{t, out[2 * t], out[2 * t + 1]};
+        return Heard{1024};
+    };
+    const auto heard = [&](host::Plugin& p, const Heard& expected, const std::string& what) {
+        const auto h = probe(p);
+        check(h.at == expected.at && close_to(h.left, expected.left) &&
+                  close_to(h.right, expected.right),
+              "width, match and delay: " + what + " played " + std::to_string(h.left) + ", " +
+                  std::to_string(h.right) + " at frame " + std::to_string(h.at));
+    };
+    auto p = with_file(world, host::Worker::threaded, at_100);
+    heard(*p, {100, .5f, 0}, "the defaults");
+    p->width = 0;
+    heard(*p, {100, .25f, .25f}, "Width 0%");
+    p->width = 200;
+    heard(*p, {100, .375f, -.125f}, "Width 200%");
+    p->width = std::numeric_limits<float>::quiet_NaN();
+    heard(*p, {100, .375f, -.125f}, "a Width that is no number, after 200%");
+    p->width = 100;
+    // One tap of 0.5 on each channel is 6.02 dB quieter than its input.
+    p->match_loudness = 1;
+    settle(*p);
+    heard(*p, {100, 1, 0}, "Match loudness");
+    check(p->log.contains(LV2_LOG__Note, "Match loudness turned on: "),
+          "width, match and delay: the log does not say Match loudness is on");
+    p->gain = -20;
+    heard(*p, {100, .1f, 0}, "Match loudness and Gain -20 dB");
+    p->gain = 0;
+    p->match_loudness = 0;
+    settle(*p);
+    check(p->log.contains(LV2_LOG__Note, "Match loudness turned off"),
+          "width, match and delay: the log does not say Match loudness is off");
+
+    // Reported: the latency port has it, and the dry sound, which Bypass plays,
+    // comes with the filtered sound.
+    p->report_filter_delay = 1;
+    settle(*p);
+    check(p->latency == 100 &&
+              p->log.contains(LV2_LOG__Note, "filter's own delay, 100 frames, is now reported"),
+          "width, match and delay: the latency reported is " + std::to_string(p->latency));
+    heard(*p, {100, .5f, 0}, "with the delay reported, the filter");
+    p->enabled = 0;
+    heard(*p, {100, 1, 0}, "with the delay reported, Bypass");
+    p->enabled = 1;
+    // A new Latency adds to it, and a file with another delay has its own.
+    p->latency_frames = 256;
+    settle(*p);
+    check(p->latency == 356, "width, match and delay: with Latency 256, the latency reported is " +
+                                 std::to_string(p->latency));
+    p->latency_frames = 0;
+    settle(*p);
+    p->set_filter(at_40.string());
+    settle(*p);
+    check(p->latency == 40 && p->log.contains(LV2_LOG__Note, "changed from 100 to 40 frames"),
+          "width, match and delay: a file with another delay reports " +
+              std::to_string(p->latency));
+    heard(*p, {40, .5f, 0}, "a file with another delay");
+    // Overtaken while its processor is being built: the newer file's plays.
+    hold_at(*p, lv2::WorkerPoint::prepared, at_100);
+    p->set_filter(at_40.string());
+    p->run_empty();
+    p->resume();
+    settle(*p);
+    check(p->latency == 40, "width, match and delay: an overtaken file's delay is reported");
+    heard(*p, {40, .5f, 0}, "after an overtaken file");
+    // A session while it plays, an empty one, and one restored before the start.
+    auto other = with_file(world, host::Worker::threaded, at_100);
+    const auto session = other->save();
+    check(p->restore(session.all) == LV2_STATE_SUCCESS, "width, match and delay: restore");
+    settle(*p);
+    check(p->latency == 100,
+          "width, match and delay: a session's filter reports " + std::to_string(p->latency));
+    heard(*p, {100, .5f, 0}, "a session's filter");
+    check(p->restore_empty() == LV2_STATE_SUCCESS, "width, match and delay: an empty session");
+    settle(*p);
+    check(p->latency == 0, "width, match and delay: with no filter, the latency reported is " +
+                               std::to_string(p->latency));
+    p->deactivate();
+    check(p->restore(session.all) == LV2_STATE_SUCCESS, "width, match and delay: inactive restore");
+    p->activate();
+    p->run_empty();
+    check(p->latency == 100,
+          "width, match and delay: a start reports " + std::to_string(p->latency));
+    p->report_filter_delay = 0;
+    settle(*p);
+    check(p->latency == 0, "width, match and delay: turned off, the latency reported is " +
+                               std::to_string(p->latency));
+
+    // Without a worker the next activation has it; unconnected, the ports keep
+    // what they last held.
+    auto q = worker_instance(world, host::Worker::none);
+    check(q->restore(session.all) == LV2_STATE_SUCCESS, "width, match and delay: without a worker");
+    q->activate();
+    q->report_filter_delay = 1;
+    q->width = 0;
+    q->run_empty();
+    check(q->latency == 0, "width, match and delay: without a worker, a delay reported at once");
+    q->deactivate();
+    q->connect_choices(false);
+    q->activate();
+    heard(*q, {100, .25f, .25f}, "unconnected ports");
+    check(q->latency == 100, "width, match and delay: without a worker, the next start reports " +
+                                 std::to_string(q->latency));
+}
+
 // PLUG-74 (john's audit of pull request 395): Estimated chosen while the
 // host renders offline plays the same audio whether or not the plug-in has
 // found this filter's figures before (the figure cache, PERF-47). The
@@ -2690,6 +2942,9 @@ void estimate_offline(host::World& world, const fs::path& work) {
         p->gain_mode = mode;
         return play_constant(*p, 4096);
     };
+    // An instance that stays: lilv unloads the plug-in's library with the last
+    // one, and the figure cache would go with it before the second render.
+    const auto stays = worker_instance(world, host::Worker::synchronous);
     const auto cold = render_with(1), warm = render_with(1), clip_safe = render_with(2);
     check(cold == warm,
           "estimate offline: Estimated chosen in an offline render played other audio before "
@@ -2912,6 +3167,7 @@ int main(int argc, char** argv) {
             {"refused_responses", [&] { refused_responses(world, work); }},
             {"rechosen_files", [&] { rechosen_files(world, work); }},
             {"settings_ports", [&] { settings_ports(world, work); }},
+            {"width_match_and_delay", [&] { width_match_and_delay(world, work); }},
             {"estimate_offline", [&] { estimate_offline(world, work); }},
             {"pending_settings_stay_active", [&] { pending_settings_stay_active(world, work); }},
             {"activation_names_estimate", [&] { activation_names_estimate(world); }},
@@ -2923,6 +3179,7 @@ int main(int argc, char** argv) {
             {"refused_first_loads", [&] { refused_first_loads(world, work); }},
             {"preset_name_state", [&] { preset_name_state(world, work); }},
             {"pair_state", [&] { pair_state(world, work); }},
+            {"filter_slot", [&] { filter_slot(world); }},
             {"output_settings_state", [&] { output_settings_state(world, work); }},
             {"restored_list", [&] { restored_list(world, work); }},
             {"mismatch_status", [&] { mismatch_status(world, work); }},

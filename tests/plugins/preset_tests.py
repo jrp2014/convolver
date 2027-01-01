@@ -56,8 +56,8 @@ def run(*args, ok=True, status=None):
 
 def decode_state(data):
     """Host state as convolver-preset writes it (portable/state.cpp), as a
-    dictionary: version 1, or version 5 with the preset's own name (PLUG-53)
-    after the flags."""
+    dictionary: version 1, version 5 with the preset's own name (PLUG-53)
+    after the flags, or version 6 with a list in the filter's place (EDGE-1)."""
     words = struct.unpack(f'<{len(data) // 4}I', data)
     position = 0
 
@@ -71,18 +71,19 @@ def decode_state(data):
 
     assert word() == int.from_bytes(REGISTRY['host_state']['magic'].encode(), 'little')
     version = word()
-    assert version in (1, 5), f'version 1 or 5, not {version}'
+    assert version in (1, 5, 6), f'version 1, 5 or 6, not {version}'
     flags = word()
     assert not flags & 8, 'convolver-preset writes no settings'
     state = {'bypass': bool(flags & 2), 'configuration': None, 'preset_name': ''}
-    if version == 5:
+
+    def text():
         size = word()
         padded = (size + 3) // 4
         raw = struct.pack(f'<{padded}I', *(word() for _ in range(padded)))
         assert raw[size:] == b'\0' * (len(raw) - size), 'zero padding'
-        state['preset_name'] = raw[:size].decode('utf-8')
-        assert state['preset_name'], 'version 5 holds a name'
-    if flags & 1:
+        return raw[:size].decode('utf-8')
+
+    def configuration():
         c = {'rate': word(), 'inputs': word(), 'outputs': word(), 'mask': word()}
         c['input_delays'] = [word() for _ in range(word())]
         c['output_delays'] = [word() for _ in range(word())]
@@ -91,13 +92,22 @@ def decode_state(data):
             impulse = [sample() for _ in range(word())]
             routes = [[(word(), sample()) for _ in range(word())] for _ in range(2)]
             c['paths'].append({'impulse': impulse, 'inputs': routes[0], 'outputs': routes[1]})
-        state['configuration'] = c
+        return c
+
+    if version >= 5:
+        state['preset_name'] = text()
+        assert state['preset_name'], 'versions 5 and 6 hold a name'
+    assert bool(flags & 16) == (version == 6), 'a list in version 6 alone'
+    if flags & 1:
+        state['configuration'] = configuration()
+    if flags & 16:
+        state['list'] = [(word(), word(), text(), configuration()) for _ in range(word())]
     assert position == len(words), 'no trailing words'
     return state
 
 
 def decode_bank(data):
-    """A version 7 state with two filters (EDGE-4), read as
+    """A version 7 state with two or more filters (EDGE-4), read as
     docs/develop/plugin-state-format.md lays it out: its name, the slot that
     plays, its partner, the matching bits and each slot."""
     position = 0
@@ -475,11 +485,12 @@ def main():
         run(root / 'three.cfg', root / 'three.vstpreset', root / 'three.aupreset')
         default_name_tests(root)
         bank_tests(root)
+        whole_list_tests(root)
         print('Refusals: LV2 layouts, existing paths, unknown formats, names, other plug-ins')
 
 
 def bank_tests(root):
-    """EDGE-4: one preset of two filters, in every format."""
+    """EDGE-4: one preset of two to eight filters, in every format."""
     work = root / 'bank'
     work.mkdir()
     write_pcm16(work / 'reference.wav', 48000, [[16384, 8192], [16384, 0]])
@@ -518,27 +529,117 @@ def bank_tests(root):
     slots = decode_bank(read_lv2(mixed, 'Mixed', 'discrete-2-2'))['slots']
     assert (slots['H']['name'], slots['H']['marks'], slots['H']['source']) == ('Old one', 2, 'reference.wav'), slots
     assert (slots['C']['name'], slots['C']['inputs']) == ('', 1), slots
+    # Up to eight: the first two given are compared first.
+    full = [work / n for n in ('Eight.vstpreset', 'Eight.aupreset', 'Eight.preset.lv2')]
+    eight = [x for letter in 'DBACEFGH' for x in ('--slot', f'{letter}={work / "reference.wav"}')]
+    run('--bank', *eight, *full)
+    state = read_vstpreset(full[0])
+    assert read_aupreset(full[1], 'Eight', 'reference.wav') == state
+    assert read_lv2(full[2], 'Eight', 'discrete-2-2') == state
+    bank = decode_bank(state)
+    assert (bank['playing'], bank['partner'], ''.join(bank['slots'])) == (3, 1, 'ABCDEFGH'), bank
     before = sorted(p.name for p in work.iterdir())
     a, new = pair[:2], work / 'new.vstpreset'
     for args, status, text in (
-        (('--bank', *a, new), 2, '--bank needs two --slot options'),
-        (('--bank', *pair, '--slot', f'C={work / "mono.wav"}', new), 2, '--bank needs two --slot options'),
+        (('--bank', *a, new), 2, '--bank needs two or more --slot options'),
         ((*pair, new), 2, '--slot needs --bank'),
         (('--bank', *a, *a, new), 2, 'two --slot options have the same letter'),
         (('--bank', *a, '--slot', 'I=x.wav', new), 2, '--slot needs a letter from A to H and a file'),
         (('--bank', *a, '--slot', 'B=', new), 2, '--slot needs a letter from A to H and a file'),
         (('--bank', *a, new, '--slot'), 2, '--slot needs a value'),
-        (('--bank', *pair), 2, 'Usage: convolver-preset'),
+        ((), 2, 'convolver-preset --help'),
+        (('--bank', *pair), 2, 'no output preset given'),
+        ((work / 'reference.wav',), 2, 'no output preset given'),
         (('--bank', *a, '--slot', f'B={names[0]}', new), 1, 'holds filters to compare already'),
         (('--bank', *a, '--slot', f'B={work / "none.wav"}', new), 1, 'none.wav'),
-        (('--bank', *a, '--slot', f'B={work / "cd.wav"}', new), 1, 'cannot play on the same track'),
+        (
+            ('--bank', *a, '--slot', f'C={work / "cd.wav"}', new),
+            1,
+            'filters A and C cannot play on the same track',
+        ),
+        (('--bank', *pair, '--slot', f'C={work / "cd.wav"}', new), 1, 'A and C cannot play on the same track'),
+        # Each beside a mono filter, but not beside each other.
+        (
+            ('--bank', '--slot', f'A={work / "mono.wav"}', *pair[2:], '--slot', f'C={work / "three.wav"}', new),
+            1,
+            'filters B and C cannot play on the same track',
+        ),
         (('--bank', *a, '--slot', f'B={work / "three.wav"}', new), 1, 'cannot play on the same track'),
     ):
         message = run(*args, ok=False, status=status).stderr
         assert text in message, (args, text, message)
+        if status == 2:
+            assert 'Fix:' in message and 'Usage: convolver-preset' not in message, message
     assert sorted(p.name for p in work.iterdir()) == before, 'refusals wrote nothing'
     shutil.rmtree(work)
-    print('Two filters in one preset: the same state in every format, converted, and refusals')
+    print('Two to eight filters in one preset: the same state in every format, converted, and refusals')
+
+
+def whole_list_tests(root):
+    """PLUG-135: --whole-list keeps every entry, so the preset follows the host."""
+    formats = CROSSOVER.parent / 'formats/formats.txt'
+    names = [root / n for n in ('Formats.vstpreset', 'Formats.aupreset')]
+    run('--whole-list', formats, *names)
+    state = read_vstpreset(names[0])
+    assert vstpreset_filter_name(names[0]) == 'formats.txt'
+    assert read_aupreset(names[1], 'Formats', 'formats.txt') == state
+    whole = decode_state(state)
+    assert whole['configuration'] is None and whole['preset_name'] == 'Formats'
+    kept = [(at, kind, label, c['rate'], c['inputs'], c['outputs']) for at, kind, label, c in whole['list']]
+    assert kept == [
+        (1, 0, 'stereo-96000.cfg', 96000, 2, 2),
+        (2, 0, 'stereo/filter.cfg', 48000, 2, 2),
+        (3, 0, 'crossover/filter.cfg', 48000, 2, 6),
+    ], kept
+    # Each entry is the filter its own preset holds; without the option the
+    # preset holds the first.
+    for i, options in enumerate(((), ('--sample-rate', 48000), ('--output-channels', 6))):
+        one = root / f'entry{i}.vstpreset'
+        run(*options, formats, one)
+        assert decode_state(read_vstpreset(one))['configuration'] == whole['list'][i][3], options
+        one.unlink()
+    # Every raw filter the preset keeps is named once, in a list or alone.
+    raws = root / 'raw'
+    raws.mkdir()
+    for rate in (48000, 96000):
+        (raws / f'{rate}.raw').write_bytes(struct.pack('<4f', 1, 0, 0, 0))
+        (raws / f'{rate}.cfg').write_text(f'{rate} 1 1 0\n0\n0\n{rate}.raw\n0\n0\n0\n', encoding='utf-8')
+    (raws / 'both.txt').write_text('48000.cfg\n96000.cfg\n', encoding='utf-8')
+    for name, rates in (('both.txt', (48000, 96000)), ('48000.cfg', (48000,))):
+        said = run('--whole-list', raws / name, raws / f'{name}.vstpreset').stderr
+        assert [line for line in said.splitlines() if 'raw filter' in line] == [
+            f"convolver-preset: raw filter '{rate}.raw' read as mono f32le at {rate} Hz; "
+            'convert raw filters in other sample types to WAV first'
+            for rate in rates
+        ], said
+    # A list with one entry a plug-in can play is that filter, though another
+    # that no plug-in plays, whose IR is missing, comes first.
+    (raws / 'wide.cfg').write_text('44100 20 1 0\n' + '0 ' * 20 + '\n0\nabsent.raw\n0\n0\n0\n', encoding='utf-8')
+    (raws / 'one.txt').write_text('wide.cfg\n48000.cfg\n', encoding='utf-8')
+    said = run('--whole-list', raws / 'one.txt', raws / 'one.vstpreset').stderr
+    assert "'48000.raw' read as mono f32le at 48000 Hz" in said and said.count('raw filter') == 2, said
+    assert decode_state(read_vstpreset(raws / 'one.vstpreset'))['configuration']['rate'] == 48000
+    shutil.rmtree(raws)
+    # A filter that is no list is the same with it as without.
+    for options in ((), ('--whole-list',)):
+        run(*options, '--name', 'Same', CROSSOVER / 'filter.cfg', root / f'same{len(options)}.vstpreset')
+    assert (root / 'same0.vstpreset').read_bytes() == (root / 'same1.vstpreset').read_bytes()
+    before = sorted(p.name for p in root.iterdir())
+    for args, status, text in (
+        (
+            ('--whole-list', '--sample-rate', 48000, formats, root / 'n.vstpreset'),
+            2,
+            '--whole-list cannot be used with',
+        ),
+        (('--whole-list', formats, root / 'n.vstpreset', root / 'whole.preset.lv2'), 1, 'cannot become an LV2 preset'),
+        (('--whole-list', root / 'none.txt', root / 'n.vstpreset'), 1, 'none.txt'),
+    ):
+        message = run(*args, ok=False, status=status).stderr
+        assert text in message, (args, text, message)
+    assert sorted(p.name for p in root.iterdir()) == before, 'refusals wrote nothing'
+    for name in ('same0.vstpreset', 'same1.vstpreset', *names):
+        (root / name).unlink()
+    print('A list kept whole: every entry, in both formats, and refusals')
 
 
 def default_name_tests(root):

@@ -279,7 +279,8 @@ ARDOUR = (
 )
 ARDOUR_WORKFLOWS = {'vst3', 'lv2'}
 # Host scripts jrp runs by hand (HOST-11), the maintenance scripts (CI-56),
-# and their tests, which pre-commit runs. No workflow builds or runs them.
+# and their tests, which pre-commit runs. No pull request's workflow builds
+# or runs them.
 MANUAL = (
     'scripts/reaper_check.py',
     'scripts/reaper/common.lua',
@@ -301,6 +302,12 @@ MANUAL = (
     'tests/smoke/window-text.txt',  # What the window said in the last release.
     'scripts/smoke/window_tool.swift',
     'scripts/smoke/trial_host.m',
+    # The smoke test's rehearsal on a CI Mac, which the candidates workflow
+    # runs overnight and when started by hand, never for a pull request.
+    'scripts/smoke/rehearsal.py',
+    # The Linux and Windows packages' upgrade in REAPER, which the
+    # candidates workflow plays only when started by hand with REAPER.
+    'scripts/smoke/package_upgrade.py',
     'tests/smoke_trial_tests.py',
     'scripts/maintenance/delete_merged_branches.py',
     'scripts/maintenance/workspace.sh',
@@ -509,6 +516,7 @@ FUZZED = (
     'include/convolver/io.hpp',
     'portable/utf8.hpp',
     # The state decoder (host_state):
+    'portable/gain_rules.hpp',
     'portable/state.cpp',
     'portable/bytes.hpp',
     'include/convolver/host.hpp',
@@ -541,6 +549,7 @@ FUZZED = (
     'portable/figure_cache.cpp',
     'portable/figure_cache.hpp',
     'portable/file.hpp',
+    'portable/filter_delay.cpp',  # The one delay of a linear-phase filter (EDGE-13).
     'portable/host.cpp',
     'portable/host_common.hpp',
     'portable/host_log.cpp',
@@ -813,7 +822,7 @@ def light(paths, kind_of=page_kind):
     """Whether a ready pull request changing these paths runs the Linux jobs
     and the matrix entries marked "ready" alone (CI-84): every path is
     portable, and none builds the candidates, but for the Linux window's
-    files, which the Linux candidate alone packages (VST3-13)."""
+    files, which the Linux candidates alone package (VST3-13)."""
     elsewhere = [path for path in paths if kind_of(path) != 'format:window']
     return bool(paths) and all(portable(path, kind_of(path)) for path in paths) and not candidates(elsewhere, kind_of)
 

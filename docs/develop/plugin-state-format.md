@@ -19,7 +19,7 @@ in every format. The rest of the adapter contract is in
   names are permanent.
 
 Contents: [host state](#host-state) ([version 7](#version-7),
-[saving and restoring](#saving-and-restoring)) · [preset files](#preset-files)
+[version 8](#version-8), [saving and restoring](#saving-and-restoring)) · [preset files](#preset-files)
 
 ## Host state
 
@@ -79,7 +79,7 @@ state has none, clears the name of the preset before it, and every adapter
 saves it again with the filter. Older builds refuse a version-5 state with
 the "newer" message: jrp accepted that previews up to 0.18.29 cannot open
 projects and presets saved with a name, to be said plainly in the release
-notes. Decoders read all of versions 1 to 7, but for a bank they cannot play ([version 7](#version-7)); encoders write version 1 whenever nothing
+notes. Decoders read all of versions 1 to 8, but for a bank they cannot play ([version 7](#version-7)); encoders write version 1 whenever nothing
 new is recorded (every state without settings or a name: the Audio Unit's
 and LV2's states for a filter that came from no named preset), so older
 builds still read those. Every published preview reads version 3, since VST3-4 came
@@ -137,13 +137,10 @@ unfiltered sound**, with 16-bit and 24-bit samples stored at their own size.
 Every plug-in and `convolver-preset` read and write the output settings and
 the tick, beside one filter, one list or none
 ([what a plug-in does with them](plugin-contract.md#output-settings)).
-They also play and write a bank of one or two filters or lists, or of one with
-**No filter**, in any slots
+They also play and write a bank of up to eight filters or lists, one of them
+**No filter** perhaps, in any slots
 ([restoring and saving a pair](plugin-contract.md#restoring-and-saving-a-pair)).
-**A bank that holds more is refused as newer**
-(`NewerHostState`, `plays_bank()`), as nothing chooses among those yet. The
-codec reads one only for a caller that passes `HostBanks::read`. The rest of
-the design is in the
+The rest of the design is in the
 [filter banks plan](../project/plans/2026-12-12-filter-banks-outputs-and-display.md#version-7-byte-by-byte).
 
 `encode_host_state()` writes it only when the state has a `bank`, `outputs`
@@ -200,6 +197,13 @@ The **version 7 filter record** is the earlier one with two changes:
   the figure for the filter as stored: one below the range is written as
   silent and one above it as not measured, and a slot's own offset is
   limited to its own range, so no filter that plays is impossible to save.
+  A saved figure serves beside other saved ones, so a project sounds as it was
+  saved. Beside a filter measured now it is measured again
+  (`HostFilter::compare()`), and so is one that comes with a preset chosen
+  beside others: up to 1.6 the figure was summed another way. The two agree to
+  about 0.001 dB for reverbs and correction filters, and differ by decibels for
+  a filter whose sound is mostly within about 1 Hz of 20 Hz or 20 kHz, the edges
+  of the band (`pink_level_db()`).
 - **Each impulse** is its tap count, one word for its encoding, and its
   samples: 0 for 32-bit floats as today, 1 for 16-bit and 2 for 24-bit
   integers, which stand for their value over 2^15 and 2^23. The integers are
@@ -209,7 +213,7 @@ The **version 7 filter record** is the earlier one with two changes:
   zero or a subnormal, for example, stays float), so packing never changes the sound.
 
 Everything before the output settings is at most `host_state_header_bytes`
-(4,224), so `decode_host_state_header()` gives the slots and their names from
+(4,240, version 8's settings included), so `decode_host_state_header()` gives the slots and their names from
 the start of a state, without its filters. Decoding refuses a letter out of
 order, a slot that plays or a partner that is not listed, a value outside its
 range or not finite, an unknown bit, kind or packing, nonzero padding, and
@@ -233,6 +237,33 @@ settings; a filter already playing goes on
 ([observed with the released VST3 and LV2 plug-ins](../archive/test-results/2026-12-27-state-7-in-1.4.99/README.md)).
 An older LV2 plug-in would go on to load the file named beside the state,
 without its mutes, so LV2 saves no path beside a version 7 state.
+
+### Version 8
+
+Version 8 (EDGE-14, EDGE-26 and EDGE-13; jrp, 28 December 2026) is written
+only when **Match loudness**, **Width** or **Report filter delay** is not at
+its default. It is the layout version 5, 6 or 7 would have for the same state,
+with these differences:
+
+| Field | Words | Notes |
+| --- | --- | --- |
+| Flags | 1 | 512, required in version 8 and refused before it, and 8, the settings, always. The others as before: 1, 4 and 16 with none of 32, 64 and 128, as version 5 or 6 has them, or version 7's |
+| Preset name | text | Always present; 0 bytes for none |
+| After the Gain mode: ticked settings | 1 | Bit 0 **Match loudness**, bit 1 **Report filter delay**; other bits refused |
+| **Width** | 2 | A double, 0 to 2, 1 being 100% |
+
+The filter, list or bank follows as before, so changing one of these settings
+rewrites nothing else and never makes a state that no longer fits: the three
+words are in the room kept for the settings. Decoding refuses the state when
+all three are at their defaults, which the writer never writes. A state with
+settings but in an earlier version has all three at their defaults, and one
+without settings, such as a preset of a filter alone, leaves them as they are.
+
+Only VST3 projects and presets, and `convolver-preset` when it converts one,
+hold settings in this state. Convolver 1.6 and earlier refuse version 8 as
+newer. The Audio Unit and LV2 save the three with their other parameters and
+ports, which those versions ignore: a reverb that Match loudness turns down plays at its
+full level there.
 
 ### Saving and restoring
 

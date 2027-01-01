@@ -175,7 +175,9 @@ To try it, choose `examples/first-use/formats/formats.txt` from the
 package: on a 48 kHz stereo track the stereo example plays, at 96 kHz its
 96 kHz copy (the same echoes), and on a track that gives the plug-in two
 inputs and six outputs at 48 kHz the crossover example, each named in
-Technical details as the List entry. Its `input.wav` and `expected.wav`
+Technical details as the List entry. Where the plug-in shows no window, load
+`first-use-formats.vstpreset` beside it, the same list as a preset
+([a whole list](presets.md#make-a-preset)). The folder's `input.wav` and `expected.wav`
 are at 96 kHz; the stereo and crossover folders hold the 48 kHz ones.
 
 With Auto-Reload on, an edit to any file the list names, or to an IR of an
@@ -325,7 +327,7 @@ with the reason in Status and the log, so a project never plays a filter it
 could not save. Impulse responses with 16-bit samples
 take half the room and with 24-bit samples three quarters, so more of them
 fit; a project that needs this opens in this version of Convolver or later.
-Two filters [in one preset](presets.md#two-filters-in-one-preset) share the
+Filters [in one preset](presets.md#two-or-more-filters-in-one-preset) share the
 64 MiB. Shorten the impulse responses (the end of a long one is
 usually near silence), or use the [command-line renderer](command-line.md),
 which reads filters of up to 67,108,864 samples.

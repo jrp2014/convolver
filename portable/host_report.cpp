@@ -10,6 +10,7 @@
 #include "host_log.hpp"
 #include "host_report_text.hpp"
 #include "output_settings.hpp"
+#include "reverb_notes.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <atomic>
@@ -504,6 +505,9 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
             take(silent);
         else if (host && !filter.notice().empty())
             take(filter.notice());
+        // EDGE-4
+        if (filter.refused_slot())
+            detail::append(m.note, detail::as_sentence(slot_refusal(filter)));
         // DIAG-40: a filter that plays no sound, with Mix letting the dry
         // signal through, is Active, not Silent: the message says so.
         if (status == HostStatus::active && filter.filter() &&
@@ -849,6 +853,10 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         const double no_clip_db = -20 * std::log10(peak);
         const bool within_full_scale = mix == 0 || !played || *played <= no_clip_db;
         const bool set = facts.settings.gain_mode == GainMode::set;
+        // EDGE-14: the Gain to set, as Match loudness adds its own part.
+        const double gain_limit_db =
+            no_clip_db -
+            (set && facts.settings.match_loudness ? match_loudness_db(filter.gains()) : 0);
         // PLUG-52: a long reverb's bound is far above what music makes
         // through it (bound_far_above_music()), so following the bound alone
         // leaves it almost silent. The note then names Estimated first, with
@@ -870,10 +878,10 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
                    : facts.settings.gain_mode == GainMode::no_clipping
                        ? rarely + "won't clip input up to full scale in this Gain mode and Mix"
                        : "won't clip input up to full scale in this Gain mode and Mix";
-        } else if (set && no_clip_db >= min_gain_db) {
+        } else if (set && gain_limit_db >= min_gain_db) {
             // The user enters this number. Rounding to nearest could suggest
             // a gain above the bound (a twofold peak needs more than -6.0 dB).
-            const double manual_db = std::floor(no_clip_db * 10) / 10;
+            const double manual_db = std::floor(gain_limit_db * 10) / 10;
             note = rarely + "set Manual gain to " + decibels(manual_db) + " or lower";
         } else if (!filter.gains().no_clipping_db) {
             note = "reduce the filter's gain in the source file; Clip-safe plays silence";
@@ -899,6 +907,20 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
              "it can be tens of decibels above what music reaches; Gain mode Auto (Estimated) "
              "plays a level worked out from how loud noise would come out of the filter."});
     }
+    // EDGE-13: when the loudest sample comes, which for many filters is their
+    // delay, and whether the filter has one at every frequency.
+    if (c && !unchosen && !no_filter(filter.slot()) && !filter.kept_unsuited() &&
+        filter.filter_peak() > 0 && rate > 0)
+        if (const auto delay = filter.delay(); delay.loudest || delay.frames)
+            audio.push_back(
+                {"Loudest sample", "after " + duration(delay.loudest, c->sample_rate),
+                 delay.kind == FilterDelay::Kind::shared
+                     ? "(the filter delays every frequency alike, so its delay can be reported)"
+                     : "",
+                 false,
+                 "How long after a click goes in the filter's loudest sample plays, beside "
+                 "Latency. Report filter delay tells the host this time for a filter that "
+                 "delays every frequency by the same time, such as a linear-phase one."});
     // PLUG-52 (jrp's look at the window, 26 November 2026): the host's
     // block size is with the reference lines, so its milliseconds are not
     // read as delay the plug-in adds beside Latency.
@@ -970,11 +992,14 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
         const auto gone = std::ranges::find(slots, last->removed, &HostSlot::letter);
         if (gone != slots.end()) {
             to.put_back = slot_title(*gone);
-            if (const auto before = last->bank->before) {
-                const bool plays_before = last->bank->playing == *before;
-                const auto names = version_names(last->sources[plays_before ? 0 : 1].changed,
-                                                 last->sources[plays_before ? 1 : 0].changed);
-                to.put_back = gone->letter == *before ? names.before : names.now;
+            // The host may have chosen another filter meanwhile, so neither of
+            // the versions need be one of the two compared.
+            if (last->bank->is_version(gone->letter)) {
+                const auto before = *last->bank->before;
+                const auto names =
+                    version_names(last->sources[before % max_bank_slots].changed,
+                                  last->sources[last->bank->now % max_bank_slots].changed);
+                to.put_back = gone->letter == before ? names.before : names.now;
             }
         }
     }
@@ -985,18 +1010,21 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
     const auto* other = filter.partner();
     const auto levels = filter.levels(facts.settings, facts.host ? facts.host->inputs
                                                                  : filter.filter()->input_channels);
+    if (const auto& kept = filter.accepted();
+        kept.newer && !filter.comparison().is_version(plays.letter)) {
+        auto names = version_names(kept.changed, *kept.newer);
+        to.newer = true;
+        to.kept_title = std::move(names.before);
+        to.newer_at = std::move(names.now_time);
+    }
     if (!other) {
         to.no_filter_refused = no_filter_reason(filter, filter.no_filter_refusal());
         if (plays.offset_db != 0) {
             to.own_offset_db = plays.offset_db;
-            const auto total = levels[0].total_db();
-            to.clearing_is_louder = !total || *total < min_gain_db || *total > max_gain_db;
-        }
-        if (const auto& kept = filter.accepted(); kept.newer) {
-            auto names = version_names(kept.changed, *kept.newer);
-            to.newer = true;
-            to.kept_title = std::move(names.before);
-            to.newer_at = std::move(names.now_time);
+            // As into_gain() asks.
+            const auto total =
+                levels[0].total_db().value_or(INFINITY) - levels[0].loudness_match_db;
+            to.clearing_is_louder = !(total >= min_gain_db && total <= max_gain_db);
         }
         return;
     }
@@ -1008,41 +1036,69 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
     }
     if (!no_filter(plays) && !no_filter(*other))
         to.no_filter_refused = no_filter_reason(filter, filter.no_filter_refusal());
-    if (!plays.reference)
+    // Two versions of a file are one slot, so the mark of either is both's.
+    const auto marked = [&](const HostSlotHead& slot) {
+        const auto& head = filter.comparison();
+        const auto of = [&](std::uint32_t letter) {
+            const auto* found = filter.slot(letter);
+            return found && found->reference;
+        };
+        return head.is_version(slot.letter) ? of(*head.before) || of(head.now) : slot.reference;
+    };
+    if (!marked(plays))
         to.reference_refused = detail::as_sentence(reference_refusal(filter).problem);
     to.match_levels = filter.comparison().match_levels;
     to.match_timing = filter.comparison().match_timing;
     const auto lag = filter.partner_lag_ms();
     to.versions = filter.versions();
+    to.holds_versions = filter.comparison().before.has_value();
+    const auto shown = [&](std::uint32_t letter) {
+        return filter.comparison().is_version(letter) ? *filter.comparison().before : letter;
+    };
     const auto before = filter.comparison().before.value_or(0);
     if (to.versions)
         to.changed_at =
             version_names(filter.version_before().changed, filter.version_now().changed).now_time;
+    const auto unavailable = [&](const HostSlotHead& slot, const Advice& unsuited) {
+        return no_filter(slot)
+                   ? no_filter_reason(filter,
+                                      unsuited.empty() ? filter.no_filter_refusal() : unsuited)
+                   : detail::as_sentence(unsuited.problem);
+    };
     auto titles = compared_titles(filter);
     for (std::size_t i = 0; i < 2; ++i) {
         const auto& slot = i ? *other : plays;
-        const bool first =
-            to.versions ? slot.letter == before : (plays.letter < other->letter) == (i == 0);
+        const bool first = to.versions ? slot.letter == before : filter.plays_second() == (i == 1);
         auto& side = to.sides[first ? 0 : 1];
         side.letter = slot.letter;
+        side.slot = shown(slot.letter);
         side.none = no_filter(slot);
         side.title = std::move(titles[i]);
+        side.name = slot_title(slot);
         if (const auto& r = filter.revealed())
             side.was = slot.letter == r->letters[0] ? 1 : slot.letter == r->letters[1] ? 2 : 0;
         side.plays = i == 0;
-        side.reference = slot.reference;
+        side.reference = marked(slot);
         side.silent = !levels[i].level_db;
         side.reduction_db = levels[i].offset_db + levels[i].match_db;
         side.total_db = levels[i].total_db();
+        side.loudness_match_db = levels[i].loudness_match_db;
         if (lag && (i ? *lag > 0 : *lag < 0))
             side.later_ms = std::abs(*lag);
         if (to.match_timing && slot.delay_ms > 0)
             side.delay_ms = slot.delay_ms;
-        const auto unsuited = i ? filter.partner_unsuited() : Advice{};
-        side.unavailable =
-            side.none
-                ? no_filter_reason(filter, unsuited.empty() ? filter.no_filter_refusal() : unsuited)
-                : detail::as_sentence(unsuited.problem);
+        side.unavailable = unavailable(slot, i ? filter.partner_unsuited() : Advice{});
+    }
+    to.host_switches = !to.versions && facts.host && filter.host_switching(*facts.host).on;
+    for (std::size_t i = 0; i < filter.others(); ++i) {
+        const auto& slot = filter.other(i);
+        to.others.push_back({.letter = slot.letter,
+                             .slot = shown(slot.letter),
+                             .title = compared_title(filter, slot),
+                             .none = no_filter(slot),
+                             .reference = marked(slot),
+                             .silent = !levels[i + 2].level_db,
+                             .unavailable = unavailable(slot, filter.unsuited(slot.letter))});
     }
 }
 // Which instance this is, in which program.
@@ -1130,6 +1186,7 @@ HostReport blind_report(const HostFilter& filter, const HostReportFacts& facts) 
         r.gain_note = "Not shown during a blind comparison";
     r.manual_gain_db = manual_takeover_db(filter, facts.settings,
                                           host ? host->inputs : filter.filter()->input_channels);
+    r.reverb = reverb_notes(facts.settings, filter, host, {});
     r.sample_rate = host ? host->sample_rate : 0;
     r.latency_waits = latency_waits(facts);
     r.latency_next_start = !facts.running && !r.latency_waits;
@@ -1139,7 +1196,7 @@ HostReport blind_report(const HostFilter& filter, const HostReportFacts& facts) 
     c.answered = blind.answered;
     c.rounds = blind.rounds;
     for (std::size_t i = 0; i < 2; ++i) {
-        c.sides[i].letter = i;
+        c.sides[i].letter = c.sides[i].slot = i;
         c.sides[i].title = std::to_string(i + 1);
         c.sides[i].plays = filter.slot().letter == blind.letters[i];
     }
@@ -1148,6 +1205,8 @@ HostReport blind_report(const HostFilter& filter, const HostReportFacts& facts) 
             r.outputs.push_back({"Out " + std::to_string(i + 1), {}, {}});
     r.speaker_settings = filter.outputs();
     r.step_refused = step_refusal(filter);
+    for (std::uint32_t number = 0; number < max_bank_slots; ++number)
+        r.slot_labels[number] = slot_label(filter, number);
     r.host_inputs = host ? host->inputs : 0;
     r.host_outputs = host ? host->outputs : 0;
     r.reference.emplace_back("Filters", "hidden during a blind comparison; click Reveal, then "
@@ -1377,11 +1436,15 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
                            : no_dry_reason(dry);
     // EDGE-1: no gain figure before a list's entry is chosen.
     const auto* gains = filter.filter() && !unchosen ? &filter.gains() : nullptr;
-    r.settings = settings_words(facts.settings, dry, gains);
+    r.settings = unchosen ? settings_words(facts.settings, dry, gains)
+                          : settings_words(facts.settings, filter, host);
     r.reported_gain_mode = facts.settings.gain_mode;
+    // EDGE-14: No filter plays the input as it is: nothing makes it as loud.
+    const bool as_it_is = filter.slot().kind == HostSlotHead::Kind::no_filter,
+               manual = facts.settings.gain_mode == GainMode::set;
     r.gain_note = facts.turned_down_db && facts.settings.gain_mode == GainMode::estimate
                       ? too_loud_note(*facts.turned_down_db)
-                      : gain_note(facts.settings, filter.gains(), gains != nullptr);
+                      : gain_note(facts.settings, filter.gains(), gains && !(as_it_is && manual));
     r.gain_played = gain_played(facts.settings, filter.gains(), gains != nullptr);
     if (!r.gain_played.empty())
         r.gain_played_db = applied_gain_db(facts.settings, filter.gains());
@@ -1391,8 +1454,15 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         gains && filter.partner()
             ? manual_takeover_db(filter, facts.settings, host ? host->inputs : c->input_channels)
             : r.gain_played_db;
+    // EDGE-14: Manual adds the match to it.
+    if (r.manual_gain_db && gains && !filter.partner() && facts.settings.match_loudness)
+        *r.manual_gain_db -= match_loudness_db(*gains);
     r.mix_note = c && no_filter(filter.slot()) ? no_filter_note()
                                                : mix_note(dry); // PLUG-23 (dry_signal_rule()).
+    r.reverb = reverb_notes(facts.settings, filter, host,
+                            heading_name(accepted, "").empty() && filter.slot().name.empty()
+                                ? "This filter"
+                                : r.filter_name);
     r.sample_rate = host ? host->sample_rate : 0;
     r.host_inputs = host ? host->inputs : 0;
     r.host_outputs = host ? host->outputs : 0;
@@ -1405,6 +1475,10 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
                                                       : filter_reference(accepted));
     if (auto words = comparison_words(filter); !words.empty()) // EDGE-4.
         r.reference.emplace_back("Comparison", std::move(words));
+    if (host && filter.partner())
+        r.reference.emplace_back("Host switching", host_switching_words(filter, *host));
+    for (std::uint32_t number = 0; number < max_bank_slots; ++number)
+        r.slot_labels[number] = slot_label(filter, number);
     // EDGE-1: which of a list's entries this start chose, and how many the
     // list keeps, so names that repeat can be told apart.
     if (unchosen)

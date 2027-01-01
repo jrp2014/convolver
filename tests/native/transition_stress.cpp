@@ -54,7 +54,7 @@ struct Random {
         return n ? next() % n : 0;
     }
     float uniform() noexcept { // -1 to 1
-        return static_cast<float>(next() >> 8) / 8388608.f - 1.f;
+        return static_cast<float>(next() >> 7) / 8388608.f - 1.f;
     }
 };
 
@@ -162,6 +162,8 @@ bool run(const Run& run) {
                 break;
             case 3:
                 processor.set_gain_mode(a.below(2) ? GainMode::set : GainMode::no_clipping);
+                processor.set_width(static_cast<double>(a.below(201)) / 100.0);
+                processor.set_match_loudness(a.below(2) != 0);
                 break;
             default:
                 break;

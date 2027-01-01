@@ -10,6 +10,7 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace convolver;
@@ -27,12 +28,12 @@ HostWindowFacts two() {
     HostWindowFacts f;
     auto& c = f.comparison;
     c.active = c.match_levels = c.can_compare = true;
-    c.sides[0].title = "one.wav";
+    c.sides[0].title = c.sides[0].name = "one.wav";
     c.sides[0].plays = true;
     c.sides[0].reduction_db = -1.1;
     c.sides[0].total_db = -4.1;
-    c.sides[1].letter = 1;
-    c.sides[1].title = "two.wav";
+    c.sides[1].letter = c.sides[1].slot = 1;
+    c.sides[1].title = c.sides[1].name = "two.wav";
     c.sides[1].reduction_db = 0;
     c.sides[1].total_db = -3;
     return f;
@@ -209,11 +210,133 @@ void menu() {
             clear_question(f).text);
 }
 
+// A bank: A plays beside B, and the others wait.
+HostWindowFacts bank_of(std::size_t held) {
+    auto f = two();
+    for (std::size_t letter = 2; letter < held; ++letter)
+        f.comparison.others.push_back(
+            {.letter = letter, .slot = letter, .title = std::to_string(letter + 1) + ".wav"});
+    return f;
+}
+void a_bank() {
+    require(!comparison_content(two(), {}, 48000).compare_with.shown, "with two");
+    auto f = bank_of(4);
+    auto& c = f.comparison;
+    c.filters = 7;
+    c.others[0].unavailable = "For 44100 Hz.";
+    auto with = comparison_content(f, {}, 48000).compare_with;
+    require(with.shown && with.choices.size() == 3, "all but the one that plays");
+    same(with.spoken, "Compare with, now B · two.wav");
+    same(with.choices[0].title, "B · two.wav");
+    same(with.choices[1].title, "C · 3.wav (cannot play here)");
+    same(with.choices[1].help, "For 44100 Hz.");
+    same(with.choices[2].title, "D · 4.wav");
+    require(with.choices[0].checked && !with.choices[1].checked && !with.choices[2].checked &&
+                with.choices[2].edit == ComparisonEdit{Kind::compare, 3, false, {}, 7},
+            "what is there now, and what D does");
+    // By letter, whichever plays.
+    std::swap(c.sides[0].letter, c.others[1].letter);
+    std::swap(c.sides[0].slot, c.others[1].slot);
+    c.sides[1].plays = std::exchange(c.sides[0].plays, false);
+    with = comparison_content(f, {}, 48000).compare_with;
+    same(with.choices[0].title, "A · 4.wav");
+    same(with.choices[2].title, "D · one.wav");
+    require(with.choices[2].checked, "the one beside");
+    c.versions = true;
+    require(!comparison_content(f, {}, 48000).compare_with.shown, "with Before and Now");
+    c.versions = false;
+    c.blind = true;
+    require(!comparison_content(f, {}, 48000).compare_with.shown, "in a blind comparison");
+
+    // The reference is one of them, and only what plays is matched to one.
+    f = bank_of(3);
+    f.comparison.others[0].reference = true;
+    f.comparison.sides[1].silent = true;
+    auto content = comparison_content(f, {}, 48000);
+    same(content.question, "Which correction do you prefer?");
+    same(content.sides[0].detail, "matched −1.1 dB");
+    require(content.sides[0].help.find("the quietest one") != std::string::npos,
+            content.sides[0].help);
+    f.comparison.others[0].silent = true;
+    same(comparison_content(f, {}, 48000).sides[0].detail, "plays at −4.1 dB");
+}
+void menu_of_a_bank() {
+    auto f = bank_of(3);
+    auto items = comparison_items(f);
+    require(item(items, "Add Filter to Compare…").enabled &&
+                item(items, "Add Filter to Compare…").does == Does::choose_file &&
+                item(items, "Compare With No Filter").enabled,
+            "one more");
+    require(std::ranges::none_of(items, [](const auto& i) { return i.edit.kind == Kind::compare; }),
+            "said twice in a window with the button");
+    items = comparison_items(f, true);
+    require(item(items, "Compare With C · 3.wav").edit ==
+                ComparisonEdit{Kind::compare, 2, false, {}},
+            "a window without the button");
+    require(std::ranges::none_of(
+                items, [](const auto& i) { return i.title.starts_with("Compare With B"); }),
+            "the one there now");
+    same(item(items, "Remove A · one.wav").help,
+         "B · two.wav plays instead. The others stay, as loud as they are now.");
+    same(item(items, "Remove B · two.wav").help, "The others stay, as loud as they are now.");
+    // C plays instead, where B cannot.
+    f.comparison.sides[1].unavailable = "For 44100 Hz.";
+    require(item(comparison_items(f), "Remove A · one.wav").enabled, "C can play");
+    f.comparison.others[0].unavailable = "For 96000 Hz.";
+    same(item(comparison_items(f, true), "Compare With C · 3.wav (cannot play here)").help,
+         "For 96000 Hz.");
+    same(item(comparison_items(f), "Remove A · one.wav").help, "For 44100 Hz.");
+    require(!item(comparison_items(f), "Remove A · one.wav").enabled, "none that stays can play");
+    // Eight are the most.
+    f = bank_of(max_bank_slots);
+    items = comparison_items(f);
+    for (const char* title : {"Add Filter to Compare…", "Compare With No Filter"}) {
+        require(!item(items, title).enabled, title);
+        same(item(items, title).help,
+             "Eight filters are held already, the most. Remove one first.");
+    }
+    f.comparison.others.back().none = true;
+    require(item(comparison_items(f), "Compare With No Filter").enabled, "it is held already");
+}
+void notes_of_a_bank() {
+    ComparisonNote n;
+    n.read({});
+    auto f = two();
+    f.comparison.host_switches = true;
+    n.read(f);
+    same(n.text(), "Click A or B to hear it. A now plays 1.1 dB lower, to match B.");
+    same(n.whole(), n.text() + " The host can switch them too, with Filter Slot.");
+    n.read(bank_of(3));
+    same(n.text(), "3 filters are held. Press Compare with… to choose which to hear next.");
+    same(n.whole(), n.text());
+    n.read(bank_of(3));
+    require(!n.text().empty(), "gone before it was read");
+    ComparisonNote linux_window; // Which has no such button.
+    linux_window.read(two(), false, true);
+    linux_window.read(bank_of(3), false, true);
+    same(linux_window.text(),
+         "3 filters are held. The menu beside Choose Filter… chooses which to hear next.");
+    n.read(two()); // One removed: nothing more to choose from.
+    same(n.text(), "");
+    // A preset loaded into an open window can introduce a whole bank at
+    // once. The level of A need not have been matched to B.
+    ComparisonNote loaded;
+    loaded.read({});
+    auto bank = bank_of(3);
+    bank.comparison.host_switches = true;
+    loaded.read(bank);
+    same(loaded.text(), "3 filters are held. Press Compare with… to choose which to hear next.");
+    same(loaded.whole(), loaded.text() + " The host can switch them too, with Filter Slot.");
+    ComparisonNote restored;
+    restored.read(bank_of(4));
+    same(restored.text(), "");
+}
+
 // EDGE-4: a file and the version before it, which Auto-Reload kept.
 HostWindowFacts file_versions() {
     auto f = two();
     auto& c = f.comparison;
-    c.versions = true;
+    c.versions = c.holds_versions = true;
     c.filters = 7;
     c.changed_at = "19:47";
     c.sides[0].title = "Before (19:42)";
@@ -222,6 +345,47 @@ HostWindowFacts file_versions() {
     c.sides[1].title = "Now (19:47)";
     c.sides[1].plays = true;
     return f;
+}
+// The same in a bank, where they have the slot C, and with a pair that the host
+// chose meanwhile.
+void versions_in_a_bank() {
+    auto f = file_versions();
+    auto& c = f.comparison;
+    c.holds_versions = true;
+    c.sides[0].slot = c.sides[1].slot = c.sides[0].letter = 2;
+    c.sides[1].letter = 3;
+    c.others = {{.letter = 0, .slot = 0, .title = "a.wav"},
+                {.letter = 1, .slot = 1, .title = "b.wav"}};
+    auto to = comparison_content(f, {}, 48000);
+    require(to.versions && !to.compare_with.shown, "Keep, and no Compare with…");
+    same(to.sides[0].title, "Play C · " + c.sides[0].title);
+    same(to.sides[1].title, "✓ Playing C · " + c.sides[1].title);
+    require(to.keep[0].help.starts_with("Ends it for these two."), to.keep[0].help);
+    auto items = comparison_items(f);
+    require(!item(items, "Compare With Another Filter…").enabled, "one more beside versions");
+    same(item(items, "Compare With Another Filter…").help, "Keep Before or Now first.");
+    // The host chose A: both stay, and can be compared again.
+    std::swap(c.sides[0], c.sides[1]);
+    c.versions = false;
+    const auto before = c.sides[1];
+    c.sides[1] = {.letter = 0, .slot = 0, .title = "a.wav"};
+    c.others[0] = {.letter = before.letter, .slot = before.slot, .title = before.title};
+    std::swap(c.sides[0].plays, c.sides[1].plays);
+    to = comparison_content(f, {}, 48000);
+    require(!to.versions && to.compare_with.choices.size() == 3, "all to choose from");
+    same(to.compare_with.choices[0].title, "B · b.wav");
+    same(to.compare_with.choices[1].title, "C · " + before.title);
+    require(to.compare_with.choices[1].edit.letter == 2 && to.compare_with.choices[2].checked &&
+                to.compare_with.choices[2].edit.letter == 3,
+            "each of the two by a letter of its own");
+    items = comparison_items(f);
+    same(item(items, "Add Filter to Compare…").help,
+         "Two versions of a filter are held. Remove one first.");
+    require(item(items, "Rename A…").edit.letter == 0, "Rename");
+    std::swap(c.sides[0].plays, c.sides[1].plays); // One of the two plays.
+    c.sides[0].name = "room.cfg";
+    items = comparison_items(f);
+    same(item(items, "Rename C…").edit.name, "room.cfg"); // Not its version.
 }
 void versions() {
     auto f = file_versions();
@@ -309,7 +473,7 @@ void names_and_notes() {
     // Under Gain, as the window reads its settings before and after.
     ManualGainNote gain;
     const auto read = [&](std::uint64_t filter, GainMode mode, double db) {
-        gain.read(filter, mode, std::nullopt, static_cast<double>(mode), db);
+        gain.read(filter, mode, std::nullopt, static_cast<double>(mode), db, false);
     };
     read(1, GainMode::set, 0);
     gain.ending();
@@ -343,7 +507,7 @@ HostWindowFacts blind(std::uint64_t rounds = 0, bool answered = false) {
     c.sides[0].title.assign(1, '1'); // GCC 12 warns wrongly of = "1".
     c.sides[0].plays = true;
     c.sides[1].title.assign(1, '2');
-    c.sides[1].letter = 1;
+    c.sides[1].letter = c.sides[1].slot = 1;
     return f;
 }
 void blind_rounds() {
@@ -417,7 +581,11 @@ int main(int argc, char** argv) {
                                                        {"timing", timing},
                                                        {"note", note},
                                                        {"menu", menu},
+                                                       {"a_bank", a_bank},
+                                                       {"menu_of_a_bank", menu_of_a_bank},
+                                                       {"notes_of_a_bank", notes_of_a_bank},
                                                        {"versions", versions},
+                                                       {"versions_in_a_bank", versions_in_a_bank},
                                                        {"names_and_notes", names_and_notes},
                                                        {"blind_rounds", blind_rounds}},
                                                       argc, argv);

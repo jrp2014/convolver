@@ -143,6 +143,9 @@ IDENTITIES = Path(__file__).resolve().parents[2] / 'plugins/identities.json'
 MACOS_ACCOUNT = r"""
 # Only an installation for all users can leave a shadowing copy behind.
 [ "$(id -u)" -eq 0 ] || exit 0
+# Now and then macOS loses the line a script writes just before it ends:
+# stay for a moment after the last one (REL-69).
+trap '/bin/sleep 1' EXIT
 system_root=
 # The account that started the installation: Installer.app gives it as
 # USER, and installer(8) under sudo leaves USER root with SUDO_USER set.

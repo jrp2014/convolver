@@ -565,6 +565,32 @@ void wider_bus(const fs::path& dir) {
     require(has(mismatch, "2 input channels, not 6"), "CLI channel refusal: " + mismatch);
 }
 
+// Only a retained list knows that its entry came from a configuration.
+// Check the same routes after reopening and when reusing a running filter.
+void match_file_kind(const fs::path& dir) {
+    const HostLayout stereo{48000, 2, 2};
+    impulse(dir / "match.wav", 48000, 2);
+    impulse(dir / "slow-match.wav", 44100, 2);
+    std::ofstream(dir / "match.cfg")
+        << "48000 2 2 0\n0 0\n0 0\nmatch.wav\n0\n0\n0\nmatch.wav\n1\n1\n1\n";
+    std::ofstream(dir / "single.txt") << "match.cfg\n";
+    std::ofstream(dir / "rates.txt") << "match.cfg\nslow-match.wav\n";
+    HostFilter filter(8);
+    for (const std::string name : {"match.wav", "match.cfg", "rates.txt", "single.txt"}) {
+        FilterFileFailure why;
+        const auto state = read_filter_file(detail::utf8_string(dir / name), stereo,
+                                            detail::libsndfile_files(), why);
+        require(state.has_value(), detail::advice_text(why.message));
+        const double expected = name == "rates.txt" ? 0 : 6.0206;
+        filter.load(*state, stereo);
+        HostFilter reopened(8);
+        reopened.load(decode_host_state(encode_host_state(*state)), stereo);
+        for (const auto* f : {&filter, &reopened})
+            require(std::abs(match_loudness_db(f->gains()) - expected) < .001,
+                    name + ": wrong loudness correction");
+    }
+}
+
 // ROBUST-31: change a source between selection and decoding, keeping the
 // rate and channel counts the same. No timing or concurrent writer needed.
 void list_changes(const fs::path& dir) {
@@ -664,8 +690,13 @@ void list_import(const fs::path& dir) {
                 "at " + std::to_string(host.sample_rate) + " Hz, " + std::to_string(host.inputs) +
                     " in, " + std::to_string(host.outputs) + " out: not " + label);
         filter.activate(std::move(start));
+        // EDGE-14: only an entry that is a sound file has a loudness to match,
+        // whatever a .cfg's routes look like.
+        auto own = filter_gains(*filter.filter());
+        if (!filter.list_entry()->sound_file)
+            own.level_db.reset();
         require(filter.list_entry()->label == label && filter.entry_true_stereo() == true_stereo &&
-                    filter.gains() == filter_gains(*filter.filter()),
+                    filter.gains() == own,
                 label + ": not playing with its own figures");
     };
     plays(HostLayout{48000, 2, 2}, "imp-s48.cfg", false);
@@ -688,7 +719,7 @@ void list_import(const fs::path& dir) {
     filter.load(std::move(*again), HostLayout{48000, 2, 2},
                 [&](const HostPlayback& p) { installed = p; },
                 {HostFilterSource::file, (dir / "imp-list.txt").string(), 0});
-    require(installed && installed->playing, "the same list imported again restarts its entry");
+    require(installed && installed->held, "the same list imported again restarts its entry");
     // A stereo host still needs the IR of a newly reachable 16-output entry.
     write_16("missing-16.wav");
     require(!read_filter_file((dir / "imp-list.txt").string(), HostLayout{48000, 2, 2},
@@ -1394,6 +1425,7 @@ int main() {
         {"non_ansi_names", [&] { non_ansi_names(dir); }},
         {"wider_bus", [&] { wider_bus(dir); }},
         {"list_import", [&] { list_import(dir); }},
+        {"match_file_kind", [&] { match_file_kind(dir); }},
         {"list_changes", [&] { list_changes(dir); }},
         {"list_labels", [&] { list_labels(dir); }},
         {"before_host_settles", [&] { before_host_settles(dir); }},

@@ -14,7 +14,12 @@
     "gain_parameter_id": 0,
     "gain_mode_parameter_id": 1002,
     "mix_parameter_id": 1003,
-    "latency_parameter_id": 1004
+    "latency_parameter_id": 1004,
+    "filter_slot_parameter_id": 1005,
+    "match_loudness_parameter_id": 1006,
+    "width_parameter_id": 1007,
+    "report_filter_delay_parameter_id": 1008,
+    "filter_bank_program_list_id": 1
   },
   "au": {
     "type": "aufx",
@@ -25,7 +30,11 @@
     "gain_parameter_id": 0,
     "gain_mode_parameter_id": 1002,
     "mix_parameter_id": 1003,
-    "latency_parameter_id": 1004
+    "latency_parameter_id": 1004,
+    "filter_slot_parameter_id": 1005,
+    "match_loudness_parameter_id": 1006,
+    "width_parameter_id": 1007,
+    "report_filter_delay_parameter_id": 1008
   },
   "lv2": {
     "base_uri": "https://github.com/jrp2014/convolver/lv2#",
@@ -46,7 +55,7 @@
   },
   "host_state": {
     "magic": "CNVS",
-    "versions": [1, 2, 3, 4, 5, 6, 7]
+    "versions": [1, 2, 3, 4, 5, 6, 7, 8]
   },
   "historical": {
     "vst2_unique_id": "Conv"

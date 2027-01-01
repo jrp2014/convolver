@@ -27,6 +27,16 @@ name: Plug-in distribution candidates
           vX.Y.Z tag; REL-47)
         type: boolean
         default: false
+      rehearse_smoke:
+        description: >-
+          Rehearse the Mac release smoke test on this run's own packages (HOST-31; every night
+          as "window"): "window" installs them and works Convolver's window in the smoke test's
+          own host, "reaper" also installs REAPER for the parts a script plays in it, and plays
+          the Linux and Windows packages' upgrade in REAPER; not together with overnight, where
+          REAPER is never installed
+        type: choice
+        options: ['no', window, reaper]
+        default: 'no'
   # Each Monday, so that a new upstream release of a library or NSIS shows up
   # within a week even when nothing here changes (CI-6).
   schedule:
@@ -87,7 +97,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           # The candidates job's matrix, listed here so that a draft pull
-          # request builds the Linux candidate alone (CI-54). Lines starting
+          # request builds the Linux candidates alone (CI-54). Lines starting
           # with # are comments.
           # Older images on purpose: Ubuntu 22.04 keeps the Linux package
           # loading with glibc 2.35 and libstdc++ 12, and Windows Server
@@ -102,6 +112,7 @@ jobs:
           CANDIDATES: |
             [
               {"os": "ubuntu-22.04", "platform": "linux-x86_64"},
+              {"os": "ubuntu-22.04-arm", "platform": "linux-aarch64"},
               {"os": "windows-2022", "platform": "windows-x86_64"},
               {"os": "windows-2022", "platform": "windows-x86"},
               {"os": "macos-26", "platform": "macos-arm64"},
@@ -468,8 +479,9 @@ jobs:
   # AVX2 instructions where Ubuntu 22.04's 6.2, which builds the candidate,
   # ran them (run 46772222100); and its libraries, which the package uses,
   # keep the x86-64 baseline, where ubuntu-latest (26.04) installs amd64v3
-  # libraries that need AVX2 themselves (run 46774467977). Windows and macOS
-  # packages have the release flag check (verify_artifact.py) only.
+  # libraries that need AVX2 themselves (run 46774467977). Windows,
+  # macOS and 64-bit Arm Linux packages have the release flag check
+  # (verify_artifact.py) only.
   without-avx2:
     needs: [scope, candidates]
     if: needs.scope.outputs.package == 'true'
@@ -489,6 +501,240 @@ jobs:
           scripts/apt_install.sh --no-install-recommends qemu-user
           python scripts/release/resolve.py packages qemu-user
           python tests/release/without_avx2.py --archive "build/assets/Convolver-$(cat VERSION)-linux-x86_64.zip"
+
+  # HOST-31: the Mac release smoke test (scripts/mac_smoke.sh) rehearsed on
+  # this run's own packages, unsigned, with stand-ins for the person and for
+  # signing (scripts/smoke/rehearsal.py), so that a fault in the smoke test,
+  # or in what it installs, fetches and checks, shows the night it is merged
+  # and not in the person's hour on a release
+  # (docs/develop/host-testing.md#rehearsal-on-a-ci-mac). In the overnight
+  # full CI it runs without REAPER: the installers, Convolver's window in
+  # the smoke test's own host with its pictures, and the end of the
+  # session. REAPER's evaluation copy is installed only in a run started
+  # by hand with rehearse_smoke "reaper", which adds the renders and what
+  # a script answers in REAPER (jrp, 29 December 2026: the night keeps the
+  # window-only rehearsal); "window" by hand is the night's rehearsal.
+  # Never on a release tag: jrp's own smoke test follows that run.
+  # Never with sign_macos either, whose Mac packages come from the signing
+  # job under other names and are checked by check-signed.
+  smoke-rehearsal:
+    needs: [scope, candidates]
+    if: >-
+      github.event_name == 'workflow_dispatch' && (inputs.overnight || inputs.rehearse_smoke != 'no') &&
+      !startsWith(github.ref, 'refs/tags/') && !inputs.sign_macos &&
+      needs.candidates.result == 'success' && !cancelled()
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: candidate-macos-*
+          path: ${{ runner.temp }}/candidates
+      # The image comes without Rosetta: Apple's download is tried three times.
+      - name: Rosetta, for the Intel package
+        run: |
+          sw_vers
+          for attempt in 1 2 3; do
+            softwareupdate --install-rosetta --agree-to-license && break
+            echo "softwareupdate ended with status $? (attempt $attempt)"
+            sleep 20
+          done
+          arch -x86_64 /usr/bin/true
+      # The smoke test must need no permission to control other programs
+      # (jrp, 28 December 2026), so the runner's own is taken away first.
+      - name: Take away the permission to control other programs
+        run: sudo tccutil reset Accessibility || tccutil reset Accessibility
+      - name: REAPER, with settings that ask nothing
+        if: inputs.rehearse_smoke == 'reaper' && !inputs.overnight
+        run: |
+          brew install --cask reaper
+          # Sound devices named in REAPER's ordinary settings, so that part D's own run
+          # is not met by REAPER's first question (docs/develop/host-testing.md).
+          mkdir -p "$HOME/Library/Application Support/REAPER"
+          {
+            echo '[REAPER]'
+            echo 'coreaudiobs=512'
+            echo 'coreaudioindevnew=<none>'
+            echo 'coreaudiooutdevnew=<default system output>'
+            echo 'coreaudiosrate=48000'
+            echo 'coreaudiosrateuse=1'
+            echo 'verchk=0'
+          } >"$HOME/Library/Application Support/REAPER/reaper.ini"
+          # REAPER's Intel build links its ReWire device into /Library when it starts and
+          # waits for an administrator where it cannot: a folder it can write is what a
+          # Mac has where REAPER once ran under Rosetta.
+          sudo mkdir -p "/Library/Application Support/Propellerhead Software/ReWire"
+          sudo chown -R "$(id -un)" "/Library/Application Support/Propellerhead Software"
+          test -x /Applications/REAPER.app/Contents/MacOS/REAPER
+      # Said aloud, since the run would otherwise pass looking like one with REAPER.
+      - name: REAPER asked for in an overnight run
+        if: inputs.overnight && inputs.rehearse_smoke == 'reaper'
+        run: >-
+          echo "::warning::rehearse_smoke is reaper in a run with overnight set, where REAPER is never
+          installed: this rehearsal plays the window alone and the Linux and Windows packages are not
+          played. Start a run without overnight to rehearse with REAPER."
+      # The token lists the published releases, for the one part B installs;
+      # the script does not pass it on to the smoke test.
+      - name: Rehearse the smoke test
+        timeout-minutes: 45
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REAPER_FLAG: ${{ inputs.rehearse_smoke == 'reaper' && !inputs.overnight && '--reaper' || '' }}
+        run: >-
+          python scripts/smoke/rehearsal.py "$RUNNER_TEMP/candidates" "$RUNNER_TEMP/rehearsal"
+          ${REAPER_FLAG:+"$REAPER_FLAG"}
+      # Not a verdict: between releases the window is meant to change, and the
+      # evidence pull request of the next release reviews what did.
+      - name: The window against the text kept from the last release
+        if: always()
+        run: |
+          {
+            echo "### Convolver's window against the text kept from the last release"
+            echo
+            echo '```text'
+            python scripts/smoke/window_compare.py tests/smoke/window-text.txt \
+              "$RUNNER_TEMP/rehearsal/window-look.zip" || echo "(window_compare.py ended with status $?)"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY" 2>&1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-rehearsal
+          path: |
+            ${{ runner.temp }}/rehearsal/smoke-results.tsv
+            ${{ runner.temp }}/rehearsal/smoke-log.txt
+            ${{ runner.temp }}/rehearsal/output.txt
+            ${{ runner.temp }}/rehearsal/convolver-log.txt
+            ${{ runner.temp }}/rehearsal/window-look.zip
+            ${{ runner.temp }}/rehearsal/REHEARSAL.txt
+          retention-days: 14
+          if-no-files-found: warn
+
+  # HOST-31, step 6: the upgrade a user of the Linux or Windows package
+  # makes, played in REAPER by script on this run's own package
+  # (scripts/smoke/package_upgrade.py,
+  # docs/develop/host-testing.md#the-linux-and-windows-packages-in-reaper).
+  # No person smoke-tests these packages, so this is where the published
+  # release, a REAPER project saved with it and this run's package in its
+  # place meet a named host; on Linux also Convolver's window from the
+  # installed bundle. It runs only in a run started by hand with
+  # rehearse_smoke "reaper" (jrp, 29 December 2026: REAPER's evaluation
+  # copy on the Linux and Windows machines by hand only, not each night).
+  # Never in the overnight full CI, for a pull request, a push or the
+  # weekly run, and not on a release tag.
+  package-in-reaper:
+    needs: [scope, candidates]
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.rehearse_smoke == 'reaper' && !inputs.overnight &&
+      !startsWith(github.ref, 'refs/tags/') &&
+      needs.candidates.result == 'success' && !cancelled()
+    name: ${{ matrix.name }} package in REAPER
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            id: linux
+            os: ubuntu-24.04
+            platform: linux-x86_64
+          - name: Windows
+            id: windows
+            os: windows-latest
+            platform: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - uses: actions/download-artifact@v8
+        with:
+          name: candidate-${{ matrix.platform }}
+          path: ${{ runner.temp }}/candidate
+      # Qt 6 is what the install guide has a user add for Convolver's window
+      # (libqt6widgets6, which Ubuntu 24.04 names libqt6widgets6t64); the
+      # GTK 3 and ALSA libraries are REAPER's own needs, and ImageMagick
+      # takes the picture of the screen.
+      - name: A display, Qt 6 for Convolver's window, and what REAPER needs
+        if: runner.os == 'Linux'
+        run: |
+          packages=(xvfb xauth unzip imagemagick libqt6widgets6t64 libgtk-3-0t64 libasound2t64)
+          scripts/apt_install.sh --no-install-recommends "${packages[@]}"
+          python scripts/release/resolve.py packages "${packages[@]}"
+      # The newest REAPER its download page offers, as the Mac rehearsal
+      # takes Homebrew's: the archive for Linux, and the x64 installer for
+      # Windows. Both are unpacked into the run's own folder and nothing is
+      # installed: 7-Zip reads the installer as an archive, and the script
+      # gives REAPER a profile of its own.
+      - name: The newest REAPER
+        shell: bash
+        env:
+          FILE: ${{ runner.os == 'Linux' && '_linux_x86_64\.tar\.xz' || '_x64-install\.exe' }}
+        run: |
+          page=$(curl -fsSL --retry 3 https://www.reaper.fm/download.php)
+          file=$(grep -o "files/[0-9.x]*/reaper[0-9]*$FILE" <<<"$page" | sort -u | tail -n 1 || true)
+          test -n "$file" || { echo "::error::REAPER's download page names no file like reaperNNN$FILE"; exit 1; }
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/${file##*/}" "https://www.reaper.fm/$file"
+          sum=$(sha256sum "$RUNNER_TEMP/${file##*/}" | cut -d' ' -f1)
+          {
+            echo '### REAPER used'
+            echo
+            echo "\`$file\`, SHA-256 \`$sum\`"
+          } >>"$GITHUB_STEP_SUMMARY"
+          if [ "$RUNNER_OS" = Linux ]; then
+            mkdir "$RUNNER_TEMP/reaper"
+            tar -xJf "$RUNNER_TEMP/${file##*/}" -C "$RUNNER_TEMP/reaper"
+            reaper="$RUNNER_TEMP/reaper/reaper_linux_x86_64/REAPER/reaper"
+          else
+            7z x -y -o"$RUNNER_TEMP/reaper" "$RUNNER_TEMP/${file##*/}" >/dev/null
+            reaper="$RUNNER_TEMP/reaper/reaper.exe"
+          fi
+          test -f "$reaper" || { echo "::error::$file did not unpack to $reaper"; exit 1; }
+          echo "REAPER=$reaper" >>"$GITHUB_ENV"
+      # The token lists the published releases, for the one to upgrade from;
+      # the script does not pass it on to REAPER or the plug-in.
+      - name: Play the upgrade in REAPER
+        timeout-minutes: 20
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          play=(python scripts/smoke/package_upgrade.py "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/upgrade")
+          play+=(--reaper "$REAPER")
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1280x900x24" "${play[@]}"
+          else
+            "${play[@]}"
+          fi
+      - name: The findings
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### The ${{ matrix.name }} package in REAPER"
+            echo
+            echo '```text'
+            cat "$RUNNER_TEMP/upgrade/results.tsv" || echo '(no results were written)'
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY" 2>&1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ matrix.id }}-in-reaper
+          path: |
+            ${{ runner.temp }}/upgrade/results.tsv
+            ${{ runner.temp }}/upgrade/*-output.txt
+            ${{ runner.temp }}/upgrade/convolver-log.txt
+            ${{ runner.temp }}/upgrade/*.rpp
+            ${{ runner.temp }}/upgrade/window/window.png
+            ${{ runner.temp }}/upgrade/*/reaper-*.log
+          retention-days: 14
+          if-no-files-found: warn
 
   # CI-88: the Windows packages installed, their plug-in loaded and run by
   # the SDK validator of the same architecture (a host processing audio

@@ -599,7 +599,7 @@ void rejected_presets() {
     recorded(HostFailureKind::state_unreadable, 0, false, "a truncated convolver-state");
     require(modified([&](CFMutableDictionaryRef d) {
                 const auto key = au_test::state_key();
-                const UInt8 newer[] = {'C', 'N', 'V', 'S', 8, 0, 0, 0, 0, 0, 0, 0};
+                const UInt8 newer[] = {'C', 'N', 'V', 'S', 9, 0, 0, 0, 0, 0, 0, 0};
                 const auto data = CFDataCreate(nullptr, newer, sizeof newer);
                 CFDictionarySetValue(d, key, data);
                 CFRelease(data);
@@ -908,7 +908,10 @@ void settings_parameters() {
     };
     for (const auto& e :
          {Expected{au::gain_parameter, kAudioUnitParameterUnit_Decibels, -100, 24, 0},
-          Expected{au::mix_parameter, kAudioUnitParameterUnit_Percent, 0, 100, 100}}) {
+          Expected{au::mix_parameter, kAudioUnitParameterUnit_Percent, 0, 100, 100},
+          Expected{au::match_loudness_parameter, kAudioUnitParameterUnit_Boolean, 0, 1, 0},
+          Expected{au::width_parameter, kAudioUnitParameterUnit_Percent, 0, 200, 100},
+          Expected{au::report_filter_delay_parameter, kAudioUnitParameterUnit_Boolean, 0, 1, 0}}) {
         Unit unit;
         const auto info = parameter_info(unit, e.id);
         require(info.unit == e.unit && info.minValue == e.min && info.maxValue == e.max &&
@@ -2210,6 +2213,251 @@ void pair_state() {
     reopened.uninitialize();
 }
 
+// EDGE-4: Filter Slot switches a bank from the next render on, crossfaded, and
+// names its filters. A slot that cannot be chosen leaves what plays, and what
+// ClassInfo records plays when it is restored, with the parameter following.
+void filter_slot() {
+    constexpr std::array<float, 3> gains{1.f, .5f, -.25f};
+    HostBank bank;
+    bank.playing = 0;
+    bank.partner = 1;
+    for (std::uint32_t letter = 0; letter < gains.size(); ++letter) {
+        HostSlot s;
+        s.letter = letter;
+        s.source = "filter " + std::to_string(letter + 1) + ".cfg";
+        const auto gain = gains[letter];
+        s.filter = std::make_shared<const Configuration>(Configuration{
+            48000, 2, 2, 0, {}, {}, {{{gain}, {{0, 1}}, {{0, 1}}}, {{gain}, {{1, 1}}, {{1, 1}}}}});
+        bank.slots.push_back(std::move(s));
+    }
+    HostState state;
+    state.bank = std::make_shared<const HostBank>(bank);
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "bank formats");
+    const auto info = parameter_info(unit, au::filter_slot_parameter);
+    require(info.unit == kAudioUnitParameterUnit_Indexed && info.minValue == 0 &&
+                info.maxValue == 7 && info.defaultValue == 0 &&
+                (info.flags & kAudioUnitParameterFlag_IsWritable) &&
+                (info.flags & kAudioUnitParameterFlag_ValuesHaveStrings) &&
+                !(info.flags & kAudioUnitParameterFlag_NonRealTime),
+            "Filter Slot's range and flags");
+    const auto name = [&](std::optional<AudioUnitParameterValue> value) {
+        return value_name(unit, au::filter_slot_parameter, value);
+    };
+    require(name(std::nullopt) == "A · (empty)", "Filter Slot without a filter: " + name({}));
+    Notifications seen;
+    check(AudioUnitAddPropertyListener(unit.get(), kAudioUnitProperty_ParameterValueStrings,
+                                       &Notifications::listener, &seen),
+          "names listener");
+    check(unit.load(state), "a bank of three");
+    drain_main();
+    require(seen.of(kAudioUnitProperty_ParameterValueStrings) > 0, "nobody was told of the names");
+    require(name(2) == "C · filter 3.cfg" && name(3) == "D · (empty)", "names: " + name(2));
+    check(unit.initialize(), "bank initialization");
+    const auto plays = [&](std::size_t slot, const std::string& what) {
+        const auto level = steady_output(unit, 4);
+        require(std::abs(level - .5f * gains[slot]) < 1e-3f, what + ": " + std::to_string(level));
+    };
+    const auto shown = [&] { return parameter(unit, au::filter_slot_parameter); };
+    plays(0, "as saved");
+    set_parameter(unit, au::filter_slot_parameter, 2);
+    {
+        // One crossfade of 256 frames, from the render's first frame.
+        Buffers b(2, 2, 512);
+        for (auto& channel : b.in)
+            channel.assign(channel.size(), .5f);
+        bool silent = false;
+        allocations = 0;
+        counting = true;
+        const auto status = render(unit, b, 512, false, silent);
+        counting = false;
+        check(status, "a switch");
+        require(allocations == 0, "a switch allocates while rendering");
+        require(b.out[0][0] > .49f && b.out[0][255] < -.12f, "not one crossfade from the start");
+        float before = .5f;
+        for (const auto v : b.out[0])
+            require(std::abs(std::exchange(before, v) - v) < .005f, "a switch clicked");
+    }
+    plays(2, "slot C");
+    require(shown() == 2 && unit.saved().bank->playing == 2, "slot C is not recorded");
+    set_parameter(unit, au::filter_slot_parameter, 6);
+    plays(2, "an empty slot was chosen");
+    require(shown() == 6 && unit.saved().bank->playing == 2, "the empty slot is recorded");
+    // A report read while the Latency queue holds the lock is the one before,
+    // and the window reads again when that work notifies it.
+    require(eventually([&] {
+                return report(unit).note.find("Filter Slot chose G, which is empty; C plays") !=
+                       std::string::npos;
+            }),
+            "the empty slot: " + report(unit).note);
+    // Chosen while the unit does not run, it plays from the first render.
+    unit.uninitialize();
+    set_parameter(unit, au::filter_slot_parameter, 1);
+    check(unit.initialize(), "bank initialization");
+    plays(1, "chosen while uninitialized");
+    const auto project = unit.class_info_now();
+    set_parameter(unit, au::filter_slot_parameter, 0);
+    plays(0, "slot A");
+    const auto restored = unit.restore(project);
+    CFRelease(project);
+    check(restored, "restoring a bank");
+    require(shown() == 1, "Filter Slot does not follow the restored project");
+    plays(1, "the restored project");
+    unit.uninitialize();
+}
+
+// EDGE-14, EDGE-26 and EDGE-13, on a stereo file of one tap of a half on each
+// channel, 100 frames into it (at 40 in the other).
+void width_match_and_delay() {
+    const auto folder = ::convolver::test::create_temp_folder("convolver-au-filter-delay");
+    const auto at_100 = (folder / "at 100.wav").string(), at_40 = (folder / "at 40.wav").string();
+    write_impulse_wav(at_100, 48000, 2, 101, 1, 100);
+    write_impulse_wav(at_40, 48000, 2, 101, 1, 40);
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "filter delay formats");
+    // An impulse on the left alone, after silence: the frame it comes out at, and
+    // the two channels there.
+    const auto heard = [](Unit& u, std::size_t at, float left, float right,
+                          const std::string& what) {
+        Buffers b(2, 2, 512);
+        bool silent = false;
+        for (int block = 0; block < 4; ++block) {
+            b.in[0][0] = block == 3 ? 1.f : 0.f;
+            check(render(u, b, 512, false, silent), "filter delay render");
+        }
+        std::size_t t = 0;
+        while (t < 511 && std::abs(b.out[0][t]) < 1e-6f && std::abs(b.out[1][t]) < 1e-6f)
+            ++t;
+        require(t == at && std::abs(b.out[0][t] - left) < 1e-4f &&
+                    std::abs(b.out[1][t] - right) < 1e-4f,
+                what + " played " + std::to_string(b.out[0][t]) + ", " +
+                    std::to_string(b.out[1][t]) + " at frame " + std::to_string(t));
+    };
+    const auto told = [](Unit& u, double frames, const std::string& what) {
+        const auto seconds = u.seconds(kAudioUnitProperty_Latency);
+        require(seconds == frames / 48000,
+                what + ": the latency is " + std::to_string(seconds * 48000) + " frames");
+    };
+    const auto set = [](Unit& u, AudioUnitParameterID id, float value) {
+        set_parameter(u, id, value);
+        require(latency_settled(u), "the Latency work did not finish");
+    };
+    require(choose(unit, at_100), "the filter at 100");
+    // Uninitialized, the host reads what the next start will play.
+    set(unit, au::report_filter_delay_parameter, 1);
+    told(unit, 100, "uninitialized");
+    set(unit, au::report_filter_delay_parameter, 0);
+    told(unit, 0, "uninitialized, turned off");
+    check(unit.initialize(), "filter delay initialization");
+    heard(unit, 100, .5f, 0, "the defaults");
+    set(unit, au::width_parameter, 0);
+    heard(unit, 100, .25f, .25f, "Width 0%");
+    set(unit, au::width_parameter, 200);
+    heard(unit, 100, .375f, -.125f, "Width 200%");
+    set(unit, au::width_parameter, 100);
+    // One tap of a half on each channel is 6.02 dB quieter than its input.
+    {
+        const au_test::LogSince log(process_log);
+        set(unit, au::match_loudness_parameter, 1);
+        heard(unit, 100, 1, 0, "Match loudness");
+        require(log.text().find("Match loudness turned on: ") != std::string::npos,
+                "Match loudness is not logged: " + log.text());
+        // From the window: Manual with a Gain and Match loudness at once.
+        set(unit, au::gain_mode_parameter, 2);
+        const au::ManualLevel level{-20, 0};
+        check(AudioUnitSetProperty(unit.get(), au::manual_level_property, kAudioUnitScope_Global, 0,
+                                   &level, sizeof level),
+              "Manual from the window");
+        require(latency_settled(unit), "the window's Manual did not settle");
+        require(parameter(unit, au::gain_parameter) == -20 &&
+                    parameter(unit, au::gain_mode_parameter) == 0 &&
+                    parameter(unit, au::match_loudness_parameter) == 0,
+                "the window's Manual did not reach the parameters");
+        heard(unit, 100, .05f, 0, "Manual from the window");
+        set(unit, au::gain_parameter, 0);
+    }
+    // Reported: the dry sound, which bypass plays, comes with the filtered one.
+    Notifications seen;
+    check(AudioUnitAddPropertyListener(unit.get(), kAudioUnitProperty_Latency,
+                                       &Notifications::listener, &seen),
+          "latency listener");
+    {
+        const au_test::LogSince log(process_log);
+        set(unit, au::report_filter_delay_parameter, 1);
+        told(unit, 100, "reported");
+        require(seen.of(kAudioUnitProperty_Latency) == 1 &&
+                    log.text().find("filter's own delay, 100 frames, is now reported") !=
+                        std::string::npos,
+                "the host or the log was not told: " + log.text());
+    }
+    heard(unit, 100, .5f, 0, "with the delay reported, the filter");
+    unit.set_bypass(true);
+    heard(unit, 100, 1, 0, "with the delay reported, bypass");
+    unit.set_bypass(false);
+    require(status_text(unit).find("not in use yet") == std::string::npos,
+            "Status with the delay reported: " + status_text(unit));
+    set(unit, au::latency_parameter, 3);
+    told(unit, 356, "with Latency 256");
+    set(unit, au::latency_parameter, 0);
+    require(choose(unit, at_40), "a file with another delay");
+    told(unit, 40, "a file with another delay");
+    heard(unit, 40, .5f, 0, "a file with another delay");
+    // One that cannot be built is refused, and what plays plays on.
+    au::latency_preparation_for_tests = [] { throw std::runtime_error("no memory for the test"); };
+    const bool taken = choose(unit, at_100);
+    au::latency_preparation_for_tests = nullptr;
+    require(!taken, "a file whose processor could not be built was taken");
+    told(unit, 40, "after a refused file");
+    heard(unit, 40, .5f, 0, "after a refused file");
+    // Two that differ have none to report.
+    require(choose(unit, at_100, au::compare_property), "a second filter");
+    told(unit, 0, "two filters with different delays");
+    heard(unit, 40, .5f, 0, "two filters with different delays");
+    // The one that plays, at 40, gives way to one with the other's delay.
+    require(choose(unit, at_100), "two filters with one delay");
+    told(unit, 100, "two filters with one delay");
+
+    // Saved and restored; a project from before the three has them at their
+    // defaults, and a preset without settings leaves them.
+    set(unit, au::width_parameter, 50);
+    set(unit, au::match_loudness_parameter, 1);
+    const auto saved = unit.class_info_now();
+    Unit copy;
+    check(copy.configure(48000, 2, 2, 512), "copy formats");
+    check(copy.restore(saved), "restore the three settings");
+    const auto settings = [&] {
+        return std::array{parameter(copy, au::match_loudness_parameter),
+                          parameter(copy, au::width_parameter),
+                          parameter(copy, au::report_filter_delay_parameter)};
+    };
+    require(settings() == std::array{1.f, 50.f, 1.f}, "the three settings are not restored");
+    told(copy, 100, "restored before the start");
+    check(copy.initialize(), "copy initialization");
+    require(copy.load(unit.saved()) == noErr && settings() == std::array{1.f, 50.f, 1.f},
+            "a preset without settings changed the three");
+    const auto older =
+        CFDictionaryCreateMutableCopy(nullptr, 0, static_cast<CFDictionaryRef>(saved));
+    std::vector<UInt8> blob;
+    for (const UInt32 word : {UInt32{kAudioUnitScope_Global}, UInt32{0}, UInt32{1},
+                              UInt32{au::gain_parameter}, std::bit_cast<UInt32>(-6.f)})
+        for (int shift = 24; shift >= 0; shift -= 8)
+            blob.push_back(static_cast<UInt8>(word >> shift));
+    const auto data = CFDataCreate(nullptr, blob.data(), static_cast<CFIndex>(blob.size()));
+    CFDictionarySetValue(older, CFSTR(kAUPresetDataKey), data);
+    CFRelease(data);
+    const auto status = copy.restore(older);
+    CFRelease(older);
+    CFRelease(saved);
+    check(status, "restore an older project");
+    require(latency_settled(copy), "the older project did not settle");
+    require(settings() == std::array{0.f, 100.f, 0.f} && parameter(copy, au::gain_parameter) == -6,
+            "an older project did not set the three to their defaults");
+    told(copy, 0, "an older project");
+    copy.uninitialize();
+    unit.uninitialize();
+    std::filesystem::remove_all(folder);
+}
+
 // EDGE-20: ClassInfo keeps the speaker settings and "Never play unfiltered
 // sound" (state version 7), and a preset without them leaves them alone.
 void output_settings_state() {
@@ -2512,11 +2760,19 @@ void window_comparison() {
                 compared().sides[0].plays && compared().sides[0].title == "1" &&
                 compared().sides[1].title == "2",
             "a blind comparison");
+    // The host's control tells no more than the window.
+    const auto slot_is = [&](AudioUnitParameterValue slot, const std::string& expected) {
+        const auto called = value_name(unit, au::filter_slot_parameter, slot);
+        require(parameter(unit, au::filter_slot_parameter) == slot && called == expected,
+                "Filter Slot is not at " + expected + ": " + called);
+    };
+    slot_is(0, "A · Blind 1");
     require(!edit({.kind = Kind::match_levels, .on = false}) && compared().blind,
             "another edit during a blind comparison");
     require(!choose(unit, "", au::next_property) && compared().blind,
             "a step through the folder during a blind comparison");
     require(edit({.kind = Kind::play, .letter = 1}) && compared().sides[1].plays, "2");
+    slot_is(1, "B · Blind 2");
     require(edit({.kind = Kind::blind_prefer}) && compared().rounds == 1 && compared().answered,
             "an answer");
     require(edit({.kind = Kind::blind_reveal}) && !compared().blind &&
@@ -2767,16 +3023,19 @@ void status_parameter() {
     const au_test::LogSince log(process_log);
     Unit unit;
     const auto au = unit.get();
-    AudioUnitParameterID ids[8]{};
+    AudioUnitParameterID ids[9]{};
     UInt32 size = sizeof ids;
     check(AudioUnitGetProperty(au, kAudioUnitProperty_ParameterList, kAudioUnitScope_Global, 0, ids,
                                &size),
           "parameter list");
     // AU-7: the settings first, as generic views list them, then Status.
-    require(size == 5 * sizeof(AudioUnitParameterID) && ids[0] == au::gain_parameter &&
+    require(size == sizeof ids && ids[0] == au::gain_parameter &&
                 ids[1] == au::gain_mode_parameter && ids[2] == au::mix_parameter &&
-                ids[3] == au::latency_parameter && ids[4] == au::status_parameter,
-            "the parameters should be Gain, Gain mode, Mix, Latency and Status");
+                ids[3] == au::latency_parameter && ids[4] == au::filter_slot_parameter &&
+                ids[5] == au::match_loudness_parameter && ids[6] == au::width_parameter &&
+                ids[7] == au::report_filter_delay_parameter && ids[8] == au::status_parameter,
+            "the parameters should be Gain, Gain mode, Mix, Latency, Filter Slot, Match loudness, "
+            "Width, Report filter delay and Status");
     const auto info = parameter_info(unit, au::status_parameter);
     require(info.unit == kAudioUnitParameterUnit_Indexed && info.minValue == 0 &&
                 info.maxValue == 7 &&
@@ -3624,6 +3883,8 @@ int main(int argc, char** argv) {
             {"chosen_loud_file", chosen_loud_file},
             {"preset_name_heading", preset_name_heading},
             {"pair_state", pair_state},
+            {"filter_slot", filter_slot},
+            {"width_match_and_delay", width_match_and_delay},
             {"output_settings_state", output_settings_state},
             {"window_output_edits", window_output_edits},
             {"window_aligned_copy", window_aligned_copy},

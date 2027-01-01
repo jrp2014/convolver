@@ -317,6 +317,20 @@ class FoldChanges(unittest.TestCase):
                 fragment('PLUG-19', '## Host look\n\n- PLUG-19: ' + 'Look again. ' * 60 + 'Is it so?\n'),
                 'characters long',
             ),
+            'changes/PLUG-23.md': (
+                fragment('PLUG-23', '## Host look\n\n- PLUG-23: Deeper check voice-over: new names. Spoken?\n'),
+                'names no deeper check of the smoke test',
+            ),
+            'changes/PLUG-24.md': (
+                fragment(
+                    'PLUG-24', '## Host look\n\n- PLUG-24: Deeper checks keyboard, voiceover: new row. Reached?\n'
+                ),
+                'with NAME one of manual-undo, list-rates',
+            ),
+            'changes/PLUG-25.md': (
+                fragment('PLUG-25', '## Host look\n\n- PLUG-25: deeper check keyboard. Is the new row reached?\n'),
+                'write "ID: Deeper check NAME: what changed. Question?"',
+            ),
             'changes/PLUG-11.md': (
                 fragment('PLUG-11', '## Decisions: Licences\n\n- **1 November 2026.** Entry.\n'),
                 'names no "## Licences" section',
@@ -448,6 +462,23 @@ class FoldChanges(unittest.TestCase):
         result = self.run_fold()
         self.assertNotIn('release-notes pull request', result.stdout)
         self.assertIn('and docs/project/host-look.md', result.stdout)
+
+    def test_an_entry_may_name_a_deeper_check_the_smoke_test_has(self):
+        # HOST-31, step 7: the smoke test works the named check's own steps in
+        # place of asking the entry, and reads the name as this does.
+        names = fold_changes.deeper_checks()
+        self.assertEqual(len(names), len(set(names)))
+        self.assertIn('voiceover', names)
+        for name in names:
+            entry = f'- PLUG-3, PLUG-4: Deeper check {name}: the row moved. Is it right?'
+            self.assertEqual(fold_changes.look_problem(entry), '', name)
+        # Words about a deeper look that do not set out to name a check are an ordinary entry.
+        self.assertEqual(fold_changes.look_problem('- PLUG-3: Look deeper: check the row. Is it right?'), '')
+        self.write(
+            'changes/PLUG-3.md',
+            fragment('PLUG-3', '## Host look\n\n- PLUG-3: Deeper check keyboard: a new row. Does Tab reach it?\n'),
+        )
+        self.run_fold('--check')
 
     def test_an_entry_may_be_as_long_as_the_form_says_and_no_longer(self):
         start = 'PLUG-3: '

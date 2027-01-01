@@ -28,6 +28,13 @@ inline constexpr std::uint32_t vst3_gain_parameter_id = @convolver_vst3_gain_par
 inline constexpr std::uint32_t vst3_gain_mode_parameter_id = @convolver_vst3_gain_mode_parameter@;
 inline constexpr std::uint32_t vst3_mix_parameter_id = @convolver_vst3_mix_parameter@;
 inline constexpr std::uint32_t vst3_latency_parameter_id = @convolver_vst3_latency_parameter@;
+// EDGE-4: which filter of a bank plays, and the program list over them (VST3-2).
+inline constexpr std::uint32_t vst3_filter_slot_parameter_id = @convolver_vst3_filter_slot_parameter@;
+inline constexpr std::int32_t vst3_filter_bank_program_list_id = @convolver_vst3_filter_bank_program_list@;
+// EDGE-14, EDGE-26 and EDGE-13.
+inline constexpr std::uint32_t vst3_match_loudness_parameter_id = @convolver_vst3_match_loudness_parameter@;
+inline constexpr std::uint32_t vst3_width_parameter_id = @convolver_vst3_width_parameter@;
+inline constexpr std::uint32_t vst3_report_filter_delay_parameter_id = @convolver_vst3_report_filter_delay_parameter@;
 
 // AU component description codes. four_char packs them as Apple's OSType does.
 inline constexpr std::string_view au_type = "@CONVOLVER_ID_AU_TYPE@";
@@ -41,6 +48,10 @@ inline constexpr std::uint32_t au_gain_parameter_id = @convolver_au_gain_paramet
 inline constexpr std::uint32_t au_gain_mode_parameter_id = @convolver_au_gain_mode_parameter@;
 inline constexpr std::uint32_t au_mix_parameter_id = @convolver_au_mix_parameter@;
 inline constexpr std::uint32_t au_latency_parameter_id = @convolver_au_latency_parameter@;
+inline constexpr std::uint32_t au_filter_slot_parameter_id = @convolver_au_filter_slot_parameter@; // EDGE-4.
+inline constexpr std::uint32_t au_match_loudness_parameter_id = @convolver_au_match_loudness_parameter@;
+inline constexpr std::uint32_t au_width_parameter_id = @convolver_au_width_parameter@;
+inline constexpr std::uint32_t au_report_filter_delay_parameter_id = @convolver_au_report_filter_delay_parameter@;
 constexpr std::uint32_t four_char(std::string_view code) noexcept {
     std::uint32_t value = 0;
     for (char c : code)

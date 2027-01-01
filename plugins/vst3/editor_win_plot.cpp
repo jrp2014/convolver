@@ -240,21 +240,11 @@ std::vector<RECT> ResponsePlot::panel_rects(HDC dc, const RECT& all) const {
     right = static_cast<int>(std::ceil(
                 end_label_room(right / scale_, (all.right - all.left) / scale_) * scale_ - 1e-6)) +
             2 * round_px(6 * scale_) + round_px(end_label_sample * scale_);
-    const int gap = round_px(10 * scale_), top = round_px(4 * scale_),
-              bottom = text_line + round_px(6 * scale_);
-    const RECT inside{all.left + left, all.top + top, all.right - right, all.bottom - bottom};
-    double shares = 0;
-    for (const auto& p : content_.panels)
-        shares += p.share;
-    const int gaps = gap * static_cast<int>(content_.panels.size() - 1);
-    double y = inside.top;
-    for (const auto& p : content_.panels) {
-        const double weight =
-            shares > 0 ? p.share / shares : 1.0 / static_cast<double>(content_.panels.size());
-        const double h = (inside.bottom - inside.top - gaps) * weight;
-        rects.push_back(RECT{inside.left, round_px(y) + text_line, inside.right, round_px(y + h)});
-        y += h + gap;
-    }
+    for (const auto& span :
+         panel_spans(content_, (all.bottom - all.top) / scale_, text_line / scale_))
+        rects.push_back(RECT{all.left + left, all.top + round_px(span.top * scale_),
+                             all.right - right,
+                             all.top + round_px((span.top + span.height) * scale_)});
     return rects;
 }
 
@@ -309,11 +299,13 @@ void ResponsePlot::paint(HDC dc, const RECT& all) const {
         label(wide(p.y.title), r.left, r.top - text_line - 1, grey, false);
         {
             Selected pen(dc, GetStockObject(DC_PEN));
-            for (const auto& t : p.y.ticks) {
+            const auto levels = level_labels(p.y, h, text_line);
+            for (std::size_t i = 0; i < p.y.ticks.size(); ++i) {
+                const auto& t = p.y.ticks[i];
                 const int y = py(t.value);
                 SetDCPenColor(dc, t.heavy ? blend(text_colour, back, 0.45) : grid);
                 line(dc, r.left, y, r.right, y);
-                if (!t.label.empty()) {
+                if (levels[i]) {
                     const auto words = wide(t.label);
                     label(words, r.left - round_px(6 * scale_) - text_width(dc, words),
                           y - text_line / 2, grey, false);

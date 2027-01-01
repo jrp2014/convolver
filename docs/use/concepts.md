@@ -83,7 +83,8 @@ through them, and is needed to use a set of mono files, one per channel; a
 configuration list picks a `.cfg` or IR file for the audio's rate and
 channels. You give Convolver any of the three. A host keeps a copy of the
 filter in its project or preset, and `convolver-preset` makes a preset from
-any of them (from a list, the first entry or the one its options choose).
+any of them (from a list, the first entry, the one its options choose, or
+with `--whole-list` all of them).
 
 ```mermaid
 flowchart LR
@@ -98,7 +99,7 @@ flowchart LR
     end
     give --> cli["Command-line tool"]
     give --> plugin["Plug-in in a host"]
-    give --> tool["convolver-preset<br/>(from a list, the first entry<br/>or the one its options choose)"]
+    give --> tool["convolver-preset<br/>(from a list, the first entry,<br/>the one its options choose, or all)"]
     tool -->|makes a preset| saved["Project or preset<br/>(a copy of the filter)"]
     plugin <-->|"saves, reopens"| saved
 ```

@@ -63,7 +63,7 @@ from pathlib import Path
 LAUNCHERS = ('/usr/libexec/at-spi-bus-launcher', '/usr/lib/at-spi2-core/at-spi-bus-launcher')
 WAIT = 20.0
 # The window's least size at a desktop scale of 100%, as the programs and the plug-in have it.
-LEAST = (560, 540)
+LEAST = (560, 620)
 # How long after its file dialog closes the window takes the keyboard back
 # (KeyboardWait::apart in plugins/window/embed_x11.hpp), in seconds.
 KEYBOARD_BACK = 0.1
@@ -660,17 +660,20 @@ def told(program, env, screen, scale):
             'bypass_help',
         ):
             payload += text(said.get(part, b''))
-        # Its settings: two sliders (position in millionths, whether it
-        # takes changes, ten texts), two menus, then what to say, the
+        # Its settings: three sliders (position in millionths, whether it
+        # takes changes, eleven texts), two menus, two tick boxes (whether
+        # ticked, four texts), then what to say, the
         # counts of things said and of entries refused, and the request
         # number the plug-in takes changes from.
-        for name, unit, shown in ((b'Gain', b' dB', b'0.0'), (b'Mix', b'% wet', b'100')):
+        for name, unit, shown in ((b'Gain', b' dB', b'0.0'), (b'Mix', b'% wet', b'100'), (b'Width', b'%', b'100')):
             payload += put(500000) + bytes([1])
-            for part in (name, unit, b'', b'', shown, shown + unit, b'Drag.', b'Type.', b'', b''):
+            for part in (name, unit, b'', b'', b'', shown, shown + unit, b'Drag.', b'Type.', b'', b''):
                 payload += text(part)
         for name, entries in ((b'Gain mode', (b'Manual', b'Auto')), (b'Latency', (b'Zero', b'Low'))):
             payload += text(name) + text(b'Choose.') + text(b'') + text(b'')
             payload += put(len(entries)) + b''.join(text(entry) for entry in entries) + put(0)
+        for name in (b'Match loudness', b"Report filter's delay"):
+            payload += bytes([0]) + text(name) + text(b'') + text(b'') + text(b'')
         # The speakers' rows: whether there is something to reset, whether
         # the box is ticked, the count of questions, and ten texts.
         payload += bytes([1, 0]) + put(0)
@@ -711,7 +714,7 @@ def told(program, env, screen, scale):
     ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     process = None
     try:
-        ours.send(put(1) + put(8))  # hello, and the messages' version.
+        ours.send(put(1) + put(12))  # hello, and the messages' version.
         ours.send(summary(1))
         process = subprocess.Popen(
             [program, '--parent', str(parent), '--socket', str(theirs.fileno())],
@@ -754,6 +757,7 @@ def told(program, env, screen, scale):
             """What is drawn along the window's top, where the status is: a colour for each pixel."""
             size = f'{width}x{round(50 * scale)}+0+0'
             taken = run_bytes(['import', '-window', str(parent), '-crop', size, '+repage', '-depth', '8', 'rgb:-'], env)
+            require(taken, "there is no picture of the stand-in's window: it is not on the screen")
             return [tuple(taken[at : at + 3]) for at in range(0, len(taken) - 2, 3)]
 
         # What stands out as a colour, and not as a shade of grey.
@@ -912,6 +916,32 @@ def announce_frames(env):
     require(set(names) <= set(supported()), 'the rest of what the window manager supports was lost')
 
 
+def window_manager_ready(env):
+    """Waits until the window manager shows a window that asks to be shown.
+
+    Openbox says what it supports before it reads its theme and fonts, and
+    a window that asks in between stays hidden until something else happens
+    on the screen. On a machine that has just started the fonts can take
+    seconds: the window of the test's own in told() was then never shown,
+    and nothing could be seen drawn in it. Each try is a new window, as the
+    next one is what wakes Openbox.
+    """
+    x11, display = xlib(env)
+    root = ctypes.c_ulong(x11.XDefaultRootWindow(display))
+
+    def shows():
+        tried = x11.XCreateSimpleWindow(display, root, 0, 0, 20, 20, 0, ctypes.c_ulong(0), ctypes.c_ulong(0))
+        x11.XMapWindow(display, ctypes.c_ulong(tried))
+        x11.XFlush(display)
+        time.sleep(0.1)
+        return 'IsViewable' in run(['xwininfo', '-id', str(tried)], env).stdout
+
+    try:
+        wait_for(shows, 'the window manager to show a window')
+    finally:
+        x11.XCloseDisplay(display)  # Its windows go with it.
+
+
 def geometry(env, window):
     """A window's size, and its children's, as the X server has them."""
     out = run(['xwininfo', '-id', str(window), '-children'], env).stdout
@@ -962,6 +992,7 @@ def kept_name(args):
         + ('' if args.dialog == 'qt' else f'-{args.dialog}-dialog')
         + ('' if args.window_manager == 'openbox' else f'-{args.window_manager}')
         + (f'-after-{args.passed_over}' if args.passed_over else '')
+        + ('-screen-reader' if args.screen_reader else '')
     )
 
 
@@ -1061,6 +1092,29 @@ def check(args, env, scratch, notes, host_libraries):
             )
 
         wait_for(lambda: 'window state: Normal' in run(['xprop', '-id', str(top), 'WM_STATE'], env).stdout, said)
+
+    def user_moves(top, x, y):
+        """The user moves a host's window: answers once it stays there.
+
+        The window manager may still be giving a new window its first place
+        after it has said that the window is shown (Mutter in a Wayland
+        session does), and `xdotool windowmove --sync` waits for any move,
+        that one too. A pointer aimed then is beside the control a moment
+        later: this window's tooltip was waited for in vain.
+        """
+        xdo('windowmove', str(top), str(x), str(y))
+        seen, since = place_of(top), time.monotonic()
+
+        def stays():
+            nonlocal seen, since
+            now = place_of(top)
+            if now != seen:
+                seen, since = now, time.monotonic()
+            # The place asked for is the frame's, and this the window's in it.
+            there = 0 <= now[0] - x <= 100 and 0 <= now[1] - y <= 100
+            return there and time.monotonic() - since > 0.3
+
+        wait_for(stays, lambda: f"the host's window to stay at {x}, {y}, where it was moved: it is at {place_of(top)}")
 
     def fills(area):
         """The size of the plug-in's area, once it holds one window (the
@@ -1357,8 +1411,8 @@ def check(args, env, scratch, notes, host_libraries):
             box = pixels(node, by)
             return box[0] + box[2] // 2, box[1] + box[3] // 2
 
-        def click(node, by=None):
-            """Clicks a control where it has come to rest; answers where."""
+        def at_rest(node, by=None):
+            """The middle of a control, once it has come to rest."""
             x, y = centre(node, by)
             end = time.monotonic() + WAIT
             while True:
@@ -1368,7 +1422,22 @@ def check(args, env, scratch, notes, host_libraries):
                     break
                 require(time.monotonic() < end, f'a control kept moving: {(x, y)}, then {again}')
                 x, y = again
-            xdo('mousemove', str(x), str(y), 'click', '1')
+            return x, y
+
+        def click(node, by=None):
+            """Clicks a control where it has come to rest; answers where.
+
+            A window manager that takes the click first (Openbox) holds the
+            pointer until it passes the click on. The pointer waits there
+            too: when Openbox was slow and the pointer had been told to go
+            meanwhile, the control never answered the click (TEST-43).
+            """
+            x, y = at_rest(node, by)
+            xdo('mousemove', str(x), str(y), 'click', '1', 'mousemove', str(x + 1), str(y))
+            wait_for(
+                lambda: xdo('getmouselocation').startswith(f'x:{x + 1} y:{y} '),
+                lambda: f'a click at {x}, {y} to be passed on: the pointer is at {xdo("getmouselocation")}',
+            )
             xdo('mousemove', '5', '5')
             return x, y
 
@@ -1398,7 +1467,7 @@ def check(args, env, scratch, notes, host_libraries):
         # A tooltip appears by the pointer, not elsewhere on the screen.
         # The answer is how wide it was.
         def tooltip(when, of=None, whose="Bypass's"):
-            px, py = centre(of or bypass)
+            px, py = at_rest(of or bypass)
             before = root_children(env)
             for step in (6, 3, 0):
                 xdo('mousemove', str(px - step), str(py - step))
@@ -1410,9 +1479,18 @@ def check(args, env, scratch, notes, host_libraries):
                         return place
                 return None
 
+            def missing():
+                """Where all of it is, for a failure's message."""
+                return (
+                    f'{whose} tooltip {when}: the pointer was put at {px}, {py} and is at {xdo("getmouselocation")}; '
+                    f'the control is now at {pixels(of or bypass)} (left, top, width, height), the window of the host '
+                    f'at {place_of(top)} and the area in it at {place_of(area)}, {fills(area) or "not"} filled; '
+                    f'windows shown before: {before}, and now: {root_children(env)}'
+                )
+
             # Twice the same: a window's size is asked a moment before
             # whether it is shown.
-            tx, ty, tw, th = wait_for(lambda: (first := tip()) and tip() == first and first, f'{whose} tooltip {when}')
+            tx, ty, tw, th = wait_for(lambda: (first := tip()) and tip() == first and first, missing)
             apart = max(tx - px, px - (tx + tw), 0), max(ty - py, py - (ty + th), 0)
             require(
                 max(apart) <= 80 * scale, f'{when}, the tooltip is at {tx}, {ty}, away from the pointer at {px}, {py}'
@@ -1462,7 +1540,7 @@ def check(args, env, scratch, notes, host_libraries):
         start = wait_for(with_focus, 'a control with the keyboard after a click on Bypass')
         require('Bypass' in start, f'after a click on Bypass the keyboard is with {start}')
         stops = []
-        for _ in range(16):
+        for _ in range(24):
             before = with_focus()
             xdo('key', 'Tab')
             stops.append(
@@ -1536,6 +1614,7 @@ def check(args, env, scratch, notes, host_libraries):
 
         gain, gain_box = setting(('slider',), 'Gain'), setting(('text',), 'Gain value')
         mix, mix_box = setting(('slider',), 'Mix'), setting(('text',), 'Mix value')
+        width_slider, width_box = setting(('slider',), 'Width'), setting(('text',), 'Width value')
         gain_mode, latency = menu('Gain mode'), menu('Latency')
         require(
             (one.state('gain'), one.state('mode'), one.state('mix'), one.state('latency'))
@@ -1678,7 +1757,7 @@ def check(args, env, scratch, notes, host_libraries):
             wait_for(lambda: not set(root_children(env)) - windows, f"the {what} menu's list to go")
             return node
 
-        choose_in(latency, mix_box, 'Down', 'Latency')
+        choose_in(latency, width_box, 'Down', 'Latency')
         wait_for(lambda: one.state('latency') == '1', lambda: f'Latency chosen in its menu: {one.last("state ")}')
 
         # A menu opened with the pointer, in a host that takes the keyboard back after the click, at the
@@ -1764,7 +1843,9 @@ def check(args, env, scratch, notes, host_libraries):
         # starts the longer ones at the same place.) Where the text starts is read, not how wide it is drawn:
         # the box may have the keyboard, and its caret blinks at the text's end.
         def starts_in_box(value):
-            edge = round(3 * units)  # The box's own frame, which is not text.
+            # The box's own frame, which is not text: its round corners reach further in where the box
+            # stands on half a pixel (150%).
+            edge = round(4 * units)
 
             def start():
                 left, top, width, height = pixels(gain_box)
@@ -1958,6 +2039,113 @@ def check(args, env, scratch, notes, host_libraries):
             lambda: one.state('filter') == 'room.wav' and one.state('mode') == '0' and one.state('gain') == '0.0',
             lambda: f'the first filter again, in Manual at 0 dB: {one.last("state ")}',
         )
+
+        # EDGE-14, EDGE-26, EDGE-13: Match loudness, with a few words beside
+        # it, and Gain that keeps the level heard once it is cleared; Width,
+        # by its box, a drag and the host; the box beside Latency, with why
+        # no delay is reported. Nothing moves and the window keeps its size.
+        match_box, delay_box = (
+            wait_for(lambda name=name: screen.find(face, CHECKS, name), f'the box "{name}"')
+            for name in ('Match loudness', "Report filter's delay")
+        )
+
+        def places_now():
+            return [pixels(node) for node in (gain, gain_mode, match_box, mix, width_slider, latency, delay_box)]
+
+        rows_at, rows_asked, rows_size = places_now(), one.count('asked '), fills(area)
+        click(match_box)
+        wait_for(lambda: one.state('match') == '1', lambda: f'Match loudness ticked: {one.last("state ")}')
+        wait_for(
+            lambda: screen.find(face, LABELS, 'adds 6.0 dB first'),
+            lambda: f'what Match loudness does to room.wav\n{screen.listing(face)}',
+        )
+        wait_for(lambda: screen.checked(match_box), 'the box to be ticked')
+        require(one.state('gain') == '0.0', f'Match loudness changed Gain: {one.last("state ")}')
+        click(match_box)
+        wait_for(
+            lambda: one.state('match') == '0' and one.state('gain') == '6.0',
+            lambda: f'Match loudness cleared, with Gain at the level heard: {one.last("state ")}',
+        )
+        wait_for(
+            lambda: screen.find(face, LABELS, starts='Gain is 6.0 dB, which keeps the level you heard'),
+            lambda: f'the note that Gain keeps the level\n{screen.listing(face)}',
+        )
+        one.done('set gain 0', 'host-set ')
+        enter(width_box, '140')
+        wait_for(lambda: one.state('width') == '140.0', lambda: f'Width typed in its box: {one.last("state ")}')
+        wait_for(
+            lambda: 690 <= screen.along(width_slider) <= 710,
+            lambda: f"Width's slider at 140%: {screen.along(width_slider)}",
+        )
+        # What is selected in a box to type over stays selected while the
+        # host changes that setting, or another one.
+        enter(width_box, '140')
+        # Several times: GTK lost it in one try of two.
+        for command, box, shows, typed in (
+            ('set mix 40', mix_box, 40, '130'),
+            *(('set width 60', width_box, 60, typed) for typed in ('140', '130') * 3),
+            ('set width 60', width_box, 60, '140'),
+        ):
+            xdo('key', 'ctrl+a')
+            time.sleep(0.2)
+            one.done(command, 'host-set ')
+            wait_for(lambda box=box, shows=shows: says(box, shows), f'the box to show what "{command}" set')
+            xdo('type', '--', typed)
+            xdo('key', 'Return')
+            wait_for(
+                lambda typed=typed: float(one.state('width')) == float(typed),
+                lambda command=command, typed=typed: (
+                    f'{typed} typed over what was selected before "{command}": {one.last("state ")}'
+                ),
+            )
+        one.done('set mix 100', 'host-set ')
+        left, upper, across, height = pixels(width_slider)
+        xdo('mousemove', str(left + across // 4), str(upper + height // 2), 'keydown', 'ctrl', 'click', '1')
+        xdo('keyup', 'ctrl', 'mousemove', '5', '5')
+        wait_for(lambda: one.state('width') == '100.0', lambda: f'Ctrl-click to put Width back: {one.last("state ")}')
+        one.done('set width 60', 'host-set ')
+        wait_for(lambda: says(width_box, 60), lambda: f"Width's box to show the host's 60: {screen.typed(width_box)!r}")
+        one.done('set width 100', 'host-set ')
+        click(delay_box)
+        wait_for(lambda: one.state('delay') == '1', lambda: f"Report filter's delay ticked: {one.last('state ')}")
+        wait_for(
+            lambda: screen.find(face, LABELS, 'This filter has no delay of its own to report.'),
+            lambda: f'why no delay is reported\n{screen.listing(face)}',
+        )
+        one.done('set delay 0', 'host-set ')
+        wait_for(lambda: not screen.checked(delay_box), "the box to follow the host's own control")
+
+        # Where Width does nothing to the filter, its controls take no
+        # changes and the reason stands in place of the words under it.
+        # GTK 4.6 lists a hidden one and does not say that it is (says_showing()).
+        def words_show(text, *, unsaid):
+            node = screen.find(face, LABELS, text)  # Qt lists a hidden one too, as not showing.
+            if node is None:
+                return False
+            return (
+                node.get_state_set().contains(screen.atspi.StateType.SHOWING) if screen.says_showing(face) else unsaid
+            )
+
+        require(words_show('As recorded', unsaid=True), "the words under Width's slider")
+        crossed = scratch / 'crossed.cfg'
+        crossed.write_text('48000 2 2 0\n0 0\n0 0\nroom.wav\n0\n0\n1\nroom.wav\n1\n1\n0\n', encoding='utf-8')
+        choose(crossed)
+        wait_for(
+            lambda: (
+                screen.find(face, LABELS, starts='Width is off for this filter')
+                and not screen.enabled(width_slider)
+                and not screen.editable(width_box)
+                and not words_show('As recorded', unsaid=False)
+            ),
+            lambda: f'why Width does nothing to a filter that crosses the channels\n{screen.listing(face)}',
+        )
+        require(
+            (places_now(), one.count('asked '), fills(area)) == (rows_at, rows_asked, rows_size),
+            f'the notes moved the settings: from {rows_at} to {places_now()}',
+        )
+        notes.append("Match loudness, Width and Report filter's delay: ticked, typed, reset, set by the host, refused.")
+        choose(good)
+        wait_for(lambda: one.state('filter') == 'room.wav', 'the first filter once more')
 
         # EDGE-20: what the project does with each speaker, in words, with
         # the box and the reset button. Each question is asked in the
@@ -2731,8 +2919,7 @@ def check(args, env, scratch, notes, host_libraries):
 
         # The user moves the host's window: nothing tells the plug-in's
         # window, and its tooltips must still follow it.
-        xdo('windowmove', '--sync', str(top), '300', '200')
-        time.sleep(0.3)
+        user_moves(top, 300, 200)
         tooltip('after the host window moved')
 
         # The host moves the plug-in's area into another of its windows (a
@@ -2744,7 +2931,7 @@ def check(args, env, scratch, notes, host_libraries):
         one.done('dock', 'docked')
         top, area = one.windows()
         managed(top)
-        xdo('windowmove', '--sync', str(top), '700', '500')
+        user_moves(top, 700, 500)
 
         def bypass_in_area():
             now = fills(area)
@@ -3241,6 +3428,8 @@ def main():
                 reader = screen_reader(env, scratch)
                 started.append(reader)
             announce_frames(env)
+            if not wayland:  # A Wayland session starts its program when it is ready.
+                window_manager_ready(env)
             os.environ.update(
                 {
                     key: env[key]

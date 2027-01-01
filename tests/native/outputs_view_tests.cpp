@@ -243,7 +243,7 @@ void typing() {
     const auto value = [](const TypedOutput& t, Kind kind, double want, const char* what) {
         require(t.edit && t.refused.empty() && t.edit->kind == kind && t.edit->output == 5 &&
                     std::abs(t.edit->value - want) < 1e-9 &&
-                    !std::signbit(t.edit->value + 0.) == (want >= 0),
+                    !std::signbit(t.edit->value) == (want >= 0),
                 std::string(what) +
                     (t.edit ? ": " + std::to_string(t.edit->value) : ": " + t.refused.problem));
     };

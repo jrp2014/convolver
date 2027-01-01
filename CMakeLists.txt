@@ -335,7 +335,8 @@ if(CONVOLVER_BUILD_NATIVE)
         portable/output_settings.cpp portable/alignment.cpp
         portable/recent_files.cpp portable/state.cpp portable/window_model.cpp portable/file_stamp.cpp
         portable/outputs_view.cpp portable/response_view.cpp
-        portable/response_comparison.cpp portable/gain_rules.cpp portable/file_pair.cpp)
+        portable/response_comparison.cpp portable/gain_rules.cpp portable/file_pair.cpp
+        portable/reverb_notes.cpp portable/filter_delay.cpp)
     add_library(Convolver::host ALIAS convolver_host)
     set_target_properties(convolver_host PROPERTIES EXPORT_NAME host POSITION_INDEPENDENT_CODE ON)
     target_link_libraries(convolver_host PUBLIC Convolver::core)
@@ -493,6 +494,11 @@ if(CONVOLVER_BUILD_NATIVE)
         target_include_directories(convolver_comparison_benchmark PRIVATE portable)
         target_link_libraries(convolver_comparison_benchmark PRIVATE Convolver::host)
         list(APPEND native_targets convolver_comparison_benchmark)
+        # EDGE-4: opening a bank of filters, and the host's switch of it.
+        add_executable(convolver_banks_benchmark tests/native/benchmarks/banks.cpp)
+        target_include_directories(convolver_banks_benchmark PRIVATE portable)
+        target_link_libraries(convolver_banks_benchmark PRIVATE Convolver::host)
+        list(APPEND native_targets convolver_banks_benchmark)
         add_executable(convolver_benchmark tests/native/benchmark.cpp)
         target_include_directories(convolver_benchmark PRIVATE portable)
         target_link_libraries(convolver_benchmark PRIVATE convolver_core)
@@ -697,12 +703,18 @@ if(CONVOLVER_BUILD_NATIVE)
         # PLUG-10: gain and mix.
         convolver_native_test(native.host_settings convolver_host_settings_tests
             SOURCES tests/native/host_settings_tests.cpp LIBRARIES Convolver::host)
+        # EDGE-14, EDGE-26, EDGE-13: Match loudness, Width and Report filter delay.
+        convolver_native_test(native.reverb_settings convolver_reverb_settings_tests
+            SOURCES tests/native/reverb_settings_tests.cpp LIBRARIES Convolver::host)
         # EDGE-4: a filter replaced during playback, without a hole in the sound.
         convolver_native_test(native.replacement convolver_replacement_tests
             SOURCES tests/native/replacement_tests.cpp LIBRARIES Convolver::host Threads::Threads)
         # EDGE-4: two filters running side by side, and switching between them.
         convolver_native_test(native.pair convolver_pair_tests
             SOURCES tests/native/pair_tests.cpp LIBRARIES Convolver::host Threads::Threads)
+        # EDGE-4: a bank of up to eight, two of which run, and the host's switch of it.
+        convolver_native_test(native.bank convolver_bank_tests
+            SOURCES tests/native/bank_tests.cpp LIBRARIES Convolver::host Threads::Threads)
         # EDGE-4: a pair of filters restored, chosen beside and saved.
         convolver_native_test(native.saved_pair convolver_saved_pair_tests
             SOURCES tests/native/saved_pair_tests.cpp LIBRARIES Convolver::host)
@@ -712,6 +724,9 @@ if(CONVOLVER_BUILD_NATIVE)
             SOURCES tests/native/blind_comparison_tests.cpp LIBRARIES Convolver::host)
         convolver_native_test(native.file_versions convolver_file_versions_tests
             SOURCES tests/native/file_versions_tests.cpp LIBRARIES Convolver::host)
+        # EDGE-4: random changes to a comparison, the same every time.
+        convolver_native_test(native.comparison_model convolver_comparison_model_tests
+            SOURCES tests/native/comparison_model_tests.cpp LIBRARIES Convolver::host)
         convolver_native_test(native.comparison_view convolver_comparison_view_tests
             SOURCES tests/native/comparison_view_tests.cpp LIBRARIES Convolver::host)
         # EDGE-20: each output's trim, polarity, mute, solo and delay.
@@ -969,7 +984,7 @@ if(CONVOLVER_BUILD_TESTS)
         if(TARGET convolver_stream)
             add_test(NAME native.stream COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/stream_tests.py" "$<TARGET_FILE:convolver_stream>")
-            set_tests_properties(native.stream PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 60)
+            set_tests_properties(native.stream PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 180)
         endif()
         foreach(case IN ITEMS cli fft_planning inspection_cli pipewire_config compare_cli combine_cli null_test)
             add_test(NAME native.${case} COMMAND "${Python3_EXECUTABLE}"

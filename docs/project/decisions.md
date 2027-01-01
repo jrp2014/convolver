@@ -787,6 +787,33 @@ Contents: [direction](#direction) · [releases](#releases) ·
 
 ## Releases
 
+- **30 December 2026.** Every release has a Linux package for 64-bit Arm,
+  permanently named `linux-aarch64`, as `uname -m` prints it. jrp chose
+  "Ship it as linux-aarch64" over `linux-arm64` and over not shipping it.
+  See [candidates](../develop/releasing.md#candidates).
+- **29 December 2026.** The Mac smoke test by hand is a short list at
+  every release, with the deeper checks only when what they cover
+  changed. Shown that the smoke test of 1.6.19 had recorded all 78
+  questions as ok though most were not tried, jrp chose "Short list,
+  deeper when changed" over the deeper checks at every release and over
+  keeping every question: "Eight steps and the look list at each
+  release. VoiceOver, keyboard use, dragging and the like are asked only
+  when their code changed. The scripts' findings in REAPER count." In
+  every choice the answers are checked against the Convolver log and
+  the release notes say how each host was tested. GarageBand and the
+  installer stay in every release, and the whole list of questions
+  stays as the extended walk. How a change says that a deeper check's
+  code changed (its Host look entry names the check) and which checks
+  are asked once first (those no person has yet answered ok in a host)
+  are the builder's reading of that choice, not part of it. See
+  [choose the run](../develop/host-testing.md#choose-the-run).
+- **29 December 2026.** For 1.6.19 only, what the smoke test's scripts found
+  in REAPER counts as the host test of the questions they answer, with a
+  ten-minute check by hand beside it. jrp had skipped most of the steps by
+  hand, and chose this over a preview or the whole smoke test again
+  (decision card, 21:37 UTC). `SCRIPT_STANDS` in `scripts/mac_smoke.sh` stays
+  "no": letting the scripts answer in every release is still to be decided.
+  See the [record](../archive/reviews/2026-12-29-release-evidence-1.6.19.md#host-smoke-test).
 - **28 December 2026.** The release smoke test is to run unattended where
   a script can measure what a question asks, with a person looking only
   at what a release changed. jrp chose "Trial on the Mac, then build it":
@@ -2205,6 +2232,19 @@ Contents: [direction](#direction) · [releases](#releases) ·
   of a pair and the other side is missing ("Agree, warn only for one side"),
   not for every mono file. See
   [pairs and folders](../develop/plugin-contract.md#pairs-and-folders).
+- **28 December 2026.** The host may switch the filters of an instance while
+  all of them, prepared, take at most 256 MiB; there is no limit on their
+  length, nor on what a switch resets. This settles the limits left open on 12
+  and 13 December, from
+  [measurements](../archive/reviews/2026-12-28-banks-of-filters.md). A
+  limit on length "penalises the wrong workloads", as dense matrices cost more
+  while playing than long reverbs, and a smaller budget "unnecessarily
+  restricts useful configurations". A filter that does not run keeps catching
+  up at the measured pace, with "no additional complexity"; the dense 8 × 8
+  matrix is investigated apart (PERF-87). The guide says that the budget is
+  for each instance and not for all its memory, how long a switch can wait,
+  and that the 64 MiB limit on saved filters stands. See
+  [switch from the host](../use/compare-two-filters.md#switch-from-the-host-or-among-more-than-two).
 
 ## Identities and file formats
 
@@ -2419,6 +2459,11 @@ Contents: [direction](#direction) · [releases](#releases) ·
   sounding as it was saved, and a larger state has not been tried against
   any host. See
   [when a filter does not fit](../use/plugin-filters.md#when-a-filter-does-not-fit).
+- **28 December 2026.** VST3 and Audio Unit parameters 1006 Match loudness,
+  1007 Width and 1008 Report filter delay; LV2 ports `match_loudness`, `width`
+  and `report_filter_delay`, after `filter_slot`; host state version 8, written
+  only when one of the three is not at its default. See the
+  [design](plans/2026-12-28-loudness-width-and-delay.md#saving).
 
 ## Configuration and sound
 
@@ -2615,6 +2660,13 @@ were recorded in the repository; this log is their first written record.
   filters in series and writes a new `.cfg` with one WAV beside it, never
   over an input. A series never enters `.cfg` syntax. See
   [combine filters offline](plans/2026-11-06-edges-over-other-convolvers.md#17-combine-filters-offline).
+- **28 December 2026.** Match loudness, Width and Report filter delay
+  (EDGE-14, EDGE-26, EDGE-13) are built as designed, each off by default ("Agree
+  all three"). Match loudness is a tick box, not a fourth Gain mode, and
+  takes the place of the 12 dB warning proposed on 7 November 2026. Width is
+  0 to 200%, for filters with two inputs, two outputs and a dry signal. The
+  delay is reported for linear-phase filters only, with no typed delay. See
+  the [design](plans/2026-12-28-loudness-width-and-delay.md).
 
 ## Diagnostics
 
@@ -2962,6 +3014,31 @@ were recorded in the repository; this log is their first written record.
   such a job is run again, rather than moved to the older `macos-15-intel`
   (decision card: "Stay on newest, re-run stalls"). See
   [intermittent failures](../develop/ci.md#intermittent-failures).
+- **29 December 2026.** The nightly rehearsal of the Mac release smoke
+  test installs REAPER on its CI Mac and works the parts a script plays
+  in REAPER, with REAPER's unlicensed evaluation copy. jrp chose "REAPER
+  every night" over REAPER only in runs started by hand, no REAPER in CI,
+  and asking Cockos first, after being told that REAPER's licence gives
+  an unlicensed copy to evaluation. See
+  [rehearsal on a CI Mac](../develop/host-testing.md#rehearsal-on-a-ci-mac).
+- **29 December 2026.** REAPER's unlicensed evaluation copy runs on the
+  Linux and Windows CI machines only in a rehearsal started by hand, to
+  play each package's upgrade in REAPER; it is not fetched there each
+  night. jrp chose "By hand only" over every night, as on the Mac, and
+  over not at all: "Start with manual rehearsals on Linux and Windows",
+  avoiding "nightly evaluation-copy downloads and potential licensing
+  concerns", and "Revisit nightly runs once reliability and licensing
+  are established." See
+  [the Linux and Windows packages in REAPER](../develop/host-testing.md#the-linux-and-windows-packages-in-reaper).
+- **29 December 2026.** The nightly rehearsal of the Mac release smoke
+  test no longer installs REAPER: it plays the installers and
+  Convolver's window alone, and REAPER's evaluation copy runs on the CI
+  Mac only in a rehearsal started by hand. This replaces jrp's "REAPER
+  every night" of earlier the same day: asked whether the Mac's
+  rehearsal should be by hand too, since it uses the same evaluation
+  copy, he answered "retain nightly window-only rehearsals on the Mac".
+  See
+  [rehearsal on a CI Mac](../develop/host-testing.md#rehearsal-on-a-ci-mac).
 
 ## Documentation
 

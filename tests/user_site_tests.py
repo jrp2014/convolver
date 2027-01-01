@@ -80,10 +80,43 @@ class Tabs(unittest.TestCase):
         nested = '# Page\n\n````markdown\n```sh\n```\n## macOS\n## Windows\n````\n'
         self.assertEqual(site.platform_tabs(nested), nested)
 
-    def test_install_and_report_a_problem_have_tabs(self):
-        for page in ('install.md', 'report-a-problem.md'):
-            text = site.platform_tabs((ROOT / 'docs/use' / page).read_text(encoding='utf-8'))
-            self.assertEqual(text.count('<div class="platform-tab" '), 3, page)
+    def test_first_sound_pairs_each_system_with_its_own_controls(self):
+        guide = ROOT / 'docs/use'
+        text = site.platform_tabs((guide / 'first-sound-in-a-host.md').read_text(encoding='utf-8'))
+        for system, shot, action in (
+            ('macOS', 'start-mac', 'Try an Example'),
+            ('Windows', 'start-win', 'Try an Example'),
+            ('Linux', 'linux', 'examples/try/echo.txt'),
+        ):
+            with self.subTest(system=system):
+                panel = text.split(f'data-system="{system}"', 1)[1].split('</div>', 1)[0]
+                image = f'images/window-{shot}.png'
+                self.assertIn(image, panel)
+                self.assertTrue((guide / image).is_file())
+                self.assertIn(action, panel)
+                if system != 'macOS':
+                    self.assertNotIn('GarageBand', panel)
+                if system == 'Linux':
+                    self.assertNotIn('Try an Example', panel)
+                    self.assertIn('LV2', panel)
+
+    def test_each_platform_choice_covers_all_three_systems(self):
+        groups = {
+            'install.md': 4,
+            'first-sound-in-a-host.md': 1,
+            'presets.md': 1,
+            'plugin-status.md': 1,
+            'troubleshooting.md': 1,
+            'report-a-problem.md': 1,
+        }
+        for page, count in groups.items():
+            with self.subTest(page=page):
+                text = site.platform_tabs((ROOT / 'docs/use' / page).read_text(encoding='utf-8'))
+                blocks = text.split('<div class="platform-tabs" markdown="1">')[1:]
+                self.assertEqual(len(blocks), count)
+                for block in blocks:
+                    for system in site.SYSTEMS:
+                        self.assertEqual(block.count(f'data-system="{system}"'), 1, system)
 
 
 class Staging(unittest.TestCase):

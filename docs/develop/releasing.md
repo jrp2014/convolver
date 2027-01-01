@@ -8,7 +8,7 @@ For jrp and anyone preparing a release: how candidate packages are made, how a
 preview is published, and what a production release still needs.
 
 **In short:** the "Plug-in distribution candidates" workflow builds and tests
-packages for five platforms with their corresponding source, and
+packages for six platforms with their corresponding source, and
 cannot publish anything. Publishing a preview is a manual step owned by jrp:
 run that workflow on a tag, then the "Draft preview release" workflow, which
 checks the files against their checksums and attaches them unchanged to a
@@ -45,11 +45,16 @@ repository permissions. Version numbers come from the root `VERSION` file.
 | macOS arm64 | Accelerate | macOS 15 |
 | macOS x86-64 | Accelerate | macOS 15 |
 | Linux x86-64 | PFFFT (built in) | Ubuntu 22.04 (glibc 2.35) |
+| Linux Arm64 (`linux-aarch64`, REL-68) | PFFFT (built in) | Ubuntu 22.04 (glibc 2.35) |
 
 The macOS clean-machine jobs run each package on macOS 15. The Windows 11
 claim uses the Windows Server 2025 job for both Windows packages and the
 Windows 11 on Arm job for the x64 package under emulation. There is no
 native x64 Windows 11 job. See the [clean-machine checks](#publishing-an-unsigned-preview).
+
+The two Linux packages hold the same files, each built and tested on
+GitHub's Ubuntu 22.04 for its own processor. The Arm64 one's plug-in is in
+`Contents/aarch64-linux`, the name VST3 gives that machine.
 
 The two macOS archives are separate, and no universal package is planned.
 The two Windows packages are separate too: the x86 one is built on the same
@@ -135,12 +140,12 @@ the staged file against it, and a sealed package's channel against the
 policy's). The two macOS packages also hold the
 Audio Unit, `Components/Convolver.component` (AU-5), with its own notices
 inside it and in `licenses/` (`Convolver-AU.txt` and `audiounitsdk.txt`;
-every package holds `GPL-3.0.txt`). The Linux package also holds the LV2 bundle,
+every package holds `GPL-3.0.txt`). The Linux packages also hold the LV2 bundle,
 `LV2/convolver.lv2` (LV2-5: the library and its two Turtle files), built
 against the lv2 headers in the corresponding source, with their notice
 `licenses/lv2.txt`; there is no Linux installer. The LV2 tests run in the
 Linux candidate with the build machine's lilv, which is not shipped.
-The Linux package's VST3 bundle also holds the plug-in window's two
+The Linux packages' VST3 bundle also holds the plug-in window's two
 programs beside the plug-in's library, `convolver-window-qt6` and
 `convolver-window-gtk4` (VST3-13). They are built against the build
 machine's Qt 6 and GTK 4 and use the desktop's own: neither toolkit is in
@@ -191,7 +196,7 @@ What the candidates check automatically, on the runner that built each one unles
 | --- | --- |
 | `release.stage` and `package_smoke.py` (staged, then after the ZIP is unpacked into a folder with spaces and `ü`) | Every file above is present; the tools run from the moved folder and reproduce the shipped presets and first-use renders; the VST3 validator and probe load each example preset, and the probe plays it against its own oracle with the filter's files deleted, then plays the state that instance saved in a second instance; on Linux the probe does so through the packaged plug-in itself, loaded as a host loads it, with a display named, and fails if its process then holds a desktop library or has started another program, and the validator scans and plays the packaged plug-in with no display and with one named while the dynamic linker loads no desktop library and one process does it all ([`headless_module.py`](../../tests/window/headless_module.py), VST3-13); on macOS both bundles' signatures hold and the component passes `au.bundle`'s checks (identities, version, one exported symbol, macOS libraries only, notices); the logo is Steinberg's file and each guide that mentions VST shows it from inside the package; the plug-in's credits carry the wording |
 | `verify_artifact.py` | The file inventory and checksums, the architecture, macOS 15, or on Linux glibc 2.35 and GCC 12's libstdc++, as the floor, no libraries beyond the system's in any binary (the component's included), the corresponding-source archive, and the required notices for the platform's formats; a Release build whose global flags, and the compile commands of everything the packaged binaries are built from (CMake's file API report for Release, which `candidate.py` asks for: each binary's own sources, its Release link line and the OBJECT libraries it takes; `compile_options_tests.py` tests the report and the check together), ask for no particular processor: no `-march`, `-mcpu`, AVX, FMA, other extension beyond the x86-64 baseline that the check lists, or `/arch:AVX*`, except AVX2 and FMA on the AVX2 kernels' one file, chosen at run time (REL-29) |
-| `without_avx2.py` (Linux only, in its own job on Ubuntu 24.04 after the candidate is built: Ubuntu 22.04's QEMU 6.2 does not stop at AVX2 instructions, and Ubuntu 26.04's amd64v3 libraries need AVX2 themselves) | The packaged `convolver` on an emulated x86-64 processor without AVX, AVX2 or FMA (QEMU user mode, which stops at any such instruction) chooses the baseline kernels and renders the first-use examples to their expected output (REL-29) |
+| `without_avx2.py` (Linux x86-64 only, in its own job on Ubuntu 24.04 after the candidate is built: Ubuntu 22.04's QEMU 6.2 does not stop at AVX2 instructions, and Ubuntu 26.04's amd64v3 libraries need AVX2 themselves) | The packaged `convolver` on an emulated x86-64 processor without AVX, AVX2 or FMA (QEMU user mode, which stops at any such instruction) chooses the baseline kernels and renders the first-use examples to their expected output (REL-29) |
 | `symbols.py` | Each packaged binary's [debugging symbols](#debugging-symbols) match it |
 | `macos_installer.py` (macOS only) | The `.pkg` installs exactly the ZIP's files in the places above, byte for byte, with four receipts in the chosen domain; both plug-ins and tools are selected in both domains; a per-user update replaces mixed older plug-ins while a system installation is present; the installed bundles' signatures hold; the installed Audio Unit passes `au.bundle`'s checks and `auval -strict`, which also lists its window; the installed CLI runs; with a per-user installation in place, an installation for all users moves the per-user plug-ins to the runner account's Trash and removes its tools, leaving its own file and no receipt, and the installation log reports each move and the removal (REL-30); `uninstall.sh` removes every installed file and itself, leaving no `/Library/Application Support/Convolver` (REL-22) |
 | `windows_installer.py` (Windows only, after the build, whose `moduleinfo.json` reader the installer carries) | Upgrade and locked-file recovery of the NSIS installer; a copied bundle replaced whole; an older per-user copy (its `moduleinfo.json` on one line, classes first, or in commented JSON5) moved whole out of the hosts' way, and a newer one, another product's, one that also serves the other architecture, one that serves only the other architecture (REL-56), or one whose version or file the SDK's parser cannot read left in place (REL-30, REL-31) |
@@ -215,7 +220,7 @@ tests (HOST-1, AU-4) or the independent walkthrough (REL-3).
 
 Each candidate also uploads `symbols-<platform>`: the debugging symbols of the
 packaged binaries (the VST3 plug-in, the Audio Unit on macOS, the LV2
-plug-in on Linux, the `convolver` CLI, `convolver-preset`,
+plug-in and the VST3 plug-in's two window programs on Linux, the `convolver` CLI, `convolver-preset`,
 `convolver-equalizer-apo` and, on Windows, `convolver-doctor`), kept outside the
 package and its inventory
 (DIAG-1, jrp's review of 24 October 2026). The candidate build sets
@@ -442,7 +447,16 @@ as left by hand. Just before jrp merges it, it merges `main` and folds
 again, so that fragments merged meanwhile are in the tag's changelog too
 and `changes/` holds only its README. The fold also gathers what to look
 at in a host, which the same pull request puts in order
-([the look list](#the-look-list)). Then
+([the look list](#the-look-list)). Before it is merged, the smoke test
+has also been through once on what the tag will hold: the newest
+[rehearsal on a CI Mac](host-testing.md#rehearsal-on-a-ci-mac) passed on
+a commit of `main` that has every change to the smoke test, its scripts
+and the plug-in's window, or the candidates workflow is started by hand
+on `main` with `rehearse_smoke` and passes; the pull request names the
+run. The night's rehearsal runs without REAPER, so when the parts a
+script plays in REAPER, or the scripts in `scripts/reaper/`, changed
+since the last release, that run is one started by hand with
+`rehearse_smoke` set to `reaper`. Then
 [`packaging/release-notes.md`](../../packaging/release-notes.md), which
 [`prepare_release.py`](../../scripts/release/prepare_release.py) reads for
 the words that change between releases, names the preview published before
@@ -539,7 +553,8 @@ full releases only. Its merge makes the tag.
    REL-11, [`clean_machine.py`](../../tests/release/clean_machine.py)) run
    every platform's exact files on machines that never built Convolver: stock
    Ubuntu 22.04, Ubuntu 24.04, Debian 12 and Fedora images with only Python
-   added; a Windows Server 2025 runner (the package is built on 2022) and a
+   added, on x86-64 for one Linux package and on 64-bit Arm for the other
+   (REL-68); a Windows Server 2025 runner (the package is built on 2022) and a
    Windows 11 on Arm runner, and a second Windows Server 2025 runner for the
    32-bit package, with a 32-bit Python so that it can load the 32-bit
    plug-in; and macOS 15 runners, Apple silicon for the
@@ -583,7 +598,7 @@ full releases only. Its merge makes the tag.
    tag from a commit of `main` before REL-11, or make a new tag. A tag made
    before REL-28 has no 32-bit Windows package: its preview has none, as
    its own release policy lists none, and its 32-bit clean-machine job
-   runs nothing. These are
+   runs nothing; nor has a tag before REL-68 an Arm64 Linux package. These are
    not host tests; the scripts come from the tag, as the files do. It
    then creates a draft pre-release on the tag, with every platform's files: the ZIP
    archive for each, the `.pkg` installers for macOS arm64 and
@@ -614,8 +629,8 @@ full releases only. Its merge makes the tag.
    tag: every check, the clean-machine jobs and the notes, but no draft.
    It runs every clean machine it lists, as it tests its own scripts, and
    its summary names those a release would reuse from the run.
-   While the pull request is a draft, the dry run takes only the four Linux
-   clean machines; marking it ready runs all nine (CI-97). The summary
+   While the pull request is a draft, the dry run takes only the eight Linux
+   clean machines; marking it ready runs all thirteen (CI-97). The summary
    says that the candidate and evidence meet every gate the prepare job
    checks, never that the release passed: the draft also waits for the
    clean machines (REL-48).
@@ -651,7 +666,7 @@ full releases only. Its merge makes the tag.
    release such as 1.0.0, and for a preview only when it changes the saved
    state; every folder already kept stays (jrp, 4 December 2026,
    [decision](../project/decisions.md#releases)). On Linux x86-64,
-   download every published ZIP, unpack the Linux one, build
+   download every published ZIP, unpack the x86-64 Linux one, build
    `convolver_vst3_render` (a VST3 build without sanitizers), and run
    [`tests/upgrade/capture.py`](../../tests/upgrade/capture.py) with the
    tag's version, commit and candidate run, as its docstring shows. It copies
@@ -685,7 +700,8 @@ full releases only. Its merge makes the tag.
    50910179652; 1.4.71's likewise at commit dd1e057b, #796, run
    51484547727; 1.4.99's likewise at commit 6ea16a73, #870, run
    52004484690; 1.5.0's likewise at commit 3fffb149, #917, run
-   52192062622). On a draft, start the workflow by hand ("Run workflow" on
+   52192062622; 1.6.19's likewise at commit aa79c605, #968, run
+   52629736992). On a draft, start the workflow by hand ("Run workflow" on
    the branch), remove the job before the pull request is marked ready, and
    leave any scratch branches for the fortnightly deletion of merged
    branches.
@@ -783,24 +799,34 @@ final file hashes:
   silicon, with the Intel package under Rosetta, including a project saved
   by the previous release reopened (parts B and E of the smoke test, which
   [`scripts/mac_smoke.sh`](../../scripts/mac_smoke.sh) guides; a script
-  also works those parts in REAPER, [beside the person's answers until
-  its own stand](host-testing.md#smoke-test-for-a-release)). The fuller
+  works those parts in REAPER, and
+  [its findings stand for a person's answers](host-testing.md#smoke-test-for-a-release);
+  jrp, 29 December 2026). The nightly
+  [rehearsal of the smoke test](host-testing.md#rehearsal-on-a-ci-mac)
+  on unsigned packages, with every question skipped, is no host test
+  and gives no evidence. The fuller
   [production qualification](host-testing.md#production-qualification)
   is not yet required.
 - A final dependency and licence review, and jrp's explicit authorization.
 
-Choose the [Mac walkthrough](host-testing.md#choose-the-run) for each candidate.
+The [Mac walkthrough](host-testing.md#choose-the-run) is the same for each
+candidate: the **short** walk (jrp, 29 December 2026), which holds the
+upgrade from the previous published release, eight steps by hand in the
+installer, REAPER and GarageBand, and [the look list](#the-look-list). Run
+it once.
 
-- Always run **core**, including the upgrade from the previous published
-  release. Use `CONVOLVER_SMOKE=core bash mac_smoke.sh . RUN_ID` for that alone.
-- When the plug-in windows change, or
-  [the look list](#the-look-list) has an entry, run **window** (the
-  default): only window and extended ask the list. With window changes,
-  also do the
+- What takes longer in a host (VoiceOver, keyboard-only use, the window
+  dragged and resized, the Speakers panel, lists at other rates, the
+  crossover, Reservoir, Manual after Estimated) is a
+  [deeper check](host-testing.md#the-deeper-checks), worked only in a
+  release whose look list names it. Read the list before the tag, as
+  [the look list](#the-look-list) says.
+- With window changes, also do the
   [Windows host checks](host-testing.md#the-windows-window-in-a-host).
-  Window includes core. Run it once.
-- For changes to lists, routing, saved projects or window preferences,
-  use **extended** to include those cases as well as window and core.
+- Use **extended** for every deeper check whether or not the list names
+  it, or for a suspect reopened render. It asks what no script or log
+  answers; add `CONVOLVER_SMOKE_SCRIPT_STANDS=no` to be asked what the
+  script answers as well.
 - After significant design changes, also arrange a
   [newcomer's walkthrough](host-testing.md#a-newcomers-walkthrough-of-the-window)
   with someone who has never used Convolver. The next one follows PLUG-119.
@@ -859,7 +885,15 @@ the gate refuses anything else as it reads the file, REL-20), `architecture`,
 `sample_rates` and `channels`, the rates and channel counts it covered, at
 least one of each, every item a whole number (rates in Hz); the notes name
 them with the test (REL-1's gate for 1.0, which replaced REL-15's 44.1, 48
-and 96 kHz, mono and stereo, until jrp decides otherwise). The
+and 96 kHz, mono and stereo, until jrp decides otherwise). A host entry
+may also say how the test was made, its `method`: `script` where the smoke
+test's script worked the host in the person's place, `hand` where a person
+did, `script-and-hand` for some of each. `evidence.py` writes it from the
+smoke results, the gate refuses any other value, and the notes then say
+"by script", "by hand" or "by script and by hand" after each test in
+place of calling every test one made by hand; evidence without it, as
+releases up to 1.6.19 have, reads as before. Give a host entry written
+by hand, as those for Windows and Linux are, `"method": "hand"`. The
 release notes name only host tests the gate accepted. Where a platform's host tests are
 required, each format its files ship needs its own passing test (REL-17):
 a macOS file needs a VST3 test and an Audio Unit test, which are usually
@@ -954,10 +988,16 @@ It supplies the machine, host versions, installer hashes, automatic results,
 omitted steps, the answers and what the smoke test's script found in
 REAPER. The version, commit and both installer SHA-256s must match the
 candidate. The installed binary must match the expected version and the
-version shown by the host must be confirmed: by the tester, or, once the
-script's answers stand for a person's (the results' `script_answers` says
-`stand`), by its reading of the Convolver log for that host where the
-tester was not asked. Each row also needs a verified package receipt and
+version the host loaded must be confirmed: by the script in REAPER, which
+reads it from the Convolver log and whose answers stand for a person's
+where the tester was not asked (the results' `script_answers` says
+`stand`); by the smoke test's own reading of the log once the tester has
+answered the step ok (G1.version, and the sample rates F1.rate and
+G2.rate); or, where the script left a version question to the tester
+(E1.version, H1.version, H2.version), by the tester's ok. An ok that the
+smoke test did not take, because the log showed no such host at work, is
+a skip in the results and confirms nothing. Each row records how it was
+made, its `method`. Each row also needs a verified package receipt and
 a binary with the right architecture and a valid signature. A missing,
 failed or skipped requirement leaves out the affected rows; while the
 script only runs beside the tester (`beside`), the tester's answer
@@ -965,15 +1005,44 @@ decides a row and a finding of the script that failed is listed.
 **Missing evidence** lists every failed check and answer, even one that
 no row requires.
 
+Beside the rows, the report has these sections for what the smoke test's
+scripts did:
+
+- **Answered by the script, read from the log, not taken.** Three lists
+  before the rest: the questions the script answered in REAPER and the
+  tester was not asked, what the smoke test read from the Convolver log
+  for a step answered ok, and every ok it did not take, with what the log
+  lacked.
+- **The script beside the tester.** Only for a run made with
+  [`CONVOLVER_SMOKE_SCRIPT_STANDS=no`](host-testing.md#smoke-test-for-a-release).
+  Every question that has both a finding of the script in REAPER and the
+  tester's answer is listed with both, whichever row it belongs to,
+  followed by how many agree and, for each that differs, the question
+  with what each said. A skip on either side compares nothing and is
+  counted apart.
+- **The window by script.** What part W recorded (`window.look`, and each
+  finding that failed or could not be tried), with a **To write** for
+  [the review of its pictures](#the-window-by-script). A part W that was
+  skipped, or recorded nothing, is listed under **Missing evidence**:
+  there is then no complete set of pictures to review.
+- **The look list.** Each entry part L asked, with its answer, then which
+  entries were answered ok and [leave the page](#the-look-list) once the
+  release is published, and which stay. An entry that names a
+  [deeper check](host-testing.md#the-deeper-checks) has the answers of
+  that check's questions as its note. A list that could not be read, an
+  entry without an answer, and a finished run whose results say nothing
+  of the list, as a smoke test older than part L writes them, are listed
+  under **Missing evidence**.
+
 | Installed format | Automatic checks | Required host observations |
 | --- | --- | --- |
-| Apple silicon VST3 in REAPER | Previous and candidate VST3 versions, each requested REAPER render | B1 save with echo and −3 dB, E1 version and restored sound and gain, F1 echo at 48 kHz with its channels and list entry. Only F2 confirmed whole (double hit, rate, badge and list entry) adds 96 kHz. |
+| Apple silicon VST3 in REAPER | Previous and candidate VST3 versions, each requested REAPER render | B1 save with echo and −3 dB, E1 version and restored sound and gain, F1 echo at 48 kHz with its channels and list entry. Only F2 confirmed whole (double hit, rate, badge and list entry) adds 96 kHz; a walk that did not ask it, as the short walk does not unless the look list names `list-rates`, lacks nothing. |
 | Apple silicon Audio Unit in GarageBand | Candidate Audio Unit version | G1 version, G2 echo at 44.1 kHz and bypass |
 | Intel VST3 in REAPER | Intel VST3 version and Rosetta render | Intel process, H2 version and echo at 48 kHz |
 | Intel Audio Unit in REAPER | Intel Audio Unit version and Rosetta `auval` | Intel process, H1 version, echo at 48 kHz and bypass |
 
-The report lists the questions and answers in that file. In window and
-extended runs it also shows Q4 by host and action, with second Escape
+The report lists the questions and answers in that file. It also shows
+Q4 by host and action, with second Escape
 and Undo for REAPER only. Record Undo against a fresh parameter edit
 with the chain open. A skipped Undo leaves the close and reopen result
 intact. An earlier combined Q4 stays combined. A failed window check
@@ -1030,7 +1099,8 @@ drafts the evidence reviews it before any entry is marked `passed`:
    legend, and a state that does not say what plays. Where the last
    release's ZIP is at hand, look at the two side by side.
 3. **Report.** Say in the evidence pull request what differed and why,
-   and what the pictures showed. A finding is a new open item in
+   and what the pictures showed, under the **To write** of the record's
+   **The window by script** section. A finding is a new open item in
    `TODO.md`, and jrp decides whether it holds the release.
 
 The text was first kept from a rehearsal on a macOS 26 runner (29
@@ -1059,17 +1129,26 @@ and the smoke test's part L asks each one of the tester
    or a later change has made unnecessary, saying which in the pull
    request. Ten entries at most go to the tester: the fold says when
    there are more. Each entry still starts with its TODO IDs and ends
-   with its question, in plain text.
+   with its question, in plain text. An entry that names a
+   [deeper check](host-testing.md#the-deeper-checks)
+   (`ID: Deeper check NAME: what changed. Question?`) has the smoke test
+   work that check's own steps: keep its first words as they are, and
+   count the time its questions take when choosing the ten.
 2. **After the smoke test,** each answer is in `smoke-results.tsv` under
-   L1, L2 and so on with the entry's words, and `evidence.py` lists them
-   among the guided answers. An entry answered fail is named under the
-   record's **Missing evidence**, like any failed answer.
+   L1, L2 and so on with the entry's words, and the record
+   `evidence.py` drafts lists them under **The look list**, with the
+   entries answered ok named as those to take out. An entry answered fail
+   is named under the record's **Missing evidence**, like any failed
+   answer.
 3. **After publishing,** the pull request that records the published
    version takes out of the page every entry the tester answered ok (the
    tag's list is `git show vX.Y.Z:docs/project/host-look.md`, and its
    entries are L1 onwards in that order), so that the next release asks
-   only what is left and what merged since. An entry that was not asked,
-   because the run was core or part L was skipped, stays. So does one
+   only what is left and what merged since. It also writes the release
+   into the last column of
+   [the deeper checks](host-testing.md#the-deeper-checks) for each check
+   whose questions were all answered ok. An entry that was not asked,
+   because part L was skipped, stays. So does one
    answered skip or fail, unless it goes to `TODO.md` as an open item
    because it should not wait for the next release.
 
