@@ -123,6 +123,9 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   matrix routing/delays, awkward blocks and IR lengths, normalization, exact
   latency/tail, chunk invariance, reset, multiple instances, invalid spans,
   nonfinite data and a C++ heap-allocation guard during processing/reset.
+  `partition_contract` checks the [plan](architecture.md#processing-data-flow)
+  at lengths and latencies around block boundaries, including shorter paths
+  sharing a longer path's plan.
   Resets at five points of the history ring's cycle, at B = 1, 5, 64, 255 and
   257 with callback sizes unrelated to B, must match the oracle and a fresh
   engine bit for bit, which fails if a reset leaves stale history in use
@@ -605,8 +608,13 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   crossfade; filling, replacing and removing the slot that does not play
   leaving the other bit-identical; a restored pair; Match levels in every
   Gain mode, with own offsets and for mono, wider and no filters on 1, 2 and
-  6 channels; and random orders of changes against a small model. A number
-  after its name sets how many random rounds it plays.
+  6 channels; and random orders of changes against a small model.
+  `blind_return` checks both draws with a partner still catching up and
+  speaker delays of 0, 10 and 50 ms. `blind_new_pair` checks a new pair
+  with a tail over three seconds. `pause_during_fade` requests a round
+  from another thread during playback. `native.blind_comparison` starts
+  rounds through the window model at 48 kHz with a cold partner
+  (`cold_start`) and when enabling Match (`match_on_entry`).
 - `native.bank`: a [bank of up to eight](plugin-contract.md#a-bank-of-up-to-eight)
   and the host's choice in it (EDGE-4), against uninterrupted processors as
   `native.pair` is; it prints the worst error. Every idle filter in turn, one
@@ -668,6 +676,15 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   bypass, `silence()` and a reset during the wait; an overflowing filter not
   disturbing what plays; and the wait and meters reported. The audio thread
   is checked for allocation throughout.
+  To replay the same events at fixed frame numbers with callbacks of 1, 61,
+  64, 512 and 4096 frames and an irregular sequence, run
+  `ctest --test-dir build -R '^native[.](replacement|pair)$' --output-on-failure`.
+  The [shared harness](../../tests/native/uninterrupted.hpp) checks samples
+  and the silence flags sent to the host. `bursts` uses eight fixed seeds
+  and computes the expected fades directly from one-tap gains.
+  `stereo_timeline` compares overlapping automation, replacements, bypass,
+  a pause and a reset against the one-frame run, with either input falling
+  silent first.
 - `native.host_settings`: the [settings](plugin-contract.md#settings)
   (PLUG-10). Default settings give output bit-identical to a processor built
   without them, through bypass and a replacement; gain and mix from the first
@@ -704,9 +721,13 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   [rules](plugin-contract.md#match-loudness-width-and-report-filter-delay)):
   which filters each acts on; Width with Gain and Mix against a direct
   double-precision convolution; no bit changed at the defaults or on a
-  filter a setting leaves alone; ramps without a step; the dry signal as late
+  filter a setting leaves alone; small changes of Gain, Mix and Width against
+  the ideal line at five rates (`small_ramps`); the dry signal as late
   as a linear-phase filter's middle in Mix and Bypass; and an instance that
   starts its engine again when, and only when, the delay it reports changes.
+  A filter's own delay is the same whatever the order of its channels and
+  paths, however the same filter is written and whatever quiet routes stand
+  beside it (`delay_decided_by_the_filter`).
 - `native.output_settings`: what an instance does with those settings
   ([rules](plugin-contract.md#output-settings), EDGE-20): what each load
   keeps, replaces or lifts and what its note says, that every processor plays

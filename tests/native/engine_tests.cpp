@@ -384,6 +384,58 @@ void history_validity() {
         }
     }
 }
+// ROBUST-74: check the schedule separately from the arithmetic. Changing
+// the cost model may pick different stages, but every legal choice needs
+// the same tap coverage, deadlines and space. A shorter path shares the
+// plan for the longest one and can end inside any of its partitions.
+void partition_contract() {
+    for (const auto& layout : {detail::PartitionLayout{4, 16, 2}, detail::PartitionLayout{2, 32, 4},
+                               detail::PartitionLayout{}, detail::PartitionLayout{64, 8192, 4}}) {
+        std::vector<std::size_t> edges{1};
+        for (auto n = layout.first; n <= 4 * layout.largest; n *= 2)
+            edges.insert(edges.end(), {n - 1, n, n + 1});
+        auto latencies = edges;
+        latencies.push_back(0);
+        for (const auto latency : latencies)
+            for (const auto length : edges) {
+                const auto plan = detail::partition(length, latency, layout);
+                require(plan.planned + plan.extra == latency, "partitioning changed the latency");
+                require(plan.head == plan.head_taps(length) && plan.start >= layout.first &&
+                            plan.head + plan.planned <= plan.start,
+                        "direct head meets an unready block");
+                require(std::has_single_bit(plan.input_ring) &&
+                            std::has_single_bit(plan.output_ring),
+                        "a ring cannot wrap by masking");
+                require(plan.input_ring >= layout.first &&
+                            (!plan.head || plan.output_ring >= plan.planned + layout.first),
+                        "a direct block can overwrite live samples");
+                for (const auto& stage : plan.stages) {
+                    const auto n = stage.block;
+                    require(n && n % layout.first == 0 && stage.offset >= (stage.whole ? n : 2 * n),
+                            "FFT output due before the work finishes");
+                    require(plan.input_ring >= 2 * n && plan.output_ring >= stage.offset + n,
+                            "a live block can be overwritten");
+                }
+                for (const auto taps : edges) {
+                    if (taps > length)
+                        break;
+                    auto covered = plan.head_taps(taps);
+                    for (std::size_t s = 0; s < plan.stages.size(); ++s) {
+                        const auto count = plan.partitions(s, taps);
+                        if (!count)
+                            continue;
+                        const auto& stage = plan.stages[s];
+                        require(stage.offset == covered + plan.planned,
+                                "tap omitted or used by two stages");
+                        require(covered + (count - 1) * stage.block < taps, "empty FFT partition");
+                        covered = std::min(taps, covered + count * stage.block);
+                    }
+                    require(covered == taps, "last taps missing");
+                }
+            }
+    }
+}
+
 // PERF-2: the non-uniform stages, under layouts small enough for short
 // filters to reach every stage, many partitions of the largest block and the
 // latency beyond the planned limit. Random routing, delays, filter lengths,
@@ -1958,6 +2010,7 @@ int main(int argc, char** argv) {
             test();
         };
     };
+    list.push_back({"partition_contract", with_defaults(partition_contract)});
     list.push_back({"kernels_agree", with_defaults(kernels_agree)});
     list.push_back({"trailing_zero_trimming", with_defaults(trailing_zero_trimming)});
     list.push_back({"attenuation", with_defaults(attenuation)});

@@ -852,6 +852,10 @@ Processing time figures (EDGE-23).
   channels are exact to the sample. The latency is fixed for a processor's life.
   Gain, Mix and Width share a linear ramp (`Impl::Ramp`). Repeating a target
   leaves the ramp running. Changing it starts from the last value played.
+  For a ramp from `a` to `b` over `N` frames, frame `i` (1 to `N`) uses
+  `b − (N − i) × (b − a) / N`. The step is computed once in double
+  precision. Rounding each new value to float only when it is used keeps
+  small changes from accumulating error and reversing at the last frame.
   Each side of a crossfade has its own set of ramps. The old filter drops
   out of the sum as soon as its share is zero, even if it overflowed on
   that frame (`finished_filter` in `native.replacement`).
@@ -1168,11 +1172,21 @@ towards 100% Width without losing the user's Width setting.
 #### Report filter delay
 
 `filter_delay()` looks for one delay that every route of the filter has at every
-frequency: each response, with its channels' delays, mirrors about its middle,
-and all the middles come at the same time. What does not mirror may hold −40 dB
-of a route's energy, which a dithered 16-bit file meets and a minimum-phase
-filter does not by far. The middle is the one about which the response mirrors
-best, wherever in it such quiet taps are. Half a sample is left out, and a delay beyond 2 seconds
+frequency: one middle about which each response, with its channels' delays,
+mirrors. What does not mirror may hold −40 dB of a route's energy, which a
+dithered 16-bit file meets and a minimum-phase filter does not by far. A route
+with at most −40 dB of its output's energy, such as the dither in an unused
+cell of a matrix, does not count towards the delay.
+
+A response that changes slowly mirrors about several middles nearly as well, so
+the best of each route are not compared. Of the middles that suit every route,
+the one whose worst route mirrors best is taken, and the earliest of several as
+good. Every possible middle is measured, without a limit on the search. So the
+answer depends neither on the order of the channels and paths nor on how the
+same filter is written. `uneven` means that some route mirrors about no middle,
+and `routes_differ` that each does, but none suits them all.
+
+Half a sample is left out, and a delay beyond 2 seconds
 is not reported. Where several filters are held, to compare or for the host to
 choose among, all that suit the host must have the same delay once **Match
 timing** has delayed them (`HostFilter::delay()`), as switching among them gives
@@ -1504,8 +1518,9 @@ seconds plays as if it had always played, so replacing a filter by itself
 changes nothing; a longer one fills in the rest as it plays on. Before EDGE-4
 it waited for the Latency only, which left a hole: a linear-phase filter of
 65,536 taps was silent for about 740 ms. The wait is counted in samples and
-fixed when the filter is prepared, less the silent input just before, in
-which it has missed nothing. It is the Latency alone:
+shortened by the silent input immediately before the change. Silence starts
+after the last nonzero sample on any input, even inside a callback. The
+filter has missed nothing in those frames. It waits for the Latency alone:
 
 - while nothing plays that could go on: muted (a failed first load), without
   a gain in this mode, or no filter while **Never play unfiltered sound** is on;
@@ -1514,8 +1529,9 @@ which it has missed nothing. It is the Latency alone:
   next, and for a filter that replaces that project's own before it is heard.
 
 A filter published during the wait takes the place of the one waiting, which
-is never heard, and waits in turn; one published during the crossfade follows
-it. A muted filter or bypass acts on what is heard at once. A waiting filter
+is never heard, and waits in turn. A load pending during a crossfade starts
+its wait on the first eligible frame after the fade, even inside a callback.
+A muted filter or bypass acts on what is heard at once. A waiting filter
 whose output overflows does not disturb what plays, and counts as a fault
 once it is heard. `HostProcessor::waiting_frames()` says how long is left
 (`HostMeters::waiting`, "plays in 1.4 s" in Copy diagnostics and the log),
@@ -1582,12 +1598,13 @@ are given no input until one is asked for.
   eight paths, down to 2 from 64 on (`catch_up_of()`), as its cost grows with
   its paths: a switch then costs a callback about as much whatever the filter
   ([measurements](../archive/reviews/2026-12-28-banks-of-filters.md)). The
-  wait is a number of frames that the filter, the Latency and the input heard
-  so far decide, never the callback size or the machine. A bank loaded while
-  music plays has kept no input from before it: a filter asked for then waits
-  until everything it missed has left its tail. A load is taken at the start of
-  a callback, after any crossfade or catching up, so the waits just after one
-  can depend on the callback size.
+  wait depends on the filter, the Latency and the input heard so far.
+  For every new frame that arrives, processing `r` frames reduces the
+  backlog by `r − 1`. Catching up on `h` stored frames therefore takes
+  `ceil(h / (r − 1))` frames. If any earlier input was needed but unavailable,
+  the wait also covers the time it takes that missing input to leave the
+  filter's tail and the Latency delay. These waits overlap, so the longer
+  one determines when the filter can play.
 - **The input kept goes** when fewer than three filters that can play are left.
 - **The one that played becomes the partner,** so going back is immediate.
   A request during a wait replaces the one waiting, and the wait starts
@@ -1850,11 +1867,16 @@ draws it.
   - **Every round begins alike.** Again loads the pair whether or not the side
     changes, so the host is told each time, and the meters, the processing time
     and the faults start afresh (`HostFilter::count_afresh()`).
-  - `HostProcessor::pause()` fades to half a second of silence at the start of
-    each round, whether or not the side changes behind it. Playback takes
-    the change when the fade reaches silence, even midway through a host
-    callback. Waiting for the next callback could prolong the pause and
-    give away a switch (`paused` in `native.pair`).
+  - `HostProcessor::pause()` fades to at least half a second of silence at
+    the start of each round. Playback takes the change as soon as the fade
+    reaches silence, even midway through a callback. For either draw the
+    silence covers the longer of the two filters' remaining waits, the
+    crossfade and the longest speaker delay. Both filters wait for their
+    full tails here, even past the usual three-second limit for a replacement.
+    Choosing **Match** on entry keeps both histories when only the levels
+    change. If Match timing changes a delay, only the filters that need
+    new histories start afresh. A pause requested while a callback finishes
+    a fade takes precedence over a switch requested after it.
   - Every other edit is refused with "Click Reveal first.", and so is a step
     through the folder (`step_refusal()`). Loading another filter ends the test. A file refused before or during it stops nothing
     (`blind_stopped()`), and its reason waits for Reveal. The Convolver log keeps

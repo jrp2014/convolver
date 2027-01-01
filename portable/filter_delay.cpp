@@ -2,10 +2,13 @@
 // EDGE-13: the one delay of a linear-phase filter (filter_delay()).
 #include "attenuation.hpp"
 #include "convolver/host.hpp"
+#include "double_transform.hpp"
 #include "routed_kernels.hpp"
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -15,18 +18,23 @@ namespace {
 // be, against the whole, in energy: -40 dB. A 16-bit file with dither is at
 // about -43 dB, a minimum-phase filter at -18 dB or more.
 constexpr double largest_uneven_share = 1e-4;
-// Pairs of taps middle_of() compares for all the routes of a filter before it
-// tries only the likeliest few for each.
-constexpr std::ptrdiff_t most_work = std::ptrdiff_t{1} << 27;
-// The middle of taps in half samples, if they mirror about it: tap i is near
-// tap middle - i, one past either end counting as zero. Of several such, as a
-// low-pass has, the one about which they mirror best. before[i] is the energy
-// of the taps before i, and before[n] that of all n; `likely` is a middle to
-// try first, and `work` counts the pairs compared.
-template <class Tap>
-std::optional<std::ptrdiff_t> middle_of(const Tap& tap, const std::vector<double>& before,
-                                        const std::optional<std::ptrdiff_t>& likely,
-                                        std::ptrdiff_t& work) {
+// Shares this close are equal. Rounding, and so how the same filter is written,
+// changes them by less (at most 3e-16 was seen), and half a sample by more
+// even in the slowest responses of 2 s.
+constexpr double same_share = 1e-14;
+constexpr double no_middle = std::numeric_limits<double>::infinity();
+// About which middles, in half samples, a response mirrors, and how well: the
+// share of its energy that does not mirror about `first` + i, or no_middle if
+// that is more than largest_uneven_share.
+struct Middles {
+    std::ptrdiff_t first = 0;
+    std::vector<double> uneven;
+};
+// Those of taps of which before[i] is the energy of the taps before i, and
+// before[n] that of all n: tap i is near tap middle - i, one past either end
+// counting as zero. Every middle that can be one is measured, so what is found
+// depends on the taps alone (ROBUST-75).
+template <class Tap> Middles middles_of(const Tap& tap, const std::vector<double>& before) {
     const auto size = static_cast<std::ptrdiff_t>(before.size()) - 1;
     const double energy = before.back();
     // Where the middle can be. A response is an even part and an odd part with
@@ -36,8 +44,6 @@ std::optional<std::ptrdiff_t> middle_of(const Tap& tap, const std::vector<double
     // reverbs and few for a linear phase, wherever quiet taps beside it are.
     const double apart = 2.01 * std::sqrt(largest_uneven_share);
     std::ptrdiff_t first = 0, last = 2 * (size - 1);
-    // And where the energies from each such tap on would be equal.
-    std::vector<std::ptrdiff_t> about;
     const auto narrow = [&](std::ptrdiff_t t) { // -1 for before the first tap.
         const double root = std::sqrt(before[static_cast<std::size_t>(t + 1)] / energy);
         const double least = energy * (1 - std::pow(root - apart, 2)),
@@ -56,118 +62,149 @@ std::optional<std::ptrdiff_t> middle_of(const Tap& tap, const std::vector<double
             std::ranges::lower_bound(before, energy * part / parts) - before.begin() - 1, 0);
         narrow(t);
         narrow(t - 1);
-        const auto rest = energy - before[static_cast<std::size_t>(t + 1)];
-        about.push_back(t + (std::ranges::lower_bound(before, rest) - before.begin()));
     }
-    // Only the taps from the first to the last that is not zero: many files are
-    // padded.
-    const auto low_end = std::ranges::upper_bound(before, 0.) - before.begin() - 1,
-               high_end = std::ranges::lower_bound(before, energy) - before.begin() - 1;
-    // Every pair of taps counts twice below, and so does the energy of an odd
-    // part of half the difference: four times in all.
-    double least = 4 * largest_uneven_share * energy;
-    std::optional<std::ptrdiff_t> best;
-    const auto try_middle = [&](std::ptrdiff_t middle) {
-        if (middle < first || middle > last)
-            return;
-        // Those taps whose mirror is past an end: for the empty place too.
-        const auto low = std::max(middle - high_end, low_end),
-                   high = std::min(middle - low_end, high_end);
-        if (low > high)
-            return;
-        double uneven = 2 * (before[static_cast<std::size_t>(low)] + energy -
-                             before[static_cast<std::size_t>(high) + 1]);
-        auto i = low;
-        for (; 2 * i < middle && uneven <= least; ++i) {
-            const double difference =
-                static_cast<double>(tap(static_cast<std::size_t>(i))) -
-                static_cast<double>(tap(static_cast<std::size_t>(middle - i)));
-            uneven += 2 * difference * difference;
+    if (first > last)
+        return {};
+    // What does not mirror about a middle is half of what the products of the
+    // taps with their mirrors leave of the energy. Those sums, for all the
+    // middles, are a convolution of the taps with themselves, a block of them
+    // at a time.
+    const auto count = static_cast<std::size_t>(last - first) + 1;
+    const auto points =
+        std::bit_ceil(std::max<std::size_t>(std::min(4 * count, count + before.size()), 1024));
+    const auto block = static_cast<std::ptrdiff_t>(points - count + 1);
+    detail::Transform transform(points);
+    std::vector<detail::Complex> data(points), sum(points);
+    for (std::ptrdiff_t from = 0; from < size; from += block) {
+        // Tap from + i is the real part of i, and tap first - from - block + 1 + i
+        // the other: their products for the middle first + m come to
+        // block - 1 + m.
+        const auto start = first - from - block + 1;
+        const auto low = std::max<std::ptrdiff_t>(start, 0),
+                   high = std::min(start + static_cast<std::ptrdiff_t>(points), size);
+        if (low >= high)
+            continue;
+        std::ranges::fill(data, detail::Complex{});
+        for (auto i = from; i < std::min(size, from + block); ++i)
+            data[static_cast<std::size_t>(i - from)].real(
+                static_cast<double>(tap(static_cast<std::size_t>(i))));
+        for (auto i = low; i < high; ++i)
+            data[static_cast<std::size_t>(i - start)].imag(
+                static_cast<double>(tap(static_cast<std::size_t>(i))));
+        transform.forward(data);
+        // The square of the sum of both is z * z, and its imaginary part twice
+        // their product.
+        for (std::size_t k = 0; k < points; ++k) {
+            const double a = data[k].real(), b = data[k].imag();
+            sum[k] += detail::Complex{a * a - b * b, 2 * a * b};
         }
-        work += i - low;
-        if (uneven < least || (!best && uneven <= least)) {
-            least = uneven;
-            best = middle;
-        }
+    }
+    transform.inverse(sum);
+    Middles found{first, std::vector<double>(count)};
+    for (std::size_t m = 0; m < count; ++m) {
+        const double mirrored =
+            sum[static_cast<std::size_t>(block) - 1 + m].imag() / (2 * static_cast<double>(points));
+        const double share = (1 - mirrored / energy) / 2;
+        found.uneven[m] = share <= largest_uneven_share ? share : no_middle;
+    }
+    return found;
+}
+bool any(const Middles& m) {
+    return std::ranges::any_of(m.uneven, [](double share) { return share != no_middle; });
+}
+// Leaves in `all` the middles that are also in `other`, each with the larger
+// share of the two.
+void keep_common(Middles& all, const Middles& other) {
+    const auto end = [](const Middles& m) {
+        return m.first + static_cast<std::ptrdiff_t>(m.uneven.size());
     };
-    // From the likeliest outwards, after the one found for the route before,
-    // which is most often the same. That is soonest the best, and the others
-    // are given up at the first taps that differ more. most_work ends the
-    // search in a long response that hardly changes from one tap to the next,
-    // but not before the first few, so that no route goes without.
-    std::ranges::sort(about);
-    const auto from = std::clamp(about[about.size() / 2], first, std::max(first, last));
-    if (likely)
-        try_middle(*likely);
-    for (std::ptrdiff_t n = 0;
-         n <= 2 * (last - first) + 1 && (!best || least > 0) && (n < 3 || work < most_work); ++n)
-        try_middle(n % 2 != 0 ? from + (n + 1) / 2 : from - n / 2);
-    return best;
+    const auto from = std::max(all.first, other.first), to = std::min(end(all), end(other));
+    Middles common{from, {}};
+    for (auto m = from; m < to; ++m)
+        common.uneven.push_back(std::max(all.uneven[static_cast<std::size_t>(m - all.first)],
+                                         other.uneven[static_cast<std::size_t>(m - other.first)]));
+    all = std::move(common);
 }
 } // namespace
 
+// ROBUST-75: one middle for all the routes that count, and not the best of each
+// compared, as a response that changes slowly mirrors about several nearly as
+// well. So neither the order of the routes or channels nor how the same filter
+// is written decides it, and a route that does not count changes nothing.
 FilterDelay filter_delay(const Configuration& c) {
     using Kind = FilterDelay::Kind;
-    struct Feed {
-        std::size_t output;
-        double energy;
-        std::optional<std::size_t> middle; // In half samples, delays included.
+    const auto delay_of = [&](std::size_t o, std::size_t i) {
+        return (c.input_delays.empty() ? 0 : c.input_delays[i]) +
+               (c.output_delays.empty() ? 0 : c.output_delays[o]);
     };
-    std::vector<Feed> routes;
     std::vector<double> heard(c.output_channels); // Each output's energy.
+    std::vector<double> energies;                 // Each route's, in turn.
     FilterDelay found;
     double loudest = 0;
-    std::ptrdiff_t work = 0;
-    std::optional<std::ptrdiff_t> likely;
-    std::vector<double> before;
     detail::visit_kernels(c, [&](std::size_t o, std::size_t i, std::size_t n, const auto& tap) {
         double energy = 0, largest = 0;
-        before.assign(1, 0);
-        before.reserve(n + 1);
         std::size_t at = 0;
         for (std::size_t t = 0; t < n; ++t) {
-            const double size = std::abs(tap(t)), power = size * size;
-            energy += power;
-            before.push_back(energy);
+            const double size = std::abs(tap(t));
+            energy += size * size;
             if (size > largest) {
                 largest = size;
                 at = t;
             }
         }
-        if (energy == 0)
-            return;
-        const auto late = (c.input_delays.empty() ? 0 : c.input_delays[i]) +
-                          (c.output_delays.empty() ? 0 : c.output_delays[o]);
-        if (largest > loudest) {
-            loudest = largest;
-            found.loudest = late + at;
-        }
+        energies.push_back(energy);
         heard[o] += energy;
-        Feed route{o, energy, std::nullopt};
-        if (const auto middle = middle_of(tap, before, likely, work)) {
-            likely = middle;
-            route.middle = 2 * late + static_cast<std::size_t>(*middle);
+        const auto when = delay_of(o, i) + at;
+        if (largest > loudest || (largest == loudest && largest > 0 && when < found.loudest)) {
+            loudest = largest;
+            found.loudest = when;
         }
-        routes.push_back(route);
     });
-    // A route too quiet to be a feed (own_input_share), such as the dither in
-    // an unused cell of a crossover's matrix, does not count.
-    std::erase_if(routes, [&](const Feed& r) {
-        return r.energy <= detail::own_input_share * heard[r.output];
+    std::optional<Middles> all;
+    bool uneven = false;
+    std::size_t route = 0;
+    std::vector<double> before; // Its first stays 0.
+    detail::visit_kernels(c, [&](std::size_t o, std::size_t i, std::size_t n, const auto& tap) {
+        // A route too quiet to be a feed (own_input_share), such as the dither
+        // in an unused cell of a crossover's matrix, does not count.
+        if (energies[route++] <= detail::own_input_share * heard[o] || uneven)
+            return;
+        before.resize(n + 1);
+        double sum = 0;
+        for (std::size_t t = 0; t < n; ++t) {
+            const double v = tap(t);
+            sum += v * v;
+            before[t + 1] = sum;
+        }
+        auto own = middles_of(tap, before);
+        if (!any(own)) {
+            uneven = true;
+            return;
+        }
+        own.first += 2 * static_cast<std::ptrdiff_t>(delay_of(o, i)); // In half samples.
+        if (all)
+            keep_common(*all, own);
+        else
+            all = std::move(own);
     });
-    if (routes.empty()) {
-        found.kind = Kind::silent;
-        return found;
-    }
-    if (std::ranges::any_of(routes, [](const Feed& r) { return !r.middle; })) {
+    if (uneven) {
         found.kind = Kind::uneven;
         return found;
     }
-    const auto middle = *routes.front().middle;
-    if (std::ranges::any_of(routes, [&](const Feed& r) { return *r.middle != middle; })) {
+    if (!all) {
+        found.kind = Kind::silent;
+        return found;
+    }
+    if (!any(*all)) {
         found.kind = Kind::routes_differ;
         return found;
     }
+    // The one about which the route that mirrors worst mirrors best, and the
+    // earliest of several as good.
+    const double least = std::ranges::min(all->uneven);
+    const auto best = std::ranges::find_if(
+        all->uneven, [&](double share) { return share <= least + same_share; });
+    const auto middle = static_cast<std::size_t>(all->first + (best - all->uneven.begin()));
     if (static_cast<double>(middle) / 2 > max_slot_delay_ms * c.sample_rate / 1000) {
         found.kind = Kind::too_long;
         return found;

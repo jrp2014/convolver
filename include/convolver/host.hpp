@@ -136,7 +136,7 @@ struct FilterDelay {
     }
     bool operator==(const FilterDelay&) const = default;
 };
-// Reads every tap a few times: not for the audio thread.
+// Reads every tap and transforms them: not for the audio thread.
 FilterDelay filter_delay(const Configuration&);
 // PLUG-52, DIAG-31: whether a filter's bound (`peak`, the largest sum of
 // absolute taps) is more than 21 dB over its gain for steady noise (`noise`),
@@ -704,6 +704,9 @@ struct HostPlayback {
     // change with it: it never plays beside the old one or with the old
     // settings (HostProcessor::replace()).
     bool apart = false;
+    // Both sides of a blind draw are heard only after the same pause.
+    // Reusing a filter's history must not depend on which was drawn.
+    bool blind_round = false;
 };
 // A filter that plays: a dry signal only when the filter itself has as many
 // inputs as outputs (PLUG-23), never because the host's counts are equal, and
@@ -2203,9 +2206,10 @@ class HostProcessor {
     // frame. Ramps over 1.33 ms.
     void set_match_levels(bool) noexcept;
     // EDGE-4, any thread: all that is heard ramps to silence over 1.33 ms, stays
-    // silent for `frames`, and longer until everything asked for by then is what
-    // plays, and ramps back. A filter published or selected after this call
-    // takes over in the silence, so nobody hears whether anything changed.
+    // silent for at least `frames`, covering both filters' remaining waits,
+    // the crossfade and any speaker delays, and ramps back. A filter published
+    // or selected after this call takes over in the silence, so nobody hears
+    // whether anything changed.
     // reset() ends it.
     void pause(std::size_t frames) noexcept;
     // replace() in two steps, so an adapter can check between them that the

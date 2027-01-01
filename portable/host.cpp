@@ -2510,6 +2510,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     // EDGE-20: outputs that change would do so for what plays.
                     if (playback.held && *playback.held != playing_number() && speakers != outputs_)
                         playback.held.reset();
+                    playback.blind_round = comparison.blind && (!blind_ || blind_->answered);
                     arrives(playback);
                     install(playback);
                     // Kept: nothing is published for it, so nothing to wait
