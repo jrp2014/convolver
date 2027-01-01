@@ -206,8 +206,9 @@ to match. Mix and Bypass line up with the filtered sound too.
 
 Convolver looks for a delay of up to 2 seconds that fits every significant
 route from an input to an output. It ignores very quiet feeds such as dither
-in an unused channel of a crossover. The host receives whole samples, so an
-8192-tap symmetric filter reports 4095 samples of its 4095½-sample delay.
+in an unused channel of a crossover, using the same [40 dB rule as Bypass](#bypass).
+The host receives whole samples. For example, a symmetric filter with 8192
+taps delays the sound by 4095½ samples and reports 4095.
 
 Room corrections that mix delays, minimum-phase filters and
 reverbs have no single delay to report. The window, the log and Copy
