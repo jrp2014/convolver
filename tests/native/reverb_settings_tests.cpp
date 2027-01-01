@@ -410,6 +410,46 @@ void match_note_under_gain() {
         note.read(3, GainMode::set, {}, 0, db, false);
         require(note.text().empty(), "the refusal outlived the match");
     }
+    // ROBUST-73: at the minimum the box still clears for a filter that is as
+    // loud as its input, whose figure may be a rounding error below 0.
+    for (float tap : {1.f, 1.0001f}) {
+        const auto c = straight({{tap}, {tap}});
+        HostFilter f(8);
+        f.load(HostState{c}, stereo, {}, {});
+        HostSettings s;
+        s.match_loudness = true;
+        s.gain_db = min_gain_db;
+        const auto match = match_gain(f, s, 2);
+        require(match.sets && std::abs(match.keeps_db) < .001, "not a filter as loud as its input");
+        const auto off = with_match_loudness(s, match, false);
+        require(!off.match_loudness && off.gain_db == min_gain_db, "the box would not clear");
+        require(!ticked(GainMode::set, min_gain_db, match.keeps_db, false).gain_db,
+                "a change of Gain that changes nothing");
+    }
+    // The figure given, as the compiler decides its sign, and the tolerance.
+    for (double db : {-1.4e-14, -.04, -.06}) {
+        HostSettings s;
+        s.match_loudness = true;
+        s.gain_db = min_gain_db;
+        const auto off = with_match_loudness(s, {.sets = true, .keeps_db = db}, false);
+        require(off.match_loudness == (db == -.06) && off.gain_db == min_gain_db,
+                "clearing at the minimum Gain: " + std::to_string(db));
+    }
+    // In a blind comparison the note says how far Gain falls short, but not
+    // for which filter it falls further.
+    for (double db : {24., 10., -6.}) {
+        ManualGainNote note;
+        note.read(3, GainMode::set, {}, 0, db, true);
+        const auto blind = note.match_loudness({.keeps_db = 20, .same_level = false}, false);
+        says(
+            blind, std::min(db + 20, max_gain_db),
+            db == 24
+                ? "Stopped at 24.0 dB, at least 20.0 dB short of keeping the level. It was 24.0 dB."
+            : db == 10
+                ? "Stopped at 24.0 dB, at least 6.0 dB short of keeping the level. It was 10.0 dB."
+                : "Gain is 14.0 dB, so that neither filter gets louder. It was "
+                  "\u22126.0 dB.");
+    }
     says(ticked(GainMode::set, -80, -20, false), -100,
          "Gain is \u2212100.0 dB, which keeps the level you heard. It was \u221280.0 dB.");
     // Nothing to change: Gain is there already, Auto sets it, the filter is
@@ -531,6 +571,52 @@ void width_left_alone() {
         require(peak({out[1]}) < 1e-6 && out[0].back() > .24f,
                 "automating Width mixed bass into the protected high output");
     }
+}
+
+// At 48 kHz all three controls take 64 frames. Interrupt them together
+// after 20 frames, then cross 100% Width and run past the new endpoint.
+// A unit filter on the left alone makes both the wet and dry shares known.
+void interrupted_ramps() {
+    const auto c = straight({{1.f}, {1.f}});
+    const auto other = straight({reverb(500, 1), reverb(500, 2)});
+    for (const std::size_t block : {1U, 17U, 128U})
+        for (const bool cancel : {false, true}) {
+            HostProcessor p(playback(c), 128, plain());
+            const auto hear = [&](std::size_t n) {
+                return play(p, {std::vector<float>(n, .5f), std::vector<float>(n, 0.f)}, 2, block);
+            };
+            (void)hear(128);
+            p.set_gain_db(20 * std::log10(.5));
+            p.set_mix(.25);
+            p.set_width(0);
+            // Also try a switch that never becomes audible. Cancelling
+            // it must restore all three ramps where they have reached.
+            if (cancel) {
+                p.replace(playback(other), 1);
+                require(p.select(1), "select the filter that must wait");
+            }
+            const auto first = hear(20);
+            if (cancel)
+                require(p.waiting_frames() && p.select(0), "cancel the pending switch");
+            p.set_gain_db(0);
+            p.set_mix(.75);
+            p.set_width(2);
+            const auto second = hear(80);
+            for (std::size_t t = 0; t < 100; ++t) {
+                const auto value = [t](double to, double then) {
+                    const double at = 1 + (to - 1) * double(std::min(t + 1, std::size_t{20})) / 64;
+                    return t < 20 ? at : std::lerp(at, then, std::min(1., double(t - 19) / 64));
+                };
+                const double gain = value(.5, 1), mix = value(.25, .75), width = value(0, 2);
+                const double mid = .25 / std::max(1., width), side = .25 * std::min(1., width);
+                const auto& out = t < 20 ? first : second;
+                const auto frame = t < 20 ? t : t - 20;
+                require(std::abs(out[0][frame] - (.5 * (1 - mix) + mix * gain * (mid + side))) <
+                                1e-6 &&
+                            std::abs(out[1][frame] - mix * gain * (mid - side)) < 1e-6,
+                        "interrupted Gain, Mix and Width at frame " + std::to_string(t));
+            }
+        }
 }
 
 void width_ramps() {
@@ -805,6 +891,33 @@ void no_filter_beside_reports_a_delay() {
     i.core.stop(true);
 }
 
+// Gain does not act on No filter, so clearing the match at the upper limit
+// must not say that it plays quieter, nor tell the two apart.
+void no_filter_in_a_blind_comparison() {
+    Instance i;
+    const HostInstance::Locked locked(i.core);
+    i.settings.match_loudness = true;
+    HostState quiet;
+    quiet.configuration = straight({{.1f}, {.1f}});
+    i.load(quiet, HostRequestKind::chosen_file);
+    for (const auto kind : {ComparisonEdit::Kind::no_filter, ComparisonEdit::Kind::match_levels,
+                            ComparisonEdit::Kind::blind_start}) // With neither matched.
+        require(i.edit({.kind = kind}).refused.empty(), "no blind comparison with No filter");
+    i.settings.gain_db = max_gain_db; // Whatever those did to it.
+    require(!i.core.filter.comparison().match_levels, "the levels are matched");
+    for (const std::uint32_t letter : {0U, 1U}) {
+        (void)i.edit({.kind = ComparisonEdit::Kind::play, .letter = letter});
+        require(i.core.filter.blind().has_value(), "the blind comparison ended");
+        ManualGainNote note;
+        note.read(1, GainMode::set, {}, 0, i.settings.gain_db, true);
+        const auto cleared = note.match_loudness(match_gain(i.core.filter, i.settings, 2), false);
+        require(cleared.note == "Stopped at 24.0 dB, at least 20.0 dB short of keeping the level. "
+                                "It was 24.0 dB.",
+                "beside No filter: " + cleared.note);
+    }
+    i.core.stop(true);
+}
+
 // A silent file plays nothing that could be late, on either side.
 void silence_beside_reports_a_delay() {
     HostState nothing;
@@ -868,6 +981,34 @@ void bank_reports_a_shared_delay() {
                                            static_cast<std::ptrdiff_t>(5 + 64 + 500),
             "after it the filter is not where the host is told");
     i.core.stop(true);
+}
+
+// The same mono file plays on every channel. The window and log must
+// agree with the sound on the actual track, including a wider one.
+void width_on_track() {
+    for (const auto layout : {stereo, HostLayout{48000, 4, 4}}) {
+        HostFilter filter(8);
+        HostReportFacts facts;
+        facts.host = layout;
+        facts.running = true;
+        facts.settings.width = 0;
+        Sound input(layout.inputs, std::vector<float>(32));
+        input[0][0] = 1;
+        Sound output;
+        filter.load(HostState{straight({{1.f}})}, layout, [&](const HostPlayback& p) {
+            HostProcessor host(p, 128, facts.settings);
+            output = play(host, input, layout.outputs);
+        });
+        const bool active = layout.inputs == 2;
+        if (active)
+            input[0][0] = input[1][0] = .5f;
+        require(output == input, "Width on a mono file copied to the track");
+        const auto report = host_report(filter, facts);
+        require(report.reverb.width.has_value() == active &&
+                    report.reverb.width_note.empty() == active &&
+                    has(report.settings, "no effect") != active,
+                report.settings.c_str());
+    }
 }
 
 void said_in_words() {
@@ -1026,13 +1167,16 @@ int main(int argc, char** argv) {
          {"width_played", width_played},
          {"width_left_alone", width_left_alone},
          {"width_ramps", width_ramps},
+         {"interrupted_ramps", interrupted_ramps},
          {"dry_lined_up", dry_lined_up},
          {"replaced_in_place", replaced_in_place},
          {"instance_restarts_for_a_delay", instance_restarts_for_a_delay},
          {"pair_reports_a_shared_delay", pair_reports_a_shared_delay},
          {"no_filter_beside_reports_a_delay", no_filter_beside_reports_a_delay},
+         {"no_filter_in_a_blind_comparison", no_filter_in_a_blind_comparison},
          {"silence_beside_reports_a_delay", silence_beside_reports_a_delay},
          {"bank_reports_a_shared_delay", bank_reports_a_shared_delay},
+         {"width_on_track", width_on_track},
          {"said_in_words", said_in_words},
          {"window_notes", window_notes}},
         argc, argv);

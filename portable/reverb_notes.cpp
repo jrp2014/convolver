@@ -3,6 +3,7 @@
 #include "comparison_edit.hpp"
 
 #include "decimal_text.hpp"
+#include "host_common.hpp"
 #include "host_log.hpp"
 
 #include <cctype>
@@ -87,18 +88,16 @@ constexpr const char* width_protected =
     "another's.";
 std::string width_note(const HostFilter& filter, const Configuration& c,
                        const std::optional<HostLayout>& host) {
-    const auto why = no_width_reason(filter, host);
-    if (why.empty())
-        return {};
     const auto dry = dry_signal_rule(filter, host);
+    const auto width = detail::width_rule(c, dry == HostDrySignal::present, host);
+    if (width.applies())
+        return {};
     if (dry == HostDrySignal::chosen)
         return width_protected;
     if (dry != HostDrySignal::present && dry != HostDrySignal::filter_counts &&
         dry != HostDrySignal::filter_routes)
-        return capital(why) + ", so Width has no effect.";
-    const bool each = host && plays_on_each_channel(c, *host);
-    return each ? width_off(host->inputs, host->outputs)
-                : width_off(c.input_channels, c.output_channels);
+        return capital(no_dry_reason(dry)) + ", so Width has no effect.";
+    return width_off(width.inputs, width.outputs);
 }
 
 std::string delay_note(const FilterDelay& delay) {

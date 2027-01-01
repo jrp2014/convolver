@@ -181,9 +181,6 @@ std::string settings_words(const HostSettings&, HostDrySignal dry,
 // doing anything (EDGE-26, EDGE-13).
 std::string settings_words(const HostSettings&, const HostFilter&,
                            const std::optional<HostLayout>& host);
-// EDGE-26: why Width does nothing to what plays, as "the filter needs two
-// inputs and two outputs"; empty where it acts, or once a filter is loaded may.
-std::string no_width_reason(const HostFilter&, const std::optional<HostLayout>& host);
 // PLUG-10: the gain that plays: "gain -6 dB" in Manual mode, "gain -12.3 dB
 // (Estimated)" in the others, "gain -27.9 dB (0 dB, and -27.9 dB from Match
 // loudness)" where that adds to it (EDGE-14), with the filter's figure from `gains`, and what
