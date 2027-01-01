@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // EDGE-4. What a bank of filters costs to open, and what the host's switch to
 // one that does not run adds to a callback: the limit of host switching
-// (max_switched_bytes) and the speed at which an idle filter catches up rest on
-// these figures
-// (docs/archive/reviews/2026-12-28-banks-of-filters.md).
+// (max_switched_bytes) and the budget of an idle filter that catches up rest on
+// these figures (docs/archive/reviews/2026-12-28-banks-of-filters.md and
+// 2027-01-01-catching-up.md).
 #include "convolver/host.hpp"
 #include "host_instance.hpp"
 #include "noise_fixture.hpp"

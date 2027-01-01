@@ -1348,12 +1348,16 @@ void filter_slot_automation() {
                                                                std::to_string(frame) + " plays " +
                                                                std::to_string(first[frame]));
     };
-    // C, asked for last, hears the 1,999 frames before it at 16 times the speed.
-    const auto heard = at + 101 + 134;
+    // C needs a full tail. The input arriving during the wait counts too.
+    constexpr std::size_t speed = 16, fade = 256;
+    constexpr auto heard = at + 101 + (taps - 1 + speed - 1) / speed;
     near(heard - 1, .5f);
-    near(heard + 255, 1);
     near(back - 1, 1);
-    near(back + 255, .5f);
+    for (std::size_t i = 0; i < fade; ++i) {
+        const auto step = .5f * static_cast<float>(i + 1) / fade;
+        near(heard + i, .5f + step);
+        near(back + i, 1.f - step);
+    }
 }
 
 // The host's own controls: the parameter's names and the program list's are the

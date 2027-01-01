@@ -74,6 +74,7 @@ how the project reached its present state.
 | [Where the macOS tests spend their time, 28 December 2026](2026-12-28-ci-82-macos-test-time.md) | CI-82: the log file in the lifecycle tests, now off, and AddressSanitizer's start on macOS, which stays | [Lifecycle sequences](../../develop/plugin-testing.md#lifecycle-sequences-plug-7) |
 | [The supported workloads at 1.5.12, 28 December 2026](2026-12-28-edge-5-workloads.md) | EDGE-5: processor time, slowest callbacks, preparation, memory and saved state of twelve filters at 48 and 96 kHz on GitHub's Linux, Windows and macOS runners and jrp's M5 Max | [What one plug-in can handle](../../use/supported-workloads.md) |
 | [Banks of filters, 28 December 2026](2026-12-28-banks-of-filters.md) | EDGE-4: the time a bank of up to eight filters takes to open, what the host's switch to one that does not run adds to a callback, and what a reset clears, on Linux and Windows | [A bank of up to eight](../../develop/plugin-contract.md#a-bank-of-up-to-eight) |
+| [Catching up within a budget, 1 January 2027](2027-01-01-catching-up.md) | PERF-87: what a callback costs while one or two idle filters of a bank catch up, before and after the work was given a budget, and where an 8 × 8 matrix spends its time | [Plug-in contract: banks](../../develop/plugin-contract.md#a-bank-of-up-to-eight) |
 
 The first two reports describe different intermediate patches, not the final
 merged implementation. The [reconciliation](../../review-2026-10/reconciliation.md)

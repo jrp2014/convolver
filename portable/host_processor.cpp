@@ -51,16 +51,17 @@ constexpr std::size_t crossfade_at_reference = 256;
 // that it fades in with the sound it depends on.
 constexpr std::size_t longest_wait_seconds = 3;
 // EDGE-4: a filter of a bank that was idle hears the last of the input so many
-// times faster than real time before it plays (Impl::start()): fewer for one
-// of many paths, whose cost grows with them, so that a switch fits a short
-// callback. Its filter alone decides, never the machine or the callback.
-constexpr std::size_t catch_up_of(const Configuration& c) noexcept {
-    constexpr std::size_t fastest = 16, slowest = 2, paths_in_all = 128;
-    return std::clamp(paths_in_all / std::max<std::size_t>(c.paths.size(), 1), slowest, fastest);
+// times faster than real time before it plays. Its own engine sets the pace,
+// from one (no replay) to sixteen, independently of the callback (PERF-87).
+std::size_t catch_up_of(const Engine& engine) noexcept {
+    constexpr std::size_t fastest = 16, budget = 65536;
+    const auto work = std::max<std::size_t>(detail::EngineAccess::work_per_frame(engine), 1);
+    return std::clamp<std::size_t>(budget / work, 1, fastest);
 }
-// How long it takes to hear `behind` frames that way.
-constexpr std::size_t caught_up_after(std::size_t behind, std::size_t catch_up) noexcept {
-    return (behind + catch_up - 2) / (catch_up - 1);
+// How long one that has to have heard `whole` frames waits if all of them were
+// kept. What came since counts too, so the oldest are left out.
+constexpr std::size_t caught_up_after(std::size_t whole, std::size_t catch_up) noexcept {
+    return whole / catch_up + (whole % catch_up ? 1 : 0);
 }
 // Frames at `rate` lasting as long as `frames` at the reference rate, to the
 // nearest frame and at least 1.
@@ -303,7 +304,7 @@ struct HostProcessor::Impl {
         // replaces what plays, after the Latency block whose output it has not
         // made yet (wait_for()); beside what plays it hears all of `tail`.
         std::size_t wait, tail;
-        const std::size_t catch_up; // catch_up_of() its filter.
+        std::size_t catch_up = 1; // catch_up_of() its engine.
         // Audio thread: how much of that is left; how much of what `history`
         // holds it has yet to hear; and whether it is given the input at all.
         std::size_t left = 0, behind = 0;
@@ -337,13 +338,14 @@ struct HostProcessor::Impl {
         // only known.
         Prepared(const Configuration* c, const HostPlayback& p, std::size_t block,
                  std::uint64_t instance)
-            : dry(p.dry), unfiltered(p.unfiltered), wait(0), tail(0),
-              catch_up(c ? catch_up_of(*c) : 2), plain(p.plain), settings(p.settings),
-              unknown_settings(p.unknown_settings), at_once(p.at_once), apart(p.apart),
+            : dry(p.dry), unfiltered(p.unfiltered), wait(0), tail(0), plain(p.plain),
+              settings(p.settings), unknown_settings(p.unknown_settings), at_once(p.at_once),
+              apart(p.apart),
               widens(c && detail::width_rule(*c, p.dry && !p.unfiltered && !p.plain).applies()) {
             if (c) {
                 engine.emplace(*c, block);
                 tail = engine->tail_frames();
+                catch_up = catch_up_of(*engine);
                 wait = p.at_once ? 0 : std::min(tail, longest_wait(c->sample_rate));
                 if (const auto hook = preparing_filter_for_tests)
                     hook();
@@ -1724,17 +1726,23 @@ struct HostProcessor::Impl {
             p.left = block;
             return;
         }
-        const auto needs = std::min(p.tail + block, input_frames);
-        // Less a chunk, which keep_input() writes over the oldest: a shorter
-        // history than this filter needs may be here until take_history().
+        // PERF-87: the input that arrives while we catch up counts too.
+        // At normal speed no earlier input can be replayed.
+        const auto whole = p.tail + block;
+        if (p.catch_up <= 1) {
+            p.left = input_frames ? whole : 0;
+            return;
+        }
+        // keep_input() writes the next chunk before the engine reads it.
         const auto kept = history && history->frames > chunk
                               ? std::min(history_held, history->frames - chunk)
                               : std::size_t{0};
-        p.behind = std::min(needs, kept);
-        p.left = caught_up_after(p.behind, p.catch_up);
-        // Input that was not kept has to leave the tail first.
-        if (p.behind < needs)
-            p.left = std::max(p.left, p.tail + block - p.behind);
+        const auto wait = caught_up_after(whole, p.catch_up);
+        p.behind = std::min({whole - wait, kept, input_frames});
+        // If all earlier input fits, each new frame clears r - 1 old ones.
+        // Otherwise we must also wait for omitted input to leave the tail.
+        p.left =
+            p.behind == input_frames ? caught_up_after(p.behind, p.catch_up - 1) : whole - p.behind;
     }
     // EDGE-4, audio thread, after `current` or what is held changed: what runs
     // beside it. The one a request names, or the one heard before, or as it was.

@@ -618,7 +618,9 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
 - `native.bank`: a [bank of up to eight](plugin-contract.md#a-bank-of-up-to-eight)
   and the host's choice in it (EDGE-4), against uninterrupted processors as
   `native.pair` is; it prints the worst error. Every idle filter in turn, one
-  of 64 paths too, and requests at random during waits and crossfades, giving
+  of 64 paths and one of 128 too (PERF-87). A frame-by-frame model checks
+  the audio when requests interrupt waits and fades (`as_modelled`).
+  The tests also cover requests at random during waits and crossfades, giving
   the same output at every callback size; what the host may choose and what it
   may not, in the log, the report and the saved state; a choice made while
   nothing plays; every filter matched, removed and timed; and a bank too large
