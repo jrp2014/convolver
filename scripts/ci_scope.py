@@ -563,6 +563,7 @@ FUZZED = (
     'portable/alignment.hpp',
     'portable/comparison.cpp',  # A pair's loudness and time difference (EDGE-4).
     'portable/comparison.hpp',
+    'portable/double_transform.hpp',
     'portable/third_party/ooura/fftsg_double.cpp',
     'portable/third_party/ooura/fftsg_double.hpp',
 )

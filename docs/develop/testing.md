@@ -725,6 +725,9 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   the ideal line at five rates (`small_ramps`); the dry signal as late
   as a linear-phase filter's middle in Mix and Bypass; and an instance that
   starts its engine again when, and only when, the delay it reports changes.
+  A filter's own delay is the same whatever the order of its channels and
+  paths, however the same filter is written and whatever quiet routes stand
+  beside it (`delay_decided_by_the_filter`).
 - `native.output_settings`: what an instance does with those settings
   ([rules](plugin-contract.md#output-settings), EDGE-20): what each load
   keeps, replaces or lifts and what its note says, that every processor plays
