@@ -619,6 +619,42 @@ void interrupted_ramps() {
         }
 }
 
+// Below one, neighbouring floats are 2^-24 apart. Choose a change of
+// about 5/8 of that gap per frame. Repeated float addition takes a whole
+// gap each time, overshoots the target, then runs backwards on the last frame.
+void small_ramps() {
+    constexpr double gap = 0x1p-24;
+    for (const int rate : {44100, 48000, 96000, 192000, 768000}) {
+        const auto frames = (static_cast<std::size_t>(rate) * 64 + 24000) / 48000;
+        const double target = 1 - static_cast<double>(frames * 5 / 8) * gap;
+        // Opposite channels have only side. Invert both so the left wet
+        // sample is -1 and its dry sample is +1. Each control is observable.
+        const auto filter = filter_playback(straight({{-1.f}, {-1.f}}, rate));
+        const Sound input{Taps(frames, 1), Taps(frames, -1)};
+        const auto check = [&](const char* name, auto set, double setting, double end) {
+            HostProcessor host(filter, 128, plain());
+            (void)play(host, input, 2);
+            (host.*set)(setting);
+            const auto out = play(host, input, 2, 17);
+            double previous = -1;
+            for (std::size_t t = 0; t < frames; ++t) {
+                const double expected = std::lerp(-1., end, double(t + 1) / double(frames));
+                const double actual = out[0][t];
+                // Mix doubles the rounding error of a single float conversion.
+                if (!(previous <= actual && actual <= end && std::abs(actual - expected) <= gap &&
+                      out[1][t] == -actual))
+                    throw std::runtime_error(std::string(name) + " at " + std::to_string(rate) +
+                                             " Hz, frame " + std::to_string(t));
+                previous = actual;
+            }
+            require(previous == end, std::string(name) + " missed the endpoint");
+        };
+        check("Mix", &HostProcessor::set_mix, target, 1 - 2 * target);
+        check("Gain", &HostProcessor::set_gain_db, 20 * std::log10(target), -target);
+        check("Width", &HostProcessor::set_width, target, -target);
+    }
+}
+
 void width_ramps() {
     const auto c = straight({{1.f}, {1.f}});
     HostProcessor p(playback(c), 128, plain());
@@ -1167,6 +1203,7 @@ int main(int argc, char** argv) {
          {"width_played", width_played},
          {"width_left_alone", width_left_alone},
          {"width_ramps", width_ramps},
+         {"small_ramps", small_ramps},
          {"interrupted_ramps", interrupted_ramps},
          {"dry_lined_up", dry_lined_up},
          {"replaced_in_place", replaced_in_place},

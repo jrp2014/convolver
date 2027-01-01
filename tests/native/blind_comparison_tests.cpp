@@ -366,6 +366,63 @@ void silence() {
     require(seen[0] && seen[1], "200 rounds were drawn alike");
 }
 
+// Start before the partner has caught up. A and B have opposite signs,
+// so even one delayed sample of the outgoing side gives the draw away.
+Configuration long_filter() {
+    auto other = level(-.75f);
+    for (auto& path : other.paths) {
+        path.impulse.resize(36001);
+        path.impulse.back() = -.01f;
+    }
+    return other;
+}
+void cold_start() {
+    Window w;
+    w.choose(state(level(.25f)), "/music/short.wav");
+    require(w.core.set_outputs({{.delay_ms = 50}, {.delay_ms = 50}}).empty(), "speaker delay");
+    w.settled();
+    w.beside(state(long_filter()), "/music/long.wav");
+    w.heard(256);
+    does(w, Do::blind_start);
+    const float sign = w.filter().slot().letter == A ? 1.f : -1.f;
+    // At 48 kHz: 256 frames heard already, a 256-frame fade and 50 ms of delay.
+    constexpr std::size_t back = 36000 - 256 + 256 + 2400;
+    for (std::size_t t = 0; t < back + 512;) {
+        w.heard();
+        for (const float sample : w.last) {
+            if (t >= 64 && (t < back ? sample != 0 : sign * sample <= 0))
+                throw std::runtime_error("wrong side or pause length at frame " +
+                                         std::to_string(t));
+            ++t;
+        }
+    }
+}
+
+// Choosing Match on entry changes levels only. Both histories are full,
+// so even a long filter can resume after the ordinary half-second pause.
+void match_on_entry() {
+    const auto w = two(state(level(.25f)), state(long_filter()));
+    does(*w, Do::match_levels, 0, false);
+    std::array<bool, 2> seen{};
+    for (int i = 0; i < 200 && !(seen[0] && seen[1]); ++i) {
+        w->settled();
+        for (int calls = 0; calls < 80; ++calls)
+            w->heard();
+        const auto before = w->filter().slot().letter;
+        does(*w, Do::blind_start, 0, true);
+        const bool switched = w->filter().slot().letter != before;
+        for (int calls = 0; calls < 47; ++calls)
+            w->heard();
+        require(w->last.back() == 0, "blind pause ended too soon");
+        w->heard();
+        require(w->last[0] != 0 && w->filter().comparison().match_levels,
+                "Match restarted a settled filter");
+        seen[switched ? 1 : 0] = true;
+        does(*w, Do::blind_reveal);
+    }
+    require(seen[0] && seen[1], "200 rounds were drawn alike");
+}
+
 void put_back() {
     for (const bool levels : {false, true})
         for (const bool timing : {false, true})
@@ -745,6 +802,8 @@ int main(int argc, char** argv) {
                                                        {"draws", draws},
                                                        {"begins_alike", begins_alike},
                                                        {"silence", silence},
+                                                       {"cold_start", cold_start},
+                                                       {"match_on_entry", match_on_entry},
                                                        {"put_back", put_back},
                                                        {"ended", ended},
                                                        {"saved_again", saved_again},

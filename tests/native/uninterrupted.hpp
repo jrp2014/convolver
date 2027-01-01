@@ -8,12 +8,14 @@
 #include "convolver/host.hpp"
 #include "require.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <functional>
 #include <limits>
 #include <optional>
 #include <random>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -28,25 +30,50 @@ struct Event {
     std::size_t frame;
     std::function<void(HostProcessor&)> run;
 };
-inline std::vector<float> play(HostProcessor& host, const std::vector<float>& input,
-                               std::size_t callback, const std::vector<Event>& events = {}) {
-    std::vector<float> output(input.size());
+constexpr std::array<std::size_t, 6> divisions{1, 61, 64, 512, 4096, 0};
+template <std::size_t channels>
+auto play_channels(HostProcessor& host, const std::array<std::span<const float>, channels>& input,
+                   std::size_t callback, const std::vector<Event>& events) {
+    const auto frames = input.front().size();
+    std::array<std::vector<float>, channels> output;
+    for (auto& channel : output)
+        channel.resize(frames);
+    // Zero chooses an irregular sequence, including both sides of the
+    // processor's scratch boundary. Only events split a scheduled callback.
+    constexpr std::array<std::size_t, 8> irregular{17, 1023, 1, 1025, 61, 4096, 3, 128};
+    std::size_t call = 0;
     auto next = events.begin();
-    for (std::size_t at = 0; at < input.size();) {
+    for (std::size_t at = 0; at < frames;) {
         for (; next != events.end() && next->frame == at; ++next)
             next->run(host);
-        auto n = std::min(callback, input.size() - at);
+        const auto block = callback ? callback : irregular[call++ % irregular.size()];
+        auto n = std::min(block, frames - at);
         if (next != events.end())
             n = std::min(n, next->frame - at);
-        const float* in[] = {input.data() + at};
-        float* out[] = {output.data() + at};
+        std::array<const float*, channels> in;
+        std::array<float*, channels> out;
+        for (std::size_t c = 0; c < channels; ++c) {
+            in[c] = input[c].data() + at;
+            out[c] = output[c].data() + at;
+        }
         audio_thread = true;
         const bool ok = host.process(in, out, n);
         audio_thread = false;
         require(ok, "the processor refused a callback");
+        for (std::size_t c = 0; c < channels; ++c) {
+            const bool quiet = std::all_of(out[c], out[c] + n, [](float v) { return v == 0; });
+            if (quiet != bool(host.silent_outputs() & (1ULL << c)))
+                throw std::runtime_error("wrong silence flag at frame " + std::to_string(at) +
+                                         ", channel " + std::to_string(c));
+        }
         at += n;
     }
+    require(next == events.end(), "unplayed event");
     return output;
+}
+inline std::vector<float> play(HostProcessor& host, const std::vector<float>& input,
+                               std::size_t callback, const std::vector<Event>& events = {}) {
+    return std::move(play_channels<1>(host, {input}, callback, events).front());
 }
 inline std::vector<float> noise(std::size_t frames, unsigned seed = 1) {
     std::mt19937 random(seed);
@@ -106,6 +133,20 @@ inline void close(const std::vector<float>& output, const std::vector<double>& e
             throw std::runtime_error(what + ": frame " + std::to_string(t) + " is " +
                                      std::to_string(output[t]) + ", expected " +
                                      std::to_string(expected[t]));
+    }
+}
+// ROBUST-74: same input, frame numbers and reference at every division.
+// Rebuild the processor too, so its scratch size varies with the host.
+inline void replay(const Side& start, const std::vector<float>& input,
+                   const std::vector<Event>& events, const std::vector<double>& expected,
+                   const std::string& what, std::size_t slot = 0) {
+    require(expected.size() == input.size(), "incomplete reference");
+    for (const auto size : divisions) {
+        const auto name = what + ", callback " + (size ? std::to_string(size) : "irregular");
+        HostProcessor host(filter_playback(start.filter), size ? size : 4096, start.settings);
+        close(play(host, input, size, events), expected, name);
+        require(!host.faults_since_clear() && host.playing_slot() == slot && !host.waiting_frames(),
+                name + ": fault, wrong slot or still waiting");
     }
 }
 inline HostSettings with(double gain_db, double mix = 1, std::size_t latency = 0,

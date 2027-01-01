@@ -757,9 +757,11 @@ struct HostProcessor::Impl {
     };
     // PLUG-10: retarget from the last sample heard. Repeating a target
     // at each callback must not restart the ramp. Land exactly on the
-    // target, even when the accumulated float steps would miss it.
+    // target. Count back from the endpoint in double: accumulating
+    // rounded float steps can overshoot and reverse on the last frame.
     struct Ramp {
-        float value = 1, target = 1, step = 0;
+        float value = 1, target = 1;
+        double step = 0;
         std::size_t left = 0;
 
         void reset(float to) noexcept {
@@ -770,12 +772,13 @@ struct HostProcessor::Impl {
             if (to == target)
                 return;
             target = to;
-            step = (to - value) / static_cast<float>(frames);
+            step = (static_cast<double>(to) - value) / static_cast<double>(frames);
             left = frames;
         }
         void advance() noexcept {
             if (left)
-                value = --left ? value + step : target;
+                value =
+                    --left ? static_cast<float>(target - step * static_cast<double>(left)) : target;
         }
     };
     // A replacement carries all three ramps with the outgoing filter.
@@ -1821,7 +1824,7 @@ struct HostProcessor::Impl {
         apart = previous && next->apart;
         level_frames = muted || apart ? 0 : setting_ramp;
         if (previous) {
-            if (nothing_plays() && !next->behind)
+            if (!pause_left && nothing_plays() && !next->behind)
                 next->left = std::min(next->left, block);
             // The new filter starts at its own gain in the current mode,
             // without a ramp: it is silent until its wait ends and then fades
@@ -1842,9 +1845,20 @@ struct HostProcessor::Impl {
     bool pausing() const noexcept {
         return pause_left && pause_level;
     }
+    // ROBUST-74: either draw needs the same silence. Before either wait
+    // advances, allow the slower filter to fill, a switch to finish and
+    // its last mixed sample to leave every speaker delay.
+    void cover_switch() noexcept {
+        const auto* other = partner();
+        const auto wait = std::max(waiting() ? current->left : 0, other ? other->left : 0);
+        if (wait || previous) {
+            const auto remaining = wait ? wait + crossfade : crossfade - fade;
+            pause_left = std::max(pause_left, remaining + stage->longest_delay());
+        }
+    }
     // Whether a pause must go on: something asked for is not heard yet.
     bool awaits_more() const noexcept {
-        return previous || apart || !nothing_to_come() ||
+        return (previous && fade < crossfade) || apart || !nothing_to_come() ||
                number_of(choice.load(std::memory_order_acquire)) > number_of(chosen);
     }
     // EDGE-4, audio thread: `n` frames of the outputs from `offset`, through a
@@ -1884,11 +1898,10 @@ struct HostProcessor::Impl {
     }
     // Audio thread, never during a crossfade: what was published and removed
     // since. `last_applied` is what the last call played.
-    void take(const Played& last_applied) noexcept {
+    void take(const Played& last_applied, Prepared* given_now) noexcept {
         std::array<Prepared*, 2 * places> replaced{};
         auto out = replaced.begin();
         const auto before = taken;
-        Prepared* const given_now = pending.exchange(nullptr, std::memory_order_acq_rel);
         for (auto* p = given_now; p; p = p->with) {
             *out = std::exchange(slots[p->place], p);
             if (*out && *out == beside)
@@ -1940,10 +1953,12 @@ struct HostProcessor::Impl {
             // Latency alone while nothing plays that could go on. Only what
             // replaces the filter that plays, or a restored pair, may be
             // heard before its whole tail; a comparison waits for all of it.
-            p->left = !started
-                          ? 0
-                          : wait_for(p == target && replaces(*p, heard_place) ? p->wait : p->tail,
-                                     p == target ? saved_wait() : silent_input);
+            // During a blind pause compare both full waits, even if one
+            // would normally start early as a replacement or after a mute.
+            const bool ordinary = p == target && !pause_left;
+            p->left = !started ? 0
+                               : wait_for(ordinary && replaces(*p, heard_place) ? p->wait : p->tail,
+                                          ordinary ? saved_wait() : silent_input);
             p->runs = p->engine.has_value();
             if (p == target)
                 arrives = p;
@@ -2079,7 +2094,7 @@ struct HostProcessor::Impl {
     bool can_take() const noexcept {
         return !pausing() && (previous ? waiting() : !apart);
     }
-    // At a callback boundary or the first silent frame of a pause.
+    // At a callback boundary or when a pause or crossfade first allows it.
     void apply_requests(std::size_t frames) noexcept {
         // What plays keeps its gain until the filter that brings a new mode
         // takes over, although the adapter has given the mode already.
@@ -2087,12 +2102,19 @@ struct HostProcessor::Impl {
         take_settings();
         // EDGE-4: the newest request wins, also over one that still waits,
         // which was never heard; the filter that plays goes on.
-        if (const auto asked = choice.load(std::memory_order_acquire);
-            !pausing() && !(asked & brought_choice) && number_of(asked) > number_of(chosen))
-            chosen = asked;
-        take_history();
-        if (can_take())
-            take(last_applied);
+        const auto asked = choice.load(std::memory_order_acquire);
+        auto* offered = pending.load(std::memory_order_acquire);
+        // A new round can arrive while a callback finishes a fade. Read
+        // its pause *after* the requests it must hide, then claim only
+        // the batch we saw. On a race leave the newer batch for next time.
+        if (!pause_asked.load(std::memory_order_acquire)) {
+            if (!pausing() && !(asked & brought_choice) && number_of(asked) > number_of(chosen))
+                chosen = asked;
+            take_history();
+            if (can_take() &&
+                pending.compare_exchange_strong(offered, nullptr, std::memory_order_acq_rel))
+                take(last_applied, offered);
+        }
         retarget(last_applied);
         // EDGE-20: after the pending filter, never before it: what the control
         // side set before publishing a filter is then in place when that
@@ -2133,7 +2155,7 @@ struct HostProcessor::Impl {
             if (!started)
                 pause_level = 0;
         }
-        bool deferred = pause_left && !can_take();
+        bool deferred = !can_take();
         apply_requests(frames);
         auto allowed_after = unfiltered_after.load(std::memory_order_relaxed);
         if (!started) {
@@ -2148,7 +2170,7 @@ struct HostProcessor::Impl {
             ramps.width.reset(ramps.width.target);
         }
         started = true;
-        const bool transition = pause_left || previous ||
+        const bool transition = deferred || pause_left || previous ||
                                 adopted.load(std::memory_order_relaxed) != taken ||
                                 followed.load(std::memory_order_relaxed) != pair() ||
                                 playing_place.load(std::memory_order_relaxed) != current->place ||
@@ -2157,9 +2179,8 @@ struct HostProcessor::Impl {
         // PERF-56: a callback longer than the scratch is processed in chunks;
         // every ramp, the crossfade and the dry delay carry across them.
         for (std::size_t offset = 0; offset < frames;) {
-            // EDGE-4: a pause can reach silence and finish in one callback.
-            // Take a deferred change as soon as silence hides it, including
-            // one held back by a previous fade. Only once: the adapter
+            // Take a deferred change on the first eligible frame, even
+            // mid-callback after a fade. Only once: the adapter
             // cannot supply a newly brought Gain mode until its next call.
             if (deferred && can_take()) {
                 deferred = false;
@@ -2176,6 +2197,8 @@ struct HostProcessor::Impl {
             const bool filtered_only = allowed_after > alone;
             if (pausing())
                 n = std::min(n, pause_level);
+            else if (pause_left)
+                cover_switch();
             if (unheard)
                 n = std::min(n, current->left);
             else if (previous)
@@ -2191,7 +2214,7 @@ struct HostProcessor::Impl {
             // dry signal and null for the engines; with none at all, the
             // engines get no input, which is silence.
             bool any_input = false;
-            float loudest_input = 0;
+            std::size_t last_sound = 0;
             for (std::size_t c = 0; c < inputs; ++c) {
                 float* const to = input.data() + c * chunk;
                 const T* const from = c < in.size() ? in[c] : nullptr;
@@ -2220,9 +2243,16 @@ struct HostProcessor::Impl {
                     full += magnitude >= full_scale ? 1 : 0;
                 }
                 chunk_input[c] = {std::bit_cast<float>(most), full};
-                loudest_input = std::max(loudest_input, chunk_input[c].peak);
+                // Count the quiet end of a partly silent chunk too. Skip
+                // silent channels and stop at the latest sound already found.
+                if (most && last_sound < n) {
+                    auto end = n;
+                    while (end > last_sound && to[end - 1] == 0)
+                        --end;
+                    last_sound = end;
+                }
             }
-            silent_input = loudest_input > 0 ? 0 : std::min(silent_input + n, all_silent);
+            silent_input = last_sound ? n - last_sound : std::min(silent_input + n, all_silent);
             keep_input(n);
             // PLUG-23: an engine with fewer inputs than the host reads the
             // host's first inputs, one for each of the filter's, and the
@@ -2643,6 +2673,7 @@ HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
     const auto held = [&](const HostPlayback& one) {
         return faults ? std::nullopt : impl_->held(one);
     };
+    const bool round = p.blind_round && !impl_->new_settings(p);
     bool others_new = false;
     unsigned taken = 0;
     const auto keep_at = [&](std::size_t i, std::size_t place) {
@@ -2652,13 +2683,14 @@ HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
     };
     for (std::size_t i = 1; i < all.size(); ++i)
         if (const auto place = held(*all[i]);
-            place && !(taken >> *place & 1) && impl_->as_loud(*all[i], *place, p.match_levels))
+            place && !(taken >> *place & 1) &&
+            (round || impl_->as_loud(*all[i], *place, p.match_levels)))
             keep_at(i, *place);
         else
             others_new = true;
-    if (const auto place = held(p); others_new && place == impl_->to_play() &&
-                                    !(taken >> *place & 1) && !waiting_frames() &&
-                                    !(p.settings && impl_->new_settings(p)))
+    if (const auto place = held(p); others_new && place && !(taken >> *place & 1) &&
+                                    (round || (*place == impl_->to_play() && !waiting_frames() &&
+                                               !(p.settings && impl_->new_settings(p)))))
         keep_at(0, *place);
     // The places of the filters that go, and that of the same slot first.
     unsigned named = 0;
@@ -2925,6 +2957,9 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
         // Beside others, what is left keeps the level it was matched to.
         if (!p.partner)
             impl_->hold(impl_->latest[place]->number, p.offset_db, p.settings);
+    } else if (p.blind_round && !impl_->new_settings(p)) {
+        // Match levels applies to both sides. Keep their history either
+        // way: rebuilding only on a switch would give the draw away.
     } else if (waiting_frames()) {
         // What plays keeps its settings and level until the filter that waits
         // is heard, and those of that filter would be lost if another took
