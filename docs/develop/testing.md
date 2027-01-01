@@ -620,6 +620,12 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   `native.pair` is; it prints the worst error. Every idle filter in turn, one
   of 64 paths and one of 128 too (PERF-87). A frame-by-frame model checks
   the audio when requests interrupt waits and fades (`as_modelled`).
+  For two idle filters, check each turn against uninterrupted playback,
+  including a longer history arriving during a switch. Check the first
+  audible sample for both blind draws during either turn, after silence,
+  at the end of a fade and when a new speaker delay arrives with a late
+  draw. The window repeats the comparison through `native.blind_comparison`
+  (`draw_while_busy`, PERF-88).
   The tests also cover requests at random during waits and crossfades, giving
   the same output at every callback size; what the host may choose and what it
   may not, in the log, the report and the saved state; a choice made while
@@ -727,6 +733,8 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   the ideal line at five rates (`small_ramps`); the dry signal as late
   as a linear-phase filter's middle in Mix and Bypass; and an instance that
   starts its engine again when, and only when, the delay it reports changes.
+  During a blind restart, check both processors for silence through the
+  handover (`blind_restart`).
   A filter's own delay is the same whatever the order of its channels and
   paths, however the same filter is written and whatever quiet routes stand
   beside it (`delay_decided_by_the_filter`). Rotate the other inputs of a

@@ -366,6 +366,50 @@ void silence() {
     require(seen[0] && seen[1], "200 rounds were drawn alike");
 }
 
+// A round begun while the two it compares still catch up, by the
+// window's own controls: during the first wait, the draw may keep what that one
+// heard or begin with the other. Either way the same silence (found by jrp).
+void draw_while_busy() {
+    HostBank bank = pair(slot(A, level(.1f, 8000, 300, 1)), slot(B, level(.2f, 8000, 400, 1)));
+    bank.match_timing = true;
+    bank.delays_known = true;
+    for (const auto& [letter, tail] : {std::pair{F, 48000u}, std::pair{F + 1, 96000u}}) {
+        auto c = level(.01f, 8000, tail, 1);
+        c.paths.front().impulse.front() = .3f;
+        bank.slots.push_back(slot(letter, std::move(c)));
+    }
+    for (const int calls : {2, 8}) { // The first waits 3,000 frames.
+        std::array<std::size_t, 2> quiet{};
+        for (int i = 0; i < 200 && !(quiet[0] && quiet[1]); ++i) {
+            Window w({}, HostLayout{8000, 1, 1});
+            w.load(state(bank), Kind::session);
+            for (int call = 0; call < 200; ++call)
+                w.heard();
+            does(w, Do::compare, F);
+            does(w, Do::play, F);
+            does(w, Do::compare, F + 1);
+            for (int call = 0; call < calls; ++call)
+                w.heard();
+            does(w, Do::blind_start, 0, true);
+            const auto drawn = test_of(w).letters[0] == F ? 0u : 1u;
+            if (quiet[drawn])
+                continue;
+            std::vector<float> played;
+            while (played.size() < 20000) {
+                w.heard();
+                played.insert(played.end(), w.last.begin(), w.last.end());
+            }
+            const auto from = std::ranges::find(played, 0.f);
+            const auto back = std::find_if(from, played.end(), [](float v) { return v != 0; });
+            require(back != played.end(), "nothing plays again");
+            quiet[drawn] = static_cast<std::size_t>(back - from);
+        }
+        require(quiet[0] && quiet[0] == quiet[1],
+                "after " + std::to_string(calls) + " calls the draws are silent for " +
+                    std::to_string(quiet[0]) + " and " + std::to_string(quiet[1]));
+    }
+}
+
 // Start before the partner has caught up. A and B have opposite signs,
 // so even one delayed sample of the outgoing side gives the draw away.
 Configuration long_filter() {
@@ -802,6 +846,7 @@ int main(int argc, char** argv) {
                                                        {"draws", draws},
                                                        {"begins_alike", begins_alike},
                                                        {"silence", silence},
+                                                       {"draw_while_busy", draw_while_busy},
                                                        {"cold_start", cold_start},
                                                        {"match_on_entry", match_on_entry},
                                                        {"put_back", put_back},

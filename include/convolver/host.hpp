@@ -2173,7 +2173,8 @@ class HostProcessor {
     // once. One still catching up finishes its wait. An idle filter first
     // hears the input kept, at up to 16 times playback speed as the budget
     // allows (PERF-87). With the whole history available, 65,536 frames of
-    // tail and Latency take at least 4,096 frames.
+    // tail and Latency take at least 4,096 frames. A second idle filter
+    // starts catching up after the first has faded in.
     // The one that played is what it is compared with from then on. The newest
     // request wins: one during that wait takes its place, or cancels it by
     // asking for the filter that plays, and one during a crossfade starts at the
@@ -2213,6 +2214,20 @@ class HostProcessor {
     // whether anything changed.
     // reset() ends it.
     void pause(std::size_t frames) noexcept;
+    // Control thread, serialized with publication. Keep a blind round silent
+    // through preparation, including if it takes longer than half a second.
+    class BlindPause {
+      public:
+        explicit BlindPause(HostProcessor* processor) noexcept;
+        ~BlindPause();
+        // The old processor must stay silent until the host retires it.
+        void hand_over(HostProcessor& next) noexcept;
+        BlindPause(const BlindPause&) = delete;
+        BlindPause& operator=(const BlindPause&) = delete;
+
+      private:
+        HostProcessor* processor_;
+    };
     // replace() in two steps, so an adapter can check between them that the
     // request is still the newest (LV2-2). prepare() builds and plans the
     // filter off the audio thread and may throw; publish() hands it to the
