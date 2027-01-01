@@ -1182,8 +1182,10 @@ What the window's box does to Gain is worked out from every filter held
 (`match_gain()`), as choosing Manual is: cleared, all are heard as before, or in
 a blind comparison without Match levels neither gets louder. Below the Manual
 minimum the window refuses to clear the box, but for a shortfall below 0.05 dB,
-which nobody hears. At the maximum it reports any other level loss even if
-Gain already reads +24 dB. Ticked during a blind comparison, or while a filter
+which nobody hears. At the maximum it reports what Gain could not take over,
+even if Gain already reads +24 dB. In a blind comparison without Match levels,
+a file beside a filter that is not matched can get quieter without a note.
+Ticked during a blind comparison, or while a filter
 it does not match plays beside one it does, it only lowers a Manual Gain above
 0 dB to 0 dB (`MatchGain::lowers`): so no filter gets up to 24 dB louder than
 its input, and the change is the same whichever plays.
