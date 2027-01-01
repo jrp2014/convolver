@@ -850,6 +850,11 @@ Processing time figures (EDGE-23).
   today they end on the last frame itself (PLUG-18). The allowance is for
   setting transitions only: the reported latency and the alignment between
   channels are exact to the sample. The latency is fixed for a processor's life.
+  Gain, Mix and Width share a linear ramp (`Impl::Ramp`). Repeating a target
+  leaves the ramp running. Changing it starts from the last value played.
+  Each side of a crossfade has its own set of ramps. The old filter drops
+  out of the sum as soon as its share is zero, even if it overflowed on
+  that frame (`finished_filter` in `native.replacement`).
 - **Gain** applies to the filtered signal, after convolution and before the
   mix; the dry path stays the untouched input. Range −100 to +24 dB, linear
   in decibels (jrp) for the host and its automation; the window's slider
@@ -1155,7 +1160,10 @@ width, and above it M is divided by it, so that no width raises an output's
 bound and Clip-safe holds. It needs two inputs, two outputs and a
 [dry signal](#bypass), which is how Convolver tells a stereo filter from a
 crossover, and is 100% for any other filter, for No filter and while **Never
-play unfiltered sound** is on (`no_width_reason()`). It ramps as Gain does.
+play unfiltered sound** is on. The processor, the window, the log and the check for choosing an
+aligned copy use `detail::width_rule()` on the layout as played. A mono filter
+copied to two channels counts as stereo. The processor ramps protection
+towards 100% Width without losing the user's Width setting.
 
 #### Report filter delay
 
@@ -1656,8 +1664,9 @@ filters come and go.
     and the names say `Blind 1` and `Blind 2` (`Blind comparison` for two versions
     of a file), so the host's control tells no more than the window. No other slot may be chosen until Reveal
     (`host_may_choose()`), which gives the letters back.
-  - One word (`Impl::slot_map`) holds the place of each slot and which the host may
-    choose. A load that changes it then makes a request of its own, and a choice of
+  - One atomic word (`Impl::slot_map`) holds the slot at each place and which
+    places the host may choose. `Impl::SlotMap` swaps slots, including empty
+    ones, so the mapping always works both ways. A load that changes it then makes a request of its own, and a choice of
     the host's counts only if nothing was asked for since it read the word, so the
     load decides or the choice is looked up again (`Impl::select()`).
 - A switch by the host keeps the meters and the count of faults.
@@ -1842,7 +1851,10 @@ draws it.
     changes, so the host is told each time, and the meters, the processing time
     and the faults start afresh (`HostFilter::count_afresh()`).
   - `HostProcessor::pause()` fades to half a second of silence at the start of
-    each round, whether or not the side changes behind it.
+    each round, whether or not the side changes behind it. Playback takes
+    the change when the fade reaches silence, even midway through a host
+    callback. Waiting for the next callback could prolong the pause and
+    give away a switch (`paused` in `native.pair`).
   - Every other edit is refused with "Click Reveal first.", and so is a step
     through the folder (`step_refusal()`). Loading another filter ends the test. A file refused before or during it stops nothing
     (`blind_stopped()`), and its reason waits for Reveal. The Convolver log keeps

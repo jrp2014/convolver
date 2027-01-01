@@ -605,6 +605,55 @@ void stopped_during_the_wait() {
                 "after a reset the meters show the filter that played before the wait");
     }
 }
+// The adapter read Manual before a loud file brought Estimated. It
+// cannot give the new mode until the next host call. A pause can hide
+// the entire wait and fade, across several internal chunks of that call.
+void paused_gain_mode() {
+    std::vector<float> taps(1501, 0.f);
+    taps.front() = 99;
+    taps.back() = 1;
+    auto loud = filter_playback(mono(taps));
+    loud.gains = {-40, -40};
+    HostProcessor host(filter_playback(mono({1.f})), 4096);
+    const std::vector<float> input(4096, .25f);
+    (void)play(host, input, 4096);
+    host.pause(rate / 2);
+    auto ready = host.prepare(loud);
+    host.bring_gain_mode(GainMode::estimate);
+    host.publish(std::move(ready));
+    const auto output = play(host, input, 4096);
+    require(std::abs(output.back() - .25f) < 1e-6f,
+            "after the pause, expected 0.25 with Estimated, got " + std::to_string(output.back()));
+}
+
+// A filter at zero Mix may not disturb the dry signal even when it overflows.
+void dry_overflow() {
+    HostProcessor host(filter_playback(mono({8.f})), 128);
+    std::vector<float> input(128, .125f);
+    input[ramp - 1] = input.back() = std::numeric_limits<float>::max() / 4;
+    (void)play(host, {.125f}, 128);
+    host.set_mix(0);
+    const auto output = play(host, input, 128);
+    require(output[ramp - 1] == input[ramp - 1] && output.back() == input.back() &&
+                !host.faults().output_overflow,
+            "a filter at zero Mix spoiled the dry signal");
+}
+
+// An outgoing filter with no share left cannot spoil a valid sample or
+// reset the replacement, even on the very last frame of the fade.
+void finished_filter() {
+    constexpr std::size_t at = 64;
+    for (const auto callback : {1u, 512u}) {
+        HostProcessor host(filter_playback(mono({8.f})), callback);
+        std::vector<float> input(512, .125f);
+        input[at + fade - 1] = input[at + fade + 1] = std::numeric_limits<float>::max() / 4;
+        const auto output = play(host, input, callback, {replaced(at, mono({.25f}))});
+        for (auto t = at + fade - 1; t < input.size(); ++t)
+            require(output[t] == input[t] * .25f,
+                    "outgoing filter spoiled frame " + std::to_string(t));
+        require(!host.faults().output_overflow, "an inaudible filter caused a reset");
+    }
+}
 // What nobody hears yet cannot stop what plays, and shows as a fault once
 // it is heard.
 void broken_filter_waits() {
@@ -671,6 +720,9 @@ int main(int argc, char** argv) {
             {"settings_during_the_wait", settings_during_the_wait},
             {"mute_lifted_with_its_filter", mute_lifted_with_its_filter},
             {"stopped_during_the_wait", stopped_during_the_wait},
+            {"paused_gain_mode", paused_gain_mode},
+            {"dry_overflow", dry_overflow},
+            {"finished_filter", finished_filter},
             {"broken_filter_waits", broken_filter_waits},
             {"reported", reported},
         },
