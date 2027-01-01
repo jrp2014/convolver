@@ -433,15 +433,6 @@ void inverse_cancellation() {
     Engine mixed(c);
     require(run(mixed, {1}, 129, {64})[64] == 0, "lost quiet tap between scaled routes");
 
-    // The middle group alone exceeds float range, but adding it to
-    // the previous route's contribution fits.
-    c.paths.clear();
-    append(1, 64, 0x1p124f, -8);
-    append(16, 64, 0x1p124f, 1);
-    append(1, 64, 0x1p124f, -8);
-    Engine prefix(c);
-    require(run(prefix, {1}, 129, {64})[64] == 0, "inverse overflow before ring addition");
-
     // Applying small gains after summation could overflow before scaling.
     c.paths.clear();
     h.assign(65, 0);
@@ -452,6 +443,28 @@ void inverse_cancellation() {
     const auto attenuated = run(scaled, {1}, 129, {64});
     require(std::isfinite(attenuated[64]) && std::abs(attenuated[64]) < 1e-5f,
             "inverse overflow before output attenuation");
+}
+
+// PERF-89: the 64-frame stage writes -2^127 to frame 512 first
+// (tap 480 plus 32 frames of input delay). That scaled path ends
+// before the 256-frame stage, so all 16 paths there share an inverse.
+// Their sum, 2^128, fits in float only after adding the ring's prefix.
+void shared_inverse_overflow() {
+    Configuration c{48000, 2, 1, 0, {32, 0}, {}, {}};
+    std::vector<float> taps(481);
+    taps[480] = 0x1p124f;
+    c.paths.push_back({taps, {{0, 1}}, {{0, -8}}});
+    taps.assign(2049, 0);
+    taps[512] = 0x1p124f;
+    taps.back() = 1; // Keep the longer stage in the plan.
+    c.paths.resize(17, {taps, {{1, 1}}, {{0, 1}}});
+    Engine engine(c);
+    using Access = detail::EngineAccess;
+    require(Access::work_per_frame(engine) <
+                Access::work_per_frame(engine, Access::Work::replay_budget),
+            "overflow test did not share an inverse");
+    const auto out = run(engine, {1, 1}, 513, {64});
+    require(out[512] == 0x1p127f, "shared inverse overflow before ring addition");
 }
 
 // Four paths interleaved by input. Each transform costs 2,240 and each
@@ -2167,6 +2180,7 @@ int main(int argc, char** argv) {
     };
     list.push_back({"partition_contract", with_defaults(partition_contract)});
     list.push_back({"inverse_cancellation", with_defaults(inverse_cancellation)});
+    list.push_back({"shared_inverse_overflow", with_defaults(shared_inverse_overflow)});
     list.push_back({"inverse_count", with_defaults(inverse_count)});
     list.push_back({"kernels_agree", with_defaults(kernels_agree)});
     list.push_back({"trailing_zero_trimming", with_defaults(trailing_zero_trimming)});

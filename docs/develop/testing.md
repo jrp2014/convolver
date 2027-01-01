@@ -129,7 +129,9 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   `shared_outputs` checks interleaved paths of unequal lengths and resets
   against the oracle. `inverse_count` checks the work scheduled and estimated
   with and without spare input history. `inverse_cancellation` checks
-  opposite paths, quiet bins and overflow before addition to the ring.
+  opposite paths, quiet bins and attenuation. `shared_inverse_overflow`
+  checks that a shared result too large for a float can still be added
+  to an earlier stage's contribution when their sum fits.
   Resets at five points of the history ring's cycle, at B = 1, 5, 64, 255 and
   257 with callback sizes unrelated to B, must match the oracle and a fresh
   engine bit for bit, which fails if a reset leaves stale history in use

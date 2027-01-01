@@ -542,6 +542,7 @@ struct Engine::Impl {
         }
         for (const auto& mix : mixes)
             used_history += mix.stages[s].partitions;
+        static_assert(sizeof(double) == 2 * sizeof(float));
         const bool room = reserved >= used_history + 2;
         stage.terms.reserve(paths.size());
         std::vector<std::vector<std::size_t>> groups(room ? outputs : 0);
