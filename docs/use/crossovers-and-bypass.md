@@ -70,8 +70,8 @@ makes the sound narrower or wider. Where one output is a woofer's and the other
 a tweeter's, it puts the woofer's bass into the tweeter. Measured in REAPER
 with a mono two-way crossover of 2 inputs and 2 outputs, Bypass off and Mix at
 100%: a 60 Hz tone that the tweeter's output did not play at Width 100% came
-out of it at half the woofer's level at Width 0%, and at a quarter of it at
-200%.
+out of it at half the level the woofer had at Width 100% when Width was 0%,
+and at a quarter of that level at 200%.
 
 With room correction or a reverb none of this matters: the input is ordinary
 music, on its way to ordinary speakers.

@@ -336,6 +336,8 @@ refusal can lose the filter.** What matters is what the project or preset holds:
 | [Match loudness, Width or Report filter delay](plugin-settings.md#settings) away from its default | VST3 1.6.19 and earlier refuse it. The Audio Unit and LV2 1.6.19 and earlier ignore these settings, so a reverb can play **much louder** |
 | More than two [filters to compare](compare-two-filters.md#compare-more-than-two) | 1.6.19 and earlier refuse it |
 | Two filters to compare, or the one kept after you removed A | 1.5.0 and earlier refuse it |
+| One filter that still plays at the lower level [Match levels](compare-two-filters.md#compare-a-file-before-and-after-an-edit) gave it, such as the version that plays of **Before** and **Now** | 1.5.0 and earlier refuse it |
+| A [configuration list](plugin-filters.md#configuration-lists) of two or more entries | 1.0.0 and earlier refuse it |
 | A filter that fits only as 16-bit or 24-bit samples | 1.5.0 and earlier refuse it |
 | A [speaker's](line-up-speakers.md) mute, trim, delay, polarity or name, or **Never play unfiltered sound** | 1.4.99 and earlier refuse it |
 

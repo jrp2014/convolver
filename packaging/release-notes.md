@@ -226,7 +226,8 @@ pre-commit runs it whenever the file changes.
   Debian 12 and Fedora.
 - Opening a project in an earlier version: what 1.6.19 cannot open is under
   **What changed**. A project or preset that holds two filters to compare,
-  was saved after A was removed and B kept, or holds a filter that fits only
+  was saved after A was removed and B kept, holds one filter that still plays
+  at the lower level **Match levels** gave it, or holds a filter that fits only
   as 16-bit or 24-bit samples cannot be opened by 1.5.0 or earlier ([two filters in one
   preset]({docs}/presets.md#two-or-more-filters-in-one-preset)). One saved with a
   speaker's mute, trim, delay, polarity or name, or with **Never play
