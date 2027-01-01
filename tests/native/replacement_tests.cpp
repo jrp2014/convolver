@@ -148,7 +148,7 @@ void stereo_timeline() {
              h.set_outputs(std::array{HostOutputPlay{1, 37}, HostOutputPlay{.8, 400}});
          }},
         replaced(1800, echo),
-        {1800, [](HostProcessor& h) { require(h.waiting_frames() == 500, "the later channel"); }},
+        {1800, [](HostProcessor& h) { require(h.waiting_frames() == 500U, "the later channel"); }},
         {2297,
          [](HostProcessor& h) {
              h.set_gain_db(-6);
