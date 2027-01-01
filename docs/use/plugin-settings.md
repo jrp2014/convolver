@@ -204,8 +204,12 @@ delays every frequency by the same time, usually half its length: 85 ms for
 filter delay** on it tells the host, which then plays your other tracks later
 to match. Mix and Bypass line up with the filtered sound too.
 
-It works only for a filter with one delay at every frequency on every path,
-up to 2 seconds. Room corrections that mix delays, minimum-phase filters and
+Convolver looks for a delay of up to 2 seconds that fits every significant
+route from an input to an output. It ignores very quiet feeds such as dither
+in an unused channel of a crossover. The host receives whole samples, so an
+8192-tap symmetric filter reports 4095 samples of its 4095½-sample delay.
+
+Room corrections that mix delays, minimum-phase filters and
 reverbs have no single delay to report. The window, the log and Copy
 Diagnostics then say why, and nothing changes. With
 [several filters](compare-two-filters.md) held, all that suit the track must
