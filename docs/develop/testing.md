@@ -125,7 +125,13 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   nonfinite data and a C++ heap-allocation guard during processing/reset.
   `partition_contract` checks the [plan](architecture.md#processing-data-flow)
   at lengths and latencies around block boundaries, including shorter paths
-  sharing a longer path's plan.
+  sharing a longer path's plan. For shared inverses (PERF-89),
+  `shared_outputs` checks interleaved paths of unequal lengths and resets
+  against the oracle. `inverse_count` checks the work scheduled and estimated
+  with and without spare input history. `inverse_cancellation` checks
+  opposite paths, quiet bins and attenuation. `shared_inverse_overflow`
+  checks that a shared result too large for a float can still be added
+  to an earlier stage's contribution when their sum fits.
   Resets at five points of the history ring's cycle, at B = 1, 5, 64, 255 and
   257 with callback sizes unrelated to B, must match the oracle and a fresh
   engine bit for bit, which fails if a reset leaves stale history in use
@@ -618,7 +624,20 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
 - `native.bank`: a [bank of up to eight](plugin-contract.md#a-bank-of-up-to-eight)
   and the host's choice in it (EDGE-4), against uninterrupted processors as
   `native.pair` is; it prints the worst error. Every idle filter in turn, one
-  of 64 paths too, and requests at random during waits and crossfades, giving
+  of 64 paths and one of 128 too (PERF-87). A frame-by-frame model checks
+  the audio when requests interrupt waits and fades (`as_modelled`).
+  For two idle filters, check each turn against uninterrupted playback,
+  including a longer history arriving during a switch. Check the first
+  audible sample for both blind draws during either turn, after silence,
+  at the end of a fade and when a new speaker delay arrives with a late
+  draw. `reset_during_draw` checks the return frame for two idle filters
+  in either order after a host reset. `reset_blind_pause` checks repeated
+  resets before and during the pause, including cancellation.
+  `overlapping_pauses` checks that only the blind pause survives a reset
+  and that half a second rounds up to a whole frame (PLUG-140).
+  The window repeats the comparison through `native.blind_comparison`
+  (`draw_while_busy`, PERF-88).
+  The tests also cover requests at random during waits and crossfades, giving
   the same output at every callback size; what the host may choose and what it
   may not, in the log, the report and the saved state; a choice made while
   nothing plays; every filter matched, removed and timed; and a bank too large
@@ -725,6 +744,8 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   the ideal line at five rates (`small_ramps`); the dry signal as late
   as a linear-phase filter's middle in Mix and Bypass; and an instance that
   starts its engine again when, and only when, the delay it reports changes.
+  During a blind restart, check both processors for silence through the
+  handover (`blind_restart`).
   A filter's own delay is the same whatever the order of its channels and
   paths, however the same filter is written and whatever quiet routes stand
   beside it (`delay_decided_by_the_filter`). Rotate the other inputs of a

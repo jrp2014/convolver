@@ -2169,10 +2169,12 @@ class HostProcessor {
     void replace(const HostPlayback&, std::size_t slot);
     // EDGE-4, any thread: the filter in `slot` plays from the audio thread's
     // next call, crossfading over 5.33 ms, or once it has heard its tail
-    // (waiting_frames()). The one compared does so at once. An idle one first
-    // hears the last of the input, which a processor that holds one keeps, at
-    // 16 times the speed it goes on: a tail of 65,536 frames then takes 4,370,
-    // the same number in every render, and it plays as if it had always run.
+    // (waiting_frames()). A partner that has caught up starts fading in at
+    // once. One still catching up finishes its wait. An idle filter first
+    // hears the input kept, at up to 16 times playback speed as the budget
+    // allows (PERF-87). With the whole history available, 65,536 frames of
+    // tail and Latency take at least 4,096 frames. A second idle filter
+    // starts catching up after the first has faded in.
     // The one that played is what it is compared with from then on. The newest
     // request wins: one during that wait takes its place, or cancels it by
     // asking for the filter that plays, and one during a crossfade starts at the
@@ -2212,6 +2214,22 @@ class HostProcessor {
     // whether anything changed.
     // reset() ends it.
     void pause(std::size_t frames) noexcept;
+    // Control thread, serialized with publication. Keep a blind round silent
+    // through preparation, including if it takes longer than half a second.
+    // Unlike pause(), a queued or active blind pause survives reset().
+    // Its guard can finish before the audio thread takes the draw.
+    class BlindPause {
+      public:
+        explicit BlindPause(HostProcessor* processor) noexcept;
+        ~BlindPause();
+        // The old processor must stay silent until the host retires it.
+        void hand_over(HostProcessor& next) noexcept;
+        BlindPause(const BlindPause&) = delete;
+        BlindPause& operator=(const BlindPause&) = delete;
+
+      private:
+        HostProcessor* processor_;
+    };
     // replace() in two steps, so an adapter can check between them that the
     // request is still the newest (LV2-2). prepare() builds and plans the
     // filter off the audio thread and may throw; publish() hands it to the

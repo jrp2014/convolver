@@ -1136,6 +1136,38 @@ void pair_reports_a_shared_delay() {
     i.core.stop(true);
 }
 
+// Match timing can change the reported delay and require a new processor.
+// The audio thread can still have the old one until the next callback.
+void blind_restart() {
+    Instance i;
+    const HostInstance::Locked locked(i.core);
+    require(i.report(true), "cannot report filter delay");
+    i.load(holding(500), HostRequestKind::chosen_file);
+    i.load(holding(400), HostRequestKind::chosen_file, true);
+    auto& old = *i.core.host();
+    const Sound signal(2, std::vector<float>(26000, .25f));
+    require(play(old, signal, 2)[0].back() > .1f, "the old filter was silent");
+    const auto done = i.core.edit_comparison(
+        {.kind = ComparisonEdit::Kind::blind_start, .filters = i.core.filter.filters_number()},
+        i.settings, false, stereo, i.restart(),
+        [&](std::unique_ptr<HostProcessor> next, const auto&) {
+            const auto out = play(old, signal, 2);
+            require(std::all_of(out[0].begin() + 64, out[0].end(), [](float v) { return v == 0; }),
+                    "old processor resumed before the blind comparison took over");
+            old.reset();
+            const auto after_reset = play(old, signal, 2);
+            require(std::ranges::all_of(after_reset[0], [](float v) { return v == 0; }),
+                    "reset released the old processor during a blind restart");
+            i.offer()(std::move(next));
+        });
+    require(done.installed && done.installed->restarted, "the blind round did not restart");
+    i.core.host()->reset();
+    const auto out = play(*i.core.host(), signal, 2);
+    require(out[0][23999] == 0 && out[0].back() > .1f,
+            "new processor did not resume after the pause");
+    i.core.stop(true);
+}
+
 // While No filter plays beside it, the window goes on saying what is reported.
 void no_filter_beside_reports_a_delay() {
     Instance i;
@@ -1457,6 +1489,7 @@ int main(int argc, char** argv) {
          {"replaced_in_place", replaced_in_place},
          {"instance_restarts_for_a_delay", instance_restarts_for_a_delay},
          {"pair_reports_a_shared_delay", pair_reports_a_shared_delay},
+         {"blind_restart", blind_restart},
          {"no_filter_beside_reports_a_delay", no_filter_beside_reports_a_delay},
          {"no_filter_in_a_blind_comparison", no_filter_in_a_blind_comparison},
          {"silence_beside_reports_a_delay", silence_beside_reports_a_delay},

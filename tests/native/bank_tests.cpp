@@ -5,14 +5,17 @@
 #include "cases.hpp"
 #include "comparison_edit.hpp"
 #include "convolver/host.hpp"
+#include "engine_access.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
 #include "pair_instance.hpp"
+#include "partitions.hpp"
 #include "uninterrupted.hpp"
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -46,9 +49,8 @@ Event selected(std::size_t frame, std::size_t slot) {
     return {frame, [slot](HostProcessor& h) { require(h.select(slot), "a slot was refused"); }};
 }
 // How long an idle filter of `taps` hears before it is heard.
-std::size_t wait_of(std::size_t taps, std::size_t latency) {
-    const auto behind = taps - 1 + latency;
-    return (behind + 14) / 15;
+constexpr std::size_t wait_of(std::size_t taps, std::size_t latency) {
+    return (taps - 1 + latency + 15) / 16;
 }
 
 // Every idle slot in turn: what plays goes on at its full level while the one
@@ -92,24 +94,689 @@ void idle_switches() {
     }
 }
 
-// A filter of many paths costs more in each frame, so it catches up slower: the
-// host may still switch to it in a short callback.
+using Access = detail::EngineAccess;
+std::size_t replay_work(const Engine& e) {
+    return Access::work_per_frame(e, Access::Work::replay_budget);
+}
+
+// PERF-87: 64 direct taps per path and one partition. Each transform
+// costs 2,240 per block, the products 520 per path. The inputs are shared.
+void work_per_frame() {
+    auto c = decay(65, 5);
+    require(Access::work_per_frame(Engine(c, 0)) == 207,
+            "one path: 128 + (2 * 2240 + 520) / 64 rounded up");
+    c.paths.resize(2, c.paths.front());
+    require(Access::work_per_frame(Engine(c, 0)) == 378,
+            "only one spare history slot: separate inverses");
+    c.paths.resize(3, c.paths.front());
+    require(replay_work(Engine(c, 0)) == 549, "the replay budget still allows for three inverses");
+    require(Access::work_per_frame(Engine(c, 0)) == 485,
+            "one input, one output: 384 + (2 * 2240 + 3 * 520 + 390) / 64 rounded up");
+    c.output_channels = 2;
+    c.paths.back().outputs.front().channel = 1;
+    require(Access::work_per_frame(Engine(c, 0)) == 518,
+            "one input, two outputs: 384 + (3 * 2240 + 3 * 520 + 260) / 64 rounded up");
+
+    // PERF-89: spending the savings on more replay would double the rate
+    // for this matrix, undoing the reduction in work per callback.
+    Configuration matrix{48000, 8, 8, 0, {}, {}, {}};
+    const auto taps = decay(49152, 42).paths.front().impulse;
+    for (std::size_t i = 0; i < 8; ++i)
+        for (std::size_t o = 0; o < 8; ++o)
+            matrix.paths.push_back({taps, {{i, 1}}, {{o, 1}}});
+    Engine engine(matrix);
+    require(65536 / Access::work_per_frame(engine) == 2 && 65536 / replay_work(engine) == 1,
+            "dense matrix replay headroom");
+}
+
+// A filter whose engine works harder for each frame catches up slower, and one
+// past half the budget runs at its own speed (PERF-87): the host may still
+// switch to it in a short callback, and it is heard whole all the same.
 void many_paths() {
-    auto many = decay(900, 5);
-    many.paths.resize(64, many.paths[0]);
-    for (auto& path : many.paths)
-        for (auto& tap : path.impulse)
-            tap /= 64;
-    const std::vector<Configuration> filters{decay(300, 2), decay(300, 3), many};
-    const auto input = noise(6000);
-    const auto before = uninterrupted({filters[0], {}}, input),
-               after = uninterrupted({many, {}}, input);
-    for (const auto callback : callbacks) {
-        HostProcessor host(bank_of(filters), callback);
-        const auto output = play(host, input, callback, {selected(2500, 2)});
-        close(output, joined(before, after, 2500 + 899),
-              "a filter of 64 paths in callbacks of " + std::to_string(callback));
+    std::size_t slowest = 16;
+    for (const std::size_t paths : {std::size_t{64}, std::size_t{128}}) {
+        auto many = decay(900, 5);
+        many.paths.resize(paths, many.paths[0]);
+        for (auto& path : many.paths)
+            for (auto& tap : path.impulse)
+                tap /= static_cast<float>(4 * paths);
+        const auto work = replay_work(Engine(many, 0));
+        const auto pace = std::clamp<std::size_t>(65536 / work, 1, 16);
+        require(pace < slowest, "no slower with " + std::to_string(paths) + " paths");
+        slowest = pace;
+        const std::vector<Configuration> filters{decay(300, 2), decay(300, 3), many};
+        const auto input = noise(6000);
+        const auto before = uninterrupted({filters[0], {}}, input),
+                   after = uninterrupted({many, {}}, input);
+        for (const auto callback : callbacks) {
+            HostProcessor host(bank_of(filters), callback);
+            const auto output = play(host, input, callback, {selected(2500, 2)});
+            close(output, joined(before, after, 2500 + (899 + pace - 1) / pace),
+                  "a filter of " + std::to_string(paths) + " paths in callbacks of " +
+                      std::to_string(callback));
+        }
     }
+    require(slowest == 1, "none ran at its own speed");
+}
+
+// What the window asks for when it compares two others: slot `plays` beside
+// `beside`, keeping the bank except for any replacements.
+HostPlayback two_of(const std::vector<Configuration>& filters, std::size_t plays,
+                    std::size_t beside, std::initializer_list<std::size_t> replaced = {}) {
+    std::vector<HostPlayback> each;
+    for (std::size_t slot = 0; slot < filters.size(); ++slot) {
+        each.push_back(playback(filters[slot]));
+        each.back().slot = slot;
+        if (std::ranges::find(replaced, slot) == replaced.end())
+            each.back().held = slot;
+        each.back().offered = true;
+    }
+    auto p = each[plays];
+    p.partner = std::make_shared<const HostPlayback>(each[beside]);
+    for (std::size_t slot = 0; slot < filters.size(); ++slot)
+        if (slot != plays && slot != beside)
+            p.idle.push_back(each[slot]);
+    return p;
+}
+Event compared(std::size_t frame, const std::vector<Configuration>& filters, std::size_t plays,
+               std::size_t beside) {
+    return {frame, [p = two_of(filters, plays, beside)](HostProcessor& h) {
+                require(h.keep(p), "a pair held was not kept");
+            }};
+}
+
+// PERF-88: two idle filters asked for together take turns. The second starts
+// when the first has faded in, from the input kept until then, and each is
+// heard at the same frame in every callback size as if it had always run.
+void take_turns() {
+    const std::vector<Configuration> filters{decay(300, 2), decay(400, 3), decay(4001, 4),
+                                             decay(6001, 5)};
+    const auto input = noise(20000);
+    std::vector<std::vector<float>> alone;
+    for (const auto& c : filters)
+        alone.push_back(uninterrupted({c, {}}, input));
+    constexpr std::size_t at = 9000, c_heard = at + 250, d_starts = c_heard + fade,
+                          d_ready = d_starts + 375; // 4,000 and 6,000 frames, 16 at a time.
+    struct Try {
+        std::string what;
+        std::vector<Event> first;
+        std::size_t asked, heard; // When D is asked for and heard.
+        bool c_plays = true;
+    };
+    const std::vector<Event> together{compared(at, filters, 2, 3)};
+    // D was asked for before, beside A, and had begun to catch up.
+    const std::vector<Event> begun{compared(at - 100, filters, 0, 3), together[0]};
+    // A longer filter is added while C waits, which needs more of the input kept:
+    // that starts empty, so not before D has read what it needs.
+    const std::vector<Event> longer{
+        together[0], {at + 10, [](HostProcessor& h) { h.replace(playback(decay(9000, 6)), 4); }}};
+    std::vector<Try> tries{
+        {"while C waits", together, at + 100, at + 100 + 375, false},
+        {"as C fades in", together, c_heard + 20, d_ready},
+        {"as D starts", together, d_starts, d_ready},
+        {"as D catches up", together, d_starts + 200, d_ready},
+        {"once D is ready", together, d_ready, d_ready},
+        {"long after", together, d_ready + 3000, d_ready + 3000},
+        {"D begun, as C fades in", begun, c_heard + 20, d_ready},
+        {"D begun, as D catches up", begun, d_starts + 200, d_ready},
+        {"a longer one added", longer, d_starts + 200, d_ready},
+    };
+    for (const auto& one : tries) {
+        const auto then = one.c_plays ? joined(alone[0], alone[2], c_heard)
+                                      : std::vector<double>(alone[0].begin(), alone[0].end());
+        const auto into = joined(std::vector<float>(input.size(), 1), // Only the crossfade.
+                                 std::vector<float>(input.size()), one.heard);
+        std::vector<double> expected;
+        for (std::size_t t = 0; t < input.size(); ++t)
+            expected.push_back(into[t] * then[t] + (1 - into[t]) * alone[3][t]);
+        std::vector<float> first;
+        for (const auto callback : callbacks) {
+            HostProcessor host(bank_of(filters), callback);
+            auto events = one.first;
+            events.push_back(selected(one.asked, 3));
+            std::optional<std::size_t> said;
+            events.push_back({one.asked + 1, [&](HostProcessor& h) { said = h.waiting_frames(); }});
+            const auto output = play(host, input, callback, events);
+            const auto what = one.what + ", in callbacks of " + std::to_string(callback);
+            close(output, expected, what);
+            const bool fading = one.c_plays && one.asked < d_starts; // Not taken yet.
+            require(fading || said.value_or(0) == one.heard - std::min(one.heard, one.asked + 1),
+                    what + ": the wait said is " + std::to_string(said.value_or(0)));
+            if (first.empty())
+                first = output;
+            require(output == first, what + ": depends on the callback size");
+        }
+    }
+}
+
+// PERF-88: a longer filter, added while one catches up, needs more of the input
+// kept. That starts again at the frame after the last that was read, so how long
+// the next filter asked for waits depends on no callback's size.
+void longer_added_meanwhile() {
+    const std::vector<Configuration> filters{decay(300, 2), mono({1.f}), decay(4001, 4),
+                                             decay(300, 5)};
+    const auto input = noise(11000);
+    const auto after = uninterrupted({filters[3], {}}, input);
+    for (const bool interrupt : {false, true}) {
+        // The last reader stops either by cancellation or by catching up.
+        const std::size_t stopped = interrupt ? 9100 : 9250;
+        const auto before = uninterrupted({filters[interrupt ? 1 : 2], {}}, input);
+        // Either side of the point where the processing budget, rather than
+        // the input available, determines when D can be heard.
+        for (const std::size_t gap : {257u, 279u, 280u, 281u}) {
+            const auto asked = stopped + gap;
+            // The first frame with all 299 inputs available and time to
+            // have processed them, including those arriving during the wait.
+            auto heard = asked;
+            while (heard - stopped < 299 || 16 * (heard - asked) < 299)
+                ++heard;
+            const auto expected = joined(before, after, heard);
+            for (const auto callback : callbacks) {
+                HostProcessor host(bank_of(filters), callback);
+                std::vector<Event> events{
+                    selected(9000, 2),
+                    {9010, [](HostProcessor& h) { h.replace(playback(decay(9000, 6)), 4); }}};
+                if (interrupt)
+                    events.push_back(selected(stopped, 1));
+                events.push_back(selected(asked, 3));
+                std::optional<std::size_t> said;
+                events.push_back({asked + 1, [&](HostProcessor& h) { said = h.waiting_frames(); }});
+                const auto output = play(host, input, callback, events);
+                const auto what = "history from " + std::to_string(stopped) + ", asked at " +
+                                  std::to_string(asked) + ", callback " + std::to_string(callback);
+                require(said == heard - asked - 1,
+                        what + ": wait " + std::to_string(said.value_or(0)));
+                close(output, expected, what, asked);
+            }
+        }
+    }
+}
+
+// PERF-88: while two are to catch up, the engines' work is that of one within its
+// budget and of the one that plays.
+void work_in_turns() {
+    static double done; // The cost weights of every engine's partitions.
+    detail::probe_stage_work([](const detail::StageWork& w) noexcept { done += w.cost; });
+    std::vector<Configuration> filters;
+    for (unsigned i = 0; i < 4; ++i) {
+        auto c = decay(9000, 2 + i);
+        c.paths.resize(32, c.paths[0]);
+        filters.push_back(std::move(c));
+    }
+    const auto work =
+        static_cast<double>(detail::EngineAccess::work_per_frame(Engine(filters[0], 0)));
+    HostProcessor host(bank_of(filters), 64);
+    const auto input = noise(64 * 400);
+    play(host, input, 64, {compared(input.size() - 64, filters, 2, 3)});
+    const auto before = done;
+    std::size_t frames = 0;
+    do {
+        play(host, noise(64), 64);
+        frames += 64;
+    } while (host.waiting_frames());
+    require(frames > 1000, "no wait to measure: " + std::to_string(frames));
+    const auto each = (done - before) / static_cast<double>(frames);
+    detail::probe_stage_work(nullptr);
+    // One of these may run at four times its speed, beside the one that plays.
+    require(each > 2 * work && each < 5 * work,
+            "operations for each frame: " + std::to_string(each) + ", one filter " +
+                std::to_string(work));
+}
+
+// PERF-88: a blind pause covers both turns, and as long for either draw: soon
+// after the start, when the second may hear more than the first could; with one
+// of the pair, or the whole pair, asked for before, so that one draw changes
+// nothing; and where the filter before it plays nothing.
+void blind_turns() {
+    const std::vector<Configuration> filters{decay(300, 2), decay(400, 3), decay(4001, 4),
+                                             decay(7001, 5)};
+    struct Begun {
+        std::string what;
+        std::optional<std::pair<std::size_t, std::size_t>> pair;
+        std::size_t before = 0, late = 0;
+    };
+    const std::vector<Begun> tries{{"none begun", {}},
+                                   {"one begun", {{0, 2}}, 60},
+                                   {"both asked for", {{2, 3}}, 60},
+                                   {"draw arrives later", {{2, 3}}, 60, 10},
+                                   {"as C fades in", {{2, 3}}, 260},
+                                   {"D its turn", {{2, 3}}, 400},
+                                   {"both ready", {{2, 3}}, 900}};
+    for (const std::size_t at : {std::size_t{1000}, std::size_t{3000}, std::size_t{12000}})
+        for (const bool silent : {false, true}) // What plays before.
+            for (const auto& begun : tries) {
+                std::array<std::size_t, 2 * callbacks.size()> back{};
+                for (std::size_t n = 0; n < back.size(); ++n) {
+                    const auto draw = n % 2, callback = callbacks[n / 2];
+                    auto bank = bank_of(filters);
+                    if (silent)
+                        bank.gains.estimate_db.reset();
+                    HostProcessor host(bank, callback, with(0, 1, 0, GainMode::estimate));
+                    std::vector<Event> events;
+                    if (begun.pair)
+                        events.push_back(compared(at - begun.before, filters, begun.pair->first,
+                                                  begun.pair->second));
+                    events.push_back({at, [](HostProcessor& h) { h.pause(fade + 1); }});
+                    events.push_back({at + ramp + begun.late, [&, draw](HostProcessor& h) {
+                                          auto p = two_of(filters, 2 + draw, 3 - draw);
+                                          p.blind_round = true; // Kept during a wait too.
+                                          require(h.keep(p), "the draw was not kept");
+                                      }});
+                    const std::vector<float> ones(at + 3000, 1.f);
+                    const auto output = play(host, ones, callback, events);
+                    const auto from = output.begin() + static_cast<std::ptrdiff_t>(at + ramp);
+                    back[n] = static_cast<std::size_t>(
+                        std::find_if(from, output.end(), [](float v) { return v != 0; }) - from);
+                    require(host.playing_slot() == 2 + draw, "the draw does not play");
+                }
+                require(std::ranges::count(back, back[0]) == std::ssize(back) && back[0] < 2000,
+                        begun.what + (silent ? ", after silence" : "") +
+                            ": the draws resume after " + std::to_string(back[0]) + ", " +
+                            std::to_string(back[1]) + " to " + std::to_string(back.back()) +
+                            " frames, asked at " + std::to_string(at));
+                require(at < 12000 || begun.pair || back[0] >= 250 + fade + 438,
+                        "a pause of " + std::to_string(back[0]) + " frames covers no two turns");
+            }
+}
+
+// A blind draw can reach the audio thread after the pause has fallen silent.
+// Match timing may replace just one side without changing either slot.
+void late_draw() {
+    const std::vector<Configuration> filters{decay(300, 2), decay(400, 3)};
+    const std::vector<float> input(20000, 1.f);
+    constexpr std::size_t at = 9000, delivered = at + 512, tail = 6000;
+    for (const auto callback : callbacks)
+        for (const std::size_t draw : {0u, 1u}) {
+            HostProcessor host(bank_of(filters), callback);
+            auto pair = two_of({filters[0], decay(tail + 1, 4)}, draw, 1 - draw, {1});
+            pair.blind_round = true;
+            const auto output = play(host, input, callback,
+                                     {{at, [](HostProcessor& h) { h.pause(4000); }},
+                                      {delivered, [&](HostProcessor& h) { h.play(pair); }}});
+            const auto from = output.begin() + static_cast<std::ptrdiff_t>(at + ramp);
+            const auto back = std::find_if(from, output.end(), [](float v) { return v != 0; });
+            const auto heard = static_cast<std::size_t>(back - output.begin());
+            require(heard == delivered + tail + fade && host.playing_slot() == draw,
+                    "late draw " + std::to_string(draw) + " resumed at " + std::to_string(heard));
+        }
+}
+
+// Preparation can finish either side of the scheduled end of silence.
+// Both warm filters must resume at the same frame, with no outgoing sample
+// left in the speaker delay. A failed preparation releases the pause too.
+void slow_draw() {
+    const std::vector<Configuration> filters{mono({.25f}), mono({-.5f})};
+    constexpr std::size_t at = 1000, quiet = at + ramp, delay = 80;
+    const std::vector<float> input(6500, 1.f);
+    for (const auto size : divisions)
+        for (const std::size_t elapsed : {3999u, 4000u, 4200u})
+            for (const std::size_t draw : {0u, 1u, 2u}) {
+                HostProcessor host(bank_of(filters), size ? size : 4096);
+                host.set_outputs(std::array{HostOutputPlay{1, 1}});
+                std::optional<HostProcessor::BlindPause> preparing;
+                const bool cancelled = draw == 2;
+                const auto delivered = quiet + elapsed;
+                const auto output =
+                    play(host, input, size,
+                         {{at, [&](HostProcessor& h) { preparing.emplace(&h); }},
+                          {delivered, [&](HostProcessor& h) {
+                               if (!cancelled) {
+                                   auto pair = two_of(filters, draw, 1 - draw);
+                                   pair.blind_round = true;
+                                   h.set_outputs(std::array{HostOutputPlay{1, delay}});
+                                   h.play(pair);
+                               }
+                               preparing.reset();
+                           }}});
+                const auto back = delivered + (cancelled ? 1 : fade + delay);
+                for (std::size_t t = quiet; t < back + ramp; ++t) {
+                    const auto level = draw == 1 ? -.5 : .25;
+                    const auto expected =
+                        t < back ? 0. : level * static_cast<double>(t - back + 1) / ramp;
+                    require(std::abs(output[t] - expected) < 2e-6,
+                            "slow draw " + std::to_string(draw) + " after " +
+                                std::to_string(elapsed) + " frames, callback " +
+                                std::to_string(size) + ", sample " + std::to_string(t));
+                }
+            }
+}
+
+// PLUG-140: the host resets the stream while the control thread is
+// preparing a blind round. Neither the old filter nor the duration of
+// either idle filter's catch-up may identify the draw.
+void reset_during_draw() {
+    constexpr std::size_t at = 1000, restart = at + 2000, delivered = at + 9000;
+    const auto delayed = [](std::size_t tail, float level) {
+        std::vector<float> taps(tail + 1);
+        taps.front() = taps.back() = level;
+        return mono(std::move(taps));
+    };
+    const std::vector<Configuration> filters{mono({.25f}), mono({.5f}), delayed(4000, .25f),
+                                             delayed(7000, -.25f)};
+    // Both tails fit since the reset. Each catches up at 16x.
+    constexpr auto back = delivered + wait_of(4001, 0) + fade + wait_of(7001, 0) + fade;
+    const std::vector<float> input(back + ramp, 1);
+    const auto reset = [](HostProcessor& h) { h.reset(); };
+    for (const auto callback : divisions)
+        for (const std::size_t draw : {2u, 3u})
+            for (const bool again : {false, true}) {
+                HostProcessor host(bank_of(filters), callback ? callback : 4096);
+                std::optional<HostProcessor::BlindPause> preparing;
+                std::vector<Event> events{{at, [&](HostProcessor& h) { preparing.emplace(&h); }},
+                                          {restart, reset},
+                                          {delivered, [&](HostProcessor& h) {
+                                               auto p = two_of(filters, draw, 5 - draw);
+                                               p.blind_round = true;
+                                               require(h.keep(p), "draw after reset refused");
+                                               preparing.reset();
+                                           }}};
+                // One order is on its second turn, the other still on
+                // its first. A reset drops the delayed tap in both.
+                if (again)
+                    events.push_back({delivered + 350, reset});
+                const auto output = play(host, input, callback, events);
+                const auto first = std::find_if(output.begin() + at + ramp, output.end(),
+                                                [](float v) { return v != 0; });
+                const auto level = (draw == 2 ? 1 : -1) * (again ? .25f : .5f);
+                require(first == output.begin() + back && host.playing_slot() == draw &&
+                            std::abs(output.back() - level) < 2e-6f,
+                        "draw " + std::to_string(draw) +
+                            (again ? " after two resets" : " after reset") + ", callback " +
+                            std::to_string(callback) + ", audible at " +
+                            std::to_string(first - output.begin()) + ", expected " +
+                            std::to_string(back));
+            }
+}
+
+// PLUG-140: a reset may precede the first callback, interrupt the ramp,
+// or follow the publication before the next callback. The minimum pause
+// counts only silent frames. Cancelling a draw must let sound return.
+void reset_blind_pause() {
+    constexpr std::size_t at = 100, minimum = rate / 2;
+    for (const auto callback : divisions)
+        for (const std::size_t elapsed : {0u, 5u, 2000u})
+            for (const bool cancel : {false, true}) {
+                const auto restart = at + elapsed;
+                const auto back = at + std::min(elapsed, ramp) + minimum;
+                const std::vector<Configuration> filters{mono({.25f}), mono({-.5f})};
+                HostProcessor host(bank_of(filters), callback ? callback : 4096);
+                std::optional<HostProcessor::BlindPause> preparing;
+                const auto output = play(host, std::vector<float>(back + ramp, 1), callback,
+                                         {{at, [&](HostProcessor& h) { preparing.emplace(&h); }},
+                                          {restart, [](HostProcessor& h) { h.reset(); }},
+                                          {restart + 100, [&](HostProcessor& h) {
+                                               if (!cancel) {
+                                                   auto p = two_of(filters, 1, 0);
+                                                   p.blind_round = true;
+                                                   h.play(p);
+                                               }
+                                               preparing.reset();
+                                               h.reset();
+                                           }}});
+                const auto first =
+                    std::find_if(output.begin() + static_cast<std::ptrdiff_t>(restart),
+                                 output.end(), [](float v) { return v != 0; });
+                require(first == output.begin() + static_cast<std::ptrdiff_t>(back) &&
+                            output.back() == (cancel ? .25f : -.5f),
+                        "reset after " + std::to_string(elapsed) + " frames, audible at " +
+                            std::to_string(first - output.begin()) + ", expected " +
+                            std::to_string(back));
+                host.reset();
+                require(play(host, {1.f}, callback).front() == output.back(),
+                        "a finished blind pause returned after reset");
+            }
+}
+
+// A longer ordinary pause can overlap a blind round. Only the blind
+// minimum survives reset, rounded up to a whole frame at odd rates.
+void overlapping_pauses() {
+    auto filter = mono({.25f});
+    filter.sample_rate = 11025;
+    constexpr std::size_t minimum = 5513;
+    for (const auto extra : {0u, 2000u}) {
+        HostProcessor host(playback(filter), 64);
+        host.pause(minimum + extra);
+        {
+            HostProcessor::BlindPause preparing(&host);
+        }
+        if (!extra)
+            host.pause(0); // Withdraw only the ordinary request.
+        const auto silent = play(host, std::vector<float>(minimum, 1), 64);
+        require(std::ranges::all_of(silent, [](float v) { return v == 0; }),
+                "blind minimum rounded down");
+        host.reset();
+        require(play(host, {1.f}, 64).front() == .25f,
+                "an overlapping ordinary pause outlived a reset");
+    }
+}
+
+// A filter started after silence can have more of the Latency block left
+// than a restart would take. Either draw must cover that remaining wait.
+void draw_after_silence() {
+    const std::vector<Configuration> filters{mono({.1f}), mono({.2f}), mono({.3f}), mono({.4f})};
+    constexpr std::size_t latency = 4096, begun = 940, at = 1000;
+    const std::vector<float> input(9600, 1.f);
+    for (const auto callback : callbacks)
+        for (const std::size_t draw : {2u, 3u}) {
+            auto bank = bank_of(filters);
+            bank.gains.estimate_db.reset();
+            HostProcessor host(bank, callback, with(0, 1, latency, GainMode::estimate));
+            const auto output = play(host, input, callback,
+                                     {selected(begun, 2),
+                                      {at,
+                                       [](HostProcessor& h) {
+                                           require(h.waiting_frames() == latency - (at - begun),
+                                                   "C did not start from silence");
+                                           h.pause(4000);
+                                       }},
+                                      {at + ramp, [&](HostProcessor& h) {
+                                           auto pair = two_of(filters, draw, 5 - draw);
+                                           pair.blind_round = true;
+                                           require(h.keep(pair), "draw refused");
+                                       }}});
+            const auto from = output.begin() + at + ramp;
+            const auto back = std::find_if(from, output.end(), [](float v) { return v != 0; });
+            const auto heard = static_cast<std::size_t>(back - output.begin());
+            require(heard == begun + latency + fade + (latency + 15) / 16 + fade,
+                    "draw after silence " + std::to_string(draw) + " resumed at " +
+                        std::to_string(heard));
+        }
+}
+
+// A request may reach the processor during the final frame of a committed
+// fade. It is covered only after the fade, when the processor can act on it.
+void draw_at_fade_end() {
+    std::vector<float> taps(6001);
+    taps.front() = -.5f;
+    taps.back() = -.25f;
+    const std::vector<Configuration> filters{mono({.25f}), mono(taps)};
+    constexpr std::size_t loaded = 9000, faded = loaded + 6000 + fade;
+    const std::vector<float> input(17000, 1.f);
+    for (const auto callback : callbacks)
+        for (const std::size_t draw : {0u, 1u}) {
+            HostProcessor host(bank_of({filters[0], mono({.2f})}), callback);
+            auto pair = two_of(filters, draw, 1 - draw);
+            pair.blind_round = true;
+            std::optional<HostProcessor::BlindPause> preparing;
+            const auto output =
+                play(host, input, callback,
+                     {{loaded, [&](HostProcessor& h) { h.replace(playback(filters[1]), 1); }},
+                      selected(loaded, 1),
+                      {loaded + 100, [&](HostProcessor& h) { preparing.emplace(&h); }},
+                      {faded - 1, [&](HostProcessor& h) {
+                           h.play(pair);
+                           preparing.reset();
+                       }}});
+            const auto back = faded + fade;
+            require(std::all_of(output.begin() + loaded + 100 + ramp, output.begin() + back,
+                                [](float v) { return v == 0; }) &&
+                        std::abs(output[back] - (draw ? -.75f : .25f) / ramp) < 2e-6,
+                    "draw at the end of a fade: " + std::to_string(draw) + ", callback " +
+                        std::to_string(callback));
+        }
+}
+
+// The draw can also bring a longer history. D starts afresh, C has heard
+// everything kept since E was added and still lacks some of its tail.
+// Drawing D reserves that history for C. Drawing C can release it at once.
+void draw_with_history() {
+    constexpr std::size_t at = 9000, tail = 6000;
+    const std::vector<Configuration> filters{decay(300, 2), decay(400, 3), decay(tail + 1, 4),
+                                             decay(200, 5), decay(400, 6)};
+    auto next = filters;
+    next[4] = decay(9001, 7);
+    const std::vector<float> input(18000, 1.f);
+    for (const auto callback : callbacks)
+        for (const std::size_t draw : {2u, 3u}) {
+            HostProcessor host(bank_of(filters), callback);
+            auto pair = two_of(next, draw, 5 - draw, {3, 4});
+            pair.blind_round = true;
+            const auto output =
+                play(host, input, callback,
+                     {{at, [](HostProcessor& h) { h.replace(playback(decay(7001, 6)), 4); }},
+                      selected(at + 250, 2),
+                      {at + 500, [](HostProcessor& h) { h.pause(4000); }},
+                      {at + 500 + ramp, [&](HostProcessor& h) { h.play(pair); }}});
+            // C has to hear the whole tail from 'at', then a fade.
+            const auto from = output.begin() + static_cast<std::ptrdiff_t>(at + 500 + ramp);
+            const auto back = std::find_if(from, output.end(), [](float v) { return v != 0; });
+            const auto heard = static_cast<std::size_t>(back - output.begin());
+            require(heard == at + tail + fade && host.playing_slot() == draw,
+                    "draw with history " + std::to_string(draw) + " resumed at " +
+                        std::to_string(heard));
+        }
+}
+
+// PERF-88: the second of two starts when the first is heard. If that one plays
+// nothing, the second still hears its whole tail before it is said to be ready.
+void after_a_silent_turn() {
+    const std::vector<Configuration> filters{decay(300, 2), decay(400, 3), decay(4001, 4),
+                                             decay(6001, 5)};
+    const auto input = noise(16000);
+    const auto settings = with(0, 1, 0, GainMode::estimate);
+    const auto after = uninterrupted({filters[3], settings}, input);
+    auto bank = bank_of(filters);
+    bank.idle[0].gains.estimate_db.reset();
+    auto both = two_of(filters, 2, 3);
+    both.gains.estimate_db.reset();
+    for (const auto callback : callbacks)
+        for (const std::size_t later : {300u, 400u, 700u, 3000u}) {
+            HostProcessor host(bank, callback, settings);
+            std::size_t ready = 0;
+            const auto asked = 9000 + later;
+            const auto output =
+                play(host, input, callback,
+                     {{9000, [&](HostProcessor& h) { require(h.keep(both), "not kept"); }},
+                      {asked, [&](HostProcessor& h) { require(h.select(3), "refused"); }},
+                      {asked + 1, [&](HostProcessor& h) {
+                           ready = asked + 1 + h.waiting_frames().value_or(0) + fade;
+                       }}});
+            require(output[9000 + 250 + fade] == 0, "the first turn was audible");
+            close(output, {after.begin(), after.end()},
+                  "after a silent filter, asked for " + std::to_string(later) + " later", ready);
+        }
+}
+
+// PERF-87: a model of the switching, independent of the processor's own (from
+// jrp's review of it): frame by frame, how much of the input each filter has
+// heard and which of them plays, for requests that interrupt each other's waits
+// and fades. The output is worked out from three taps. Only how fast each
+// catches up is taken from the engines.
+void as_modelled() {
+    struct Request {
+        std::size_t at, slot;
+        std::optional<std::size_t> beside;
+    };
+    constexpr std::array<std::size_t, 5> lengths{267, 717, 1215, 1811, 957};
+    constexpr std::size_t frames = 9500, asked = 2200;
+    std::mt19937 random(42);
+    for (const bool dense : {false, true})
+        for (const std::size_t latency : {0u, 64u}) {
+            std::vector<Configuration> filters;
+            std::array<std::size_t, 5> speed{}, need{};
+            for (std::size_t i = 0; i < 5; ++i) {
+                // The last two slower: many paths that add up to the same.
+                const std::size_t paths = !dense || i < 3 ? 1 : i == 3 ? 128 : 32;
+                const auto share = 1 / static_cast<float>(paths);
+                std::vector<float> h(lengths[i]);
+                h.front() = static_cast<float>(i + 1) * .1f * share;
+                h[lengths[i] / 3] = -.013f * share;
+                h.back() = .125f * share;
+                filters.push_back(mono(std::move(h)));
+                filters.back().paths.resize(paths, filters.back().paths.front());
+                need[i] = lengths[i] - 1 + latency;
+                speed[i] = std::clamp<std::size_t>(65536 / replay_work(Engine(filters[i], latency)),
+                                                   1, 16);
+            }
+            require(!dense || speed[3] < speed[4], "no filter is slower");
+            for (unsigned seed = 0; seed < (dense ? 5U : 15U); ++seed) {
+                const auto input = noise(frames, seed);
+                // Two asked for together, then another at a moment of the
+                // second's turn: its first frame, the next, half way, the last.
+                std::vector<Request> requests{{asked, 2, 3}};
+                const auto second = asked + (need[2] + speed[2] - 1) / speed[2] + fade;
+                const auto turn = (need[3] + speed[3] - 1) / speed[3];
+                const auto at =
+                    second + std::array<std::size_t, 5>{0, 1, turn / 2, turn - 1, turn}[seed % 5];
+                requests.push_back({at, seed % 3 ? 4u : 3u, {}});
+                requests.push_back({at + 1 + seed % 7, 3, {}});
+                for (auto t = at + 28; t < 6800; t += 1 + random() % 140)
+                    requests.push_back({t, random() % 5, {}});
+
+                std::array<std::size_t, 5> heard{frames, frames};
+                std::size_t plays = 0, wanted = 0, beside = 1, faded = 0, next = 0;
+                std::optional<Request> newest;
+                std::vector<double> expected;
+                for (std::size_t t = 0; t < frames; ++t) {
+                    if (next < requests.size() && requests[next].at == t)
+                        newest = requests[next++];
+                    // A fade that began runs to its end before the next request.
+                    if (newest && !faded && (plays == wanted || heard[wanted] < need[wanted])) {
+                        if (newest->beside)
+                            beside = *newest->beside;
+                        else if (newest->slot != plays)
+                            beside = plays;
+                        else if (plays != wanted)
+                            beside = wanted;
+                        wanted = newest->slot;
+                        newest.reset();
+                    }
+                    const auto sample = [&](std::size_t i) {
+                        const auto before = [&](std::size_t by) {
+                            return t < latency + by ? 0. : double{input[t - latency - by]};
+                        };
+                        return .1 * static_cast<double>(i + 1) * before(0) -
+                               .013 * before(lengths[i] / 3) + .125 * before(lengths[i] - 1);
+                    };
+                    auto y = sample(plays);
+                    if (plays != wanted && heard[wanted] >= need[wanted])
+                        y += (sample(wanted) - y) * static_cast<double>(++faded) / fade;
+                    expected.push_back(y);
+                    for (std::size_t i = 0; i < 5; ++i) {
+                        const bool runs =
+                            i == plays || i == wanted || (i == beside && plays == wanted);
+                        heard[i] = runs ? heard[i] + speed[i] : 0;
+                    }
+                    if (faded == fade) {
+                        plays = wanted;
+                        faded = 0;
+                    }
+                }
+                std::vector<Event> events;
+                for (const auto& r : requests)
+                    events.push_back(r.beside ? compared(r.at, filters, r.slot, *r.beside)
+                                              : selected(r.at, r.slot));
+                for (const std::size_t callback : {1u, 61u, 4096u}) {
+                    HostProcessor host(bank_of(filters), callback, with(0, 1, latency));
+                    close(play(host, input, callback, events), expected,
+                          "modelled, requests " + std::to_string(seed) + ", latency " +
+                              std::to_string(latency) + (dense ? ", slower" : "") + ", callback " +
+                              std::to_string(callback));
+                    require(host.playing_slot() == plays && !host.waiting_frames(),
+                            "another filter than modelled plays, or one waits");
+                }
+            }
+        }
 }
 
 // Any requests, during a wait or a crossfade or both, give the same output at
@@ -135,7 +802,15 @@ void rapid_requests() {
         std::vector<Event> events;
         std::size_t last = 0;
         for (std::size_t at = 1000; at < 6000; at += 1 + below(round % 2 ? 30 : 400))
-            events.push_back(selected(at, last = below(filters.size())));
+            if (last = below(filters.size()); round % 4 < 2) {
+                events.push_back(selected(at, last));
+            } else { // With another beside it, which may have to catch up too.
+                const auto with = (last + 1 + below(filters.size() - 1)) % filters.size();
+                events.push_back({at, [p = two_of(filters, last, with)](HostProcessor& h) {
+                                      if (!h.keep(p))
+                                          h.select(p.slot);
+                                  }});
+            }
         std::vector<float> first;
         for (const auto callback : callbacks) {
             HostProcessor host(bank_of(filters), callback);
@@ -1146,8 +1821,23 @@ void too_large() {
 int main(int argc, char** argv) {
     const std::vector<test::Case> cases = {
         {"idle_switches", idle_switches},
+        {"work_per_frame", work_per_frame},
         {"many_paths", many_paths},
+        {"take_turns", take_turns},
+        {"longer_added_meanwhile", longer_added_meanwhile},
+        {"work_in_turns", work_in_turns},
+        {"blind_turns", blind_turns},
+        {"late_draw", late_draw},
+        {"slow_draw", slow_draw},
+        {"reset_during_draw", reset_during_draw},
+        {"reset_blind_pause", reset_blind_pause},
+        {"overlapping_pauses", overlapping_pauses},
+        {"draw_after_silence", draw_after_silence},
+        {"draw_at_fade_end", draw_at_fade_end},
+        {"draw_with_history", draw_with_history},
+        {"after_a_silent_turn", after_a_silent_turn},
         {"longest_tail", longest_tail},
+        {"as_modelled", as_modelled},
         {"rapid_requests", rapid_requests},
         {"loaded_in_the_music", loaded_in_the_music},
         {"added_and_chosen", added_and_chosen},

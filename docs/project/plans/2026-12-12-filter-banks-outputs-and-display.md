@@ -368,8 +368,8 @@ inside the load** that restores or builds it:
   partner needs [warm-up](#what-switching-sounds-like). Neither engine
   allocates, locks or does I/O on the audio thread.
 - **As built** (step 4, 28 December 2026): a new partner hears the kept input
-  faster than real time instead of waiting for its whole tail, 16 times for a
-  filter of up to eight paths and less for more
+  faster than real time instead of waiting for its whole tail, up to 16 times
+  and less for a filter that takes more work (PERF-87)
   ([a bank of up to eight](../../develop/plugin-contract.md#a-bank-of-up-to-eight)).
   That warm-up is the switch's cost, not the reset, which clears 192 KiB for a
   stereo correction and at most 6 MiB, in about a quarter of a millisecond,
