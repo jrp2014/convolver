@@ -410,6 +410,46 @@ void match_note_under_gain() {
         note.read(3, GainMode::set, {}, 0, db, false);
         require(note.text().empty(), "the refusal outlived the match");
     }
+    // ROBUST-73: at the minimum the box still clears for a filter that is as
+    // loud as its input, whose figure may be a rounding error below 0.
+    for (float tap : {1.f, 1.0001f}) {
+        const auto c = straight({{tap}, {tap}});
+        HostFilter f(8);
+        f.load(HostState{c}, stereo, {}, {});
+        HostSettings s;
+        s.match_loudness = true;
+        s.gain_db = min_gain_db;
+        const auto match = match_gain(f, s, 2);
+        require(match.sets && std::abs(match.keeps_db) < .001, "not a filter as loud as its input");
+        const auto off = with_match_loudness(s, match, false);
+        require(!off.match_loudness && off.gain_db == min_gain_db, "the box would not clear");
+        require(!ticked(GainMode::set, min_gain_db, match.keeps_db, false).gain_db,
+                "a change of Gain that changes nothing");
+    }
+    // The figure given, as the compiler decides its sign, and the tolerance.
+    for (double db : {-1.4e-14, -.04, -.06}) {
+        HostSettings s;
+        s.match_loudness = true;
+        s.gain_db = min_gain_db;
+        const auto off = with_match_loudness(s, {.sets = true, .keeps_db = db}, false);
+        require(off.match_loudness == (db == -.06) && off.gain_db == min_gain_db,
+                "clearing at the minimum Gain: " + std::to_string(db));
+    }
+    // In a blind comparison the note says how far Gain falls short, but not
+    // for which filter it falls further.
+    for (double db : {24., 10., -6.}) {
+        ManualGainNote note;
+        note.read(3, GainMode::set, {}, 0, db, true);
+        const auto blind = note.match_loudness({.keeps_db = 20, .same_level = false}, false);
+        says(
+            blind, std::min(db + 20, max_gain_db),
+            db == 24
+                ? "Stopped at 24.0 dB, at least 20.0 dB short of keeping the level. It was 24.0 dB."
+            : db == 10
+                ? "Stopped at 24.0 dB, at least 6.0 dB short of keeping the level. It was 10.0 dB."
+                : "Gain is 14.0 dB, so that neither filter gets louder. It was "
+                  "\u22126.0 dB.");
+    }
     says(ticked(GainMode::set, -80, -20, false), -100,
          "Gain is \u2212100.0 dB, which keeps the level you heard. It was \u221280.0 dB.");
     // Nothing to change: Gain is there already, Auto sets it, the filter is
@@ -805,6 +845,33 @@ void no_filter_beside_reports_a_delay() {
     i.core.stop(true);
 }
 
+// Gain does not act on No filter, so clearing the match at the upper limit
+// must not say that it plays quieter, nor tell the two apart.
+void no_filter_in_a_blind_comparison() {
+    Instance i;
+    const HostInstance::Locked locked(i.core);
+    i.settings.match_loudness = true;
+    HostState quiet;
+    quiet.configuration = straight({{.1f}, {.1f}});
+    i.load(quiet, HostRequestKind::chosen_file);
+    for (const auto kind : {ComparisonEdit::Kind::no_filter, ComparisonEdit::Kind::match_levels,
+                            ComparisonEdit::Kind::blind_start}) // With neither matched.
+        require(i.edit({.kind = kind}).refused.empty(), "no blind comparison with No filter");
+    i.settings.gain_db = max_gain_db; // Whatever those did to it.
+    require(!i.core.filter.comparison().match_levels, "the levels are matched");
+    for (const std::uint32_t letter : {0U, 1U}) {
+        (void)i.edit({.kind = ComparisonEdit::Kind::play, .letter = letter});
+        require(i.core.filter.blind().has_value(), "the blind comparison ended");
+        ManualGainNote note;
+        note.read(1, GainMode::set, {}, 0, i.settings.gain_db, true);
+        const auto cleared = note.match_loudness(match_gain(i.core.filter, i.settings, 2), false);
+        require(cleared.note == "Stopped at 24.0 dB, at least 20.0 dB short of keeping the level. "
+                                "It was 24.0 dB.",
+                "beside No filter: " + cleared.note);
+    }
+    i.core.stop(true);
+}
+
 // A silent file plays nothing that could be late, on either side.
 void silence_beside_reports_a_delay() {
     HostState nothing;
@@ -1031,6 +1098,7 @@ int main(int argc, char** argv) {
          {"instance_restarts_for_a_delay", instance_restarts_for_a_delay},
          {"pair_reports_a_shared_delay", pair_reports_a_shared_delay},
          {"no_filter_beside_reports_a_delay", no_filter_beside_reports_a_delay},
+         {"no_filter_in_a_blind_comparison", no_filter_in_a_blind_comparison},
          {"silence_beside_reports_a_delay", silence_beside_reports_a_delay},
          {"bank_reports_a_shared_delay", bank_reports_a_shared_delay},
          {"said_in_words", said_in_words},

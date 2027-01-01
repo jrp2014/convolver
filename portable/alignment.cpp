@@ -168,7 +168,8 @@ AlignmentTaken take_alignment(const HostFilter& filter, const HostState& next,
                           "and change the sound.",
                           next.settings
                               ? "The preset sets Width away from 100%. Reset the alignment first."
-                              : "Set Width to 100% (As recorded), then choose the copy again.");
+                              : "Set Width to 100% (As recorded) and keep it there, then choose "
+                                "the copy again.");
     }
     // So is one that brings a Gain of its own.
     if (next.settings)
