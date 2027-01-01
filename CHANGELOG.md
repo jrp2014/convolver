@@ -37,7 +37,9 @@ yet folded in are in [`changes/`](changes/README.md).
   automated.
 - **Match loudness** (EDGE-14) plays a reverb as loud as the sound going in, whatever
   level its file was made at, with Gain on top. It acts on sound files used
-  directly; a `.cfg` plays as it was designed. A project or preset saved with
+  directly, and on a `.cfg` that routes the sound as a direct load would,
+  except in a list of two or more entries. Any other `.cfg` plays as it was
+  designed. A project or preset saved with
   it, or with Width or Report filter delay, does not open in the VST3 plug-in
   of 1.6 or earlier, and in the Audio Unit and LV2 plug-ins of those versions
   the reverb plays at its full level.
@@ -64,8 +66,9 @@ yet folded in are in [`changes/`](changes/README.md).
 - Plug-ins and `convolver-preset` (EDGE-4): a preset or project holds up to
   eight filters to compare, not two. `convolver-preset --bank` takes two to
   eight `--slot` options. Convolver's window shows two of them, and Filter
-  Slot reaches them all. Two run at a time, so more take memory but no
-  processor time. Convolver 1.6 and earlier refuse a preset of more than two.
+  Slot reaches them all. Two run at a time, so in steady playback more take
+  memory but no processor time. Switching to one takes much more for a moment,
+  while it catches up. Convolver 1.6 and earlier refuse a preset of more than two.
   See [presets](docs/use/presets.md#two-or-more-filters-in-one-preset).
 
 ### Changed

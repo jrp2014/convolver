@@ -38,8 +38,9 @@ pre-commit runs it whenever the file changes.
   Filter menu puts another filter beside the one that plays, and
   **Compare with…** chooses which of the others to hear next (on Linux, both
   are in the menu). **Match levels** makes them all equally loud. Two filters
-  run at a time, so a third and later ones take memory and no more processor
-  time. On macOS and Windows, **Before** and **Now** work while you compare
+  run at a time, so once playback is steady a third and later ones take memory
+  and no more processor time. Switching to one of them takes much more for a
+  moment, while it catches up. On macOS and Windows, **Before** and **Now** work while you compare
   several ([compare more than
   two]({docs}/compare-two-filters.md#compare-more-than-two)).
 - **Switch filters from the host.** A new control, **Filter Slot**, chooses
