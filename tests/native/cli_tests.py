@@ -607,6 +607,26 @@ def automatic_gain_tests(d):
         assert b'single-precision' in p.stderr, (mode, p.stderr)
 
 
+def no_clip_cancellation_tests(d):
+    """The residual must survive at its own level in either path order."""
+    cfg, src, dst = d / 'cancel.cfg', d / 'unit.wav', d / 'out.wav'
+    float_wave(src, [(1.0,)] + [(0.0,)] * 511)
+    float_wave(d / 'one.wav', [(1.0,)])
+    for gains in (('0', '0.00000006', '-0'), ('0', '-0', '0.00000006')):
+        paths = ''.join(f'one.wav\n0\n0\n{g}\n' for g in gains)
+        cfg.write_text('48000 1 1 0\n0\n0\n' + paths, encoding='ascii')
+        args = ['--filter', cfg, '--input', src, '--output', dst, '--gain-db', 'no-clip']
+        for block in ('0', '64', '256'):
+            for fmt in ('wav-float', 'wav-pcm24'):
+                err = call([*args, '--block-size', block, '--output-format', fmt]).stderr.decode()
+                assert 'clipped' not in err and 'input goes beyond' not in err, (gains, block, err)
+                _, samples, _ = wav_audio(dst)
+                if fmt == 'wav-float':
+                    assert abs(samples[0] - 1) < 1e-5, (gains, block, samples[0])
+                else:
+                    assert 0.9999 * 2**23 < samples[0] < 2**23 - 1, (gains, block, samples[0])
+
+
 def no_clip_headroom_tests(d):
     """GAIN-3: for integer output no-clip also reserves the quantizer's headroom.
 
@@ -1864,6 +1884,7 @@ CASES = {
         'integer_format',
         'automatic_gain',
         'no_clip_headroom',
+        'no_clip_cancellation',
         'clip_report',
         'offline_latency',
         'piped_path',
