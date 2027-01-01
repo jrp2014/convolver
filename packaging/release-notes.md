@@ -38,8 +38,10 @@ pre-commit runs it whenever the file changes.
   Filter menu puts another filter beside the one that plays, and
   **Compare with…** chooses which of the others to hear next (on Linux, both
   are in the menu). **Match levels** makes them all equally loud. Two filters
-  run at a time, so a third and later ones take memory and no more processor
-  time. On macOS and Windows, **Before** and **Now** work while you compare
+  run at a time, so once playback is steady a third and later ones take memory
+  and no more processor time. Switching to a filter that was idle can take more
+  for a moment, while it catches up. Two idle filters catch up one after the
+  other, so the second is ready later. On macOS and Windows, **Before** and **Now** work while you compare
   several ([compare more than
   two]({docs}/compare-two-filters.md#compare-more-than-two)).
 - **Switch filters from the host.** A new control, **Filter Slot**, chooses
@@ -52,18 +54,15 @@ pre-commit runs it whenever the file changes.
   Manual, a reverb file plays about as loud as the sound going in, whatever
   level it was recorded at, and Gain is added on top. A `.cfg` that routes the
   sound like a direct load also qualifies, except in a multi-entry list.
-  Clearing the box in the window keeps the match on if Manual Gain cannot
-  go low enough. At its upper limit the window reports the drop in level. On macOS and Windows it is in the window's new **Reverb** view,
-  with Width ([Match
-  loudness]({docs}/plugin-settings.md#match-loudness)).
+  On macOS and Windows it is in the window's new **Reverb** view, with Width
+  ([Match loudness]({docs}/plugin-settings.md#match-loudness)).
 - **Make a reverb narrower or wider.** **Width** goes from mono at 0% to 200%.
-  It leaves the dry sound alone and can be automated. Check peaks again
-  at partial Mix. If Width would change how an aligned copy sounds, set
-  it to 100% before using the copy. With any filter that protects a driver,
-  tick **Never play unfiltered sound** to disable Width. If you can't,
-  leave Width and Mix at 100% and Bypass off
+  It leaves the dry sound alone and can be automated. With any filter that
+  protects a speaker driver, tick **Never play unfiltered sound**, which also
+  turns Width off. Where you can't, as in LV2, leave Width and Mix at 100% and
+  Bypass off: Width can otherwise send bass to a tweeter
   ([Width]({docs}/plugin-settings.md#width), [crossovers, Bypass and
-  Mix]({docs}/crossovers-and-bypass.md#never-play-unfiltered-sound)).
+  Mix]({docs}/crossovers-and-bypass.md#stay-safe)).
 - **Line up other tracks with a linear-phase filter.** **Report filter
   delay**, beside Latency, tells the host how long the filter itself holds the sound back, so
   that the host can delay the other tracks to match. The window says why when
@@ -92,6 +91,23 @@ pre-commit runs it whenever the file changes.
 - **Presets.** A preset saved after you removed all but one filter from a
   comparison can be used in a new one. When `convolver-preset` is given wrong
   options it says what is wrong and how to fix it, not the whole manual.
+- **The blind test gives nothing away.** Started while a filter was still
+  catching up, it could let one side begin sooner than the other, or play a
+  moment of the previous filter. Now it stays silent until both filters are
+  ready, also when you stop and restart playback meanwhile, so the pause is
+  the same whichever is drawn first. It can last longer than half a second
+  ([choose without knowing which is
+  which]({docs}/compare-two-filters.md#3-choose-without-knowing-which-is-which)).
+- **Less work for large matrices.** A filter that sends several inputs to the
+  same speaker, such as a room-correction matrix, can use less processor time.
+- **Clip-safe keeps its promise when paths nearly cancel.** With a filter whose
+  paths from one input to one output almost cancel each other, **Clip-safe
+  (Static)** and the command line's `no-clip` could make the output clip,
+  because they also raised a tiny rounding error. None of the ordinary
+  filters tried came near this. A few shared multichannel filters now play quieter in both
+  automatic gain modes. A `no-clip` render to 16-bit or 24-bit samples stops
+  with a message where it would still clip
+  ([gain]({docs}/command-line.md#gain-and-attenuation)).
 - Smaller faults put right: two files such as `Old.wav + Hall L.wav` and its
   right-hand partner are read as the pair they are; in Response, the decay
   times of a silent filter say that it is silent, the arrow keys move all the
@@ -229,7 +245,8 @@ pre-commit runs it whenever the file changes.
   Debian 12 and Fedora.
 - Opening a project in an earlier version: what 1.6.19 cannot open is under
   **What changed**. A project or preset that holds two filters to compare,
-  was saved after A was removed and B kept, or holds a filter that fits only
+  was saved after A was removed and B kept, holds one filter that still plays
+  at the lower level **Match levels** gave it, or holds a filter that fits only
   as 16-bit or 24-bit samples cannot be opened by 1.5.0 or earlier ([two filters in one
   preset]({docs}/presets.md#two-or-more-filters-in-one-preset)). One saved with a
   speaker's mute, trim, delay, polarity or name, or with **Never play

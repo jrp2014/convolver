@@ -37,7 +37,9 @@ yet folded in are in [`changes/`](changes/README.md).
   automated.
 - **Match loudness** (EDGE-14) plays a reverb as loud as the sound going in, whatever
   level its file was made at, with Gain on top. It acts on sound files used
-  directly; a `.cfg` plays as it was designed. A project or preset saved with
+  directly, and on a `.cfg` that routes the sound as a direct load would,
+  except in a list of two or more entries. Any other `.cfg` plays as it was
+  designed. A project or preset saved with
   it, or with Width or Report filter delay, does not open in the VST3 plug-in
   of 1.6 or earlier, and in the Audio Unit and LV2 plug-ins of those versions
   the reverb plays at its full level.
@@ -64,12 +66,30 @@ yet folded in are in [`changes/`](changes/README.md).
 - Plug-ins and `convolver-preset` (EDGE-4): a preset or project holds up to
   eight filters to compare, not two. `convolver-preset --bank` takes two to
   eight `--slot` options. Convolver's window shows two of them, and Filter
-  Slot reaches them all. Two run at a time, so more take memory but no
-  processor time. Convolver 1.6 and earlier refuse a preset of more than two.
+  Slot reaches them all. Two run at a time, so in steady playback more take
+  memory but no processor time. Switching to an idle one can take more for a
+  moment, while it catches up. Convolver 1.6 and earlier refuse a preset of more than two.
   See [presets](docs/use/presets.md#two-or-more-filters-in-one-preset).
 
 ### Changed
 
+- Matrices (PERF-89). When a matrix shares inputs and several paths feed
+  the same output at unity gain, Convolver can combine their results
+  before transforming them back to samples. This reduces processing work
+  during playback and filter changes. The wait when switching filters
+  stays the same.
+- Plug-ins (PERF-88). When you [choose two idle filters](docs/use/compare-two-filters.md#switch-from-the-host-or-among-more-than-two),
+  they catch up one at a time. This reduces the peak processing load.
+  You hear the first after its usual wait. The second is ready later.
+- Plug-ins (PERF-87). [Switching to another filter of several](docs/use/compare-two-filters.md#switch-from-the-host-or-among-more-than-two)
+  with many channels or impulse responses takes less processing time when that
+  filter is long. A shorter one may take more for a moment, and is ready
+  sooner. At Latency 0, an 8 × 8 matrix can start from the current input and wait
+  for its tail without replaying earlier input. A 16-channel correction of
+  1.4 seconds waits 0.27 seconds instead of 0.20 on the measured setup.
+- Guide (ROBUST-71). [First sound](docs/use/first-sound-in-a-host.md)
+  shows how to start on each system. New pictures show the window,
+  comparison, Reverb, output settings and sample-rate messages.
 - Plug-in window (EDGE-4): with two filters held, a file to compare with is added
   as a third. Before, it took the place of the one that did not play.
 - LV2 (EDGE-4): a new control input, `filter_slot`, follows `overs`. Its
@@ -77,6 +97,77 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Fixed
 
+- Plug-ins and command line (ROBUST-77). When several routes from the same
+  input to the same output nearly cancelled, Clip-safe and
+  [`--gain-db no-clip`](docs/use/command-line.md#gain-and-attenuation)
+  could amplify the rounding error enough to clip a full-scale signal.
+  Convolver now combines cancelling paths before processing where they
+  fit. When they must stay separate, both automatic gain modes allow
+  for their full levels. A shared multichannel filter may play quieter.
+  A `no-clip` render to whole-number samples now stops with a message
+  instead of clipping, if the input stays within full scale and the output
+  would not.
+- Plug-ins (PLUG-140). If the host resets playback while a
+  [blind comparison](docs/use/compare-two-filters.md#3-choose-without-knowing-which-is-which)
+  is being prepared, the previous filter no longer plays briefly and
+  gives away the draw.
+- Plug-ins (PERF-88). A blind round keeps the music silent until both
+  filters are ready, even when preparing the comparison takes longer than
+  half a second. The pause can therefore last longer than before. A switch that interrupts another while a longer filter
+  loads takes effect at the same sample whatever the host's block size.
+- Plug-ins (ROBUST-76). When a route was right at the −40 dB threshold,
+  reordering the other inputs could change both the
+  [reported delay](docs/use/plugin-settings.md#report-filter-delay)
+  and whether [Bypass](docs/use/plugin-settings.md#bypass) passed the
+  dry signal or faded to silence.
+- Plug-ins (ROBUST-75). [Report filter delay](docs/use/plugin-settings.md#report-filter-delay)
+  could tell the host a delay one sample off, or none, for some linear-phase
+  filters with several routes. The order of the routes and nearly silent ones
+  could change the answer. Now neither does, and no search is cut short.
+- Plug-ins (ROBUST-74). Starting a [blind test](docs/use/compare-two-filters.md#3-choose-without-knowing-which-is-which)
+  while a filter was still catching up could give away the draw. One side
+  could start sooner, or a speaker delay could briefly play the previous
+  filter after the pause.
+- Plug-ins (ROBUST-74). A filter loaded during a crossfade or just after
+  silence could take longer to start in hosts that process larger blocks.
+- Plug-ins (ROBUST-74). Small changes to Gain, Mix or Width could overshoot
+  and reverse on the last frame of the ramp.
+- Plug-ins (ROBUST-72). In a [blind test](docs/use/compare-two-filters.md#3-choose-without-knowing-which-is-which),
+  switching sides could give the change away by a longer pause, where the
+  host processes audio in blocks of about half a second or more.
+- Plug-ins (ROBUST-72). An overflowing filter could interrupt the dry
+  signal at 0% Mix or reset its replacement as the crossfade ended.
+- Plug-ins (ROBUST-73). At the minimum Gain,
+  [Match loudness](docs/use/plugin-settings.md#match-loudness) can be
+  cleared for a filter that already plays as loud as its input. In a blind
+  test with Match levels off, the note under Gain says how far short of the
+  earlier level Gain stops at +24 dB. The help for Match loudness says when a
+  `.cfg` is matched.
+- Guide (ROBUST-73). [Taking an aligned copy](docs/use/line-up-speakers.md#4-take-the-alignment-to-another-program)
+  says to leave Width at 100% while you use the copy, as does the message
+  when Convolver refuses one.
+- Plug-ins (ROBUST-71). Choosing an aligned copy keeps the original playing
+  when [Width would change the sound](docs/use/line-up-speakers.md#4-take-the-alignment-to-another-program)
+  or the copy would start matching loudness.
+  In the window, [Match loudness](docs/use/plugin-settings.md#match-loudness)
+  stays on if clearing it would raise the level at minimum Gain. At maximum
+  Gain the window reports the drop in level.
+- Plug-ins (ROBUST-71). The [crossover guide](docs/use/crossovers-and-bypass.md#stay-safe)
+  explains how to keep bass out of the tweeter when the protection switch is
+  unavailable. Leave Width and Mix at 100% and Bypass off.
+- LV2 (ROBUST-71). The metadata for all 15 layouts now declares the project
+  type required for the maintainer field.
+- The Mac installer (REL-69): its report on older copies in your own
+  Library no longer loses its last line in the installation log. Now and
+  then macOS drops the line that an installer's script writes just before
+  it ends, such as the one that says your older tools were removed. The
+  removal itself was not affected. The installer's scripts now stay for a
+  second after their last line.
+- User guides (DOC-115): a table says which earlier versions refuse a project
+  or preset from this one, and which play it louder
+  ([old and new versions](docs/use/presets.md#old-and-new-versions)). The
+  crossover page explains how Width can send bass to a tweeter, with measured
+  levels ([why it is a problem](docs/use/crossovers-and-bypass.md#why-unfiltered-sound-is-a-problem)).
 - Linux VST3 (VST3-57). After a click or closing the file chooser, a slow
   host could take the keyboard back and receive the next Space press. Convolver
   now checks twice more for that move, the last time about a quarter of a
@@ -110,6 +201,32 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Plug-ins (PERF-87). An idle filter catches up within a budget of operations
+  counted from its engine's partitions
+  ([measurements](docs/archive/reviews/2027-01-01-catching-up.md)).
+- Tests (ROBUST-76). Check which routes count either side of the threshold
+  and compare the delay with a direct measurement at every half sample.
+- Tests (ROBUST-75). Check that the delay stays the same when channels and
+  paths are reordered, paths are split, delays are written as silence, and
+  quiet routes are added.
+- Tests (ROBUST-74). Replay the same playback changes across fixed and
+  varying callback sizes. The transition fuzzer now reaches 4096 frames
+  per call and can play through a blind pause. Check FFT partition coverage,
+  deadlines and buffer sizes separately from the rendered audio.
+- Tests (TEST-44): `fuzz_host_transitions` restores a pair at most twice when
+  one of its filters is louder than a saved state can record (+200 dB). Such a
+  pair is measured again at every restore. An overnight input with a filter of
+  +612 dB and 62 restores passed the 2-second limit on 1 January 2027. That
+  input is now a regression input
+  ([overnight fuzzing](docs/develop/testing.md#overnight-fuzzing)).
+- Plug-ins (ROBUST-72). Gain, Mix and Width share one ramp implementation.
+  Playback, diagnostics and alignment check Width against the same channel
+  layout. Slot changes keep the mapping and permissions in one atomic word.
+- The Mac installer check (REL-69): when it fails on what the tidy script
+  did, it also prints the end of the installation log. It failed overnight
+  on 31 December 2026 because that script's last line was missing. The
+  failure of 15 December that TEST-12 put down to a late line may have been
+  the same: that check did not wait, so it cannot tell.
 - Tests (TEST-43): the Linux window tests move the pointer away from a
   control only once the window manager has passed the click on. On 31 December
   2026 a release candidate's test timed out waiting for a click on Bypass.

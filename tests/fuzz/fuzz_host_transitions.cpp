@@ -177,6 +177,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     // EDGE-4: a bank as a project holds one: each filter new, or one of those
     // held now, in any slots.
     unsigned measured = 0; // Banks whose figures the load works out: it takes a while.
+    // A filter louder than a state can record (max_loudness_db) is saved as not
+    // measured, so every restore of it works out the bank's figures again.
+    unsigned remeasured = 0;
+    const auto measures_again = [](const HostState& state) {
+        return state.bank && std::ranges::any_of(state.bank->slots, [](const HostSlot& slot) {
+                   return slot.filter &&
+                          (slot.loudness.empty() ||
+                           slot.loudness.front().state == HostLoudness::State::not_measured);
+               });
+    };
     const auto load_bank = [&](HostRequestKind kind) {
         const auto now = accepted.snapshot();
         const auto what = b.next();
@@ -423,7 +433,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             }
             break;
         case 7: // The host restores the state that plays (PLUG-38).
-            if (last)
+            if (last && (!measures_again(*last) || remeasured++ < 2))
                 load(*last);
             break;
         case 8: // Back to no filter, or to a bank or what a window or the host does to one

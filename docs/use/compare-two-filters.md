@@ -272,8 +272,8 @@ automation.
   the music while the one before plays on: for about a sixteenth of its own
   length, so 0.1 seconds for a correction of 1.4 seconds and 2 seconds for a
   30-second reverb. One with many channels or impulse responses takes longer:
-  at 1.4 seconds, a 16-channel correction takes 0.3 seconds and an 8 × 8
-  matrix 1.4. An export waits for exactly as long.
+  at 1.4 seconds and Latency 0, a 16-channel correction takes 0.3 seconds and
+  an 8 × 8 matrix 1.4. An export waits for exactly as long.
 - **If you choose two filters that were idle,** you hear the first after
   its usual wait. The second starts catching up as soon as the first has
   faded in. Switching to the second then keeps the progress it has made.
