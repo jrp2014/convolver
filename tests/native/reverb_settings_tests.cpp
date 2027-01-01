@@ -780,7 +780,8 @@ void small_ramps() {
     constexpr double gap = 0x1p-24;
     for (const int rate : {44100, 48000, 96000, 192000, 768000}) {
         const auto frames = (static_cast<std::size_t>(rate) * 64 + 24000) / 48000;
-        const double target = 1 - static_cast<double>(frames * 5 / 8) * gap;
+        const std::size_t gaps = frames * 5 / 8; // Whole ones.
+        const double target = 1 - static_cast<double>(gaps) * gap;
         // Opposite channels have only side. Invert both so the left wet
         // sample is -1 and its dry sample is +1. Each control is observable.
         const auto filter = filter_playback(straight({{-1.f}, {-1.f}}, rate));
