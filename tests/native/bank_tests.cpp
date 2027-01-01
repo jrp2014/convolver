@@ -101,8 +101,12 @@ void work_per_frame() {
     require(detail::EngineAccess::work_per_frame(Engine(c, 0)) == 207,
             "one path: 128 + (2 * 2240 + 520) / 64 rounded up");
     c.paths.resize(2, c.paths.front());
+    require(detail::EngineAccess::work_per_frame(Engine(c, 0)) == 343,
+            "one input, one output: 256 + (2 * 2240 + 2 * 520) / 64 rounded up");
+    c.output_channels = 2;
+    c.paths.back().outputs.front().channel = 1;
     require(detail::EngineAccess::work_per_frame(Engine(c, 0)) == 378,
-            "one input, two paths: 256 + (3 * 2240 + 2 * 520) / 64 rounded up");
+            "one input, two outputs: 256 + (3 * 2240 + 2 * 520) / 64 rounded up");
 }
 
 // A filter whose engine works harder for each frame catches up slower, and one
