@@ -14,7 +14,7 @@ let it through, and how to stay safe.
   100%, can play the input without it. Even at 100% wet, Width can mix bass
   into the tweeter's channel.
 - For the crossovers it recognises, Convolver plays silence under Bypass and
-  only the filtered sound at any Mix.
+  only the filtered sound at any Mix, and Width does nothing.
 - It cannot recognise them all. **With any filter that protects a driver, tick
   [Never play unfiltered sound](#never-play-unfiltered-sound)** in Convolver's
   window. Without it, keep **Bypass off**, **Mix at 100%** and **Width at
@@ -64,6 +64,14 @@ input at its own, higher level.
 Mix does the same in part. At Mix 90% a tenth of the input, 20 dB down, is
 added to every output that has a dry signal: far more bass than the crossover
 lets through.
+
+Width does it another way. It mixes a filter's two outputs, which for a reverb
+makes the sound narrower or wider. Where one output is a woofer's and the other
+a tweeter's, it puts the woofer's bass into the tweeter. Measured in REAPER
+with a mono two-way crossover of 2 inputs and 2 outputs, Bypass off and Mix at
+100%: a 60 Hz tone that the tweeter's output did not play at Width 100% came
+out of it at half the level the woofer had at Width 100% when Width was 0%,
+and at a quarter of that level at 200%.
 
 With room correction or a reverb none of this matters: the input is ordinary
 music, on its way to ordinary speakers.
@@ -136,6 +144,7 @@ bottom of the window. While it is ticked, whatever the filter:
 
 - Bypass plays silence;
 - Mix below 100% adds nothing unfiltered;
+- Width does nothing, so it cannot mix one speaker's sound into another's;
 - an instance with no filter plays silence.
 
 It starts unticked, is saved with the project, and stays when you load another

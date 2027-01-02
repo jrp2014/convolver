@@ -189,9 +189,9 @@ differences and the one exception below:
   low or high. Manual and
   Clip-safe play as before.
 
-**Going back to 1.6.19 or earlier?** Check [what may be lost or play
+**Going back to 1.6.19 or earlier?** Check [what each version refuses or plays
 louder](presets.md#old-and-new-versions) before reopening or saving a project.
-Other limits apply to older versions as well.
+Versions up to 1.3.32 have these limits as well:
 
 - VST3 and the Audio Unit up to 1.3.22, and LV2 up to 1.3.32, take at
   most eight inputs and eight outputs, so they refuse a project or preset

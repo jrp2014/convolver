@@ -123,6 +123,15 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   matrix routing/delays, awkward blocks and IR lengths, normalization, exact
   latency/tail, chunk invariance, reset, multiple instances, invalid spans,
   nonfinite data and a C++ heap-allocation guard during processing/reset.
+  `partition_contract` checks the [plan](architecture.md#processing-data-flow)
+  at lengths and latencies around block boundaries, including shorter paths
+  sharing a longer path's plan. For shared inverses (PERF-89),
+  `shared_outputs` checks interleaved paths of unequal lengths and resets
+  against the oracle. `inverse_count` checks the work scheduled and estimated
+  with and without spare input history. `inverse_cancellation` checks
+  opposite paths, quiet bins and attenuation. `shared_inverse_overflow`
+  checks that a shared result too large for a float can still be added
+  to an earlier stage's contribution when their sum fits.
   Resets at five points of the history ring's cycle, at B = 1, 5, 64, 255 and
   257 with callback sizes unrelated to B, must match the oracle and a fresh
   engine bit for bit, which fails if a reset leaves stale history in use
@@ -374,6 +383,20 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   split as the page says (four paths, the largest block), renders at three
   latencies match the reference within 1e-5 of the output's peak, and one
   0.01 dB too quiet does not.
+- ROBUST-77. The CLI case `no_clip_cancellation` renders the same residual
+  in both path orders to float and 24-bit PCM. The `gain_modes` case in
+  `native.host_settings` also checks duplicate input and output routes,
+  unequal channel delays, direct and FFT taps, a residual too small to
+  survive ordinary double summation, many positive routes and the
+  conservative gain of a matrix that stays factored. The engine case
+  `cancelling_paths` checks both orders for 1, 48 and 5,000 taps, with
+  residuals down to 2⁻⁴⁵ and the input that reaches the bound. It checks
+  the 64:1 threshold separately for each output and the effect of
+  reordering routes at that boundary. The `shared_tap_precision` case
+  checks the final bit with common and unequal gains, a sum that loses
+  precision without cancellation and per-output figures across a silent
+  channel. The stream test switches to Clip-safe during playback and
+  checks the output level.
 - `native.torture` (ROBUST-10): filters that real IRs rarely reach, generated
   by the test rather than kept as files. A 60 s noise tail (2,880,000 taps)
   under three impulses reproduces every frame of the shifted filter, its last
@@ -605,12 +628,30 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   crossfade; filling, replacing and removing the slot that does not play
   leaving the other bit-identical; a restored pair; Match levels in every
   Gain mode, with own offsets and for mono, wider and no filters on 1, 2 and
-  6 channels; and random orders of changes against a small model. A number
-  after its name sets how many random rounds it plays.
+  6 channels; and random orders of changes against a small model.
+  `blind_return` checks both draws with a partner still catching up and
+  speaker delays of 0, 10 and 50 ms. `blind_new_pair` checks a new pair
+  with a tail over three seconds. `pause_during_fade` requests a round
+  from another thread during playback. `native.blind_comparison` starts
+  rounds through the window model at 48 kHz with a cold partner
+  (`cold_start`) and when enabling Match (`match_on_entry`).
 - `native.bank`: a [bank of up to eight](plugin-contract.md#a-bank-of-up-to-eight)
   and the host's choice in it (EDGE-4), against uninterrupted processors as
   `native.pair` is; it prints the worst error. Every idle filter in turn, one
-  of 64 paths too, and requests at random during waits and crossfades, giving
+  of 64 paths and one of 128 too (PERF-87). A frame-by-frame model checks
+  the audio when requests interrupt waits and fades (`as_modelled`).
+  For two idle filters, check each turn against uninterrupted playback,
+  including a longer history arriving during a switch. Check the first
+  audible sample for both blind draws during either turn, after silence,
+  at the end of a fade and when a new speaker delay arrives with a late
+  draw. `reset_during_draw` checks the return frame for two idle filters
+  in either order after a host reset. `reset_blind_pause` checks repeated
+  resets before and during the pause, including cancellation.
+  `overlapping_pauses` checks that only the blind pause survives a reset
+  and that half a second rounds up to a whole frame (PLUG-140).
+  The window repeats the comparison through `native.blind_comparison`
+  (`draw_while_busy`, PERF-88).
+  The tests also cover requests at random during waits and crossfades, giving
   the same output at every callback size; what the host may choose and what it
   may not, in the log, the report and the saved state; a choice made while
   nothing plays; every filter matched, removed and timed; and a bank too large
@@ -668,6 +709,15 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   bypass, `silence()` and a reset during the wait; an overflowing filter not
   disturbing what plays; and the wait and meters reported. The audio thread
   is checked for allocation throughout.
+  To replay the same events at fixed frame numbers with callbacks of 1, 61,
+  64, 512 and 4096 frames and an irregular sequence, run
+  `ctest --test-dir build -R '^native[.](replacement|pair)$' --output-on-failure`.
+  The [shared harness](../../tests/native/uninterrupted.hpp) checks samples
+  and the silence flags sent to the host. `bursts` uses eight fixed seeds
+  and computes the expected fades directly from one-tap gains.
+  `stereo_timeline` compares overlapping automation, replacements, bypass,
+  a pause and a reset against the one-frame run, with either input falling
+  silent first.
 - `native.host_settings`: the [settings](plugin-contract.md#settings)
   (PLUG-10). Default settings give output bit-identical to a processor built
   without them, through bypass and a replacement; gain and mix from the first
@@ -704,9 +754,19 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   [rules](plugin-contract.md#match-loudness-width-and-report-filter-delay)):
   which filters each acts on; Width with Gain and Mix against a direct
   double-precision convolution; no bit changed at the defaults or on a
-  filter a setting leaves alone; ramps without a step; the dry signal as late
+  filter a setting leaves alone; small changes of Gain, Mix and Width against
+  the ideal line at five rates (`small_ramps`); the dry signal as late
   as a linear-phase filter's middle in Mix and Bypass; and an instance that
   starts its engine again when, and only when, the delay it reports changes.
+  During a blind restart, check both processors for silence through the
+  handover (`blind_restart`).
+  A filter's own delay is the same whatever the order of its channels and
+  paths, however the same filter is written and whatever quiet routes stand
+  beside it (`delay_decided_by_the_filter`). Rotate the other inputs of a
+  matrix with its own input at the −40 dB threshold and check both the
+  delay and the dry signal (`delay_feed_threshold`). Check the common delay
+  against a direct sum of squared differences between mirrored taps at
+  every half sample, including the zero padding (`delay_against_direct`).
 - `native.output_settings`: what an instance does with those settings
   ([rules](plugin-contract.md#output-settings), EDGE-20): what each load
   keeps, replaces or lifts and what its note says, that every processor plays

@@ -235,6 +235,65 @@ Test programs link what they test; `convolver_native_test()` in
    subnormals. A shorter FFT layout can round differently. Each stage is a
    uniformly partitioned overlap-add convolution whose output starts at a
    fixed offset after its input block.
+
+   **Cancelling routes (ROBUST-77).** For input i, output o and tap k,
+   let H be the sum of input gain × impulse[k] × output gain over all
+   routes joining them. The channel delays are common to those terms.
+   For inputs bounded by one, the largest possible absolute output is
+   the sum of |H| over i and k. Input samples with the signs of the
+   time-reversed H attain it. This is the ideal `worst_case_peak()`.
+
+   [The kernel traversal](../../portable/routed_kernels.hpp) retains the
+   low parts of products and sums through cancellation. On a shared pair,
+   a 24-bit tap times a gain of at most 29 significant bits fits exactly in
+   a 53-bit double. Two such products need just one rounded addition.
+   Equal gains up to sign can also be factored out of the sum. If an
+   intermediate addition loses a bit or the products cannot be made
+   exact this way, the traversal uses the full expansion for that tap.
+   The first pass records each output's absolute sum and largest absolute
+   tap. The routing decision and Auto reuse those figures.
+
+   An output is a candidate for reduction when its gross sum of absolute contributions
+   exceeds 64 times its net sum (about 36 dB). This is a conditioning
+   threshold. Unaffected outputs keep their original routes. Preparing one
+   response per pair rounds the residual to float only after combining
+   paths. A power-of-two scale keeps the taps near unity. This also applies
+   to Manual and Auto because the host can change gain mode during playback.
+   The original configuration determines saved state, admission, tail and
+   partition counts per declared path. The effective plan determines the FFT
+   size. No reduction or allocation runs in a callback.
+
+   [The routing decision](../../portable/attenuation.cpp) matches each
+   combined path to a distinct declared path at least as long. If that
+   fails, the static gain uses the triangle inequality before cancellation.
+   Each path contributes the product of its absolute input gain sum, tap
+   sum in absolute values and absolute gain sum to this output. This
+   avoids expanding a short routing list into a large matrix. If the
+   bound rises from B to A, Auto estimates the noise peak N from H as
+   usual but chooses its gain for A × (N/B). Both automatic modes
+   therefore turn down by 20 log₁₀(A/B) dB. A zero estimate gets no
+   boost. The peak fields in `AttenuationEstimate` describe the ideal
+   filter, while the gain fields account for the rendering plan. Both plans
+   account for the accumulation of routing errors. With unit roundoff u,
+   n successive rounded additions can inflate a sum of magnitudes by
+   at most a factor (1 + u)ⁿ in the normal range. Also combine when
+   ((1 + u)ⁿ − 1) times the gross sum exceeds 2⁻¹⁶ of the net sum.
+   This covers long sums even with little or no cancellation.
+   FFT and convolution rounding still depend on the backend.
+   For bounded input the CLI checks the quantizer headroom on the
+   computed samples as well.
+
+   **How to check a plan.** Tap `k` must play at frame `t + L + k` for
+   input frame `t`, plus the route's input and output delays. The direct
+   sum and the FFT partitions must cover each path's taps exactly once.
+   For a block of `n` input frames and a partition of at most `n` taps,
+   the linear convolution has at most `2n − 1` samples. Padding both to
+   `2n` therefore avoids circular wrap. A whole block needs an offset of
+   at least `n` to collect its inputs, a spread block at least `2n` to
+   finish its work too. `partition_contract` in `native.engine` checks the
+   coverage, deadlines and ring sizes independently of the planner's cost
+   estimates. The [direct reference](../../tests/native/oracle.hpp) then
+   checks the samples without using the partition plan.
 3. `Engine::process` accepts interleaved float frames, applies input delays,
    and works in chunks up to the next 64-frame boundary. At each boundary the
    64-frame stage runs whole, and so does any stage the layout marks whole: at
@@ -244,9 +303,9 @@ Test programs link what they test; `convolver_native_test()` in
    and its transforms and multiply-adds are spread over the n/64 boundaries
    that follow, by cost, so no callback carries a whole large block. Both
    kinds take the same steps in the same order: every forward transform, then
-   each path's partitions in increasing order and its inverse transform. A
-   whole block takes them all at its boundary (a spread block with one
-   boundary); a spread block takes those its share allows, summing each run
+   each path's partitions in increasing order, with one inverse transform
+   per output group (PERF-89, step 4). A whole block takes them all at its
+   boundary. A spread block takes those its share allows, summing each run
    of partitions with one `accumulate` call. So the output does not depend on
    how a block is split. The
    layout leaves each spread stage a block period of slack (an offset of at
@@ -259,8 +318,8 @@ Test programs link what they test; `convolver_native_test()` in
    repeats every block of the second-largest stage, so the engine records it
    for a cycle, and `next_share()` predicts the largest stage's own share of
    the next boundary. An early forward transform goes straight to history.
-   Each stage stores its real and imaginary sums in one aligned array of
-   2(n + 1) floats. An early inverse writes its 2n samples straight over
+   Each stage stores the real and imaginary parts of its output sum in
+   2(n + 1) aligned floats. An early inverse writes its 2n samples over
    that sum, leaving the shared FFT scratch free for smaller stages. The
    original boundary adds the result to the output in one call, so the
    order of additions and the samples stay the same for every split of a
@@ -277,11 +336,29 @@ Test programs link what they test; `convolver_native_test()` in
    binary search finds matches in a temporary list sorted by active tap
    count and then by sample bytes. The filters stay in first-use order
    ([PERF-78 measurements](fft-measurements.md#finding-shared-filters)).
-   Each path keeps its own
-   routes, accumulator work and inverse transforms, so sharing changes no
-   output bit; `detail::disable_filter_sharing` builds the unshared engine
-   the tests compare it with. The storage limit still counts every path's
-   spectra, so the limit admits, and the layout chosen is, as before.
+   Sharing filter storage changes no output bit. The storage limit counts
+   every path's spectra, and `detail::disable_filter_sharing` lets tests
+   compare the two preparations.
+
+   **Sharing an inverse** (PERF-89) uses linearity. In each stage,
+   `plan_outputs` groups active paths feeding the same single output at
+   unity gain, even when paths to other speakers intervene. If a scaled
+   or multi-output path touches a speaker in this stage, all paths to
+   that speaker keep separate inverses. This keeps their additions in
+   path order without rounding a partial group before cancellation.
+
+   Each path finishes its partition sum separately. The stage adds the
+   completed spectra in double precision to retain quiet contributions
+   through cancellation. It divides the sum by the smallest power of two
+   at least as large as the group, then runs one float inverse. Restoring
+   the scale in double as the samples enter the output ring avoids overflow
+   when the group alone exceeds float range but the result fits. Rounding
+   can differ from transforming each path separately.
+
+   This needs one extra spectrum of 2(n + 1) doubles per stage, reused by
+   all its groups. The engine and host bank already budget for a separate
+   input history per path. Only stages where shared inputs save at least
+   two float spectra use the extra array. Others keep separate inverses.
 5. Every stage and the direct sum add their results into one output ring per
    output channel, ahead of the frame being produced, in path/route order; the
    ring then passes through the output delays. Caller chunk sizes do not

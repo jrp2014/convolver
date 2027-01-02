@@ -333,6 +333,173 @@ void shared_input_mixes() {
                                          std::to_string(i));
     }
 }
+// PERF-89: paths for the same speaker can be separated by paths to other
+// speakers. Short members drop out in later stages, including the first
+// and last members of a sum. A reset must discard a partly formed sum.
+void shared_outputs() {
+    const auto first = detail::partition_layout().first;
+    std::mt19937 random(89);
+    std::uniform_real_distribution<float> sample(-.25f, .25f);
+    Configuration c{48000, 3, 4, 0, {4, 0, 1}, {0, 5, 2, 3}, {}};
+    const auto add = [&](std::size_t input, std::size_t taps, std::vector<Route> outputs) {
+        std::vector<float> h(taps);
+        for (auto& x : h)
+            x = sample(random);
+        c.paths.push_back({std::move(h), {{input, 1}}, std::move(outputs)});
+    };
+    const std::vector<Route> pair{{0, .5f}, {2, -.25f}};
+    add(0, first + 1, pair);
+    add(0, first + 1, {{1, 1}});
+    add(1, first * 43, {{1, 1}});
+    add(2, first * 12, pair);
+    add(0, first * 39, {{1, 1}});
+    add(0, first * 10, pair);
+    add(2, first * 41, {{1, 1}});
+    add(2, first + 3, {{1, 1}});
+    add(2, first * 9, {{2, .5f}});
+    add(1, first * 13, pair);
+    add(1, first * 40, {{3, 1}});
+    add(2, first * 42, {{3, 1}});
+    std::vector<float> in(32 * first * c.input_channels);
+    for (auto& x : in)
+        x = sample(random);
+    for (const auto latency : {std::size_t{0}, first, 2 * first + 1}) {
+        scenario(c, latency, in);
+        Engine engine(c, latency);
+        (void)run(engine, in, 13 * first, {first});
+        engine.reset();
+        const auto expected = oracle(c, in, latency);
+        close(run(engine, in, expected.size() / c.output_channels, {3, first, 1}), expected,
+              latency);
+    }
+}
+
+// PERF-89: adding partitions directly into the preceding path's sum
+// loses the quiet tap on only one side of this cancellation.
+void inverse_cancellation() {
+    std::vector<float> h(129), in(129);
+    in[0] = in[64] = 1;
+    h[64] = 32768;
+    h[128] = 0x1p-10f;
+    Configuration c{48000, 1, 1, 0, {}, {}, {{h, {{0, 1}}, {{0, 1}}}}};
+    for (auto& x : h)
+        x = -x;
+    c.paths.push_back({h, {{0, 1}}, {{0, 1}}});
+    Engine engine(c);
+    const auto out = run(engine, in, 257, {64});
+    require(std::ranges::all_of(out, [](float x) { return x == 0; }),
+            "opposite paths did not cancel");
+
+    // At 16 each small tap is half a float step. The two together
+    // survive if the path is complete before it joins the group.
+    c.paths.clear();
+    const auto repeat = [&](std::size_t copies, float a, float b) {
+        h[64] = a;
+        h[128] = b;
+        c.paths.insert(c.paths.end(), copies, FilterPath{h, {{0, 1}}, {{0, 1}}});
+    };
+    repeat(16, 1, 0);
+    repeat(16, 0x1p-20f, 0x1p-20f);
+    repeat(16, -1, 0);
+    repeat(1, -0x1p-16f, -0x1p-16f);
+    Engine quiet(c);
+    require(run(quiet, in, 257, {3, 61})[128] == 0, "lost quiet path at unity gain");
+
+    // A quieter tap at a different delay shares some bins with a loud
+    // one. A float group sum loses those bins, even at unity gain.
+    c.paths.clear();
+    h.assign(97, 0);
+    const auto append = [&](std::size_t copies, std::size_t delay, float tap, float gain) {
+        h[delay] = tap;
+        c.paths.insert(c.paths.end(), copies, FilterPath{h, {{0, 1}}, {{0, gain}}});
+        h[delay] = 0;
+    };
+    append(24, 64, 1, 1);
+    append(64, 96, 0x1p-20f, 1);
+    append(24, 64, -1, 1);
+    append(1, 96, -0x1p-14f, 1);
+    Engine delayed(c);
+    const auto zero = run(delayed, {1}, 192, {64});
+    require(std::ranges::all_of(zero, [](float x) { return std::abs(x) < 1e-6f; }),
+            "lost quiet bins at a different delay");
+
+    // Sharing only the middle pair would round away the quieter tap
+    // before cancellation with the contributions from scaled routes.
+    c.paths.clear();
+    append(1, 64, 32768, -1);
+    append(1, 64, 32768, 1);
+    append(1, 64, 0x1p-10f, 1);
+    append(1, 64, 0x1p-10f, -1);
+    Engine mixed(c);
+    require(run(mixed, {1}, 129, {64})[64] == 0, "lost quiet tap between scaled routes");
+
+    // Applying small gains after summation could overflow before scaling.
+    c.paths.clear();
+    h.assign(65, 0);
+    h[64] = 0x1p124f;
+    c.paths.resize(17, {h, {{0, 1}}, {{0, 0x1p-124f}}});
+    c.paths.back().outputs.front().gain = -0x1p-120f;
+    Engine scaled(c);
+    const auto attenuated = run(scaled, {1}, 129, {64});
+    require(std::isfinite(attenuated[64]) && std::abs(attenuated[64]) < 1e-5f,
+            "inverse overflow before output attenuation");
+}
+
+// PERF-89: the 64-frame stage writes -2^127 to frame 512 first
+// (tap 480 plus 32 frames of input delay). That scaled path ends
+// before the 256-frame stage, so all 16 paths there share an inverse.
+// Their sum, 2^128, fits in float only after adding the ring's prefix.
+void shared_inverse_overflow() {
+    Configuration c{48000, 2, 1, 0, {32, 0}, {}, {}};
+    std::vector<float> taps(481);
+    taps[480] = 0x1p124f;
+    c.paths.push_back({taps, {{0, 1}}, {{0, -8}}});
+    taps.assign(2049, 0);
+    taps[512] = 0x1p124f;
+    taps.back() = 1; // Keep the longer stage in the plan.
+    c.paths.resize(17, {taps, {{1, 1}}, {{0, 1}}});
+    Engine engine(c);
+    using Access = detail::EngineAccess;
+    require(Access::work_per_frame(engine) <
+                Access::work_per_frame(engine, Access::Work::replay_budget),
+            "overflow test did not share an inverse");
+    const auto out = run(engine, {1, 1}, 513, {64});
+    require(out[512] == 0x1p127f, "shared inverse overflow before ring addition");
+}
+
+// Four paths interleaved by input. Each transform costs 2,240 and each
+// partition 520. Compare the work actually scheduled with the estimate.
+void inverse_count() {
+    Configuration c{48000, 2, 2, 0, {}, {}, {}};
+    for (std::size_t i = 0; i < 2; ++i)
+        for (std::size_t o = 0; o < 2; ++o)
+            c.paths.push_back({std::vector<float>(65, .01f), {{i, 1}}, {{o, 1}}});
+    const auto check = [&](std::size_t forwards, std::size_t inverses) {
+        static double cost;
+        cost = 0;
+        detail::probe_stage_work([](const detail::StageWork& work) noexcept { cost += work.cost; });
+        Engine engine(c);
+        detail::probe_stage_work(nullptr);
+        (void)run(engine, std::vector<float>(128, .1f), 64, {64});
+        const auto block = (forwards + inverses) * 2240 + 4 * 520 + (4 - inverses) * 260;
+        require(cost == static_cast<double>(block), "scheduled inverse count");
+        require(detail::EngineAccess::work_per_frame(engine) == 4 * 128 + (block + 63) / 64,
+                "estimated inverse count");
+    };
+    check(2, 2);
+    // Four independent mixes leave no spare input history for a group.
+    c.paths[1].inputs.front().gain = .5f;
+    c.paths[3].inputs.front().gain = .5f;
+    check(4, 4);
+    c.paths[1].inputs.front().gain = 1;
+    c.paths[3].inputs.front().gain = 1;
+    c.paths[2].outputs[0].gain = -.5f;
+    check(2, 3);
+    // Now a path to both speakers comes between the two paths to speaker 1.
+    c.paths[2].outputs.push_back({1, 1});
+    check(2, 4);
+}
+
 // PERF-5: a path multiplies only the input history written since construction
 // or reset. Reset invalidates the history without clearing it, so stale spectra
 // stay in the ring. Check, for awkward partition sizes and host callback sizes
@@ -384,6 +551,58 @@ void history_validity() {
         }
     }
 }
+// ROBUST-74: check the schedule separately from the arithmetic. Changing
+// the cost model may pick different stages, but every legal choice needs
+// the same tap coverage, deadlines and space. A shorter path shares the
+// plan for the longest one and can end inside any of its partitions.
+void partition_contract() {
+    for (const auto& layout : {detail::PartitionLayout{4, 16, 2}, detail::PartitionLayout{2, 32, 4},
+                               detail::PartitionLayout{}, detail::PartitionLayout{64, 8192, 4}}) {
+        std::vector<std::size_t> edges{1};
+        for (auto n = layout.first; n <= 4 * layout.largest; n *= 2)
+            edges.insert(edges.end(), {n - 1, n, n + 1});
+        auto latencies = edges;
+        latencies.push_back(0);
+        for (const auto latency : latencies)
+            for (const auto length : edges) {
+                const auto plan = detail::partition(length, latency, layout);
+                require(plan.planned + plan.extra == latency, "partitioning changed the latency");
+                require(plan.head == plan.head_taps(length) && plan.start >= layout.first &&
+                            plan.head + plan.planned <= plan.start,
+                        "direct head meets an unready block");
+                require(std::has_single_bit(plan.input_ring) &&
+                            std::has_single_bit(plan.output_ring),
+                        "a ring cannot wrap by masking");
+                require(plan.input_ring >= layout.first &&
+                            (!plan.head || plan.output_ring >= plan.planned + layout.first),
+                        "a direct block can overwrite live samples");
+                for (const auto& stage : plan.stages) {
+                    const auto n = stage.block;
+                    require(n && n % layout.first == 0 && stage.offset >= (stage.whole ? n : 2 * n),
+                            "FFT output due before the work finishes");
+                    require(plan.input_ring >= 2 * n && plan.output_ring >= stage.offset + n,
+                            "a live block can be overwritten");
+                }
+                for (const auto taps : edges) {
+                    if (taps > length)
+                        break;
+                    auto covered = plan.head_taps(taps);
+                    for (std::size_t s = 0; s < plan.stages.size(); ++s) {
+                        const auto count = plan.partitions(s, taps);
+                        if (!count)
+                            continue;
+                        const auto& stage = plan.stages[s];
+                        require(stage.offset == covered + plan.planned,
+                                "tap omitted or used by two stages");
+                        require(covered + (count - 1) * stage.block < taps, "empty FFT partition");
+                        covered = std::min(taps, covered + count * stage.block);
+                    }
+                    require(covered == taps, "last taps missing");
+                }
+            }
+    }
+}
+
 // PERF-2: the non-uniform stages, under layouts small enough for short
 // filters to reach every stage, many partitions of the largest block and the
 // latency beyond the planned limit. Random routing, delays, filter lengths,
@@ -1209,9 +1428,128 @@ void kernel_sums_one_pass() {
                 detail::kernel_sums(partly).noise_gain == std::sqrt(tail_energy),
             "partly cancelling: the cancelled head was counted");
     const auto whole = estimate_attenuation(stereo);
-    const auto given = detail::estimate_attenuation(stereo, worst_case_peak(stereo));
+    const auto given = detail::estimate_attenuation(stereo, detail::kernel_sums(stereo));
     require(whole.noise_peak == given.noise_peak && whole.worst_case_peak == given.worst_case_peak,
             "the estimate given the bound differs from the public one");
+}
+// Shared taps may round only once. Check the fast sums and the exact
+// fallback against known binary values in both path orders.
+void shared_tap_precision() {
+    constexpr float u = 0x1p-23f;
+    const auto check = [](std::vector<FilterPath> paths, double expected) {
+        Configuration c{48000, 1, 1, 0, {}, {}, std::move(paths)};
+        for (int order = 0; order != 2; ++order) {
+            const auto sums = detail::kernel_sums(c);
+            require(sums.peak == expected && sums.outputs[0].largest == expected,
+                    "shared tap rounded before the last operation");
+            std::ranges::reverse(c.paths);
+        }
+    };
+    // A common wide multiplier. Rounding 1 + 2^-53 to one before
+    // multiplying would discard just over half an ulp of the result.
+    const double g = (1. + u) * (1. + u);
+    check({{{1}, {{0, 1 + u}}, {{0, 1 + u}}}, {{-0x1p-53f}, {{0, 1 + u}}, {{0, -1 - u}}}},
+          std::nextafter(g, 2.));
+    // Different gains. The bottom bit of the cube is lost if its
+    // product is rounded first.
+    check({{{1 + u}, {{0, 1 + u}}, {{0, 1 + u}}}, {{-1}, {{0, 1 + 3 * u}}, {{0, 1}}}},
+          (3. + u) * u * u);
+    // No cancellation, but a lost bit would change the final rounding.
+    check({{{1}, {{0, 1}}, {{0, 1}}},
+           {{0x1p-53f}, {{0, 1}}, {{0, 1}}},
+           {{0x1p-110f}, {{0, 1}}, {{0, 1}}}},
+          std::nextafter(1., 2.));
+
+    // The loudest tap and the absolute sum can belong to different
+    // outputs. A disconnected output between them must stay silent.
+    const Configuration sparse{
+        48000, 1, 3, 0, {}, {}, {{{1, -2, 3}, {{0, 1}}, {{0, 1}}}, {{4}, {{0, 1}}, {{2, 1}}}}};
+    const auto sums = detail::kernel_sums(sparse);
+    require(sums.outputs[0].net == 6 && sums.outputs[0].largest == 3 && sums.outputs[1].net == 0 &&
+                sums.outputs[1].largest == 0 && sums.outputs[2].net == 4 &&
+                sums.outputs[2].largest == 4,
+            "per-output figures crossed a silent channel");
+}
+
+// ROBUST-77: the known residual is a better reference than a second
+// path sum here. Even double addition can lose some of the quiet taps.
+void cancelling_paths() {
+    std::mt19937 random(7);
+    std::normal_distribution<float> normal(0, .1f);
+    const auto noise = [&](std::size_t n) {
+        std::vector<float> h(n);
+        for (std::size_t t = 0; t < n; ++t)
+            h[t] = normal(random) * std::exp(-5 * static_cast<float>(t) / static_cast<float>(n));
+        return h;
+    };
+    for (const std::size_t taps : {1u, 48u, 5000u}) {
+        for (int bits = 0; bits <= 45; bits += 5) {
+            auto h = noise(taps), rest = noise(taps);
+            double net = 0;
+            for (auto& v : rest) {
+                v = std::ldexp(v, -bits);
+                net += std::abs(static_cast<double>(v));
+            }
+            // Reach the exact bound, then keep playing full-scale noise.
+            std::vector<float> in(3 * taps + 512);
+            for (std::size_t t = 0; t < in.size(); ++t)
+                in[t] =
+                    t < taps ? (rest[taps - 1 - t] > 0 ? 1.f : -1.f) : (random() & 1 ? 1.f : -1.f);
+            Configuration c{48000, 1, 1, 0, {}, {}, {}};
+            c.paths = {{h, {{0, 1}}, {{0, .75f}}},
+                       {rest, {{0, 1}}, {{0, 1}}},
+                       {h, {{0, .5f}}, {{0, -1.5f}}}};
+            for (int order = 0; order < 2; ++order) {
+                const auto figures = estimate_attenuation(c);
+                const auto what =
+                    std::to_string(taps) + " taps, residual 2^-" + std::to_string(bits);
+                require(figures.worst_case_peak == net && figures.noise_peak <= net,
+                        what + ": wrong residual peak");
+                Engine engine(c);
+                const auto out = run(engine, in, in.size(), {64});
+                double peak = 0;
+                for (const float v : out)
+                    peak = std::max(peak, std::abs(static_cast<double>(v)));
+                const double gain = std::pow(10., figures.worst_case_attenuation_db / 20);
+                require(std::abs(peak * gain - 1) <= detail::no_clip_rounding,
+                        what + ": wrong Clip-safe level");
+                // Auto can raise a real peak above full scale. Its rounding
+                // alone must not be audible at that gain.
+                const double automatic = std::pow(10., figures.noise_attenuation_db / 20);
+                require(std::abs(out[taps - 1] - net) * automatic < 0.001,
+                        what + ": Auto amplified the rounding");
+                std::swap(c.paths[1], c.paths[2]);
+            }
+        }
+    }
+
+    // Exactly 64:1 leaves this output alone. Cross the threshold on
+    // the other output without changing the first one's routes.
+    Configuration c{48000, 1, 2, 0, {}, {}, {}};
+    c.paths = {{{65}, {{0, 1}}, {{0, 1}, {1, 1}}},
+               {{-63}, {{0, 1}}, {{0, 1}}},
+               {{-63}, {{0, 1}}, {{1, 1}}}};
+    require(!detail::combined_routes(c), "64:1 changed the ordinary plan");
+    c.paths.back().impulse[0] = -64;
+    const auto plan = detail::combined_routes(c);
+    require(plan && plan->paths.size() == 3 && plan->paths[0].outputs.size() == 1 &&
+                plan->paths[0].outputs.front().channel == 0 && plan->paths[1].impulse[0] == -63 &&
+                plan->paths[2].impulse[0] == 1,
+            "did not isolate cancellation to the affected output");
+
+    // Near 64:1 the small magnitudes disappear if added separately
+    // to 1. The two outputs share one path, so its bound matters.
+    Configuration shared{48000, 1, 2, 0, {}, {}, {}};
+    shared.paths = {{{1},
+                     {{0, 65.f / 128}, {0, -63.f / 128}, {0, 0x1p-53f}, {0, -0x1p-53f}},
+                     {{0, 1}, {1, 1}}}};
+    auto& inputs = shared.paths.front().inputs;
+    for (int order = 0; order != 2; ++order) {
+        const auto sums = detail::kernel_sums(shared);
+        require(sums.peak == 1. / 64 && detail::clip_safe_peak(shared, sums) == 1 + 0x1p-52,
+                "route order changed the shared path bound");
+        std::ranges::reverse(inputs);
+    }
 }
 // GAIN-1: the no-clip gain, rounded to float as the CLI applies it, keeps the
 // input that reaches the bound (each input the sign of its time-reversed
@@ -1940,6 +2278,7 @@ int main(int argc, char** argv) {
                 };
             };
             list.push_back({"cases" + where, oracle("cases", cases)});
+            list.push_back({"shared_outputs" + where, oracle("shared_outputs", shared_outputs)});
             list.push_back(
                 {"shared_input_mixes" + where, oracle("shared_input_mixes", shared_input_mixes)});
             list.push_back(
@@ -1958,9 +2297,15 @@ int main(int argc, char** argv) {
             test();
         };
     };
+    list.push_back({"partition_contract", with_defaults(partition_contract)});
+    list.push_back({"inverse_cancellation", with_defaults(inverse_cancellation)});
+    list.push_back({"shared_inverse_overflow", with_defaults(shared_inverse_overflow)});
+    list.push_back({"inverse_count", with_defaults(inverse_count)});
     list.push_back({"kernels_agree", with_defaults(kernels_agree)});
     list.push_back({"trailing_zero_trimming", with_defaults(trailing_zero_trimming)});
     list.push_back({"attenuation", with_defaults(attenuation)});
+    list.push_back({"shared_tap_precision", with_defaults(shared_tap_precision)});
+    list.push_back({"cancelling_paths", with_defaults(cancelling_paths)});
     list.push_back({"kernel_sums_one_pass", with_defaults(kernel_sums_one_pass)});
     list.push_back({"estimate_against_noise", with_defaults(estimate_against_noise)});
     list.push_back({"shared_filter_memory", with_defaults(shared_filter_memory)});

@@ -49,6 +49,23 @@ inline bool channels_fit(std::size_t inputs, std::size_t outputs, const HostLayo
 inline bool own_dry(const Configuration& c, bool own_inputs) noexcept {
     return c.input_channels == c.output_channels && own_inputs;
 }
+// EDGE-26: Width may only mix the two sides of a stereo filter that
+// can play dry. Use the layout as played, including a mono filter copied
+// to each host channel. Playback ramps protection separately.
+struct WidthRule {
+    std::size_t inputs, outputs;
+    bool dry;
+    bool applies() const noexcept {
+        return dry && inputs == 2 && outputs == 2;
+    }
+};
+inline WidthRule width_rule(const Configuration& c, bool dry,
+                            const std::optional<HostLayout>& host = {}) noexcept {
+    if (host && plays_on_each_channel(c, *host))
+        return {host->inputs, host->outputs, dry};
+    return {c.input_channels, c.output_channels, dry};
+}
+
 inline float gain_from_db(double db) noexcept {
     return static_cast<float>(std::pow(10.0, db / 20));
 }

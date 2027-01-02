@@ -388,12 +388,6 @@ HostInstance::Compared HostInstance::edit_comparison(const ComparisonEdit& edit,
     auto next = edited(filter, edit, chosen, channels);
     Compared done;
     done.refused = std::move(next.refused);
-    // Before anything is published, which then waits for the silence.
-    const auto pause = [&](HostProcessor* p) {
-        if (next.pause && p)
-            p->pause(static_cast<std::size_t>(p->sample_rate()) / 2);
-    };
-    pause(host());
     // Nothing below names a filter while the user is not to know it.
     const bool hides = filter.blind() && !next.revealed;
     const auto blind = [&] {
@@ -410,9 +404,10 @@ HostInstance::Compared HostInstance::edit_comparison(const ComparisonEdit& edit,
     request.kind = HostRequestKind::edited;
     request.before = chosen;
     try {
+        HostProcessor::BlindPause pause(next.pause ? host() : nullptr);
         done.installed = install(std::move(*next.state), request, now, restart, built, nullptr);
-        if (built) // One built for another delay (EDGE-13) starts in the silence.
-            pause(built->get());
+        if (next.pause && built && *built) // A new processor starts in silence.
+            pause.hand_over(**built);
     } catch (const std::exception& e) {
         refuse(bypassed);
         done.refused = hides ? blind_trouble(filter) : detail::advice_of(e);

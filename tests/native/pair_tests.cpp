@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -79,7 +80,7 @@ void switches_at_once() {
 // output is the same until the silence, which hides every change, and then what
 // was asked for plays with its whole history.
 void paused() {
-    constexpr std::size_t at = 2003, silent = 5000;
+    constexpr std::size_t at = 2003, silent = rate / 2;
     const auto a = decay(700, 2), b = decay(2500, 3);
     const auto input = noise(20000);
     const auto pa = uninterrupted({a}, input), pb = uninterrupted({b}, input);
@@ -126,6 +127,69 @@ void paused() {
                 "a pause at the start");
         host.reset();
         require(play(host, input, callback, {}) == pa, "a pause outlived a reset");
+        host.reset();
+        host.pause(silent);
+        host.pause(0);
+        require(play(host, input, callback, {}) == pa, "a withdrawn pause faded in" + what);
+    }
+}
+
+// A listener must not be able to tell the draw by timing the silence,
+// or hear the outgoing filter still in the speaker delay on the way back.
+void blind_return() {
+    constexpr std::size_t loaded = 1000, at = loaded + 256, tail = 6000;
+    const auto a = mono({.25f});
+    std::vector<float> taps(tail + 1);
+    taps.front() = -.5f;
+    taps.back() = -.25f;
+    const auto b = mono(taps);
+    const std::vector<float> input(9000, 1);
+    for (const auto delay : std::array<std::size_t, 3>{0, 80, 400}) {
+        const Event outputs{
+            0, [delay](HostProcessor& h) { h.set_outputs(std::array{HostOutputPlay{1, delay}}); }};
+        const Event pause{at, [](HostProcessor& h) { h.pause(rate / 2); }};
+        for (const auto draw : std::array<std::size_t, 2>{0, 1}) {
+            const auto back = loaded + tail + fade + delay;
+            std::vector<double> expected(input.size());
+            for (std::size_t t = delay; t < at + ramp; ++t)
+                expected[t] = .25 * static_cast<double>(at + ramp - 1 - std::max(t, at - 1)) / ramp;
+            for (std::size_t t = back; t < input.size(); ++t)
+                expected[t] =
+                    (draw ? -.75 : .25) * static_cast<double>(std::min(ramp, t - back + 1)) / ramp;
+            const auto what = "draw " + std::to_string(draw) + ", delay " + std::to_string(delay);
+            replay({a}, input, {outputs, filled(loaded, b), pause, selected(at, draw)}, expected,
+                   what, draw);
+            // Selecting A while B waits cancels B's turn. It is still the
+            // other possible draw, even though A is also the outgoing filter.
+            replay({a}, input,
+                   {outputs, filled(loaded, b), selected(loaded, 1), pause, selected(at, draw)},
+                   expected, "already waiting, " + what, draw);
+        }
+    }
+}
+
+// A round that installs both filters (for example when matching timing)
+// must not apply the ordinary three-second replacement limit to the draw.
+void blind_new_pair() {
+    const auto a = mono({.25f});
+    std::vector<float> taps(longest + 1001);
+    taps.front() = -.5f;
+    taps.back() = -.25f;
+    const auto b = mono(taps);
+    for (const auto draw : std::array<std::size_t, 2>{0, 1}) {
+        HostProcessor host(filter_playback(a), 4096);
+        play(host, std::vector<float>(512, 1), 4096);
+        host.pause(rate / 2);
+        require(host.publish(host.prepare(playback(a), 0), host.prepare(playback(b), 1), draw),
+                "publish the new pair");
+        const auto back = ramp + taps.size() - 1 + fade;
+        const auto output = play(host, std::vector<float>(back + ramp, 1), 4096);
+        const auto sound =
+            std::find_if(output.begin() + ramp, output.end(), [](float v) { return v != 0; });
+        require(sound == output.end() - ramp &&
+                    std::abs(output.back() - (draw ? -.75 : .25)) < 2e-6,
+                "draw " + std::to_string(draw) + " resumed at " +
+                    std::to_string(sound - output.begin()) + ", expected " + std::to_string(back));
     }
 }
 
@@ -506,6 +570,43 @@ void freeing_thread_ends() {
     ends("a removal");
 }
 #endif
+
+// Ask for a pause while the callback finishes an ordinary fade. The
+// negative filter must never get ahead of the pause, even when the request
+// races the last frame of the fade or arrives after the callback.
+void pause_during_fade() {
+    for (const bool publish : {false, true}) {
+        const auto tap = [](float gain) {
+            auto c = mono({gain});
+            c.sample_rate = 192000;
+            return playback(c);
+        };
+        // One-frame scratch makes the progress inside a callback observable.
+        HostProcessor host(tap(.25f), 1);
+        require(host.set_max_frames(2048), "long callback refused");
+        host.replace(tap(-.5f), 1);
+        play(host, {1.f}, 1);
+        host.replace(tap(.5f), 0);
+        play(host, {1.f}, 1);
+        auto next = host.prepare(tap(-.25f));
+        const auto before = host.meters().frames;
+        auto audio = std::async(std::launch::async,
+                                [&] { return play(host, std::vector<float>(2048, 1), 2048); });
+        while (host.meters().frames == before &&
+               audio.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            std::this_thread::yield();
+        host.pause(4096);
+        if (publish)
+            host.publish(std::move(next));
+        else
+            require(host.select(1), "the partner is missing");
+        const auto output = audio.get();
+        require(std::ranges::all_of(output, [](float v) { return v >= 0; }),
+                "a change overtook the pause");
+        require(play(host, std::vector<float>(6000, 1), 2048).back() == (publish ? -.25f : -.5f),
+                "the change did not play after the pause");
+    }
+}
 
 // A live audio thread that never pauses: whatever it is doing when a filter
 // is filled, chosen, replaced or removed, the newest request is what plays.
@@ -1041,25 +1142,25 @@ void any_order() {
                     break;
                 }
             }
-            const bool fading = changing && t >= slots[slot]->ready;
-            if (!fading) {
-                bool given = false;
-                for (std::size_t i = 0; i < 2; ++i) {
-                    if (std::exchange(gone[i], false))
-                        slots[i].reset();
-                    if (pending[i]) {
-                        slots[i] = voice(*pending[i], t);
-                        given = given || i == asked;
-                        pending[i].reset();
-                    }
-                }
-                turn(asked, given);
-            }
             const auto n = std::min(callback, input.size() - t);
             for (std::size_t i = 0; i < n; ++i) {
                 const auto at = t + i;
-                if (!changing)
-                    turn(asked, false);
+                // Pending loads and removals take effect as soon as the
+                // fade ends, even between two samples of one callback.
+                const bool fading = changing && at >= slots[slot]->ready;
+                if (!fading) {
+                    bool given = false;
+                    for (std::size_t place = 0; place < 2; ++place) {
+                        if (std::exchange(gone[place], false))
+                            slots[place].reset();
+                        if (pending[place]) {
+                            slots[place] = voice(*pending[place], at);
+                            given = given || place == asked;
+                            pending[place].reset();
+                        }
+                    }
+                    turn(asked, given);
+                }
                 double v = heard.out[at];
                 if (changing && at >= slots[slot]->ready) {
                     const double blend = double(++faded) / fade;
@@ -1087,6 +1188,8 @@ int main(int argc, char** argv) {
     const std::vector<test::Case> cases = {
         {"switches_at_once", switches_at_once},
         {"paused", paused},
+        {"blind_return", blind_return},
+        {"blind_new_pair", blind_new_pair},
         {"beside_what_plays", beside_what_plays},
         {"waits_for_the_rest", waits_for_the_rest},
         {"cancelled", cancelled},
@@ -1099,6 +1202,7 @@ int main(int argc, char** argv) {
 #ifdef __linux__
         {"freeing_thread_ends", freeing_thread_ends},
 #endif
+        {"pause_during_fade", pause_during_fade},
         {"newest_request_wins_live", newest_request_wins_live},
         {"after_silence", after_silence},
         {"cancelled_in_a_change", cancelled_in_a_change},

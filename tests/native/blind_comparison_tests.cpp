@@ -366,6 +366,107 @@ void silence() {
     require(seen[0] && seen[1], "200 rounds were drawn alike");
 }
 
+// A round begun while the two it compares still catch up, by the
+// window's own controls: during the first wait, the draw may keep what that one
+// heard or begin with the other. Either way the same silence (found by jrp).
+void draw_while_busy() {
+    HostBank bank = pair(slot(A, level(.1f, 8000, 300, 1)), slot(B, level(.2f, 8000, 400, 1)));
+    bank.match_timing = true;
+    bank.delays_known = true;
+    for (const auto& [letter, tail] : {std::pair{F, 48000u}, std::pair{F + 1, 96000u}}) {
+        auto c = level(.01f, 8000, tail, 1);
+        c.paths.front().impulse.front() = .3f;
+        bank.slots.push_back(slot(letter, std::move(c)));
+    }
+    for (const int calls : {2, 8}) { // The first waits 3,000 frames.
+        std::array<std::size_t, 2> quiet{};
+        for (int i = 0; i < 200 && !(quiet[0] && quiet[1]); ++i) {
+            Window w({}, HostLayout{8000, 1, 1});
+            w.load(state(bank), Kind::session);
+            for (int call = 0; call < 200; ++call)
+                w.heard();
+            does(w, Do::compare, F);
+            does(w, Do::play, F);
+            does(w, Do::compare, F + 1);
+            for (int call = 0; call < calls; ++call)
+                w.heard();
+            does(w, Do::blind_start, 0, true);
+            const auto drawn = test_of(w).letters[0] == F ? 0u : 1u;
+            if (quiet[drawn])
+                continue;
+            std::vector<float> played;
+            while (played.size() < 20000) {
+                w.heard();
+                played.insert(played.end(), w.last.begin(), w.last.end());
+            }
+            const auto from = std::ranges::find(played, 0.f);
+            const auto back = std::find_if(from, played.end(), [](float v) { return v != 0; });
+            require(back != played.end(), "nothing plays again");
+            quiet[drawn] = static_cast<std::size_t>(back - from);
+        }
+        require(quiet[0] && quiet[0] == quiet[1],
+                "after " + std::to_string(calls) + " calls the draws are silent for " +
+                    std::to_string(quiet[0]) + " and " + std::to_string(quiet[1]));
+    }
+}
+
+// Start before the partner has caught up. A and B have opposite signs,
+// so even one delayed sample of the outgoing side gives the draw away.
+Configuration long_filter() {
+    auto other = level(-.75f);
+    for (auto& path : other.paths) {
+        path.impulse.resize(36001);
+        path.impulse.back() = -.01f;
+    }
+    return other;
+}
+void cold_start() {
+    Window w;
+    w.choose(state(level(.25f)), "/music/short.wav");
+    require(w.core.set_outputs({{.delay_ms = 50}, {.delay_ms = 50}}).empty(), "speaker delay");
+    w.settled();
+    w.beside(state(long_filter()), "/music/long.wav");
+    w.heard(256);
+    does(w, Do::blind_start);
+    const float sign = w.filter().slot().letter == A ? 1.f : -1.f;
+    // At 48 kHz: 256 frames heard already, a 256-frame fade and 50 ms of delay.
+    constexpr std::size_t back = 36000 - 256 + 256 + 2400;
+    for (std::size_t t = 0; t < back + 512;) {
+        w.heard();
+        for (const float sample : w.last) {
+            if (t >= 64 && (t < back ? sample != 0 : sign * sample <= 0))
+                throw std::runtime_error("wrong side or pause length at frame " +
+                                         std::to_string(t));
+            ++t;
+        }
+    }
+}
+
+// Choosing Match on entry changes levels only. Both histories are full,
+// so even a long filter can resume after the ordinary half-second pause.
+void match_on_entry() {
+    const auto w = two(state(level(.25f)), state(long_filter()));
+    does(*w, Do::match_levels, 0, false);
+    std::array<bool, 2> seen{};
+    for (int i = 0; i < 200 && !(seen[0] && seen[1]); ++i) {
+        w->settled();
+        for (int calls = 0; calls < 80; ++calls)
+            w->heard();
+        const auto before = w->filter().slot().letter;
+        does(*w, Do::blind_start, 0, true);
+        const bool switched = w->filter().slot().letter != before;
+        for (int calls = 0; calls < 47; ++calls)
+            w->heard();
+        require(w->last.back() == 0, "blind pause ended too soon");
+        w->heard();
+        require(w->last[0] != 0 && w->filter().comparison().match_levels,
+                "Match restarted a settled filter");
+        seen[switched ? 1 : 0] = true;
+        does(*w, Do::blind_reveal);
+    }
+    require(seen[0] && seen[1], "200 rounds were drawn alike");
+}
+
 void put_back() {
     for (const bool levels : {false, true})
         for (const bool timing : {false, true})
@@ -745,6 +846,9 @@ int main(int argc, char** argv) {
                                                        {"draws", draws},
                                                        {"begins_alike", begins_alike},
                                                        {"silence", silence},
+                                                       {"draw_while_busy", draw_while_busy},
+                                                       {"cold_start", cold_start},
+                                                       {"match_on_entry", match_on_entry},
                                                        {"put_back", put_back},
                                                        {"ended", ended},
                                                        {"saved_again", saved_again},

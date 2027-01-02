@@ -132,8 +132,7 @@ Cosmetic deduplication stays frozen (jrp, 26 December 2026).
 | Item | What remains | Waits for |
 | --- | --- | --- |
 | **HOST-2** | CLAP adapter (#766) | EDGE-4 to settle the window and shared model |
-| **PERF-87** | What a dense 8 × 8 matrix costs a callback while it catches up | The feature release with the filter banks |
-| **TEST-7**, **TEST-9**, **TEST-13**, **TEST-28**, **TEST-31**, **TEST-33** | Nothing to do unless one comes back: a 32-bit Windows window test's exit, 32-bit VSTHost's silent time limit, Ardour 9.11's startup crashes, Linux `vst3.editor` stopped at its time limit, a slow call in macOS `vst3.load_timing`, an Audio Unit window test with no result | Close at the end of March 2027 if none recurs with its new diagnostics |
+| **TEST-7**, **TEST-9**, **TEST-13**, **TEST-28**, **TEST-31**, **TEST-33** | Nothing to do unless one comes back: a 32-bit Windows window test's exit, 32-bit VSTHost's silent time limit, Ardour 9.11's startup crashes, Linux `vst3.editor` stopped at its time limit, a slow call in macOS load timing, an Audio Unit window test with no result | Close at the end of March 2027 if none recurs with its new diagnostics |
 
 ### Parked
 
@@ -314,17 +313,6 @@ and in [load timing](docs/develop/load-timing.md).
   lands, then carried through windows, packages and REAPER checks
   ([CLAP plan](docs/project/plans/2026-12-21-clap-adapter.md)).
 
-- [ ] **PERF-87 — A cheaper catch-up for dense matrices.** After a switch by
-  the host, an 8 × 8 matrix of 64 paths catches up at two frames for each it
-  plays, the slowest pace, and one callback of 64 frames in a hundred still
-  took 1.28 ms of the 1.33 ms available on the slower Linux machine (at rest
-  0.98 ms, [measurements](docs/archive/reviews/2026-12-28-banks-of-filters.md#switching)).
-  Neither a limit on length nor a smaller memory budget solves it (jrp,
-  28 December 2026). **Done when** profiles say where the time goes, at rest
-  and catching up, and either a change with a measured gain and the same
-  output leaves clear room at 32 and 64 frames, or the reason nothing helps
-  is recorded with the measurements.
-
 ## Engineering hygiene and CI watches
 
 <a id="outside-engineering-review-of-19-december-2026"></a>
@@ -356,13 +344,18 @@ plus active CI checks and passive flake watches.
   ([the record](docs/archive/test-results/2026-12-26-linux-window-ubuntu-vm/README.md#the-stopped-test-what-is-known));
   the test now ends itself first, naming the case and what each of its
   processes waits in. Close if not seen again by the end of March 2027.
-- [ ] **TEST-31 — Watch: a slow call in macOS `vst3.load_timing`.** Once on
-  GitHub's Apple silicon runner (27 December 2026, "1 s setState"): callback
-  40 of 124 of the first load took 12.33 ms, 12.31 ms of it counted as CPU
-  time, in a 10.67 ms period. The test's bare probe had been late once with
+- [ ] **TEST-31 — Watch: a slow call in macOS load timing.** Once on
+  GitHub's Apple silicon runner (27 December 2026, `vst3.load_timing`, "1 s
+  setState"): callback 40 of 124 of the first load took 12.33 ms, 12.31 ms of
+  it counted as CPU time, in a 10.67 ms period. The test's bare probe had been late once with
   no plug-in loaded. The one retry passed (0.21 ms), as did two runs on jrp's
   Mac; the cause is not shown
   ([evidence](https://github.com/jrp2014/convolver/pull/892#issuecomment-8128552371)).
+  Twice in one job on GitHub's Mac runner (1 January 2027, `au.load_timing`,
+  "30 s RestoreState", first load), callbacks 99 of 315 and 231 of 313 took
+  5.46 and 5.34 ms, all of it counted as CPU time, over the 5.33 ms limit; the
+  re-run's longest was 0.51 ms
+  ([evidence](https://github.com/jrp2014/convolver/pull/991#issuecomment-8290556518)).
   jrp keeps the limits. Look further if the slow call comes back at the same
   point; close if not seen again by the end of March 2027.
 - [ ] **TEST-33 — Watch: an Audio Unit window test with no result.** On
@@ -393,7 +386,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | Closing LV2 in a JUCE-based host can still let queued work reach the freed instance | Upstream (JUCE) | [Format notes](docs/develop/plugin-contract.md#format-notes) |
 | Narrator does not say "Data copied" after **Copy Data**: it drops what is announced just after a menu closes. **Copied** shows beside the button (PLUG-111) | None | [The window](docs/use/plugin-window.md) |
 | In a host built on JUCE, VST3's Gain can stay at an earlier value when Status changes just as automation ends | Upstream (JUCE) | [Hosts built on JUCE](docs/use/plugin-hosts.md#hosts-built-on-juce) |
-| Bypass, and Mix below 100%, send unfiltered sound through a crossover that sums its inputs into every output, or a filter that feeds each driver from its own input: the filter alone does not show that it protects a driver. **Never play unfiltered sound** stops both, but LV2, which has no window, cannot tick it | LV2-6 | [The tick box](docs/use/crossovers-and-bypass.md#never-play-unfiltered-sound) |
+| Bypass, and Mix below 100%, send unfiltered sound through a crossover that sums its inputs into every output, or a filter that feeds each driver from its own input: the filter alone does not show that it protects a driver. Width away from 100% mixes the two outputs of a crossover that Convolver does not recognise as one, and so can send bass to a tweeter. **Never play unfiltered sound** stops all three, but LV2, which has no window, cannot tick it | LV2-6 | [The tick box](docs/use/crossovers-and-bypass.md#never-play-unfiltered-sound) |
 | On Linux, and in LV2, each speaker's mute, trim, delay and polarity play as a project or preset holds them, but nothing there can change one; the VST3 window on Linux lists them and can clear them all | EDGE-28 (Linux window), LV2-6 | [Line up speakers while listening](docs/use/line-up-speakers.md) |
 | A host rate that is not a whole number of hertz plays silence or is refused | None | [When a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit) |
 | A WAV with unfilled sizes is read to the end of the file, so one left by an interrupted write reads as complete; one of 4 GiB or more is refused | None | [Input files](docs/use/command-line.md#input-files) |
@@ -442,6 +435,44 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **ROBUST-77 — Preserve cancellation at Clip-safe gain.**
+  1 January 2027, PR #994
+  ([gain](docs/use/command-line.md#gain-and-attenuation)).
+- [x] **PLUG-140 — Keep a blind round silent across a host reset.**
+  1 January 2027, PR #993
+  ([plug-in contract](docs/develop/plugin-contract.md#comparing-from-the-window)).
+- [x] **PERF-89 — Share inverse transforms in matrix filters.**
+  1 January 2027, PR #992
+  ([engine](docs/develop/architecture.md#processing-data-flow)).
+- [x] **PERF-88 — Take turns catching up and hide both waits in a blind round.**
+  1 January 2027, PR #991
+  ([plug-in contract](docs/develop/plugin-contract.md#a-bank-of-up-to-eight)).
+- [x] **PERF-87 — A cheaper catch-up for dense matrices.**
+  1 January 2027, PR #990
+  ([plug-in contract](docs/develop/plugin-contract.md#a-bank-of-up-to-eight)).
+- [x] **ROBUST-76 — Count the same feeds for delay and Bypass in any input order.**
+  1 January 2027, PR #989
+  ([plug-in contract](docs/develop/plugin-contract.md#report-filter-delay)).
+- [x] **ROBUST-75 — Find a filter's delay whatever the order of its routes.**
+  1 January 2027, PR #988
+  ([plug-in contract](docs/develop/plugin-contract.md#report-filter-delay)).
+- [x] **ROBUST-74 — Replay playback changes across callback sizes and keep blind switches hidden.**
+  1 January 2027, PR #987 ([plug-in contract](docs/develop/plugin-contract.md)).
+- [x] **TEST-44 — Limit repeated loudness measurements in the host transitions
+  fuzzer.** 1 January 2027, PR #983
+  ([overnight fuzzing](docs/develop/testing.md#overnight-fuzzing)).
+- [x] **ROBUST-72 — Keep playback transitions consistent across callback sizes.**
+  1 January 2027, PR #984 ([plug-in contract](docs/develop/plugin-contract.md)).
+- [x] **ROBUST-73 — Close four gaps left by ROBUST-71.** 1 January 2027, PR
+  #985 ([settings](docs/use/plugin-settings.md#match-loudness)).
+- [x] **ROBUST-71 — Protect playback levels and correct the release guide.**
+  31 December 2026, PR #982 ([settings](docs/use/plugin-settings.md#match-loudness)).
+- [x] **REL-69 — Keep the last line of the Mac installer's scripts in the
+  installation log.** 31 December 2026
+  ([intermittent failures](docs/develop/ci.md#intermittent-failures)).
+- [x] **DOC-115 — What earlier versions do with a newer project, and how Width
+  reaches a tweeter.** 1 January 2027, PR #983
+  ([old and new versions](docs/use/presets.md#old-and-new-versions)).
 - [x] **VST3-57 — Recover keyboard focus after a late host response to
   a click or closing the Linux file chooser.** 30 December 2026
   ([keyboard handling](docs/project/plans/2026-12-22-linux-plugin-window.md)).

@@ -243,6 +243,250 @@ void delay_found() {
             "the reasons");
 }
 
+// ROBUST-75: what the delay does not depend on. Each filter has the same one
+// however its channels are numbered, its paths ordered and written, and
+// whatever a route that does not count (own_input_share) holds.
+void delay_decided_by_the_filter() {
+    struct Route {
+        Taps taps;
+        std::size_t input, output;
+    };
+    const auto routed = [](const std::vector<Route>& routes, std::size_t inputs,
+                           std::size_t outputs) {
+        Configuration c{48000, inputs, outputs, 0, {}, {}, {}};
+        for (const auto& r : routes)
+            c.paths.push_back({r.taps, {{r.input, 1}}, {{r.output, 1}}});
+        return c;
+    };
+    const auto same = [](const Configuration& c, const FilterDelay& d, const std::string& what) {
+        const auto found = filter_delay(c);
+        require(found == d, what + ": " + std::to_string(static_cast<int>(found.kind)) + ", " +
+                                std::to_string(found.frames) + " frames, loudest at " +
+                                std::to_string(found.loudest));
+    };
+    // `either` mirrors as well about 1,023.5 frames as about 1,024; `first`
+    // only about 1,023.5 and `second` only about 1,024.
+    Taps either(2048, 1);
+    either[0] = .5f;
+    const Taps first(2048, 1);
+    Taps second(2049, 1);
+    const Taps quiet(2048, 1e-4f);
+    same(routed({{either, 0, 0}}, 1, 1), {Kind::shared, 1023, 1}, "the earlier of two as good");
+    for (const bool swapped : {false, true}) {
+        const std::size_t a = swapped, b = !swapped;
+        same(routed({{either, a, 0}, {first, b, 0}}, 2, 1), {Kind::shared, 1023, 0},
+             "the middle that suits both");
+        same(routed({{either, a, 0}, {second, b, 0}}, 2, 1), {Kind::shared, 1024, 0},
+             "the later middle, as only that suits both");
+        same(routed({{either, a, 0}, {quiet, b, 0}}, 2, 1), {Kind::shared, 1023, 1},
+             "a quiet route beside it");
+        // A whole frame apart, each slow enough to mirror about both.
+        same(routed({{linear_phase(1000, .0005), a, a}, {linear_phase(1001, .0005), b, b}}, 2, 2),
+             {Kind::shared, 1000, 1000}, "two slow ones a frame apart");
+        same(routed({{linear_phase(1000, .0005), a, a}, {linear_phase(1002, .0005), b, b}}, 2, 2),
+             {Kind::shared, 1001, 1000}, "halfway between two slow ones");
+        same(routed({{linear_phase(1000), a, a}, {linear_phase(1001), b, b}}, 2, 2),
+             {Kind::routes_differ, 0, 1000}, "two sharp ones a frame apart");
+        same(routed({{linear_phase(1000), a, a}, {reverb(4000, 2), b, b}}, 2, 2),
+             {Kind::uneven, 0,
+              filter_delay(straight({linear_phase(1000), reverb(4000, 2)})).loudest},
+             "a reverb on one side");
+    }
+    // Two middles exactly as good, whatever the rounding at each place: the
+    // earlier one.
+    for (std::size_t n = 1400; n < 5000; n += 2)
+        for (const std::size_t late : {0U, 1U, 17U, 333U}) {
+            Taps flat(late + n, .37f);
+            std::fill_n(flat.begin(), late, 0.f);
+            flat[late] /= 2;
+            same(routed({{flat, 0, 0}}, 1, 1), {Kind::shared, late + (n - 1) / 2, late + 1},
+                 "two middles as good, " + std::to_string(n) + " taps");
+        }
+    // A slow response at the highest rate, whose middles differ least.
+    Taps slowest(3000001);
+    for (std::size_t t = 0; t < slowest.size(); ++t)
+        slowest[t] = static_cast<float>(
+            .5 - .5 * std::cos(2 * std::numbers::pi * static_cast<double>(t + 1) / 3000002));
+    const auto slow_one = filter_delay(straight({slowest}, 768000));
+    require(slow_one.kind == Kind::shared && slow_one.frames == 1500000, "a slow response");
+    // One that takes long to search, and does not count, before one whose
+    // middle its energies alone do not show.
+    Taps slow(400000), wanted(36001);
+    std::mt19937 random(4);
+    std::uniform_real_distribution<double> sample(-1, 1);
+    for (std::size_t t = 0; t < slow.size(); ++t) {
+        const double x = (static_cast<double>(t) - 200000) / 20000;
+        slow[t] = static_cast<float>(1e-5 * (std::exp(-x * x / 2) + 1.5e-3 * sample(random)));
+    }
+    for (std::size_t t = 0; t <= 18000; ++t)
+        wanted[t] = wanted[36000 - t] = static_cast<float>(sample(random));
+    for (std::size_t t = 0; t < 9000; ++t)
+        wanted[t] += wanted[t] > 0 ? .015f : -.015f;
+    const auto alone = filter_delay(routed({{wanted, 0, 0}}, 1, 1));
+    require(alone.kind == Kind::shared && alone.frames == 18000, "a filter alone");
+    same(routed({{slow, 0, 0}, {wanted, 1, 0}}, 2, 1), alone, "after one that takes long");
+    same(routed({{wanted, 0, 0}, {slow, 1, 0}}, 2, 1), alone, "before one that takes long");
+
+    // Any filter: its channels in another order, its paths in another order and
+    // each written as two, its delays at the other end or as silence, and quiet
+    // routes in the cells it does not use.
+    unsigned kinds = 0;
+    const auto below = [&](std::size_t n) {
+        return std::uniform_int_distribution<std::size_t>(0, n - 1)(random);
+    };
+    for (unsigned round = 0; round < 150; ++round) {
+        const std::size_t channels = 2 + below(3), half = 40 + below(400);
+        std::vector<Route> routes;
+        for (std::size_t o = 0; o < channels; ++o) {
+            auto taps = linear_phase(half + (round % 3 == 0 ? below(2) : 0),
+                                     .002 * static_cast<double>(1 + below(100)));
+            if (below(3) == 0) // About a middle half a sample earlier.
+                taps.erase(taps.begin());
+            if (round % 5 == 0 && o == 0)
+                taps = reverb(300, round);
+            routes.push_back({std::move(taps), o, o});
+        }
+        const std::size_t late = below(50);
+        auto c = routed(routes, channels, channels);
+        c.input_delays.assign(channels, late);
+        const auto expected = filter_delay(c);
+        kinds |= 1U << static_cast<unsigned>(expected.kind);
+        const auto name = "round " + std::to_string(round) + ", ";
+
+        std::vector<std::size_t> to(channels);
+        for (std::size_t i = 0; i < channels; ++i)
+            to[i] = i;
+        std::ranges::shuffle(to, random);
+        auto moved = c;
+        for (auto& p : moved.paths) {
+            p.inputs[0].channel = to[p.inputs[0].channel];
+            p.outputs[0].channel = to[p.outputs[0].channel];
+        }
+        std::ranges::shuffle(moved.paths, random);
+        same(moved, expected, name + "channels in another order");
+
+        auto written = c;
+        written.input_delays.clear();
+        written.output_delays.assign(channels, late);
+        for (std::size_t i = 0; i < channels; ++i) {
+            written.paths[i].inputs[0].gain = .25f;
+            auto rest = written.paths[i];
+            rest.inputs[0].gain = -.75f;
+            rest.outputs[0].gain = -1;
+            written.paths.push_back(std::move(rest));
+        }
+        same(written, expected, name + "each path as two");
+        auto padded = c;
+        padded.input_delays.clear();
+        for (auto& p : padded.paths) {
+            p.impulse.insert(p.impulse.begin(), late, 0.f);
+            p.impulse.insert(p.impulse.end(), below(300), 0.f);
+        }
+        same(padded, expected, name + "delays as silence");
+
+        auto matrix = c;
+        for (std::size_t o = 0; o < channels; ++o)
+            for (std::size_t i = 0; i < channels; ++i)
+                if (i != o)
+                    matrix.paths.push_back({reverb(500, round, 1e-6), {{i, 1}}, {{o, 1}}});
+        same(matrix, expected, name + "quiet routes in the other cells");
+    }
+    require(kinds == (1U << static_cast<unsigned>(Kind::shared) |
+                      1U << static_cast<unsigned>(Kind::uneven) |
+                      1U << static_cast<unsigned>(Kind::routes_differ)),
+            "the random filters do not reach every answer");
+}
+
+// ROBUST-76: the first response has energy 9999. A feed of energy 1
+// reaches exactly the -40 dB cutoff. With energy 1 + 2^-52 instead it
+// counts if 9999 * 2^-52 > quiet * 2^-42, i.e. for up to nine quiet
+// routes. All of them can round away when the loudest is counted first.
+void delay_feed_threshold() {
+    const auto check = [](float extra, std::size_t quiet, Kind expected) {
+        // The other outputs are fed by their own inputs at frame 3.
+        // Only input 0 to output 0 can disqualify the dry path. If it
+        // counts it also disagrees with every other feed's delay.
+        const auto count = quiet + 2;
+        auto c = straight(std::vector<Taps>(count, {0, 0, 0, 1}));
+        c.paths.front().impulse = {1, extra};
+        for (std::size_t i = 1; i < count; ++i)
+            c.paths.push_back(
+                {i == 1 ? Taps{9, 3, 3, 99, 3, 3, 9} : Taps{0x1p-21f}, {{i, 1}}, {{0, 1}}});
+        for (std::size_t shift = 0; shift < count - 1; ++shift) {
+            const auto where = "feed threshold with " + std::to_string(quiet) +
+                               " quiet routes, rotation " + std::to_string(shift);
+            require(filter_playback(c).dry == (expected == Kind::routes_differ), "dry: " + where);
+            const auto d = filter_delay(c);
+            require(d.kind == expected && d.frames == (expected == Kind::shared ? 3u : 0u) &&
+                        d.loudest == 3,
+                    "delay: " + where);
+            for (std::size_t i = count; i < c.paths.size(); ++i) {
+                auto& input = c.paths[i].inputs.front().channel;
+                input = input % (count - 1) + 1;
+            }
+        }
+    };
+    check(0, 0, Kind::shared);
+    check(0x1p-26f, 0, Kind::routes_differ);
+    check(0x1p-26f, 9, Kind::routes_differ);
+    check(0x1p-26f, 10, Kind::shared);
+    check(0x1p-26f, 12, Kind::shared);
+    check(0x1p-24f, 12, Kind::routes_differ);
+}
+
+// Reference for two separate outputs. Enumerate every half sample. Sum
+// (tap - mirror)^2 directly, including both sides of the zero padding,
+// without the energy bounds, FFT or candidate lists of filter_delay().
+void delay_against_direct() {
+    const auto shares = [](const Taps& taps) {
+        double energy = 0;
+        for (double x : taps)
+            energy += x * x;
+        std::vector<double> result(2 * taps.size() - 1);
+        for (std::size_t m = 0; m < result.size(); ++m) {
+            double error = 0;
+            for (std::size_t i = 0; i < taps.size(); ++i) {
+                const double x = taps[i];
+                if (m < i || m - i >= taps.size()) {
+                    error += 2 * x * x;
+                } else {
+                    const double difference = x - taps[m - i];
+                    error += difference * difference;
+                }
+            }
+            result[m] = error / (4 * energy);
+        }
+        return result;
+    };
+    for (const std::size_t half : {43u, 173u, 601u}) {
+        const auto a = linear_phase(half, .001);
+        const auto left = shares(a);
+        for (const std::size_t shift : {0u, 1u, 3u, 20u}) {
+            auto b = linear_phase(half, .003);
+            b[half / 3] += shift == 20 ? .003f : .00025f;
+            b.insert(b.begin(), shift, 0);
+            const auto right = shares(b);
+            std::vector<double> worst(left.size());
+            for (std::size_t m = 0; m < left.size(); ++m)
+                worst[m] = std::max(left[m], right[m]);
+            const double least = std::ranges::min(worst);
+            const auto best = std::ranges::find_if(
+                worst, [least](double s) { return s <= 1e-4 && s <= least + 1e-14; });
+            const auto expected = std::ranges::min(right) > 1e-4 ? Kind::uneven
+                                  : least > 1e-4                 ? Kind::routes_differ
+                                                                 : Kind::shared;
+            const auto c = straight({a, b});
+            const auto d = filter_delay(c);
+            require(d.kind == expected &&
+                        d.frames == (expected == Kind::shared
+                                         ? static_cast<std::size_t>(best - worst.begin()) / 2
+                                         : 0),
+                    "delay against direct reflection at " + std::to_string(half) + ", shift " +
+                        std::to_string(shift));
+        }
+    }
+}
+
 void which_are_matched() {
     require(plays_a_sound_file(straight({{1.f}})) && plays_a_sound_file(straight({{1.f}, {1.f}})) &&
                 plays_a_sound_file(true_stereo({{1.f}, {.1f}, {.1f}, {1.f}})),
@@ -410,6 +654,46 @@ void match_note_under_gain() {
         note.read(3, GainMode::set, {}, 0, db, false);
         require(note.text().empty(), "the refusal outlived the match");
     }
+    // ROBUST-73: at the minimum the box still clears for a filter that is as
+    // loud as its input, whose figure may be a rounding error below 0.
+    for (float tap : {1.f, 1.0001f}) {
+        const auto c = straight({{tap}, {tap}});
+        HostFilter f(8);
+        f.load(HostState{c}, stereo, {}, {});
+        HostSettings s;
+        s.match_loudness = true;
+        s.gain_db = min_gain_db;
+        const auto match = match_gain(f, s, 2);
+        require(match.sets && std::abs(match.keeps_db) < .001, "not a filter as loud as its input");
+        const auto off = with_match_loudness(s, match, false);
+        require(!off.match_loudness && off.gain_db == min_gain_db, "the box would not clear");
+        require(!ticked(GainMode::set, min_gain_db, match.keeps_db, false).gain_db,
+                "a change of Gain that changes nothing");
+    }
+    // The figure given, as the compiler decides its sign, and the tolerance.
+    for (double db : {-1.4e-14, -.04, -.06}) {
+        HostSettings s;
+        s.match_loudness = true;
+        s.gain_db = min_gain_db;
+        const auto off = with_match_loudness(s, {.sets = true, .keeps_db = db}, false);
+        require(off.match_loudness == (db == -.06) && off.gain_db == min_gain_db,
+                "clearing at the minimum Gain: " + std::to_string(db));
+    }
+    // In a blind comparison the note says how far Gain falls short, but not
+    // for which filter it falls further.
+    for (double db : {24., 10., -6.}) {
+        ManualGainNote note;
+        note.read(3, GainMode::set, {}, 0, db, true);
+        const auto blind = note.match_loudness({.keeps_db = 20, .same_level = false}, false);
+        says(
+            blind, std::min(db + 20, max_gain_db),
+            db == 24
+                ? "Stopped at 24.0 dB, at least 20.0 dB short of keeping the level. It was 24.0 dB."
+            : db == 10
+                ? "Stopped at 24.0 dB, at least 6.0 dB short of keeping the level. It was 10.0 dB."
+                : "Gain is 14.0 dB, so that neither filter gets louder. It was "
+                  "\u22126.0 dB.");
+    }
     says(ticked(GainMode::set, -80, -20, false), -100,
          "Gain is \u2212100.0 dB, which keeps the level you heard. It was \u221280.0 dB.");
     // Nothing to change: Gain is there already, Auto sets it, the filter is
@@ -530,6 +814,89 @@ void width_left_alone() {
         const auto out = play(split, constant, 2, 17);
         require(peak({out[1]}) < 1e-6 && out[0].back() > .24f,
                 "automating Width mixed bass into the protected high output");
+    }
+}
+
+// At 48 kHz all three controls take 64 frames. Interrupt them together
+// after 20 frames, then cross 100% Width and run past the new endpoint.
+// A unit filter on the left alone makes both the wet and dry shares known.
+void interrupted_ramps() {
+    const auto c = straight({{1.f}, {1.f}});
+    const auto other = straight({reverb(500, 1), reverb(500, 2)});
+    for (const std::size_t block : {1U, 17U, 128U})
+        for (const bool cancel : {false, true}) {
+            HostProcessor p(playback(c), 128, plain());
+            const auto hear = [&](std::size_t n) {
+                return play(p, {std::vector<float>(n, .5f), std::vector<float>(n, 0.f)}, 2, block);
+            };
+            (void)hear(128);
+            p.set_gain_db(20 * std::log10(.5));
+            p.set_mix(.25);
+            p.set_width(0);
+            // Also try a switch that never becomes audible. Cancelling
+            // it must restore all three ramps where they have reached.
+            if (cancel) {
+                p.replace(playback(other), 1);
+                require(p.select(1), "select the filter that must wait");
+            }
+            const auto first = hear(20);
+            if (cancel)
+                require(p.waiting_frames() && p.select(0), "cancel the pending switch");
+            p.set_gain_db(0);
+            p.set_mix(.75);
+            p.set_width(2);
+            const auto second = hear(80);
+            for (std::size_t t = 0; t < 100; ++t) {
+                const auto value = [t](double to, double then) {
+                    const double at = 1 + (to - 1) * double(std::min(t + 1, std::size_t{20})) / 64;
+                    return t < 20 ? at : std::lerp(at, then, std::min(1., double(t - 19) / 64));
+                };
+                const double gain = value(.5, 1), mix = value(.25, .75), width = value(0, 2);
+                const double mid = .25 / std::max(1., width), side = .25 * std::min(1., width);
+                const auto& out = t < 20 ? first : second;
+                const auto frame = t < 20 ? t : t - 20;
+                require(std::abs(out[0][frame] - (.5 * (1 - mix) + mix * gain * (mid + side))) <
+                                1e-6 &&
+                            std::abs(out[1][frame] - mix * gain * (mid - side)) < 1e-6,
+                        "interrupted Gain, Mix and Width at frame " + std::to_string(t));
+            }
+        }
+}
+
+// Below one, neighbouring floats are 2^-24 apart. Choose a change of
+// about 5/8 of that gap per frame. Repeated float addition takes a whole
+// gap each time, overshoots the target, then runs backwards on the last frame.
+void small_ramps() {
+    constexpr double gap = 0x1p-24;
+    for (const int rate : {44100, 48000, 96000, 192000, 768000}) {
+        const auto frames = (static_cast<std::size_t>(rate) * 64 + 24000) / 48000;
+        const std::size_t gaps = frames * 5 / 8; // Whole ones.
+        const double target = 1 - static_cast<double>(gaps) * gap;
+        // Opposite channels have only side. Invert both so the left wet
+        // sample is -1 and its dry sample is +1. Each control is observable.
+        const auto filter = filter_playback(straight({{-1.f}, {-1.f}}, rate));
+        const Sound input{Taps(frames, 1), Taps(frames, -1)};
+        const auto check = [&](const char* name, auto set, double setting, double end) {
+            HostProcessor host(filter, 128, plain());
+            (void)play(host, input, 2);
+            (host.*set)(setting);
+            const auto out = play(host, input, 2, 17);
+            double previous = -1;
+            for (std::size_t t = 0; t < frames; ++t) {
+                const double expected = std::lerp(-1., end, double(t + 1) / double(frames));
+                const double actual = out[0][t];
+                // Mix doubles the rounding error of a single float conversion.
+                if (!(previous <= actual && actual <= end && std::abs(actual - expected) <= gap &&
+                      out[1][t] == -actual))
+                    throw std::runtime_error(std::string(name) + " at " + std::to_string(rate) +
+                                             " Hz, frame " + std::to_string(t));
+                previous = actual;
+            }
+            require(previous == end, std::string(name) + " missed the endpoint");
+        };
+        check("Mix", &HostProcessor::set_mix, target, 1 - 2 * target);
+        check("Gain", &HostProcessor::set_gain_db, 20 * std::log10(target), -target);
+        check("Width", &HostProcessor::set_width, target, -target);
     }
 }
 
@@ -769,6 +1136,38 @@ void pair_reports_a_shared_delay() {
     i.core.stop(true);
 }
 
+// Match timing can change the reported delay and require a new processor.
+// The audio thread can still have the old one until the next callback.
+void blind_restart() {
+    Instance i;
+    const HostInstance::Locked locked(i.core);
+    require(i.report(true), "cannot report filter delay");
+    i.load(holding(500), HostRequestKind::chosen_file);
+    i.load(holding(400), HostRequestKind::chosen_file, true);
+    auto& old = *i.core.host();
+    const Sound signal(2, std::vector<float>(26000, .25f));
+    require(play(old, signal, 2)[0].back() > .1f, "the old filter was silent");
+    const auto done = i.core.edit_comparison(
+        {.kind = ComparisonEdit::Kind::blind_start, .filters = i.core.filter.filters_number()},
+        i.settings, false, stereo, i.restart(),
+        [&](std::unique_ptr<HostProcessor> next, const auto&) {
+            const auto out = play(old, signal, 2);
+            require(std::all_of(out[0].begin() + 64, out[0].end(), [](float v) { return v == 0; }),
+                    "old processor resumed before the blind comparison took over");
+            old.reset();
+            const auto after_reset = play(old, signal, 2);
+            require(std::ranges::all_of(after_reset[0], [](float v) { return v == 0; }),
+                    "reset released the old processor during a blind restart");
+            i.offer()(std::move(next));
+        });
+    require(done.installed && done.installed->restarted, "the blind round did not restart");
+    i.core.host()->reset();
+    const auto out = play(*i.core.host(), signal, 2);
+    require(out[0][23999] == 0 && out[0].back() > .1f,
+            "new processor did not resume after the pause");
+    i.core.stop(true);
+}
+
 // While No filter plays beside it, the window goes on saying what is reported.
 void no_filter_beside_reports_a_delay() {
     Instance i;
@@ -801,6 +1200,33 @@ void no_filter_beside_reports_a_delay() {
             }
         }
         require(heard, "No filter never played");
+    }
+    i.core.stop(true);
+}
+
+// Gain does not act on No filter, so clearing the match at the upper limit
+// must not say that it plays quieter, nor tell the two apart.
+void no_filter_in_a_blind_comparison() {
+    Instance i;
+    const HostInstance::Locked locked(i.core);
+    i.settings.match_loudness = true;
+    HostState quiet;
+    quiet.configuration = straight({{.1f}, {.1f}});
+    i.load(quiet, HostRequestKind::chosen_file);
+    for (const auto kind : {ComparisonEdit::Kind::no_filter, ComparisonEdit::Kind::match_levels,
+                            ComparisonEdit::Kind::blind_start}) // With neither matched.
+        require(i.edit({.kind = kind}).refused.empty(), "no blind comparison with No filter");
+    i.settings.gain_db = max_gain_db; // Whatever those did to it.
+    require(!i.core.filter.comparison().match_levels, "the levels are matched");
+    for (const std::uint32_t letter : {0U, 1U}) {
+        (void)i.edit({.kind = ComparisonEdit::Kind::play, .letter = letter});
+        require(i.core.filter.blind().has_value(), "the blind comparison ended");
+        ManualGainNote note;
+        note.read(1, GainMode::set, {}, 0, i.settings.gain_db, true);
+        const auto cleared = note.match_loudness(match_gain(i.core.filter, i.settings, 2), false);
+        require(cleared.note == "Stopped at 24.0 dB, at least 20.0 dB short of keeping the level. "
+                                "It was 24.0 dB.",
+                "beside No filter: " + cleared.note);
     }
     i.core.stop(true);
 }
@@ -868,6 +1294,34 @@ void bank_reports_a_shared_delay() {
                                            static_cast<std::ptrdiff_t>(5 + 64 + 500),
             "after it the filter is not where the host is told");
     i.core.stop(true);
+}
+
+// The same mono file plays on every channel. The window and log must
+// agree with the sound on the actual track, including a wider one.
+void width_on_track() {
+    for (const auto layout : {stereo, HostLayout{48000, 4, 4}}) {
+        HostFilter filter(8);
+        HostReportFacts facts;
+        facts.host = layout;
+        facts.running = true;
+        facts.settings.width = 0;
+        Sound input(layout.inputs, std::vector<float>(32));
+        input[0][0] = 1;
+        Sound output;
+        filter.load(HostState{straight({{1.f}})}, layout, [&](const HostPlayback& p) {
+            HostProcessor host(p, 128, facts.settings);
+            output = play(host, input, layout.outputs);
+        });
+        const bool active = layout.inputs == 2;
+        if (active)
+            input[0][0] = input[1][0] = .5f;
+        require(output == input, "Width on a mono file copied to the track");
+        const auto report = host_report(filter, facts);
+        require(report.reverb.width.has_value() == active &&
+                    report.reverb.width_note.empty() == active &&
+                    has(report.settings, "no effect") != active,
+                report.settings.c_str());
+    }
 }
 
 void said_in_words() {
@@ -1018,6 +1472,9 @@ void window_notes() {
 int main(int argc, char** argv) {
     const auto failed = ::convolver::test::run_selected(
         {{"delay_found", delay_found},
+         {"delay_decided_by_the_filter", delay_decided_by_the_filter},
+         {"delay_feed_threshold", delay_feed_threshold},
+         {"delay_against_direct", delay_against_direct},
          {"which_are_matched", which_are_matched},
          {"match_played", match_played},
          {"match_from_the_window", match_from_the_window},
@@ -1026,13 +1483,18 @@ int main(int argc, char** argv) {
          {"width_played", width_played},
          {"width_left_alone", width_left_alone},
          {"width_ramps", width_ramps},
+         {"small_ramps", small_ramps},
+         {"interrupted_ramps", interrupted_ramps},
          {"dry_lined_up", dry_lined_up},
          {"replaced_in_place", replaced_in_place},
          {"instance_restarts_for_a_delay", instance_restarts_for_a_delay},
          {"pair_reports_a_shared_delay", pair_reports_a_shared_delay},
+         {"blind_restart", blind_restart},
          {"no_filter_beside_reports_a_delay", no_filter_beside_reports_a_delay},
+         {"no_filter_in_a_blind_comparison", no_filter_in_a_blind_comparison},
          {"silence_beside_reports_a_delay", silence_beside_reports_a_delay},
          {"bank_reports_a_shared_delay", bank_reports_a_shared_delay},
+         {"width_on_track", width_on_track},
          {"said_in_words", said_in_words},
          {"window_notes", window_notes}},
         argc, argv);

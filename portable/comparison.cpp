@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "comparison.hpp"
+#include "double_transform.hpp"
 #include "routed_kernels.hpp"
-#include "third_party/ooura/fftsg_double.hpp"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -13,31 +13,8 @@
 
 namespace convolver {
 namespace {
-using Complex = std::complex<double>;
-// In double precision, whatever transform the engine uses.
-class Transform {
-  public:
-    explicit Transform(std::size_t points) : table_(points / 2 + 1) {
-        for (std::size_t n = 1; n < points; n *= 4)
-            order_.resize(order_.size() * 2);
-    }
-    void forward(std::span<Complex> a) {
-        run(a, -1);
-    }
-    void inverse(std::span<Complex> a) {
-        run(a, 1);
-    } // Not scaled.
-
-  private:
-    void run(std::span<Complex> a, int sign) {
-        // std::complex is laid out as two doubles.
-        detail::ooura_double::cdft(static_cast<int>(2 * a.size()), sign,
-                                   reinterpret_cast<double*>(a.data()), order_.data(),
-                                   table_.data());
-    }
-    std::vector<int> order_ = std::vector<int>(4);
-    std::vector<double> table_;
-};
+using detail::Complex;
+using detail::Transform;
 // cos and sin of `angle` times 0, 1, 2 and so on, by rotation, exact again
 // every 1,024 steps.
 class Phasor {
@@ -159,6 +136,7 @@ std::optional<std::ptrdiff_t> lag_frames(const Configuration& first, const Confi
     // Where each has its largest sample, over the routes they share. The two
     // can belong to different drivers or echoes, so this only places the
     // window that is searched, a second either way.
+    const detail::Routing a_routes(first), b_routes(other);
     std::vector<double> kernel, others;
     struct Peak {
         double size = 0;
@@ -167,11 +145,13 @@ std::optional<std::ptrdiff_t> lag_frames(const Configuration& first, const Confi
     const auto each_route = [&](auto&& use) {
         for (std::size_t o = 0; o < first.output_channels; ++o)
             for (std::size_t i = 0; i < first.input_channels; ++i)
-                detail::visit_kernel(first, o, i, kernel, [&](std::size_t n, const auto& x) {
-                    detail::visit_kernel(other, o, i, others, [&](std::size_t m, const auto& y) {
-                        use(delay(first, o, i), n, x, delay(other, o, i), m, y);
+                if (a_routes.connects(o, i) && b_routes.connects(o, i))
+                    detail::visit_kernel(first, o, i, kernel, [&](std::size_t n, const auto& x) {
+                        detail::visit_kernel(
+                            other, o, i, others, [&](std::size_t m, const auto& y) {
+                                use(delay(first, o, i), n, x, delay(other, o, i), m, y);
+                            });
                     });
-                });
     };
     const auto look = [](Peak& peak, std::size_t late, std::size_t n, const auto& tap) {
         for (std::size_t i = 0; i < n; ++i)

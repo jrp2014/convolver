@@ -16,6 +16,9 @@ bool same_gain(double a, double b) noexcept {
     return std::abs(a - b) < 0.005;
 }
 
+// A change in level too small to hear or to mention.
+constexpr double unheard_db = 0.05;
+
 // "−6.0 dB", with enough decimals not to read as `end` of Gain's range when
 // it is not.
 std::string decibels(double db, double end) {
@@ -51,8 +54,10 @@ HostSettings with_match_loudness(HostSettings s, const MatchGain& match, bool on
     if (on == s.match_loudness)
         return s;
     // Removing more attenuation than Manual can take over would raise
-    // the level. Keep both the match and Gain as they were.
-    if (!on && s.gain_mode == GainMode::set && s.gain_db + match.keeps_db < min_gain_db)
+    // the level. Keep both the match and Gain as they were. Not for a filter
+    // as loud as its input, whose figure may be a rounding error below 0.
+    if (!on && s.gain_mode == GainMode::set &&
+        s.gain_db + match.keeps_db <= min_gain_db - unheard_db)
         return s;
     s.match_loudness = on;
     if (on && match.sets) {
@@ -61,7 +66,7 @@ HostSettings with_match_loudness(HostSettings s, const MatchGain& match, bool on
     } else if (on && match.lowers && s.gain_mode == GainMode::set) {
         s.gain_db = std::min(s.gain_db, 0.);
     } else if (!on && s.gain_mode == GainMode::set) {
-        s.gain_db = std::min(s.gain_db + match.keeps_db, max_gain_db);
+        s.gain_db = std::clamp(s.gain_db + match.keeps_db, min_gain_db, max_gain_db);
     }
     return s;
 }
@@ -126,10 +131,15 @@ std::string matched_note(GainMode before, double before_db) {
 constexpr const char* match_kept =
     "Match loudness stays on. Keeping this level would need Gain below −100 dB.";
 std::string unmatched_note(double gain_db, double off_db, double before_db, bool same_level) {
+    // Gain stopped at its upper limit. Another filter compared may drop further,
+    // and No Filter, which Gain does not act on, not at all.
+    if (!same_level && off_db <= -unheard_db)
+        return "Stopped at " + decibels(gain_db, 0) + ", at least " + decibels(-off_db, 0) +
+               " short of keeping the level." + it_was(GainMode::set, before_db);
     if (!same_level)
         return "Gain is " + decibels(gain_db, min_gain_db) +
                ", so that neither filter gets louder." + it_was(GainMode::set, before_db);
-    if (std::abs(off_db) >= 0.05)
+    if (std::abs(off_db) >= unheard_db)
         return "Stopped at " + decibels(gain_db, 0) + ": the filter plays " +
                decibels(std::abs(off_db), 0) + (off_db < 0 ? " quieter" : " louder") +
                " than it did." + it_was(GainMode::set, before_db);
@@ -148,7 +158,8 @@ std::vector<std::string> gain_rule_texts() {
             match_kept,
             unmatched_note(-99.9, 0, -99.9, true),
             unmatched_note(-99.9, 0, -99.9, false),
-            unmatched_note(max_gain_db, -23.9, max_gain_db, true)};
+            unmatched_note(max_gain_db, -23.9, max_gain_db, true),
+            unmatched_note(max_gain_db, -23.9, max_gain_db, false)};
 }
 
 void ManualGainNote::read(std::uint64_t filter, GainMode reported,
@@ -209,7 +220,7 @@ ManualGain ManualGainNote::match_loudness(const MatchGain& match, bool on) {
     // already reads +24 dB. Leave automatic modes alone.
     const double off_db = after.gain_db - before.gain_db - match.keeps_db;
     if (after.gain_mode == before.gain_mode && same_gain(after.gain_db, before.gain_db) &&
-        (on || after.gain_mode != GainMode::set || std::abs(off_db) < .05))
+        (on || after.gain_mode != GainMode::set || std::abs(off_db) < unheard_db))
         return chosen;
     chosen.gain_db = after.gain_db;
     chosen.note = on ? matched_note(before.gain_mode, before.gain_db)

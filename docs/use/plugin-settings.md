@@ -66,9 +66,17 @@ defaults Convolver plays the filter as it is, with no added delay.
   can.
 - **Clip-safe (Static)** plays the gain at which no input within full
   scale can clip (up to the float rounding of the convolution), found from
-  the filter's taps as `--gain-db no-clip` does. It is usually quieter
-  than Auto (Estimated), and louder than 0 dB for a filter that can only
-  make input quieter.
+  the filter's taps as [`--gain-db no-clip`](command-line.md#gain-and-attenuation)
+  does. It is usually quieter than Auto (Estimated). When several paths
+  nearly cancel, Convolver combines them before playback where they fit.
+  If they have to play separately, Clip-safe reserves room for each path.
+  Auto makes the same adjustment in dB. This can make a shared
+  multichannel filter quieter.
+
+If you expect two filters to cancel to silence, start with **Manual**
+and a low gain. A tiny difference between them, including
+[rounding of decimal route gains](command-line.md#gain-and-attenuation),
+can play at full level in either automatic mode.
 
 In Auto (Estimated) and Clip-safe (Static), each filter gets its own gain
 when it loads, so loading another filter changes the level to suit it. Gain
@@ -204,8 +212,13 @@ delays every frequency by the same time, usually half its length: 85 ms for
 filter delay** on it tells the host, which then plays your other tracks later
 to match. Mix and Bypass line up with the filtered sound too.
 
-It works only for a filter with one delay at every frequency on every path,
-up to 2 seconds. Room corrections that mix delays, minimum-phase filters and
+Convolver looks for a delay of up to 2 seconds that fits every significant
+route from an input to an output. It ignores very quiet feeds such as dither
+in an unused channel of a crossover, using the same [40 dB rule as Bypass](#bypass).
+The host receives whole samples. For example, a symmetric filter with 8192
+taps delays the sound by 4095½ samples and reports 4095.
+
+Room corrections that mix delays, minimum-phase filters and
 reverbs have no single delay to report. The window, the log and Copy
 Diagnostics then say why, and nothing changes. With
 [several filters](compare-two-filters.md) held, all that suit the track must

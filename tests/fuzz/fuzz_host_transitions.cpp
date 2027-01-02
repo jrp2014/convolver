@@ -119,7 +119,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     Bytes b(data, size);
     const std::size_t inputs = 1 + b.next() % 2, outputs = 1 + b.next() % 2;
     constexpr std::size_t blocks[] = {1, 17, 64, 256, 512};
-    const std::size_t block = blocks[b.next() % std::size(blocks)];
+    const auto capacity = b.next();
+    const std::size_t block = capacity == 255 ? 4096 : blocks[capacity % std::size(blocks)];
     HostSettings settings;
     const auto timing = b.next();
     settings.latency = host_latencies[timing % host_latencies.size()];
@@ -176,6 +177,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     // EDGE-4: a bank as a project holds one: each filter new, or one of those
     // held now, in any slots.
     unsigned measured = 0; // Banks whose figures the load works out: it takes a while.
+    // A filter louder than a state can record (max_loudness_db) is saved as not
+    // measured, so every restore of it works out the bank's figures again.
+    unsigned remeasured = 0;
+    const auto measures_again = [](const HostState& state) {
+        return state.bank && std::ranges::any_of(state.bank->slots, [](const HostSlot& slot) {
+                   return slot.filter &&
+                          (slot.loudness.empty() ||
+                           slot.loudness.front().state == HostLoudness::State::not_measured);
+               });
+    };
     const auto load_bank = [&](HostRequestKind kind) {
         const auto now = accepted.snapshot();
         const auto what = b.next();
@@ -354,7 +365,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                  choice >= 192);
             break;
         case 1: { // A callback.
-            const std::size_t n = 1 + b.next() % block;
+            // A single length byte capped even a 512-frame callback at 256.
+            // Use the unused part of the opcode for the high bits so a short
+            // sequence can reach the end of a blind pause and play on.
+            const auto length = std::size_t{choice} / 9 * 256 + b.next();
+            const auto n = std::min(1 + length % block, most_frames - frames);
             const bool quiet = b.next() % 4 == 0;
             for (std::size_t c = 0; c < inputs; ++c)
                 for (std::size_t t = 0; t < n; ++t) {
@@ -418,7 +433,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             }
             break;
         case 7: // The host restores the state that plays (PLUG-38).
-            if (last)
+            if (last && (!measures_again(*last) || remeasured++ < 2))
                 load(*last);
             break;
         case 8: // Back to no filter, or to a bank or what a window or the host does to one

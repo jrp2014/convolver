@@ -118,6 +118,9 @@ If left and right have different trims, delays or polarities and
 before choosing the copy. Otherwise Width would mix the channels after the
 adjustments instead of before them. Convolver lets you save the file but
 keeps the original playing until you can switch without changing the sound.
+Leave Width at 100% for as long as you use the copy. With one side inverted,
+for example, a Width of 0% removes what left and right share, such as a voice
+in the middle. To use another Width, keep the original and its speaker settings.
 
 If an inversion cancels one in the original, the copy may now qualify
 for [Match loudness](plugin-settings.md#match-loudness). If prompted,

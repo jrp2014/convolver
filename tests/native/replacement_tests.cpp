@@ -8,6 +8,7 @@
 #include "convolver/host.hpp"
 #include "uninterrupted.hpp"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -82,20 +83,109 @@ void no_hole() {
 void newest_wins() {
     const auto a = decay(300, 2), b = decay(2000, 3), c = decay(1000, 4), d = decay(500, 6);
     const auto input = noise(6000);
-    HostProcessor host(filter_playback(a), 64);
     const std::size_t c_heard = 1700 + 999, d_heard = c_heard + fade + 499;
-    const auto output =
-        play(host, input, 1,
-             {replaced(1000, b), replaced(1500, d), replaced(1700, c), replaced(c_heard + 5, d)});
+    const std::vector<Event> events{replaced(1000, b), replaced(1500, d), replaced(1700, c),
+                                    replaced(c_heard + 5, d)};
     const auto c_plays = uninterrupted({c}, input), d_plays = uninterrupted({d}, input);
     auto expected = joined(uninterrupted({a}, input), c_plays, c_heard);
     const auto later = joined(c_plays, d_plays, d_heard);
     std::copy(later.begin() + c_heard + fade, later.end(), expected.begin() + c_heard + fade);
-    close(output, expected, "replacements during a wait and a crossfade");
+    replay({a}, input, events, expected, "replacements during a wait and a crossfade");
+    HostProcessor host(filter_playback(a), 64);
+    play(host, input, 64, events);
     const auto start = std::chrono::steady_clock::now();
     while (host.has_retired() && std::chrono::steady_clock::now() - start < std::chrono::seconds(5))
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     require(!host.has_retired(), "a filter replaced while it waited was not freed");
+}
+// Bursts of requests straddling both ends of a fade. One-tap filters
+// let us predict every sample without using another processor as the oracle.
+void bursts() {
+    for (unsigned seed = 1; seed <= 8; ++seed) {
+        std::mt19937 random(seed);
+        const auto input = noise(5000, seed);
+        std::vector<Event> events;
+        std::vector<double> expected;
+        double from = .25, to = from;
+        std::optional<double> queued;
+        std::size_t next = 100, free = 0;
+        for (std::size_t t = 0; t < input.size(); ++t) {
+            if (t == next && t + 2 * fade < input.size()) {
+                const float tap = (static_cast<float>(random() % 15) - 7) * .125f;
+                queued = tap;
+                events.push_back(replaced(t, mono({tap})));
+                next += 1 + random() % (2 * fade);
+            }
+            if (queued && t >= free) {
+                from = to;
+                to = *queued;
+                queued.reset();
+                free = t + fade;
+            }
+            const double old = t < free ? static_cast<double>(free - t - 1) / fade : 0;
+            expected.push_back(input[t] * (old * from + (1 - old) * to));
+        }
+        replay({mono({.25f})}, input, events, expected, "burst seed " + std::to_string(seed));
+    }
+}
+// Combine automation, a pause, replacement and a transport restart.
+// The one-frame run gives the reference for interactions between controls.
+// The last sound on *either* input determines the wait, checked separately.
+void stereo_timeline() {
+    const auto stereo = [](float gain) {
+        return Configuration{
+            rate, 2, 2, 0, {}, {}, {{{gain}, {{0, 1}}, {{0, 1}}}, {{-gain}, {{1, 1}}, {{1, 1}}}}};
+    };
+    auto echo = stereo(.25f);
+    echo.paths[0].impulse.resize(801);
+    echo.paths[0].impulse.back() = .5f;
+    auto left = noise(12000, 7), right = noise(12000, 8);
+    std::fill(left.begin() + 1300, left.begin() + 1800, -0.f);
+    std::fill(right.begin() + 1500, right.begin() + 1800, 0.f);
+    const std::vector<Event> events{
+        {200,
+         [](HostProcessor& h) {
+             h.set_outputs(std::array{HostOutputPlay{1, 37}, HostOutputPlay{.8, 400}});
+         }},
+        replaced(1800, echo),
+        {1800, [](HostProcessor& h) { require(h.waiting_frames() == 500U, "the later channel"); }},
+        {2297,
+         [](HostProcessor& h) {
+             h.set_gain_db(-6);
+             h.set_mix(.25);
+             h.set_width(0);
+         }},
+        {2301,
+         [](HostProcessor& h) {
+             h.set_gain_db(-2);
+             h.set_mix(.75);
+             h.set_width(1.5);
+         }},
+        replaced(2310, stereo(-.5f)),
+        {2320, [](HostProcessor& h) { h.set_bypass(true); }},
+        {2345, [](HostProcessor& h) { h.set_bypass(false); }},
+        {2900, [](HostProcessor& h) { h.pause(rate / 2); }},
+        replaced(2900, echo),
+        {7200, [](HostProcessor& h) { h.reset(); }},
+        replaced(7900, stereo(.75f))};
+    for (const bool swap : {false, true}) {
+        if (swap)
+            left.swap(right);
+        std::array<std::vector<double>, 2> reference;
+        for (const auto size : divisions) {
+            HostProcessor host(filter_playback(stereo(.5f)), size ? size : 4096);
+            const auto output = play_channels<2>(host, {left, right}, size, events);
+            require(!host.faults_since_clear() && !host.waiting_frames(), "stereo playback");
+            for (std::size_t c = 0; c < output.size(); ++c) {
+                if (size == 1)
+                    reference[c].assign(output[c].begin(), output[c].end());
+                else
+                    close(output[c], reference[c],
+                          "stereo channel " + std::to_string(c) + ", callback " +
+                              std::to_string(size));
+            }
+        }
+    }
 }
 // No wait but the Latency: for a project being opened, and while what plays is
 // silent.
@@ -154,16 +244,17 @@ void at_once() {
                           heard = loaded + latency + (pause < 1999 ? 1999 - pause : 0);
         std::fill(paused.begin() + static_cast<std::ptrdiff_t>(loaded - pause),
                   paused.begin() + loaded, 0.f);
-        HostProcessor rested(filter_playback(a), 50, with(0, 1, latency));
-        std::optional<std::size_t> said;
-        close(play(rested, paused, 50,
-                   {{loaded - pause, [](HostProcessor&) {}},
-                    replaced(loaded, b),
-                    {loaded, [&](HostProcessor& h) { said = h.waiting_frames(); }}}),
-              joined(uninterrupted({a, with(0, 1, latency)}, paused),
-                     uninterrupted({b, with(0, 1, latency)}, paused), heard),
-              "a filter loaded after " + std::to_string(pause) + " silent frames");
-        require(said == heard - loaded, "the wait said in silence");
+        const auto settings = with(0, 1, latency);
+        // No event marks the start of silence. It can fall inside a callback.
+        replay({a, settings}, paused,
+               {replaced(loaded, b),
+                {loaded,
+                 [&](HostProcessor& h) {
+                     require(h.waiting_frames() == heard - loaded, "the wait said in silence");
+                 }}},
+               joined(uninterrupted({a, settings}, paused), uninterrupted({b, settings}, paused),
+                      heard),
+               "a filter loaded after " + std::to_string(pause) + " silent frames");
     }
     {
         // With no gain in this mode but Mix below 1, the dry signal plays on.
@@ -605,6 +696,55 @@ void stopped_during_the_wait() {
                 "after a reset the meters show the filter that played before the wait");
     }
 }
+// The adapter read Manual before a loud file brought Estimated. It
+// cannot give the new mode until the next host call. A pause can hide
+// the entire wait and fade, across several internal chunks of that call.
+void paused_gain_mode() {
+    std::vector<float> taps(1501, 0.f);
+    taps.front() = 99;
+    taps.back() = 1;
+    auto loud = filter_playback(mono(taps));
+    loud.gains = {-40, -40};
+    HostProcessor host(filter_playback(mono({1.f})), 4096);
+    const std::vector<float> input(4096, .25f);
+    (void)play(host, input, 4096);
+    host.pause(rate / 2);
+    auto ready = host.prepare(loud);
+    host.bring_gain_mode(GainMode::estimate);
+    host.publish(std::move(ready));
+    const auto output = play(host, input, 4096);
+    require(std::abs(output.back() - .25f) < 1e-6f,
+            "after the pause, expected 0.25 with Estimated, got " + std::to_string(output.back()));
+}
+
+// A filter at zero Mix may not disturb the dry signal even when it overflows.
+void dry_overflow() {
+    HostProcessor host(filter_playback(mono({8.f})), 128);
+    std::vector<float> input(128, .125f);
+    input[ramp - 1] = input.back() = std::numeric_limits<float>::max() / 4;
+    (void)play(host, {.125f}, 128);
+    host.set_mix(0);
+    const auto output = play(host, input, 128);
+    require(output[ramp - 1] == input[ramp - 1] && output.back() == input.back() &&
+                !host.faults().output_overflow,
+            "a filter at zero Mix spoiled the dry signal");
+}
+
+// An outgoing filter with no share left cannot spoil a valid sample or
+// reset the replacement, even on the very last frame of the fade.
+void finished_filter() {
+    constexpr std::size_t at = 64;
+    for (const auto callback : {1u, 512u}) {
+        HostProcessor host(filter_playback(mono({8.f})), callback);
+        std::vector<float> input(512, .125f);
+        input[at + fade - 1] = input[at + fade + 1] = std::numeric_limits<float>::max() / 4;
+        const auto output = play(host, input, callback, {replaced(at, mono({.25f}))});
+        for (auto t = at + fade - 1; t < input.size(); ++t)
+            require(output[t] == input[t] * .25f,
+                    "outgoing filter spoiled frame " + std::to_string(t));
+        require(!host.faults().output_overflow, "an inaudible filter caused a reset");
+    }
+}
 // What nobody hears yet cannot stop what plays, and shows as a fault once
 // it is heard.
 void broken_filter_waits() {
@@ -667,10 +807,15 @@ int main(int argc, char** argv) {
             {"waits_for_its_tail", waits_for_its_tail},
             {"no_hole", no_hole},
             {"newest_wins", newest_wins},
+            {"bursts", bursts},
+            {"stereo_timeline", stereo_timeline},
             {"at_once", at_once},
             {"settings_during_the_wait", settings_during_the_wait},
             {"mute_lifted_with_its_filter", mute_lifted_with_its_filter},
             {"stopped_during_the_wait", stopped_during_the_wait},
+            {"paused_gain_mode", paused_gain_mode},
+            {"dry_overflow", dry_overflow},
+            {"finished_filter", finished_filter},
             {"broken_filter_waits", broken_filter_waits},
             {"reported", reported},
         },
