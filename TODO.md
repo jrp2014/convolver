@@ -76,9 +76,11 @@ These need no decision, host or hardware to build. jrp still merges each,
 and what only a person can check afterwards joins the
 [checks by a person](#checks-by-a-person).
 
-**Side by side:** nothing waits here. The groups jrp has
-[decided](#decisions-that-start-the-next-groups) are built side by side
-where they touch different files.
+**Side by side:** groups can proceed together where they touch different files.
+
+| Item | What can start | Waits for |
+| --- | --- | --- |
+| **ROBUST-78** | Model interrupted playback and measure the cost of replay | Nothing |
 
 **One after another:** nothing waits here either. Groups that share the
 macOS and Windows windows are built one after another, with only one pull
@@ -322,6 +324,11 @@ Remaining genuine boundary and lifetime items from the
 (cosmetic deduplication is frozen after #857 to #866, jrp, 26 December 2026),
 plus active CI checks and passive flake watches.
 
+- [ ] **ROBUST-78 — Check interrupted playback changes against a model.**
+  Extend the replay tests to check what each thread can observe across
+  overlapping switches, resets and loads. Record the shortest failing
+  sequences and measure replay work as routing grows. See the
+  [implementation plan](docs/project/plans/2027-01-02-playback-architecture.md).
 - [ ] **TEST-7 — Watch: 32-bit Windows `vst3.editor` exit `0xc0000409`.**
   Seen once on `main` (22 December 2026); test now logs step, listener start
   time and `std::terminate`. Close if not seen again by the end of March 2027.
