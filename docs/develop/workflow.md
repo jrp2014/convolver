@@ -555,7 +555,15 @@ approve or merge; jrp does that.
 Each item in [TODO](../../TODO.md) has a stable ID. Do not reuse or renumber IDs;
 add new ones after the highest in their group, counting the open pull
 requests as well as `main` (their titles and their `TODO.md` and `changes/`
-files), since several agents add items at once. If two open pull requests
+files), since several agents add items at once. This prints the next free
+one in a group and reserves nothing, so open the draft soon after:
+
+```sh
+git fetch origin main
+python3 scripts/next_id.py TEST
+```
+
+If two open pull requests
 claim the same new ID, the lower pull request number keeps it.
 [Lint](#automated-checks) tells the later one which ID to change and links
 to the earlier one. Take the next free number, update the title, TODO
@@ -601,7 +609,8 @@ When the item is complete, move lasting behaviour into the owning guide and
 any owner's decision into the **Decisions:** section of the pull request's
 [change fragment](#change-fragments). Then
 write its one ticked line in the fragment's **Done** section: its ID and
-title, the date, the pull request if there was one, and a link to the page
+title, the date, the pull request as `PR #123` if there was one (Lint warns
+when the number is missing or not this pull request's), and a link to the page
 that now describes it. Folding puts that line at the top of TODO's
 [done](../../TODO.md#done) list and removes the open item. In the same fragment, add a changelog entry
 naming the ID, even for work only contributors see, which goes under

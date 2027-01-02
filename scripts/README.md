@@ -49,6 +49,7 @@ not run it to try it out.
 
 | Script | What it does | Test |
 | --- | --- | --- |
+| [`next_id.py`](next_id.py) | Prints the next free TODO ID in a group, counting `main` and the open pull requests ([recording progress](../docs/develop/workflow.md#recording-progress-in-todo)) | `tests/next_id_tests.py` |
 | [`stream_player.py`](stream_player.py) | Starts the experimental `convolver-stream` and serves a private page on 127.0.0.1 that changes its filter and controls while audio passes through ([live PCM and local control](../docs/develop/build.md#live-pcm-and-local-control)) | `tests/native/stream_tests.py` (`native.stream`) |
 
 ## Releases

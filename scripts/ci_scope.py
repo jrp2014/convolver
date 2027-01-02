@@ -336,6 +336,8 @@ RECORD_CHECKS = (
     'scripts/check_repository.py',
     'scripts/check_doc_links.py',
     'scripts/fold_changes.py',
+    'scripts/next_id.py',
+    'tests/next_id_tests.py',
     'tests/repository_checks_tests.py',
     'tests/documentation_links_tests.py',
     'tests/fold_changes_tests.py',

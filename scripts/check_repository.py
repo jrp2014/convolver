@@ -309,10 +309,10 @@ def claims(title, records, known):
     return ids - known
 
 
-def base_ids(root):
+def base_ids(root, revision='HEAD^1'):
     """The first parent of the PR merge is the base, before this PR's claims."""
     names = git(
-        'ls-tree', '-rz', '--name-only', 'HEAD^1', '--', 'TODO.md', TODO_DEFERRED, FRAGMENTS, TODO_ARCHIVE, cwd=root
+        'ls-tree', '-rz', '--name-only', revision, '--', 'TODO.md', TODO_DEFERRED, FRAGMENTS, TODO_ARCHIVE, cwd=root
     )
     ids = set()
     for name in names.split('\0'):
@@ -321,7 +321,7 @@ def base_ids(root):
             or is_fragment(name)
             or (name.startswith(TODO_ARCHIVE) and name.endswith('.md'))
         ):
-            text = git('show', 'HEAD^1:' + name, cwd=root)
+            text = git('show', revision + ':' + name, cwd=root)
             for match in TODO_DEFINITION.finditer(done_section(text) if is_fragment(name) else text):
                 if name in ('TODO.md', TODO_DEFERRED) or match.group(1) != ' ':
                     ids.add(match.group(2))
@@ -358,12 +358,21 @@ def pull_records(repo, number):
     return records
 
 
-def conflicts(repo, number, known):
+def missing_references(text, number):
+    """Check each Done entry separately, including wrapped lines."""
+    entries = re.split(r'(?=^- \[[xX]\] )', done_section(text), flags=re.MULTILINE)
+    for entry in entries:
+        match = TODO_DEFINITION.match(entry)
+        if match and not re.search(rf'\bPR\s+#{number}\b', entry):
+            yield match.group(2)
+
+
+def conflicts(repo, number, known, records=None):
     """The lowest open PR number keeps each ID, including drafts."""
     titles = {pr['number']: pr['title'] for pr in open_pulls(repo)}
     if number not in titles:
         raise ValueError(f'PR #{number} is not in the open pull requests')
-    ours = claims(titles[number], pull_records(repo, number), known)
+    ours = claims(titles[number], pull_records(repo, number) if records is None else records, known)
     owners = {}
     for earlier in sorted(titles):
         if earlier >= number or not ours:
@@ -378,10 +387,15 @@ def conflicts(repo, number, known):
 def check_open_claims(root, number):
     try:
         repo = os.environ['GITHUB_REPOSITORY']
-        owners = conflicts(repo, number, base_ids(root))
+        records = pull_records(repo, number)
+        owners = conflicts(repo, number, base_ids(root), records)
     except (GitError, OSError, KeyError, TypeError, ValueError) as error:
         print(f'Could not check open TODO claims for PR #{number}: {error}', file=sys.stderr)
         return 1
+    for name, text in records.items():
+        if is_fragment(name):
+            for item in missing_references(text, number):
+                print(f'::warning::{item} in Done should name PR #{number}. Check the fragment before marking ready.')
     for identifier, earlier in sorted(owners.items()):
         print(
             f'::error::{identifier} is already claimed by https://github.com/{repo}/pull/{earlier}. '

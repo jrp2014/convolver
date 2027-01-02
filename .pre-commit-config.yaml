@@ -124,6 +124,12 @@ repos:
         language: python
         pass_filenames: false
         files: ^(scripts/(check_repository|helpers)\.py|tests/repository_checks_tests\.py)$
+      - id: next-id-tests
+        name: Next free TODO ID tests (TEST-38)
+        entry: python tests/next_id_tests.py
+        language: python
+        pass_filenames: false
+        files: ^(scripts/(next_id|check_repository|helpers)\.py|tests/next_id_tests\.py)$
       - id: change-fragments
         name: Change fragments for the CHANGELOG, TODO and decisions (DOC-20)
         entry: python scripts/fold_changes.py --check
