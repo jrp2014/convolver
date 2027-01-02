@@ -925,9 +925,7 @@ class Workflows(unittest.TestCase):
             skips = ci_scope.RERUN_SKIPS.get(name, {})
             with self.subTest(workflow=name):
                 self.assertIn('          name: ${{ steps.scope.outputs.code }}\n', found['scope'])
-                self.assertIn(
-                    '          retention-days: 7  # So that a later retry of this run is seen.\n', found['scope']
-                )
+                self.assertIn('          retention-days: 30  # As long as this run can be run again.\n', found['scope'])
                 self.assertEqual('      passed: ${{ steps.scope.outputs.passed }}\n' in found['scope'], bool(skips))
                 asking = {job for job, body in found.items() if 'outputs.passed' in body and job != 'scope'}
                 self.assertEqual(asking, set(skips))
@@ -1848,7 +1846,8 @@ class CarryForward(unittest.TestCase):
             return {'total_count': 2, 'jobs': [sdk, scope]}
         if re.search(r'/runs/\d+$', path):
             return next(run for run in self.runs if path.endswith(f'/{run["id"]}'))
-        return {'workflow_runs': self.runs}
+        event = 'push' if 'branch=main&' in path else 'pull_request'
+        return {'total_count': len(self.runs), 'workflow_runs': [{**run, 'event': event} for run in self.runs]}
 
     def pull_request(self, *, draft=False, repository=REPOSITORY):
         return {
@@ -1861,12 +1860,12 @@ class CarryForward(unittest.TestCase):
     def test_compares_with_the_last_full_passed_run(self):
         paths, run = ci_scope.carried_from('vst3', 'pull_request', self.pull_request())
         self.assertEqual((paths, run['id']), (['TODO.md'], 5))
-        self.assertIn('event=pull_request&branch=topic&', self.requests[0])
+        self.assertIn('/workflows/vst3.yml/runs?branch=topic&created=', self.requests[0])
         self.assertTrue(self.requests[-1].endswith(f'/compare/{self.BASE}...{self.HEAD}'))
         self.requests.clear()
         paths, run = ci_scope.carried_from('vst3', 'push', {})
         self.assertEqual(run['id'], 5)
-        self.assertIn('event=push&branch=main&', self.requests[0])
+        self.assertIn('/workflows/vst3.yml/runs?branch=main&created=', self.requests[0])
         self.assertFalse(any('/check-runs/' in path for path in self.requests))
         # A run of another repository's branch of the same name is passed over.
         self.runs[2]['head_repository'] = {'full_name': 'fork/name'}
@@ -2535,7 +2534,10 @@ class SameCode(unittest.TestCase):
             }
         if '/workflows/' in path:
             pulls = [run for run in self.runs.values() if run['event'] == 'pull_request']
-            return {'workflow_runs': pulls if 'event=pull_request' in path else self.on_main}
+            runs = pulls if 'branch=topic&' in path else [self.runs[run['id']] for run in self.on_main]
+            # A hundred to a page, of no more than GitHub lists.
+            first = 100 * (int(path.rpartition('&page=')[2]) - 1)
+            return {'total_count': len(runs), 'workflow_runs': runs[first : first + 100] if first < 1000 else []}
         if '/compare/' in path:
             return {'status': 'ahead', 'files': [{'filename': name} for name in self.changed]}
         number = int(re.search(r'/(?:check-)?runs/(\d+)', path).group(1))
@@ -2670,11 +2672,62 @@ class SameCode(unittest.TestCase):
             self.assertIn('shows a pass there', self.answer('push')[1])
         # A fork's branch called main says nothing about main.
         self.on_main[:] = [self.runs[8]]
-        self.add_main(10, hours=1, conclusion='failure', event='pull_request')
+        fork = {'event': 'pull_request', 'head_repository': {'full_name': 'fork/name'}}
+        self.add_main(10, hours=1, conclusion='failure', **fork)
         self.assertFalse(self.built())
         # It concerns main alone.
         self.on_main.clear()
         self.assertFalse(self.built('pull_request'))
+
+    def test_any_run_on_main_can_end_a_failure(self):
+        """jrp's cases, 2 January 2027: it is not the newest run that counts,
+        but the one whose jobs ended last."""
+        self.add_full(5)
+        self.on_main.clear()
+        # Run 10 starts first and ends last, after run 30 failed.
+        self.add_main(10, hours=4)
+        self.add_main(20, hours=8)
+        self.add_main(30, hours=6, conclusion='failure', jobs={'mac': 'failure'})
+        self.assertFalse(self.built())
+        # A retry replaces its run's own failure, which ended before a night's.
+        self.on_main.clear()
+        self.add_main(20, hours=9, conclusion='failure', jobs={'mac': 'failure'})
+        self.add_main(30, hours=8, conclusion='failure', jobs={'mac': 'failure'})
+        self.assertTrue(self.built())
+        self.add(20, hours=4, code='other', event='push', jobs=self.EVERY)
+        self.assertFalse(self.built())
+        # Not when it left a job as it was before the night failed.
+        self.runs[20]['jobs'] = []
+        self.add(20, hours=9, code='other', event='push', jobs=self.LINUX)
+        self.add(20, hours=4, code='other', event='push', jobs={'mac': 'success'})
+        self.assertTrue(self.built())
+
+    def test_an_old_run_on_main_run_again(self):
+        """jrp's cases, 2 January 2027: GitHub lists it where it was."""
+        self.add_full(5)
+        self.on_main.clear()
+        for number in range(400, 100, -1):
+            self.add_main(number, hours=number / 20)
+        self.assertFalse(self.built())
+        # The failure is on the third page.
+        self.add(101, hours=3, code='other', event='push', conclusion='failure', jobs={'mac': 'failure'})
+        self.assertIn('run 101 on main failed', self.answer('push')[1])
+        # A pass since ends it, wherever it is listed.
+        self.add(102, hours=2, code='other', event='push', jobs=self.EVERY)
+        self.assertFalse(self.built())
+        # A retry still going, which GitHub last updated before that pass.
+        self.add(150, hours=7, code='other', event='push', conclusion=None, jobs={})
+        self.assertIn('run 150 on main is being run again', self.answer('push')[1])
+        # More runs than GitHub lists.
+        self.on_main[:] = [self.runs[102]] * 1001
+        self.assertIn('GitHub listed 1 of the 1001 runs on main', self.answer('push')[1])
+
+    def test_nothing_stands_while_the_same_code_is_run_again(self):
+        self.add_full(5)
+        self.add(5, hours=0, conclusion=None, proving=True, jobs={})
+        for event in ('push', 'pull_request'):
+            self.assertTrue(self.built(event))
+            self.assertIn('run 5 on the same code is being run again', self.answer(event)[1])
 
     def test_full_passes_that_do_not_stand(self):
         failed = {'linux': 'failure'}

@@ -613,8 +613,13 @@ TIME_LIMIT = 'exceeded the maximum execution time'
 SHORTEST_LIMIT = 10
 # The most runs of the same code to inspect; with more, nothing is reused.
 SAME_CODE_RUNS = 20
-# Runs on main inspected for a pass after the last failure there.
-MAIN_RUNS = 30
+# GitHub lets a person run a run again for 30 days: what happened on a branch
+# is read that far back and a day more, up to this many pages of 100 runs,
+# which is also as many as GitHub lists. With more, nothing is reused.
+RERUN_DAYS = 31
+RUN_PAGES = 10
+# Runs on main whose jobs are read for a pass after the last failure there.
+MAIN_LOOKUPS = 50
 # CI-147: the jobs a pull request need not repeat, by job, with the names
 # GitHub shows. None for a job whose matrix the scope job lists (--matrix
 # with the job's name): its entries carry their names and are left out one
@@ -1094,7 +1099,7 @@ def every_job(run, repository):
         raise ValueError(f'run {run["id"]} has more jobs than one page lists')
     for job in answer['jobs']:
         if job.get('conclusion') == 'cancelled':
-            lasted = moment(job['completed_at']) - moment(job['started_at'])
+            lasted = moment(job['completed_at']) - moment(job.get('started_at') or '1970-01-01T00:00:00Z')
             if lasted >= dt.timedelta(minutes=SHORTEST_LIMIT):
                 notes = github(f'/repos/{repository}/check-runs/{job["id"]}/annotations?per_page=100')
                 if any(TIME_LIMIT in (note.get('message') or '') for note in notes):
@@ -1129,7 +1134,7 @@ def newest_full_pass(found, repository):
     Cancelled runs, and runs that passed without running in full (carried,
     or a draft's), are passed over. One that reused results (CI-147) counts:
     unsound_base() looks at those."""
-    for run in sorted(found, key=lambda run: run['id'], reverse=True):
+    for run in sorted(found, key=lambda run: run['id'], reverse=True)[:CARRY_RUNS]:
         if run.get('conclusion') == 'success':
             jobs = every_job(run, repository)
             if proving_job(jobs):
@@ -1137,16 +1142,34 @@ def newest_full_pass(found, repository):
     return None
 
 
-def failed_since(runs, passed, where, repository):
-    """Which of these runs failed at PASSED or later, or may be about to, as
-    a reason why nothing that passed before stands; or None."""
+def newest_verdicts(jobs):
+    """Each of these jobs as its newest attempt that passed or failed left
+    it, {name: job}: a retry replaces the verdict before it."""
+    newest = {}
+    for job in sorted(verdicts(jobs), key=lambda job: (moment(job['completed_at']), job['conclusion'] in FAILED)):
+        newest[job['name']] = job
+    return newest
+
+
+def being_rerun(runs, where):
+    """Which of these runs a person started again and has not finished, as a
+    reason why nothing stands yet; or None."""
     for run in runs:
-        if run.get('conclusion') == 'success' or moment(run['updated_at']) < passed:
-            continue
         if run.get('status') != 'completed' and run.get('run_attempt', 1) > 1:
             return f'run {run["id"]} on {where} is being run again'
+    return None
+
+
+def failed_since(runs, passed, where, repository):
+    """Which of these runs failed at PASSED or later, as a reason why
+    nothing that passed before stands; or None."""
+    for run in runs:
+        # A run still going may not have been updated since its jobs ended.
+        over = run.get('status') == 'completed' and moment(run['updated_at']) < passed
+        if run.get('conclusion') == 'success' or over:
+            continue
         # A cancelled run, or one still going, may have a failed job too.
-        ended = verdicts(every_job(run, repository))
+        ended = newest_verdicts(every_job(run, repository)).values()
         failed = [moment(job['completed_at']) for job in ended if job['conclusion'] in FAILED]
         if run.get('conclusion') in FAILED and not failed:
             failed = [moment(run['updated_at'])]
@@ -1172,6 +1195,9 @@ def unsound_base(workflow, repository, base, jobs, expected):
     listed = github(f'/repos/{repository}/actions/runs/{origin["id"]}/artifacts?per_page=100')['artifacts']
     codes = [artifact['name'] for artifact in listed if artifact['name'].startswith(f'tested-{workflow}-')]
     histories = same_code_histories(workflow, codes[0], repository) if codes else []
+    again = being_rerun([run for run, _ in histories], 'the same code')
+    if again:
+        return again, None, []
     if all(run['id'] != origin['id'] for run, _ in histories):
         histories.append((origin, jobs))
     standing = standing_jobs(histories)
@@ -1226,20 +1252,17 @@ def carried_from(workflow, event, payload, expected=()):
     if not branch or not sha:
         return None, 'the event names no branch or commit'
     try:
-        query = {'event': event, 'branch': branch, 'per_page': CARRY_RUNS}
-        found = [
-            run
-            for run in runs_on_branch(workflow, repository, query)
-            if (run.get('head_repository') or {}).get('full_name') == repository
-        ]
+        runs = branch_runs(workflow, repository, branch)
+        found = [run for run in runs if run.get('event') == event]
         base, jobs = newest_full_pass(found, repository) or (None, None)
         if base is None:
             return None, f'no full passed run of this workflow on {branch} to compare with'
         why, passed, judged = unsound_base(workflow, repository, base, jobs, expected)
-        if not why:
+        if not why and event == 'push':
+            why = unrecovered(runs, repository)
+        elif not why:
             others = [run for run in found if run['id'] not in judged]
-            on_main = event == 'push'
-            why = unrecovered(workflow, repository) if on_main else failed_since(others, passed, branch, repository)
+            why = being_rerun(others, branch) or failed_since(others, passed, branch, repository)
         if why:
             return None, why
         tested = tested_base(proving_job(jobs), repository) if event == 'pull_request' else None
@@ -1312,10 +1335,29 @@ def tested_code(workflow, *, pffft=True):
     return f'tested-{workflow}{"" if pffft else "-without-pffft"}-{digest.hexdigest()}'
 
 
-def runs_on_branch(workflow, repository, query):
-    """This workflow's newest runs for this query, but the current one."""
-    found = github(f'/repos/{repository}/actions/workflows/{workflow}.yml/runs?{urllib.parse.urlencode(query)}')
-    return [run for run in found['workflow_runs'] if str(run['id']) != os.environ.get('GITHUB_RUN_ID')]
+def branch_runs(workflow, repository, branch):
+    """Every run of this workflow on this repository's branch, but the current
+    one, that can have changed: a person can run one again for 30 days, which
+    leaves it where it was in GitHub's list, newest first."""
+    since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=RERUN_DAYS)
+    query = {'branch': branch, 'created': f'>={since:%Y-%m-%d}', 'per_page': 100}
+    found, total = {}, None
+    for page in range(1, RUN_PAGES + 1):
+        text = urllib.parse.urlencode({**query, 'page': page})
+        answer = github(f'/repos/{repository}/actions/workflows/{workflow}.yml/runs?{text}')
+        total = answer['total_count'] if total is None else total
+        found |= {run['id']: run for run in answer['workflow_runs']}
+        if len(found) >= total or not answer['workflow_runs']:
+            break
+    if len(found) < total:
+        raise ValueError(f'GitHub listed {len(found)} of the {total} runs on {branch}')
+    return [
+        run
+        for run in found.values()
+        if str(run['id']) != os.environ.get('GITHUB_RUN_ID')
+        # A fork's branch can have the same name.
+        and (run.get('head_repository') or {}).get('full_name') == repository
+    ]
 
 
 def same_code_histories(workflow, code, repository):
@@ -1377,22 +1419,31 @@ def full_pass(histories, standing, expected):
     return None
 
 
-def unrecovered(workflow, repository):
-    """Why this workflow's state on main lets no other result stand, or
-    None. A run whose every job ended after the last failure there must have
-    passed, whatever started either (a merge, the night, a
-    schedule or a person): a night can fail after a later merge ended. A
-    run that skipped its jobs shows nothing, and one that overlapped the
-    failure may have passed the failing job before it."""
-    found = runs_on_branch(workflow, repository, {'branch': 'main', 'per_page': MAIN_RUNS})
-    # A pull request's run here comes from a fork whose branch is called main.
-    runs = [run for run in found if run.get('event') != 'pull_request']
-    for run in sorted(runs, key=lambda run: run['id'], reverse=True):
-        ended = verdicts(every_job(run, repository)) if run.get('conclusion') == 'success' else []
+def unrecovered(runs, repository):
+    """Why this workflow's state on main, from its RUNS there, lets no other
+    result stand, or None. Some run must have passed whose every job ended
+    after the last failure, whatever started either (a merge, the night, a
+    schedule or a person) and whichever started first. A run that skipped
+    its jobs shows nothing, and one that overlapped the failure may have
+    passed the failing job before it."""
+    again = being_rerun(runs, 'main')
+    if again:
+        return again
+    passed = None
+    green = [run for run in runs if run.get('conclusion') == 'success']
+    for looked, run in enumerate(sorted(green, key=lambda run: moment(run['updated_at']), reverse=True)):
+        # No job ended after its run was last updated, so none of the rest
+        # can have passed later.
+        if passed and moment(run['updated_at']) <= passed:
+            break
+        if looked == MAIN_LOOKUPS:
+            return f'the newest {MAIN_LOOKUPS} passed runs on main do not settle when it last passed there'
+        ended = [moment(job['completed_at']) for job in newest_verdicts(every_job(run, repository)).values()]
         if ended:
-            passed = min(moment(job['completed_at']) for job in ended)
-            return failed_since(runs, passed, 'main', repository)
-    return f'none of its newest {MAIN_RUNS} runs on main shows a pass there'
+            passed = max(min(ended), passed or min(ended))
+    if passed is None:
+        return 'no run on main shows a pass there'
+    return failed_since(runs, passed, 'main', repository)
 
 
 def already_passed(workflow, event, code, expected):
@@ -1411,11 +1462,16 @@ def already_passed(workflow, event, code, expected):
         return None, {}, 'a person re-ran this run'
     try:
         histories = same_code_histories(workflow, code, repository)
+        again = being_rerun([run for run, _ in histories], 'the same code')
+        if again:
+            return None, {}, again
         oldest = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=SAME_CODE_HOURS)
         standing = standing_jobs(histories, oldest)
         run = full_pass(histories, standing, expected)
         if event == 'push':
-            why = unrecovered(workflow, repository) if run else 'no full pass of this code in the last day still stands'
+            why = 'no full pass of this code in the last day still stands'
+            if run:
+                why = unrecovered(branch_runs(workflow, repository, 'main'), repository)
             return (None, {}, why) if why else (run, {}, '')
     except (OSError, KeyError, ValueError, TypeError, AttributeError) as error:
         return None, {}, f'could not look up earlier runs of this code ({error})'

@@ -138,7 +138,7 @@ jobs:
         with:
           name: ${{ steps.scope.outputs.code }}
           path: ${{ runner.temp }}/tested-code.txt
-          retention-days: 7  # So that a later retry of this run is seen.
+          retention-days: 30  # As long as this run can be run again.
       # TEST-11: reuse this Linux checkout for source preparation. Every
       # candidate still waits for the same tested archive (CI-6).
       - uses: actions/setup-python@v7

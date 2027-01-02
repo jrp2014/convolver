@@ -326,8 +326,10 @@ real although no file changed; the next full pass ends it), when that run
 earlier commit is not an
 ancestor (a rebase), when 300 or more files changed, when the lookup fails,
 for a re-run (attempt 2 or later) and for scheduled and manual runs. The
-lookup reads the workflow's newest 10 runs on the branch, so after
-ten runs in a row that skipped, the next one runs in full.
+lookup compares with one of the workflow's newest 10 runs on the branch, so
+after ten runs in a row that skipped, the next one runs in full. It looks for
+failures among all the branch's runs of the last 31 days, as GitHub lets a
+person run a run again for 30.
 
 A pull request run tests the branch merged into `main` as it was then (jrp,
 23 November 2026, after a docs-only push carried a result tested against an
@@ -358,7 +360,7 @@ again (CI-147). Two cases repeated most of them:
 
 **What counts as the same code.** Each pull request or `main` run that
 builds, or completes a full pass from reused jobs, leaves a small artifact
-for a week, named `tested-WORKFLOW-DIGEST`.
+for 30 days, named `tested-WORKFLOW-DIGEST`.
 The digest covers every file the run checked out, so for a pull request it
 covers the branch merged into `main` as it was then. It leaves out
 documentation that no build test reads, and `VERSION`, which the version bot
@@ -386,13 +388,15 @@ time limit failed; one that a newer push cancelled has no verdict.
   build from.
 - On `main`, a workflow with a job whose newest verdict on that code is a
   failure. A pull request repeats only the jobs without a standing pass.
-- On `main`, a workflow that failed there, at night included, until a run
-  whose every job ended after that failure has passed. A merge that skipped
-  its jobs does not count as one. Nor is anything reused when the newest 30
-  runs show no such pass, or while an earlier run is being run again. The
-  same holds for a merge of documentation, which [carries a
+- On `main`, a workflow that failed there, at night included, until some run
+  whose every job ended after that failure has passed. Whichever run was
+  started first, each job counts as its newest attempt left it, and a merge
+  that skipped its jobs does not count. A retry of any run of the last 30
+  days is seen. The same holds for a merge of documentation, which [carries a
   result](#drafts-and-later-pushes): the first one after a failed night runs
   the workflow.
+- A workflow with a run of the same code, or any run on `main`, that someone
+  has started again and that has not finished.
 - A run that someone re-runs, and any run whose look-up fails or cannot see
   every run of that code.
 - The Audio Unit workflow on `main` when the pull request left out the

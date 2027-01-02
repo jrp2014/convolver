@@ -123,7 +123,7 @@ jobs:
         with:
           name: ${{ steps.scope.outputs.code }}
           path: ${{ runner.temp }}/tested-code.txt
-          retention-days: 7  # So that a later retry of this run is seen.
+          retention-days: 30  # As long as this run can be run again.
       # TEST-11: resolve the SDK on this runner to avoid a second queue
       # before the builds. CI-7: every job uses the same release.
       - name: Resolve and record the newest VST3 SDK
