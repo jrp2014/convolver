@@ -11,6 +11,14 @@ endif()
 include(cmake/ConvolverVersion.cmake)
 project(Convolver VERSION ${CONVOLVER_VERSION} LANGUAGES CXX)
 
+# Apple's linker can resolve an archive regardless of its position. Let
+# CMake list it just once, including in the plug-ins and SDK helpers that
+# set their own policy versions with cmake_minimum_required() (CI-148).
+if(APPLE AND POLICY CMP0156)
+    cmake_policy(SET CMP0156 NEW)
+    set(CMAKE_POLICY_DEFAULT_CMP0156 NEW)
+endif()
+
 set(CONVOLVER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 set(CONVOLVER_BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}")
 include(cmake/ConvolverBuildVersion.cmake)

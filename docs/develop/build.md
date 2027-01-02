@@ -1318,6 +1318,7 @@ everything below is untested. To build for an older macOS:
 | "Clang with ASan/UBSan runtimes is required for legacy tests" | Install Clang's sanitizer runtimes (`libclang-rt-18-dev`), or add `-DCONVOLVER_LEGACY_TESTS=OFF` |
 | CMake cannot find FFTW although it is installed | Install FFTW's single-precision (`fftw3f`) library, or choose another [backend](#fft-backend) |
 | CMake cannot find a dependency in a custom location | Add `-DCMAKE_PREFIX_PATH=/path/to/prefix` |
+| On macOS, `ld` warns that it is ignoring duplicate libraries | Older CMake versions can list the same static library twice. The warning is harmless. Reconfigure with Apple Clang and CMake 3.29 or later to avoid it. |
 | An option seems to be ignored | It is cached from an earlier configure; set it explicitly or use a fresh build folder |
 | A plug-in loads in the tests but not in a host | Sanitizers are on, a runtime library is missing, or macOS rejected the signature; see [VST3](#vst3) |
 | Enabling the CLI fails with I/O off | The CLI needs `CONVOLVER_BUILD_IO=ON` |
