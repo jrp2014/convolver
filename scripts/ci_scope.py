@@ -59,9 +59,9 @@ adds it, which has to change a file already listed.
 
 A later push carries a passed result forward (CI-53): each workflow looks up
 its own last full run that passed on the same branch (a run whose scope job
-reached the step PROVING_STEP; a newer failed run means none stands) and
-compares that commit with this one. When
-nothing changed since then that this workflow needs, it skips its jobs and
+reached the step PROVING_STEP; a failure since means none stands, and so
+does a job it reused that has failed on that code since) and compares that
+commit with this one. When nothing changed since then that this workflow needs, it skips its jobs and
 says which run it relies on. Without such a run, when the commits have
 diverged, when the comparison cannot be listed, or when a person re-runs a
 run, nothing is carried. A pull request run tests the branch merged into
@@ -101,14 +101,30 @@ Windows jobs wait for main's post-merge run. A change to a file one
 platform alone builds or runs, to the build configuration, the toolchain,
 CI or anything that builds the candidates runs every platform as before.
 
-Pushes to main that change code (the candidates as above), scheduled and
-manual runs get everything, and so does a pull request whose changed files
-cannot be listed. See
+Jobs that passed on identical code in the last day do not run again (CI-147).
+Every pull request and main run that builds leaves an artifact named after
+its code: a digest of every file it checked out but the version bot's
+VERSION and, for every workflow except the candidates, documentation
+(tested_code()). A later run with the same digest looks those runs up. When
+one passed in full, its result stands for the whole workflow, on a pull
+request and after a merge to main alike. Otherwise a pull request leaves
+out the jobs in RERUN_SKIPS that passed, as when a draft whose Linux jobs
+passed is marked ready. A job's newest verdict on the code counts, in
+whichever run or attempt it ended last. On main nothing is reused while the workflow has not passed
+there since it last failed, at night included.
+Scheduled and manual runs, and so the overnight full CI and a release's tag,
+never look.
+
+Other pushes to main that change code (the candidates as above), scheduled
+and manual runs get everything, and so does a pull request whose changed
+files cannot be listed. See
 docs/develop/ci.md#ci-triggers.
 """
 
 import argparse
 import base64
+import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -584,6 +600,50 @@ CARRY_RUNS = 10
 # notice with this title on its scope job (CI-53).
 BASE_TITLE = 'CI-53 base'
 COMPARE_LIMIT = 300
+# The notice that says which results a run relies on instead (CI-147).
+REUSED_TITLE = 'CI-147 reused'
+# Conclusions that hide an older pass.
+FAILED = ('failure', 'timed_out', 'startup_failure')
+# CI-147: how long a job's pass stands for identical code. CI fetches the
+# newest tools and SDKs as it runs, so an older one may have used others.
+SAME_CODE_HOURS = 24
+# A job stopped at its time limit says so in a notice (also in nightly.py); no
+# CI job's limit is shorter than this many minutes.
+TIME_LIMIT = 'exceeded the maximum execution time'
+SHORTEST_LIMIT = 10
+# The most runs of the same code to inspect; with more, nothing is reused.
+SAME_CODE_RUNS = 20
+# GitHub lets a person run a run again for 30 days: what happened on a branch
+# is read that far back and a day more, up to this many pages of 100 runs,
+# which is also as many as GitHub lists. With more, nothing is reused.
+RERUN_DAYS = 31
+RUN_PAGES = 10
+# Runs on main whose jobs are read for a pass after the last failure there.
+MAIN_LOOKUPS = 50
+# CI-147: the jobs a pull request need not repeat, by job, with the names
+# GitHub shows. None for a job whose matrix the scope job lists (--matrix
+# with the job's name): its entries carry their names and are left out one
+# by one. The other jobs are skipped once every name passed. Not here: the
+# Audio Unit job, whose steps depend on the pull request's scope, and the
+# candidates, whose later jobs need files the earlier ones make in the run.
+RERUN_SKIPS = {
+    'regression': {'unix': None},
+    'vst3': {
+        'vst3': None,
+        'ardour': ('Ardour (headless)',),
+        'sanitizers': (
+            'VST3 tests (Debug, ASan and UBSan, FFTW)',
+            'VST3 adapter tests (Debug, ThreadSanitizer)',
+            'Linux window prototype (Debug, ASan and UBSan, Qt 6 and GTK 4)',
+        ),
+    },
+    'lv2': {
+        'tools': ('Newest tools and Release bundle',),
+        'ardour': ('Ardour (headless)',),
+        'sanitizers': ('LV2 tests (Debug, ASan and UBSan)', 'LV2 adapter tests (Debug, ThreadSanitizer)'),
+    },
+    'fuzz': {'libfuzzer': ('libfuzzer',)},
+}
 
 
 def matches(path, entries):
@@ -1024,45 +1084,134 @@ def full_run(event, payload):
     return not (event == 'pull_request' and payload.get('pull_request', {}).get('draft'))
 
 
-def proving(run, repository):
-    """A run's scope job if it reached PROVING_STEP, else None."""
-    jobs = github(f'/repos/{repository}/actions/runs/{run["id"]}/jobs?filter=latest&per_page=100')['jobs']
-    for job in jobs:
-        if job.get('name') == 'scope':
-            reached = any(
-                step.get('name') == PROVING_STEP and step.get('conclusion') == 'success'
-                for step in job.get('steps') or []
-            )
-            return job if reached else None
+def moment(text):
+    """A GitHub time stamp as a time."""
+    return dt.datetime.fromisoformat(text.replace('Z', '+00:00'))
+
+
+def every_job(run, repository):
+    """The jobs of every attempt of a run. A later attempt lists the jobs it
+    did not repeat with their first times. GitHub calls a job stopped at its
+    time limit cancelled, as it does one that a newer push stopped: such a
+    hang is a failure here, as in nightly.py."""
+    answer = github(f'/repos/{repository}/actions/runs/{run["id"]}/jobs?filter=all&per_page=100')
+    if answer['total_count'] > len(answer['jobs']):
+        raise ValueError(f'run {run["id"]} has more jobs than one page lists')
+    for job in answer['jobs']:
+        if job.get('conclusion') == 'cancelled':
+            lasted = moment(job['completed_at']) - moment(job.get('started_at') or '1970-01-01T00:00:00Z')
+            if lasted >= dt.timedelta(minutes=SHORTEST_LIMIT):
+                notes = github(f'/repos/{repository}/check-runs/{job["id"]}/annotations?per_page=100')
+                if any(TIME_LIMIT in (note.get('message') or '') for note in notes):
+                    job['conclusion'] = 'timed_out'
+    return answer['jobs']
+
+
+def verdicts(jobs):
+    """Those of these jobs, but scope, that passed or failed."""
+    return [job for job in jobs if job['name'] != 'scope' and job.get('conclusion') in ('success', *FAILED)]
+
+
+def proving_job(jobs):
+    """The newest attempt's scope job if it reached PROVING_STEP, else None."""
+    scopes = [job for job in jobs if job.get('name') == 'scope']
+    if not scopes:
+        return None
+    job = max(scopes, key=lambda job: job.get('run_attempt', 1))
+    steps = job.get('steps') or []
+    reached = any(step.get('name') == PROVING_STEP and step.get('conclusion') == 'success' for step in steps)
+    return job if reached else None
+
+
+def notices(job, repository):
+    """The notices on a job, {title: message}."""
+    notes = github(f'/repos/{repository}/check-runs/{job["id"]}/annotations?per_page=100')
+    return {note.get('title'): (note.get('message') or '').strip() for note in notes}
+
+
+def newest_full_pass(found, repository):
+    """The newest of these runs that passed in full, with its jobs, or None.
+    Cancelled runs, and runs that passed without running in full (carried,
+    or a draft's), are passed over. One that reused results (CI-147) counts:
+    unsound_base() looks at those."""
+    for run in sorted(found, key=lambda run: run['id'], reverse=True)[:CARRY_RUNS]:
+        if run.get('conclusion') == 'success':
+            jobs = every_job(run, repository)
+            if proving_job(jobs):
+                return run, jobs
     return None
 
 
-def newest_full_pass(found, repository, branch):
-    """The newest of the runs found (newest first) that passed in full, and
-    its scope job; or None and why not. A newer run that failed hides every
-    older pass until the workflow passes again (jrp, 23 November 2026): CI
-    fetches tools and SDKs as it runs, so a failure can be real although
-    no file it needs changed. Cancelled runs, and runs that passed without
-    running in full (carried, or a draft's), are passed over."""
-    current = os.environ.get('GITHUB_RUN_ID')
-    for run in found:
-        if str(run['id']) == current or (run.get('head_repository') or {}).get('full_name') != repository:
+def newest_verdicts(jobs):
+    """Each of these jobs as its newest attempt that passed or failed left
+    it, {name: job}: a retry replaces the verdict before it."""
+    newest = {}
+    for job in sorted(verdicts(jobs), key=lambda job: (moment(job['completed_at']), job['conclusion'] in FAILED)):
+        newest[job['name']] = job
+    return newest
+
+
+def being_rerun(runs, where):
+    """Which of these runs a person started again and has not finished, as a
+    reason why nothing stands yet; or None."""
+    for run in runs:
+        if run.get('status') != 'completed' and run.get('run_attempt', 1) > 1:
+            return f'run {run["id"]} on {where} is being run again'
+    return None
+
+
+def failed_since(runs, passed, where, repository):
+    """Which of these runs failed at PASSED or later, as a reason why
+    nothing that passed before stands; or None."""
+    for run in runs:
+        # A run still going may not have been updated since its jobs ended.
+        over = run.get('status') == 'completed' and moment(run['updated_at']) < passed
+        if run.get('conclusion') == 'success' or over:
             continue
-        if run.get('conclusion') in ('failure', 'timed_out', 'startup_failure'):
-            return None, f'run {run["id"]} on {branch} failed, so no earlier pass stands'
-        if run.get('conclusion') != 'success':
-            continue
-        job = proving(run, repository)
-        if job:
-            return run, job
-    return None, f'no full passed run of this workflow on {branch} to compare with'
+        # A cancelled run, or one still going, may have a failed job too.
+        ended = newest_verdicts(every_job(run, repository)).values()
+        failed = [moment(job['completed_at']) for job in ended if job['conclusion'] in FAILED]
+        if run.get('conclusion') in FAILED and not failed:
+            failed = [moment(run['updated_at'])]
+        if failed and max(failed) >= passed:
+            return f'run {run["id"]} on {where} failed, and none has passed there since'
+    return None
+
+
+def unsound_base(workflow, repository, base, jobs, expected):
+    """Why the full pass of this run (BASE, with its JOBS) cannot be carried
+    forward although no file changed, or None; when the first of its jobs
+    ended; and the runs of its code, whose failures are judged here. It may
+    have left out jobs that had passed on its code, or all of them (CI-147),
+    and a job may have failed on that code since: the newest verdict of
+    every job must be a pass, of whatever age."""
+    origin = base
+    if not verdicts(jobs):
+        # A run that reused another whole names it, and leaves no artifact.
+        named = re.match(r'run (\d+) passed in full', notices(proving_job(jobs), repository).get(REUSED_TITLE, ''))
+        if named:
+            origin = github(f'/repos/{repository}/actions/runs/{named[1]}')
+            jobs = every_job(origin, repository)
+    listed = github(f'/repos/{repository}/actions/runs/{origin["id"]}/artifacts?per_page=100')['artifacts']
+    codes = [artifact['name'] for artifact in listed if artifact['name'].startswith(f'tested-{workflow}-')]
+    histories = same_code_histories(workflow, codes[0], repository) if codes else []
+    again = being_rerun([run for run, _ in histories], 'the same code')
+    if again:
+        return again, None, []
+    if all(run['id'] != origin['id'] for run, _ in histories):
+        histories.append((origin, jobs))
+    standing = standing_jobs(histories)
+    needed = {*expected, *(job['name'] for job in verdicts(jobs))}
+    if not needed or not needed <= set(standing):
+        missing = ', '.join(sorted(needed - set(standing))) or 'any job'
+        return f'no standing pass on the code of run {base["id"]} for {missing}', None, []
+    return None, min(standing[name][1] for name in needed), [run['id'] for run, _ in histories]
 
 
 def tested_base(job, repository):
     """The main commit a full pull request run tested against, from the
     BASE_TITLE notice on its scope job, or None."""
-    notes = github(f'/repos/{repository}/check-runs/{job["id"]}/annotations?per_page=100')
-    return next((note.get('message', '').strip() for note in notes if note.get('title') == BASE_TITLE), None)
+    return notices(job, repository).get(BASE_TITLE) or None
 
 
 def pull_request_base():
@@ -1075,9 +1224,13 @@ def pull_request_base():
     return parents[1] if len(parents) == 3 else None
 
 
-def carried_from(workflow, event, payload):
+def carried_from(workflow, event, payload, expected=()):
     """The files changed since this workflow's last full passed run on the
-    same branch, and that run: (paths, run), or (None, why not)."""
+    same branch, and that run: (paths, run), or (None, why not). A run that
+    failed since, on the branch or, for main, whatever started it there,
+    hides every older pass until the workflow passes again (jrp, 23 November
+    2026): CI fetches tools and SDKs as it runs, so a failure can be real
+    although no file it needs changed. EXPECTED: as for full_pass()."""
     repository = os.environ.get('GITHUB_REPOSITORY', '')
     if not os.environ.get('GITHUB_TOKEN') or not repository:
         return None, 'no token to look up earlier runs'
@@ -1098,13 +1251,21 @@ def carried_from(workflow, event, payload):
         return None, f'"{event}" runs carry nothing'
     if not branch or not sha:
         return None, 'the event names no branch or commit'
-    query = urllib.parse.urlencode({'event': event, 'branch': branch, 'status': 'completed', 'per_page': CARRY_RUNS})
     try:
-        found = github(f'/repos/{repository}/actions/workflows/{workflow}.yml/runs?{query}')['workflow_runs']
-        base, job = newest_full_pass(found, repository, branch)
+        runs = branch_runs(workflow, repository, branch)
+        found = [run for run in runs if run.get('event') == event]
+        base, jobs = newest_full_pass(found, repository) or (None, None)
         if base is None:
-            return None, job
-        tested = tested_base(job, repository) if event == 'pull_request' else None
+            return None, f'no full passed run of this workflow on {branch} to compare with'
+        why, passed, judged = unsound_base(workflow, repository, base, jobs, expected)
+        if not why and event == 'push':
+            why = unrecovered(runs, repository)
+        elif not why:
+            others = [run for run in found if run['id'] not in judged]
+            why = being_rerun(others, branch) or failed_since(others, passed, branch, repository)
+        if why:
+            return None, why
+        tested = tested_base(proving_job(jobs), repository) if event == 'pull_request' else None
         if event == 'pull_request' and not tested:
             return None, f'run {base["id"]} recorded no main commit that it tested against'
         paths = changed_between(repository, base['head_sha'], sha)
@@ -1117,7 +1278,7 @@ def carried_from(workflow, event, payload):
             if isinstance(on_main, str):
                 return None, f'on main since run {base["id"]}, {on_main}'
             paths |= on_main - {'VERSION'}
-    except (OSError, KeyError, ValueError) as error:
+    except (OSError, KeyError, ValueError, TypeError, AttributeError) as error:
         return None, f'could not look up earlier runs ({error})'
     # The commits whose results this run relies on: a changed guide is
     # compared with its text there (CI-69).
@@ -1144,6 +1305,182 @@ def changed_between(repository, old, new, *, api=None):
     return paths
 
 
+def tested_code(workflow, *, pffft=True):
+    """The artifact name that stands for the code this run tests (CI-147): a
+    digest of every file checked out (its mode, content and path) but
+    documentation, which only the candidates package, and VERSION, which
+    the version bot changes after each merge. A commit that changes VERSION
+    itself counts it, as does one whose parent's cannot be read, and a tree
+    without it, which cannot be built, has no name. A page that a build
+    test reads is code (classify()). The Audio Unit workflow's name says when
+    the run leaves the PFFFT suite out (CI-115), so that such a run never
+    stands for one that needs it. None when the files cannot be listed."""
+    try:
+        listing = git('-c', 'core.quotePath=false', 'ls-tree', '-r', 'HEAD')
+    except (OSError, GitError):
+        return None
+    try:
+        # HEAD^1 is main, for a pull request's merge commit and on main.
+        bots = not git('diff', '--name-only', 'HEAD^1', 'HEAD', '--', 'VERSION').strip()
+    except (OSError, GitError):
+        bots = False
+    if '\tVERSION\n' not in listing:
+        return None
+    digest = hashlib.sha256()
+    for line in listing.splitlines():
+        path = line.partition('\t')[2]
+        if (path == 'VERSION' and bots) or (workflow != 'release' and classify(path) in ('documentation', 'packaged')):
+            continue
+        digest.update(line.encode('utf-8', 'surrogateescape') + b'\n')
+    return f'tested-{workflow}{"" if pffft else "-without-pffft"}-{digest.hexdigest()}'
+
+
+def branch_runs(workflow, repository, branch):
+    """Every run of this workflow on this repository's branch, but the current
+    one, that can have changed: a person can run one again for 30 days, which
+    leaves it where it was in GitHub's list, newest first."""
+    since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=RERUN_DAYS)
+    query = {'branch': branch, 'created': f'>={since:%Y-%m-%d}', 'per_page': 100}
+    found, total = {}, None
+    for page in range(1, RUN_PAGES + 1):
+        text = urllib.parse.urlencode({**query, 'page': page})
+        answer = github(f'/repos/{repository}/actions/workflows/{workflow}.yml/runs?{text}')
+        total = answer['total_count'] if total is None else total
+        found |= {run['id']: run for run in answer['workflow_runs']}
+        if len(found) >= total or not answer['workflow_runs']:
+            break
+    if len(found) < total:
+        raise ValueError(f'GitHub listed {len(found)} of the {total} runs on {branch}')
+    return [
+        run
+        for run in found.values()
+        if str(run['id']) != os.environ.get('GITHUB_RUN_ID')
+        # A fork's branch can have the same name.
+        and (run.get('head_repository') or {}).get('full_name') == repository
+    ]
+
+
+def same_code_histories(workflow, code, repository):
+    """This workflow's earlier pull request and main runs of the same code,
+    each with its jobs. Only this repository's own branches count: a fork's
+    run could name its artifact anything. An expired artifact still names
+    its run."""
+    found = github(f'/repos/{repository}/actions/artifacts?name={code}&per_page=100')['artifacts']
+    numbers = {
+        run['id']
+        for run in (artifact.get('workflow_run') or {} for artifact in found)
+        if run.get('id')
+        and run.get('repository_id')
+        and run.get('head_repository_id') == run['repository_id']
+        and str(run['id']) != os.environ.get('GITHUB_RUN_ID')
+    }
+    if len(numbers) > SAME_CODE_RUNS:
+        raise ValueError(f'more than {SAME_CODE_RUNS} runs of it')
+    runs = [github(f'/repos/{repository}/actions/runs/{number}') for number in numbers]
+    return [
+        (run, every_job(run, repository))
+        for run in runs
+        if run.get('path', '').partition('@')[0] == f'.github/workflows/{workflow}.yml'
+        and run.get('event') in ('pull_request', 'push')
+    ]
+
+
+def standing_jobs(histories, oldest=None):
+    """The jobs whose newest verdict on this code is a pass that ended after
+    OLDEST: {name: (the run that ran it, when it ended)}. The newest is the
+    last to end, in whichever run or attempt, so that a failed retry of an
+    older run counts, and so does a later pass. A run that failed without a
+    failed job counts against every job that ended before it."""
+    newest, failed = {}, [oldest] if oldest else []
+    for run, jobs in histories:
+        ended = verdicts(jobs)
+        if run.get('conclusion') in FAILED and not any(job['conclusion'] in FAILED for job in ended):
+            failed.append(moment(run['updated_at']))
+        for job in ended:
+            verdict = (moment(job['completed_at']), job['conclusion'] in FAILED, run['id'])
+            if job['name'] not in newest or verdict > newest[job['name']][0]:
+                newest[job['name']] = (verdict, run)
+    return {
+        name: (run, ended)
+        for name, ((ended, bad, _), run) in newest.items()
+        if not bad and all(ended > since for since in failed)
+    }
+
+
+def full_pass(histories, standing, expected):
+    """A run that passed in full on this code and whose every job's pass
+    still stands, or None. Such a run may have left out jobs that had passed
+    before, so EXPECTED, the names of the jobs that can be left out, must
+    stand as well as those it ran."""
+    for run, jobs in sorted(histories, key=lambda history: history[0]['id'], reverse=True):
+        needed = {*expected, *(job['name'] for job in verdicts(jobs))}
+        if run.get('conclusion') == 'success' and proving_job(jobs) and needed <= set(standing):
+            return run
+    return None
+
+
+def unrecovered(runs, repository):
+    """Why this workflow's state on main, from its RUNS there, lets no other
+    result stand, or None. Some run must have passed whose every job ended
+    after the last failure, whatever started either (a merge, the night, a
+    schedule or a person) and whichever started first. A run that skipped
+    its jobs shows nothing, and one that overlapped the failure may have
+    passed the failing job before it."""
+    again = being_rerun(runs, 'main')
+    if again:
+        return again
+    passed = None
+    green = [run for run in runs if run.get('conclusion') == 'success']
+    for looked, run in enumerate(sorted(green, key=lambda run: moment(run['updated_at']), reverse=True)):
+        # No job ended after its run was last updated, so none of the rest
+        # can have passed later.
+        if passed and moment(run['updated_at']) <= passed:
+            break
+        if looked == MAIN_LOOKUPS:
+            return f'the newest {MAIN_LOOKUPS} passed runs on main do not settle when it last passed there'
+        ended = [moment(job['completed_at']) for job in newest_verdicts(every_job(run, repository)).values()]
+        if ended:
+            passed = max(min(ended), passed or min(ended))
+    if passed is None:
+        return 'no run on main shows a pass there'
+    return failed_since(runs, passed, 'main', repository)
+
+
+def already_passed(workflow, event, code, expected):
+    """What passed on the same code already (CI-147): (run, {}, why) when a
+    run passed in full, so that the whole workflow need not run; else
+    (None, {job name: run}, why) with the jobs that did, for a pull request.
+    On main only a full run counts: a merge whose pull request ran part of
+    the workflow runs it all, which also refreshes the compiler cache that
+    pull requests build from. The rules are in standing_jobs(), full_pass()
+    and unrecovered(); none depends on the order in which GitHub lists the
+    runs, and whatever cannot be established runs everything."""
+    repository = os.environ.get('GITHUB_REPOSITORY', '')
+    if not os.environ.get('GITHUB_TOKEN') or not repository:
+        return None, {}, 'no token to look up earlier runs'
+    if os.environ.get('GITHUB_RUN_ATTEMPT', '1') != '1':
+        return None, {}, 'a person re-ran this run'
+    try:
+        histories = same_code_histories(workflow, code, repository)
+        again = being_rerun([run for run, _ in histories], 'the same code')
+        if again:
+            return None, {}, again
+        oldest = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=SAME_CODE_HOURS)
+        standing = standing_jobs(histories, oldest)
+        run = full_pass(histories, standing, expected)
+        if event == 'push':
+            why = 'no full pass of this code in the last day still stands'
+            if run:
+                why = unrecovered(branch_runs(workflow, repository, 'main'), repository)
+            return (None, {}, why) if why else (run, {}, '')
+    except (OSError, KeyError, ValueError, TypeError, AttributeError) as error:
+        return None, {}, f'could not look up earlier runs of this code ({error})'
+    if run:
+        return run, {}, ''
+    passed = {name: run for name, (run, _) in standing.items()}
+    return None, passed, '' if passed else 'no pass of a job on this code in the last day still stands'
+
+
 def main_carries(since, commits, kind=None, workflow=None):
     """Whether a push to main carries the last full run's result forward:
     only when everything changed since is documentation, packaged pages
@@ -1166,11 +1503,13 @@ def main_carries(since, commits, kind=None, workflow=None):
     return all(kind(path) in ('documentation', 'packaged') for path in paths) and not candidates(paths, kind, commits)
 
 
-def matrix(text, *, full, ready=False):
+def matrix(text, *, full, ready=False, passed=()):
     """A matrix's entries, listed as JSON (lines starting with # are
     comments), keeping only the Linux ones unless every platform runs, and
-    for a ready portable pull request also those marked "ready" (CI-84)."""
+    for a ready portable pull request also those marked "ready" (CI-84);
+    without those whose name passed on the same code already (CI-147)."""
     entries = json.loads('\n'.join(line for line in text.splitlines() if not line.lstrip().startswith('#')))
+    entries = [entry for entry in entries if entry.get('name') not in passed]
     if full:
         return entries
     return [entry for entry in entries if entry['os'].startswith('ubuntu') or (ready and entry.get('ready'))]
@@ -1186,7 +1525,11 @@ def main(argv=None):
     parser.add_argument(
         '--workflow', choices=WORKFLOWS, help='the workflow asking, by file name (default: any workflow)'
     )
-    parser.add_argument('--github-output', help='append build, package, full, proving and (for au) pffft here')
+    parser.add_argument(
+        '--github-output',
+        help='append build, package, full, proving and (for au) pffft here, with code and passed when there are any '
+        '(CI-147)',
+    )
     parser.add_argument(
         '--matrix',
         action='append',
@@ -1240,10 +1583,16 @@ def main(argv=None):
                 'To run them for this branch, start "Fuzz smoke tests" by hand on it.'
             )
 
+    # The names of the jobs that a full run may have left out (CI-147).
+    skips = RERUN_SKIPS.get(args.workflow, {})
+    texts = {name: os.environ[variable] for name, _, variable in (option.partition('=') for option in args.matrix)}
+    left_out = [name for names in skips.values() for name in names or ()]
+    for job in skips.keys() & texts.keys():
+        left_out += [entry.get('name') for entry in matrix(texts[job], full=True)]
     # CI-53: carry a passed result forward when nothing this workflow needs
     # changed since its last full run.
     if args.workflow and not args.paths and answer['build'] and args.event in ('pull_request', 'push'):
-        since, base = carried_from(args.workflow, args.event, payload)
+        since, base = carried_from(args.workflow, args.event, payload, left_out)
         if since is None:
             lines.append(f'Nothing carried forward: {base}.')
         else:
@@ -1280,6 +1629,23 @@ def main(argv=None):
     # A portable ready run is still partial. Only the AU workflow needs
     # the extra build and only when it cannot carry an earlier pass.
     pffft = args.event != 'pull_request' or au_pffft(paths)
+    # CI-147: leave out what passed on identical code already.
+    code, stands, passed = None, None, {}
+    if args.workflow and not args.paths and answer['build'] and args.event in ('pull_request', 'push'):
+        code = tested_code(args.workflow, pffft=args.workflow != 'au' or pffft)
+        if code:
+            stands, passed, why = already_passed(args.workflow, args.event, code, left_out)
+            if why:
+                lines.append(f'Nothing reused (CI-147): {why}.')
+        if stands:
+            answer = {'build': False, 'package': False}
+            code = None
+            reused = (
+                f'run {stands["id"]} passed in full on the same code ({stands.get("html_url", "")}), '
+                f'so the jobs of this workflow ({args.workflow}) are skipped and its result stands'
+            )
+            lines.append(f'Reused (CI-147): {reused}.')
+            print(f'::notice title={REUSED_TITLE}::{reused}')
     if ready:
         lines.append(
             'Only portable code, tests and documentation changed: this ready pull request runs the Linux jobs '
@@ -1297,7 +1663,8 @@ def main(argv=None):
             'platforms; to run them sooner, start the workflows by hand on the branch.'
         )
     build = answer['build']
-    outputs = dict(answer, full=full, proving=build and full)
+    # A commit whose code passed in full elsewhere is as good to compare with.
+    outputs = dict(answer, full=full, proving=bool(stands) or (build and full))
     if args.workflow == 'au':
         outputs['pffft'] = build and (full or ready) and pffft
         if not build or not (full or ready):
@@ -1306,11 +1673,36 @@ def main(argv=None):
             lines.append('Audio Unit (CI-115): ' + ('Release PFFFT only.' if pffft else 'no Mac build needed.'))
         else:
             lines.append('Audio Unit Release PFFFT (CI-115): ' + ('selected.' if pffft else 'skipped for these files.'))
-    elif args.workflow:
+        if not full and not outputs['pffft']:
+            code = None  # No job runs, so there is nothing to find later.
+    skipped = [job for job, names in skips.items() if names and all(name in passed for name in names)]
+    reused_names = [name for job in skipped for name in skips[job]]
+    for name, text in texts.items():
+        every = matrix(text, full=full, ready=ready)
+        left = every if name not in skips else matrix(text, full=full, ready=ready, passed=passed)
+        outputs[name] = json.dumps(left, separators=(',', ':'))
+        reused_names += [entry['name'] for entry in every if entry not in left]
+        if not left:
+            skipped.append(name)
+    if reused_names:
+        lines.append('Passed on the same code already, so not run again (CI-147):')
+        lines.extend(
+            f'  {name} (run {passed[name]["id"]}, {passed[name].get("html_url", "")})' for name in reused_names
+        )
+        runs = ', '.join(sorted({f'run {passed[name]["id"]}' for name in reused_names}))
+        print(f'::notice title={REUSED_TITLE}::passed on the same code in {runs}: {"; ".join(reused_names)}')
+    if skipped:
+        outputs['passed'] = ' '.join(skipped)
+    # RERUN_SKIPS holds every job a pull request runs, but for the native
+    # Windows job, which only a full run starts.
+    if skips and set(skipped) == set(skips) and not (full and args.workflow == 'regression'):
+        outputs['build'] = build = False
+        if not full:
+            code = None  # A full run is recorded all the same, for main to find.
+    if args.workflow and args.workflow != 'au':
         lines.append(f'This workflow ({args.workflow}) ' + ('runs.' if build else 'is skipped.'))
-    for option in args.matrix:
-        name, _, variable = option.partition('=')
-        outputs[name] = json.dumps(matrix(os.environ[variable], full=full, ready=ready), separators=(',', ':'))
+    if code:
+        outputs['code'] = code
     print('\n'.join(lines))
     if args.event == 'pull_request' and outputs['proving']:
         merged_into = pull_request_base()

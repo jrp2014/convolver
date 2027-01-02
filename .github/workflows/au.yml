@@ -69,7 +69,23 @@ jobs:
           python3 scripts/ci_scope.py --workflow au --github-output "$GITHUB_OUTPUT"
       - name: 'Full run: later pushes compare with this commit'
         if: steps.scope.outputs.proving == 'true'
-        run: echo "Every job of this workflow runs, on every platform (CI-53)."
+        run: >-
+          echo "Every job of this workflow runs here, on every platform (CI-53), or did in the run named above
+          (CI-147)."
+      # CI-147: named after the code this run tests, so that a later run of
+      # the same code finds its results (docs/develop/ci.md#identical-code).
+      - name: The code this run tests
+        if: steps.scope.outputs.code != ''
+        env:
+          CODE: ${{ steps.scope.outputs.code }}
+        run: echo "$CODE" > "$RUNNER_TEMP/tested-code.txt"
+      - uses: actions/upload-artifact@v7
+        if: steps.scope.outputs.code != ''
+        continue-on-error: true  # It only saves later runs work.
+        with:
+          name: ${{ steps.scope.outputs.code }}
+          path: ${{ runner.temp }}/tested-code.txt
+          retention-days: 30  # As long as this run can be run again.
 
   # CI-7: the newest SDK release is resolved once per run, here, and every
   # job below builds exactly that release from this lock file, so the jobs
